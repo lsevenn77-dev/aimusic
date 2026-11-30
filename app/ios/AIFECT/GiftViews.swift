@@ -241,9 +241,9 @@ struct GiftWalletView: View {
         .navigationDestination(isPresented: $store) { PaymentStoreView() }.onChange(of: store) { _, value in if !value { Task { await wallet.load() } } }
         .interactiveDismissDisabled(wallet.busy)
         .toolbar { if compact { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() }.disabled(wallet.busy) } } }
-        .sheet(isPresented: $confirm, onDismiss: wallet.cancelSelection) {
+        .sheet(isPresented: $confirm) {
             GiftConfirmationContent(gift: selected ?? [:], title: "\(selected?.string("name") ?? "선물") \(wallet.remaining.count)개를 보낼까요?",
-                                    message: "\(recipientName ?? "")에게 보냅니다.", action: "선물 보내기", busy: wallet.busy) {
+                                    message: "\(recipientName ?? "")에게 보냅니다.", action: "선물 보내기", busy: wallet.busy, onCancel: wallet.cancelSelection) {
                 Task { await wallet.send(owner: model.userID, path: giftPath); if wallet.remaining.isEmpty { model.walletRevision += 1 } }
             }
         }
@@ -264,7 +264,9 @@ private struct GiftConfirmationContent: View {
     let message: String
     let action: String
     let busy: Bool
+    var onCancel: () -> Void = {}
     let send: () -> Void
+    @State private var submitted = false
     @State private var arrived = false
     @State private var height: CGFloat = 232
 
@@ -298,7 +300,12 @@ private struct GiftConfirmationContent: View {
                 Text(title).font(.headline).padding(.top, 6)
                 Text(message).font(.subheadline).foregroundStyle(.secondary).padding(.top, 2)
                 Divider().padding(.top, 10)
-                Button { dismiss(); send() } label: { Text(action).frame(maxWidth: .infinity, minHeight: 46) }.disabled(busy)
+                Button {
+                    guard !submitted else { return }
+                    submitted = true
+                    send()
+                    dismiss()
+                } label: { Text(action).frame(maxWidth: .infinity, minHeight: 46) }.disabled(busy)
                 Divider()
                 Button(role: .cancel) { dismiss() } label: { Text("취소").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 46) }
             }
@@ -308,6 +315,7 @@ private struct GiftConfirmationContent: View {
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.hidden)
+        .onDisappear { if !submitted { onCancel() } }
     }
     private func reveal() {
         guard !arrived else { return }
