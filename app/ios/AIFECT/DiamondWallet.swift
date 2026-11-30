@@ -194,7 +194,11 @@ struct DiamondWalletView: View {
             Text(store.wallet.map { "◇ " + DiamondPolicy.display($0.number("available")) } ?? "—").font(.system(size: 34, weight: .semibold)).foregroundStyle(Brand.aqua).monospacedDigit().accessibilityIdentifier("diamond-balance").accessibilityLabel(store.wallet.map { DiamondPolicy.display($0.number("available")) } ?? "—")
             if let wallet = store.wallet {
                 Text("1다이아 = 세전 \(wallet.int("diamond_krw"))원 = \(wallet.int("gold_per_diamond"))골드").font(.system(size: 13)).padding(10).background(Brand.background.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
-                Text(wallet.number("available") == 0 ? "월 마감 후 수익이 확정되면 사용할 수 있어요." : "월 마감 후 확정된 수익이에요. 소수점도 누적돼요.").font(.system(size: 13)).foregroundStyle(AifectDesign.muted)
+                if wallet.number("held") > 0 {
+                    Text("환불 검토로 \(DiamondPolicy.display(wallet.number("held")))다이아의 전환·정산이 보류 중입니다.").font(.system(size: 13)).foregroundStyle(AifectDesign.muted)
+                } else {
+                    Text(wallet.number("available") == 0 ? "월 마감 후 수익이 확정되면 사용할 수 있어요." : "월 마감 후 확정된 수익이에요. 소수점도 누적돼요.").font(.system(size: 13)).foregroundStyle(AifectDesign.muted)
+                }
             }
             if store.loading { ProgressView() }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(20)

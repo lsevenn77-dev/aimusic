@@ -101,6 +101,9 @@ struct PaymentStoreView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var store = StorePayments.shared
     @State private var manage = false
+    @State private var summary: [String: Any] = [:]
+    @State private var summaryFailed = false
+    @State private var refresh = 0
     var body: some View {
         List {
             Section("내 계정") {
@@ -108,11 +111,20 @@ struct PaymentStoreView: View {
                 LabeledContent("보유 골드", value: "\(store.balance)개")
             }
             Section("AIFECT Premium") {
-                Text("전체 가사 · 플레이리스트 10개 · 월 원곡 업로드 20곡")
-                if let product = store.products.first(where: { $0.id == StorePayments.premiumID }) {
+                if !summary.isEmpty {
+                    LabeledContent("내 이용권", value: summary.string("plan") == "premium" ? "Premium" : "무료")
+                    if summary.objects("passes").contains(where: { $0.string("source") == "event" }) {
+                        Text("연말 무료 이벤트로 12월 31일까지 Premium을 이용합니다. 이 이벤트는 유료 구독으로 자동 전환되지 않습니다.")
+                    }
+                }
+                if summaryFailed { Button("내 이용권 다시 확인") { refresh += 1 } }
+                if model.userID == nil { Button("로그인하고 내 이용권 확인") { _ = model.requireLogin() } }
+                Text("무료 회원은 제작곡을 월 3곡, Premium 회원은 월 10곡 등록할 수 있습니다. 등록된 전체 가사, 무제한 플레이리스트와 커버 업로드는 공통 혜택입니다.")
+                Text("Premium은 광고 없이 최대 AAC 256kbps로 감상할 수 있습니다. 음색 보정·구간 재녹음·구간 크롭과 골드 닉네임·Premium 배지·문라이트 골드 테두리를 제공합니다.")
+                if summary.flag("can_start_subscription"), let product = store.products.first(where: { $0.id == StorePayments.premiumID }) {
                     purchaseButton(product, title: "Premium 월간 구독", suffix: " / 월")
                 }
-                Text("구독은 매월 자동 갱신됩니다. Apple 계정의 구독 관리에서 언제든 해지할 수 있습니다.").font(.caption).foregroundStyle(.secondary)
+                Text("구매 가능 여부와 최종 가격은 App Store 구매 화면에서 확인해 주세요. 구독은 매월 자동 갱신되며 Apple 계정의 구독 관리에서 해지할 수 있습니다.").font(.caption).foregroundStyle(.secondary)
             }
             Section("골드 충전") {
                 ForEach(store.products.filter { StorePayments.goldIDs.contains($0.id) }) { product in
@@ -126,13 +138,32 @@ struct PaymentStoreView: View {
             Section {
                 Button("구매 복원") { Task { await store.restore(); model.walletRevision += 1; try? await model.loadMe() } }.disabled(store.busy || model.user == nil)
                 Button("Apple 구독 관리") { manage = true }
+                Link("Apple 구매 내역·환불 요청", destination: URL(string: "https://reportaproblem.apple.com/")!)
+                Link("AIFECT 결제·환불 문의", destination: Endpoint.origin.appendingPathComponent("contact"))
                 Link("이용약관", destination: Endpoint.origin.appendingPathComponent("terms"))
                 Link("개인정보 처리방침", destination: Endpoint.origin.appendingPathComponent("privacy"))
             }
         }.accessibilityIdentifier("payment-list").navigationTitle("Premium · 골드")
             .manageSubscriptionsSheet(isPresented: $manage)
+            .task(id: "\(model.userID ?? "")-\(refresh)-\(model.walletRevision)") { await loadSummary() }
             .task { await store.load(); if model.user != nil { await store.retryUnfinished(); try? await model.loadMe() } }
             .overlay { if store.busy { ProgressView("Apple 구매 확인 중").padding(22).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18)) } }
+    }
+    private func loadSummary() async {
+        summary = [:]; summaryFailed = false
+        guard let owner = model.userID else { return }
+        do {
+            while !Task.isCancelled {
+                let data = try await API.shared.call("/api/account/summary", fresh: true)
+                guard !Task.isCancelled, model.userID == owner else { return }
+                guard data.object("account").string("id") == owner else { summaryFailed = true; return }
+                summary = data
+                let now = Date().timeIntervalSince1970
+                guard let next = data.objects("passes").map({ $0.number("until") }).filter({ $0 > now }).min() else { return }
+                try await Task.sleep(for: .seconds(next - now))
+                summary = [:]
+            }
+        } catch { if !Task.isCancelled, model.userID == owner { summaryFailed = true } }
     }
     private func purchaseButton(_ product: Product, title: String, suffix: String) -> some View {
         Button {

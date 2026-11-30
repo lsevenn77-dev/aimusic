@@ -301,6 +301,7 @@ struct PlaylistView: View {
     let title: String
     @State private var songs: [Song] = []
     @State private var playlist: [String: Any] = [:]
+    @State private var hasDubbing = false
     @State private var error: String?
     @State private var loading = true
     @State private var editing = false
@@ -309,6 +310,7 @@ struct PlaylistView: View {
     @State private var isPublic = false
     @State private var busy = false
     private var owned: Bool { model.userID != nil && playlist.string("user_id") == model.userID }
+    private var workspace: SiteWorkspace? { SiteWorkspace(area: "playlist", key: id, title: "플레이리스트") }
     @State private var adding = false
     @State private var photo: PhotosPickerItem?
     private var candidates: [Song] {
@@ -316,6 +318,12 @@ struct PlaylistView: View {
         return (model.likes + model.latest + model.chart).filter { seen.insert($0.id).inserted }
     }
     var body: some View {
+        Group {
+            if hasDubbing, let workspace { WebWorkspacePage(space: workspace) }
+            else { nativeDetail }
+        }.task(id: id + (model.userID ?? "")) { await load() }
+    }
+    private var nativeDetail: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if loading && playlist.isEmpty { ProgressView() }
@@ -323,7 +331,7 @@ struct PlaylistView: View {
                 if !playlist.isEmpty {
                     PlaylistArtwork(list: playlist).frame(width: 112, height: 112).clipShape(RoundedRectangle(cornerRadius: 12))
                     if owned {
-                        PhotosPicker(selection: $photo, matching: .images) { Label("플레이리스트 사진 변경", systemImage: "photo.badge.plus").font(.system(size: 13)) }.disabled(busy || playlist.flag("locked")).accessibilityIdentifier("playlist-cover-edit")
+                        PhotosPicker(selection: $photo, matching: .images) { Label("플레이리스트 사진 변경", systemImage: "photo.badge.plus").font(.system(size: 13)) }.disabled(busy).accessibilityIdentifier("playlist-cover-edit")
                     }
                     Text(playlist.string("name", fallback: title)).font(.system(size: 29, weight: .bold)).padding(.top, 2)
                     Text([playlist.string("owner_name"), "\(songs.count)곡"].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 13)).foregroundStyle(AifectDesign.muted)
@@ -335,8 +343,11 @@ struct PlaylistView: View {
                             Button("플레이리스트 삭제", systemImage: "trash", role: .destructive) { deleting = true }.labelStyle(.iconOnly).frame(width: 44, height: 44)
                         } else if model.user != nil { Button(playlist.flag("saved") ? "보관함에서 빼기" : "보관함 저장") { Task { await bookmark() } }.buttonStyle(ParityPill()) }
                     }.padding(.top, 4).disabled(busy)
-                    if playlist.flag("locked") { Text("현재 요금제의 플레이리스트 한도를 넘었어요. 보관함을 정리해주세요.").font(.system(size: 13)).foregroundStyle(AifectDesign.violet) }
                     if owned { Button(adding ? "곡 선택 닫기" : "곡 추가", systemImage: "plus") { adding.toggle() }.frame(minHeight: 44).disabled(busy).accessibilityIdentifier("playlist-detail-add") }
+                    if (owned || playlist.flag("saved")), let workspace {
+                        NavigationLink(owned ? "제작곡·커버곡·더빙 관리" : "내 플레이리스트로 편집 열기") { WebWorkspacePage(space: workspace) }
+                            .frame(minHeight: 44)
+                    }
                     if busy { ProgressView().frame(maxWidth: .infinity) }
                 }
                 if adding {
@@ -366,7 +377,7 @@ struct PlaylistView: View {
                     if songs.isEmpty && !loading && error == nil { ContentUnavailableView("이 순간에 어울리는 음악을 담아요", systemImage: "music.note.list", description: Text("좋아하는 곡으로 순서까지 직접 구성해보세요.")) }
                 }
             }.padding(.horizontal, 22).padding(.bottom, 28)
-        }.accessibilityIdentifier("playlist-detail-scroll").navigationTitle("플레이리스트").task(id: id + (model.userID ?? "")) { await load() }.refreshable { await load() }
+        }.accessibilityIdentifier("playlist-detail-scroll").navigationTitle("플레이리스트").refreshable { await load() }
             .task(id: photo) { if let photo { await uploadPhoto(photo) } }
             .sheet(isPresented: $editing) {
                 NavigationStack {
@@ -405,7 +416,13 @@ struct PlaylistView: View {
     private func load() async {
         loading = true; defer { loading = false }
         let owner = model.userID
-        do { let data = try await API.shared.call("/api/playlists/\(Endpoint.pathID(id))"); guard owner == model.userID, !Task.isCancelled else { return }; songs = data.songs(); playlist = data.object("playlist"); error = nil } catch { if owner == model.userID { self.error = error.localizedDescription } }
+        do {
+            let data = try await API.shared.call("/api/playlists/\(Endpoint.pathID(id))")
+            guard owner == model.userID, !Task.isCancelled else { return }
+            songs = data.songs(); playlist = data.object("playlist")
+            hasDubbing = data.objects("items").contains { $0.string("kind") == "dubbing" }
+            error = nil
+        } catch { if owner == model.userID { self.error = error.localizedDescription } }
     }
     private func save() async { busy = true; defer { busy = false }; do { _ = try await API.shared.call("/api/playlists/\(Endpoint.pathID(id))", method: "PATCH", body: ["name": name, "is_public": isPublic]); editing = false; await load(); await model.loadLibrary() } catch { self.error = error.localizedDescription } }
     private func bookmark() async { do { _ = try await API.shared.call("/api/playlists/\(Endpoint.pathID(id))/save", method: playlist.flag("saved") ? "DELETE" : "PUT", body: [:]); await load(); await model.loadLibrary() } catch { self.error = error.localizedDescription } }

@@ -913,6 +913,9 @@ struct PopularChartView: View {
                         Button("섞어 듣기", systemImage: "shuffle") { let shuffled = tracks.shuffled(); if let first = shuffled.first { model.player.play(first, queue: shuffled) } }.buttonStyle(ParityPill())
                         Text("\(tracks.count)곡").font(.system(size: 12)).foregroundStyle(AifectDesign.muted)
                     }.disabled(tracks.isEmpty).padding(.top, 12).padding(.bottom, 18)
+                    ChartSaveButton(tracks: tracks, chart: ["인기 차트":"인기차트","최신 음악":"신곡차트"][category] ?? category + "차트",
+                                    period: category == "인기 차트" ? ["오늘":"일간","이번 주":"주간","이달":"월간","명예의 전당":"전체"][period] : nil)
+                        .disabled(loading || error != nil).id(path + (model.userID ?? "guest"))
                     if loading { ProgressView().frame(maxWidth: .infinity) }
                     if let error { RetryCard(message: error) { Task { await load() } } }
                     if category == "신인" {
@@ -940,6 +943,66 @@ struct PopularChartView: View {
             let value = try await API.shared.call(path); try Task.checkCancellation()
             tracks = value.songs(); comparison = value.object("chart").object("comparison").flag("available"); loading = false
         } catch is CancellationError {} catch { if !Task.isCancelled { self.error = error.localizedDescription; loading = false } }
+    }
+}
+
+struct ChartSaveButton: View {
+    @EnvironmentObject private var model: AppModel
+    let tracks: [Song]
+    let chart: String
+    let period: String?
+    @State private var open = false
+    @State private var items: [[String: String]] = []
+    @State private var name = ""
+    @State private var requestID = UUID()
+    @State private var submitted = false
+    @State private var saving = false
+    @State private var error: String?
+    var body: some View {
+        Button("차트 담기", systemImage: "plus") {
+            guard model.requireLogin() else { return }
+            var seen = Set<String>()
+            items = tracks.filter { seen.insert($0.id).inserted }.map { ["kind": $0.isCover ? "cover" : "original", "content_id": $0.id] }
+            let date = DateFormatter()
+            date.locale = Locale(identifier: "en_US_POSIX")
+            date.timeZone = TimeZone(identifier: "Asia/Seoul")
+            date.dateFormat = "yy.MM.dd"
+            name = [chart, period, date.string(from: Date())].compactMap { $0 }.joined(separator: " · ")
+            requestID = UUID(); submitted = false; error = nil; open = true
+        }.buttonStyle(ParityPill()).disabled(tracks.isEmpty)
+        .sheet(isPresented: $open) {
+            NavigationStack {
+                Form {
+                    TextField("플레이리스트 이름", text: $name).disabled(submitted)
+                    Text("전체 \(items.count)곡을 차트 순서대로 비공개 저장합니다. 내 플레이리스트에서 편집할 수 있습니다.")
+                    if items.count > 500 { Text("플레이리스트에는 최대 500곡까지 담을 수 있습니다.") }
+                    if let error { Text(error).foregroundStyle(.red) }
+                }.navigationTitle("차트 담기").toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("취소") { open = false }.disabled(saving) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("담기") { Task { await save() } }
+                            .disabled(saving || !(1...500).contains(items.count) || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 80)
+                    }
+                }
+            }.interactiveDismissDisabled(saving)
+        }
+    }
+    private func save() async {
+        guard let owner = model.userID, !saving else { return }
+        saving = true; submitted = true; error = nil
+        defer { saving = false }
+        do {
+            _ = try await API.shared.call("/api/playlists/from-chart", method: "POST", body: [
+                "name": name.trimmingCharacters(in: .whitespacesAndNewlines), "items": items, "request_id": requestID.uuidString
+            ])
+            guard model.userID == owner else { return }
+            open = false; model.notice = "내 플레이리스트에 저장했습니다."
+            await model.loadLibrary()
+        } catch {
+            guard model.userID == owner, !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+            if let failure = error as? APIError, (400..<500).contains(failure.status) { submitted = false; requestID = UUID() }
+        }
     }
 }
 

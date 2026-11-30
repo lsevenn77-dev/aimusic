@@ -36,12 +36,12 @@ struct AdIntegrationTestView: View {
             }
             Button("Premium 제외 확인") {
                 Task {
-                    ads.setAccount("ad-integration", premium: true)
+                    ads.setAccount("ad-integration", premiumUntil: Date().addingTimeInterval(3600).timeIntervalSince1970)
                     await ads.uploadCompleted(id: UUID().uuidString); result = "premium-skipped"
                 }
             }
         }.padding().task {
-            ads.setAccount("ad-integration", premium: false)
+            ads.setAccount("ad-integration", premiumUntil: 0)
             await ads.consent()
         }
     }

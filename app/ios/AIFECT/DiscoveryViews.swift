@@ -96,6 +96,10 @@ struct CoverRankingView: View {
                 if loading { ProgressView().frame(maxWidth: .infinity) }
                 if let error { RetryCard(message: error) { Task { await load() } } }
                 if kind == "tracks" {
+                    if karaokeChart {
+                        ChartSaveButton(tracks: data.songs(), chart: "커버차트", period: ["today":"일간","week":"주간","month":"월간","all":"전체"][period])
+                            .disabled(loading || error != nil).id(path + (model.userID ?? "guest"))
+                    }
                     ForEach(data.objects("tracks"), id: \.selfID) { row in rankedTrack(row) }
                 } else {
                     ForEach(data.objects("singers"), id: \.selfID) { person in
@@ -175,20 +179,27 @@ enum LyricsDisplay {
 }
 
 struct FullLyricsView: View {
-    @EnvironmentObject var model: AppModel
     let song: Song
-    @State private var lyrics = ""
-    @State private var access = "line"
+    @State private var lyrics: String?
     @State private var error: String?
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 CoverPickTitle(song: song).font(.title2.bold())
-                if access == "full" { Text(lyrics.isEmpty ? "등록된 가사가 없습니다." : lyrics).lineSpacing(10).textSelection(.enabled) }
-                else { Text("Premium에서 전체 가사를 볼 수 있습니다."); NavigationLink("Premium 살펴보기") { PaymentStoreView() } }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { RetryCard(message: error) { Task { await load() } } }
+                else if let lyrics { Text(lyrics.isEmpty ? "등록된 가사가 없습니다." : lyrics).lineSpacing(10).textSelection(.enabled) }
+                else { ProgressView("가사를 불러오는 중") }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
-        }.navigationTitle("가사").task { do { let track = try await API.shared.call("/api/tracks/\(Endpoint.pathID(song.id))").object("track"); access = track.string("lyrics_access"); lyrics = LyricsDisplay.plainText(track.string("lyrics")) } catch { self.error = error.localizedDescription } }
+        }.navigationTitle("가사").task(id: song.id) { await load() }
+    }
+    private func load() async {
+        lyrics = nil
+        error = nil
+        do {
+            let text = try await API.shared.call("/api/tracks/\(Endpoint.pathID(song.id))/lyrics/text", fresh: true)
+            try Task.checkCancellation()
+            lyrics = LyricsDisplay.plainText((text["lines"] as? [String] ?? []).joined(separator: "\n"))
+        } catch is CancellationError {} catch { self.error = error.localizedDescription }
     }
 }
 

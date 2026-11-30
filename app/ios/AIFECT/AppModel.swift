@@ -183,7 +183,7 @@ final class AppModel: NSObject, ObservableObject, ASWebAuthenticationPresentatio
         let next = data["user"] as? [String: Any]
         if next?.string("id") != userID { clearPrivate() }
         user = next
-        ListeningAds.shared.setAccount(userID, premium: (user?.number("premium_until") ?? 0) > Date().timeIntervalSince1970)
+        ListeningAds.shared.setAccount(userID, premiumUntil: user?.number("premium_until") ?? 0)
         providers = data["providers"] as? [String] ?? []
         emailEnabled = data["emailEnabled"] as? Bool ?? false
     }
@@ -278,16 +278,15 @@ final class AppModel: NSObject, ObservableObject, ASWebAuthenticationPresentatio
         do { _ = try await API.shared.call("/api/auth/logout", method: "POST", body: [:]) }
         catch { notice = "기기에서 로그아웃했습니다. 서버 연결은 확인하지 못했습니다." }
         API.shared.clearSession(); clearPrivate(); user = nil
-        ListeningAds.shared.setAccount(nil, premium: false)
     }
     func deleteAccount() async throws {
         _ = try await API.shared.call("/api/account/delete", method: "POST", body: ["confirmation": "DELETE"])
         if let userID { ChatCache.removeAll(owner: userID) }
         authSession?.cancel(); API.shared.clearSession(); clearPrivate(); user = nil
-        ListeningAds.shared.setAccount(nil, premium: false)
         notice = "계정을 삭제했습니다. 업로드 파일도 삭제 처리됩니다."
     }
     private func clearPrivate() {
+        ListeningAds.shared.setAccount(nil, premiumUntil: 0)
         coverPickUpdates.removeAll()
         pendingCoverPicks.removeAll()
         API.shared.invalidateReads()

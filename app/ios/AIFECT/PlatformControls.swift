@@ -99,7 +99,7 @@ struct SiteWorkspace: Identifiable, Hashable {
         }
     }
     init?(area: String, key: String, title: String) {
-        guard ["voice", "live", "dubbing"].contains(area),
+        guard ["voice", "live", "dubbing", "playlist"].contains(area),
               Self.validKey(key) else { return nil }
         self.area = area; self.key = key; self.title = title
     }

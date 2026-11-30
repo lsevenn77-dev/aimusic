@@ -743,6 +743,17 @@ final class StreamingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["좋아요 24 · 커버 1곡"].waitForExistence(timeout: 8))
         capture(app, "parity-karaoke-singers")
     }
+    @MainActor func testChartSavesAllTracksInOrderAsAPrivatePlaylist() {
+        let app = launch(["-playlist-management"])
+        app.buttons["인기 차트"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["함께 부르는 검증용 멜로디 상세"].waitForExistence(timeout: 10))
+        let open = app.buttons["차트 담기"]
+        reveal(open, in: app.scrollViews.firstMatch, app: app, towardTop: true); open.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "전체 2곡")).firstMatch.waitForExistence(timeout: 5))
+        capture(app, "policy-chart-private")
+        app.buttons["담기"].tap()
+        XCTAssertTrue(app.staticTexts["내 플레이리스트에 저장했습니다."].waitForExistence(timeout: 8))
+    }
     @MainActor func testAndroidPlaylistDetailManagement() {
         let app = launch(["-playlist-management"])
         app.buttons["main-tab-4"].tap(); app.buttons["내 보관함"].tap()

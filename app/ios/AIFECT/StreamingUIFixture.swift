@@ -54,11 +54,12 @@ enum StreamingUIFixture {
         var status = 200
         switch path {
         case "/api/tracks/lyrics-test-track" where FeedbackUIFixture.lyricsPlaybackTest:
-            result = ["track": ["id": "lyrics-test-track", "lyrics_access": "full", "lyrics_mode": "synced",
-                                "lyrics": "[00:00.000] 검증 첫 줄\n[01:30.000] 검증 둘째 줄\n[02:30.000] 전체 화면 마지막 줄"]]
+            result = ["track": ["id": "lyrics-test-track", "lyrics_access": "line", "lyrics_mode": "synced", "lyrics": ""]]
         case "/api/tracks/lyrics-test-track/lyrics/line" where FeedbackUIFixture.lyricsPlaybackTest:
             result = ["line": ["text": "검증 첫 줄", "from": 0, "until": 90],
                       "lines": [["time": 0, "text": "검증 첫 줄"], ["time": 90, "text": "검증 둘째 줄"]]]
+        case "/api/tracks/lyrics-test-track/lyrics/text" where FeedbackUIFixture.lyricsPlaybackTest:
+            result = ["lines": ["검증 첫 줄", "검증 둘째 줄", "전체 화면 마지막 줄"], "synced": true]
         case "/api/gold" where args.contains("-shop-parity"):
             result = ["balance": FeedbackURLProtocol.gold, "free": ["balance": FeedbackURLProtocol.stars], "gifts": [["id": "rose", "name": "장미", "gold": 20, "image": "/media/gift/rose"]], "silver_gifts": [["id": "star", "name": "응원별", "silver": 1, "free": true, "image": "/media/gift/star"]]]
         case "/api/decorations":
@@ -191,6 +192,13 @@ enum StreamingUIFixture {
         case "/api/playlists":
             if request.httpMethod == "POST" { createdPlaylist = ["id": "fixture-created", "name": body.string("name"), "user_id": "fixture-user", "tracks": 0, "is_public": body.flag("is_public"), "active": true] }
             result = ["playlists": libraryPlaylists]
+        case "/api/playlists/from-chart" where args.contains("-playlist-management"):
+            let items = body.objects("items")
+            guard request.httpMethod == "POST", items.map({ $0.string("content_id") }) == [original.selfID, cover.selfID],
+                  items.map({ $0.string("kind") }) == ["original", "cover"], body["is_public"] == nil,
+                  body.string("name").hasPrefix("인기차트 · 주간 · "), UUID(uuidString: body.string("request_id")) != nil
+            else { return (400, "application/json", Data()) }
+            result = ["id": "fixture-chart-snapshot"]
         case "/api/playlists/fixture-created": result = ["playlist": createdPlaylist ?? [:], "tracks": []]
         case "/api/discovery/profiles": result = ["profiles": [["id":"fixture-artist","name":"검증 아티스트","image_version":"fixture","followers":artistFollowed ? 4 : 3]]]
         case "/api/artists/fixture-artist/follow": artistFollowed = request.httpMethod == "PUT"; result = ["ok": true]

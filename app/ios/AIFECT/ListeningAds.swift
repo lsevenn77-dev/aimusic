@@ -16,7 +16,8 @@ final class ListeningAds: NSObject, ObservableObject, FullScreenContentDelegate 
     static let shared = ListeningAds()
     @Published var privacyRequired = false
     @Published var privacyError: String?
-    var premium = false
+    private var premiumUntil: TimeInterval = 0
+    var eligible: Bool { account != nil && Date().timeIntervalSince1970 >= premiumUntil }
     var studioOpen = false
     private var cadence = SongAdCadence()
     private var ad: InterstitialAd?
@@ -31,10 +32,10 @@ final class ListeningAds: NSObject, ObservableObject, FullScreenContentDelegate 
     @Published private(set) var impressions = 0
     @Published private(set) var dismissals = 0
     #endif
-    func setAccount(_ id: String?, premium: Bool) {
-        if id != account { cadence = SongAdCadence(); account = id }
-        self.premium = premium
-        if premium { ad = nil }
+    func setAccount(_ id: String?, premiumUntil: TimeInterval) {
+        if id != account { cadence = SongAdCadence(); ad = nil; account = id }
+        self.premiumUntil = premiumUntil
+        if !eligible { ad = nil }
         else if started { Task { await load() } }
     }
     func consent() async {
@@ -64,7 +65,8 @@ final class ListeningAds: NSObject, ObservableObject, FullScreenContentDelegate 
         await load()
     }
     private func load() async {
-        guard started, ConsentInformation.shared.canRequestAds, !premium, !loading, ad == nil else { return }
+        guard started, ConsentInformation.shared.canRequestAds, eligible, !loading, ad == nil else { return }
+        let requestingAccount = account
         loading = true; defer { loading = false }
         #if DEBUG
         diagnostic = "loading"
@@ -76,7 +78,7 @@ final class ListeningAds: NSObject, ObservableObject, FullScreenContentDelegate 
         #endif
         do {
             let loaded = try await InterstitialAd.load(with: unit, request: Request())
-            guard !premium else { return }
+            guard eligible, requestingAccount == account else { return }
             ad = loaded; ad?.fullScreenContentDelegate = self; loadedAt = Date()
             #if DEBUG
             diagnostic = "ready"
@@ -89,11 +91,11 @@ final class ListeningAds: NSObject, ObservableObject, FullScreenContentDelegate 
         }
     }
     func trackFinished(heard: Double, duration: Double, preview: Bool) {
-        guard !premium else { return }
+        guard eligible else { return }
         cadence.finish(heard: heard, duration: duration, preview: preview)
     }
     func uploadCompleted(id: String) async {
-        guard let account, !premium, !id.isEmpty else { return }
+        guard let account, eligible, !id.isEmpty else { return }
         let key = "aifect.upload-ad-attempts." + account
         var ids = UserDefaults.standard.stringArray(forKey: key) ?? []
         guard !ids.contains(id) else { return }
@@ -103,7 +105,7 @@ final class ListeningAds: NSObject, ObservableObject, FullScreenContentDelegate 
     func breakIfNeeded(coverCompleted: Bool = false) async {
         // Listening is reserved for an audio provider. Never substitute the
         // upload video placement at a song boundary while that provider is absent.
-        guard coverCompleted, !premium, !studioOpen,
+        guard coverCompleted, eligible, !studioOpen,
               UIApplication.shared.applicationState == .active, continuation == nil else { return }
         guard let ad, Date().timeIntervalSince(loadedAt) < 3500 else { self.ad = nil; Task { await load() }; return }
         guard let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController else { return }

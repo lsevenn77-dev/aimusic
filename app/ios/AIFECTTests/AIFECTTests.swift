@@ -117,6 +117,16 @@ final class AIFECTTests: XCTestCase {
         XCTAssertTrue(cadence.due)
         cadence.shown(); XCTAssertFalse(cadence.due)
     }
+    @MainActor func testAdsUseTheServerExpiryAndRequireAnAccount() {
+        let ads = ListeningAds()
+        let now = Date().timeIntervalSince1970
+        ads.setAccount("member", premiumUntil: now + 3600)
+        XCTAssertFalse(ads.eligible)
+        ads.setAccount("member", premiumUntil: now)
+        XCTAssertTrue(ads.eligible)
+        ads.setAccount(nil, premiumUntil: 0)
+        XCTAssertFalse(ads.eligible)
+    }
     func testPushRouteRequiresKnownKindRecipientAndTarget() {
         XCTAssertNil(PushDestination(["kind": "unknown", "target": "1", "recipient": "owner"]))
         XCTAssertNil(PushDestination(["kind": "dm", "target": "1"]))
