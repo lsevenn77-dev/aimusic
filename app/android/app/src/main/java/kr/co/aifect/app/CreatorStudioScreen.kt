@@ -152,7 +152,7 @@ private fun validStudioAutoLyrics(text:String):Boolean{
   operation=null;m.loadStudio();m.refreshLibrary(true);m.notice="변경했어요."
  }}){Text("확인")}},dismissButton={TextButton(onClick={operation=null},enabled=!m.busy){Text("취소")}})}
  if(chooseBulk)AppFormPage(onDismissRequest={if(!m.busy)chooseBulk=false},title={Text("아티스트 일괄 변경")},text={
-  Column(Modifier.verticalScroll(rememberScrollState())){
+  Column{
    (listOf("none" to "제작자 명의")+artists.map{it.getString("id") to it.getString("name")}).forEach{(id,label)->
     TextButton(enabled=!m.busy,onClick={m.action{
      m.api.call("/api/studio/tracks/artists","PUT",payload("track_ids" to JSONArray(selectedIds.toList()),"artist_id" to id))
