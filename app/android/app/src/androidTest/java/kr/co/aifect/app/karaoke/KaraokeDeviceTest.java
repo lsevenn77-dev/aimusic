@@ -327,7 +327,8 @@ public class KaraokeDeviceTest {
         onView(withContentDescription("녹음 다시듣기 일시정지")).perform(click());
     }
     private static androidx.test.espresso.ViewAction adjustSync(int delta){return new androidx.test.espresso.ViewAction(){public org.hamcrest.Matcher<android.view.View> getConstraints(){return androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(android.widget.SeekBar.class);}public String getDescription(){return "Adjust the visible sync slider by "+delta+"ms";}public void perform(androidx.test.espresso.UiController ui,android.view.View view){android.widget.SeekBar bar=(android.widget.SeekBar)view;bar.setProgress(bar.getProgress()+delta);ui.loopMainThreadUntilIdle();}};}
-    private void capture(String name)throws Exception{InstrumentationRegistry.getInstrumentation().waitForIdleSync();Thread.sleep(350);Bitmap image=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();try(FileOutputStream out=new FileOutputStream(new File(context.getExternalFilesDir(null),name))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();}
+    private void capture(String name)throws Exception{capture(new File(context.getExternalFilesDir(null),name));}
+    private void capture(File output)throws Exception{InstrumentationRegistry.getInstrumentation().waitForIdleSync();Thread.sleep(350);Bitmap image=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();try(FileOutputStream out=new FileOutputStream(output)){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();}
     /** Current UI reference only: synthetic audio, no account, upload, or microphone. */
     @Test public void captureCurrentDesignWithoutMicrophone()throws Exception{
         assertTrue(context.getPackageName().endsWith(".test"));
@@ -406,7 +407,7 @@ public class KaraokeDeviceTest {
             assertTrue("Second scene was decoded after the audio crossed its first transition",
                        android.graphics.Color.blue(pixel)>android.graphics.Color.red(pixel));
         });
-        capture("scene-publish.png");
+        capture(new File(context.getFilesDir(),"scene-publish.png"));
         screen.recreate();
         onView(withTagValue(org.hamcrest.Matchers.is("recording-publication"))).perform(scrollTo(),click());
         onView(withTagValue(org.hamcrest.Matchers.is(ScenePhotoStage.TEMPLATE))).check(matches(isSelected()));

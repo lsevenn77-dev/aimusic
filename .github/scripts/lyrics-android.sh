@@ -66,6 +66,7 @@ selection=$(IFS=,; echo "${classes[*]}")
 timeout 5m adb shell am instrument -w -r -e timeout_msec 120000 -e class "$selection" kr.co.aifect.app.devicecheck/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' | tee "$out/instrumentation.txt"
 grep -Eq "^OK \\($# tests?\\)$" "$out/instrumentation.txt"
 if [[ "$suite" == "kr.co.aifect.app.karaoke.KaraokeDeviceTest" ]]; then
-  adb pull /sdcard/Android/data/kr.co.aifect.app.test/files/scene-publish.png "$out/scene-publish.png"
+  adb exec-out run-as kr.co.aifect.app.test cat files/scene-publish.png >"$out/scene-publish.png"
+  test -s "$out/scene-publish.png"
 fi
 adb logcat -d -s LyricsDeviceTest:I | tee "$out/lyrics-playback.txt"

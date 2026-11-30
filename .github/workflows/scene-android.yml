@@ -47,6 +47,19 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+      - name: Build the release bundle for signing
+        working-directory: app/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          bash gradlew --console=plain --max-workers=3 :app:bundleRelease
+      - name: Save the unsigned release bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: AIFECT-Android-release-unsigned
+          path: app/android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 7
+
   android:
     name: Android emulator
     needs: android-build
