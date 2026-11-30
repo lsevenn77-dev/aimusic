@@ -1,0 +1,45 @@
+name: Scene photo crop in mobile WebKit
+on:
+  push:
+    branches: [codex/scene-crop-webkit-qa-20261130]
+permissions:
+  contents: read
+jobs:
+  recording-draft:
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 790016107b4cf9e1bcb2f7df5c7dafa34ec43b0d
+          path: web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare the isolated web app and browser
+        run: |
+          npm ci --prefix web --no-audit --no-fund
+          npm run build --prefix web
+          npm install --prefix qa --no-audit --no-fund --no-save playwright-core@1.65.1
+          qa/node_modules/.bin/playwright-core install webkit
+      - name: Preserve photo framing through draft, reload and publishing
+        env:
+          SCENE_PORT: 4880
+        run: |
+          node qa/preview.mjs "$PWD/web" 4880 > "$RUNNER_TEMP/fixture.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for attempt in {1..40}; do
+            if curl -fsS "http://127.0.0.1:4880/_test-state"; then break; fi
+            sleep 1
+          done
+          node qa/draft.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: webkit-recording-draft
+          path: |
+            qa/candidate
+            ${{ runner.temp }}/fixture.log
+          retention-days: 7
