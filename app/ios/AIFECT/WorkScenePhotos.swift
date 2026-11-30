@@ -302,7 +302,9 @@ private struct SceneCropSheet: View {
                         Button("초기화") { crop = SceneCrop() }
                     }
                     HStack {
-                        Button("취소") { request.finish(.failure(CancellationError())) }; Spacer()
+                        Button("취소") { request.finish(.failure(CancellationError())) }
+                            .accessibilityIdentifier("scene-crop-cancel")
+                        Spacer()
                         Button("원본 사용") { request.finish(.success(nil)) }
                         Button(request.hasNext ? "적용 후 다음" : "적용") { request.finish(.success(crop)) }.buttonStyle(.borderedProminent)
                     }

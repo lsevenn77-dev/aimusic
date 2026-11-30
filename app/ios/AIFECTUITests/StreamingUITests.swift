@@ -1352,12 +1352,15 @@ final class StreamingUITests: XCTestCase {
         let zoom = app.sliders["확대"]
         XCTAssertTrue(zoom.waitForExistence(timeout:10))
         zoom.adjust(toNormalizedSliderPosition:0.55)
+        let savedZoom = zoom.value as? String
+        XCTAssertNotNil(savedZoom)
         capture(app,"scene-crop")
         app.buttons["적용"].tap()
         crop.tap()
         XCTAssertTrue(zoom.waitForExistence(timeout:10))
+        XCTAssertEqual(zoom.value as? String, savedZoom)
         app.buttons["초기화"].tap()
-        app.buttons["취소"].tap()
+        app.buttons["scene-crop-cancel"].tap()
         capture(app, "scene-transition-editor")
         let basic = app.buttons["listening-template-cover"]
         if !basic.isHittable { scene.swipeRight() }
