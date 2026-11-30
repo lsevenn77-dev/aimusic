@@ -36,6 +36,7 @@ enum CoverPublisher {
             try JSONEncoder().encode(receipt).write(to: receiptURL, options: .atomic)
             do {
                 var body: [String: Any] = ["original_id": draft.song.id, "cover_mode": draft.duetFirst == true || draft.duetParentID != nil ? "duet" : "solo", "extension": "wav", "bytes": bytes.count, "description": description, "own_voice": true, "rights": true]
+                if let photos = draft.scenePhotos { body["scene_photos"] = try await WorkScenePhoto.prepareForSave(photos, api: api) }
                 if let template = draft.listeningTemplate, WorkListeningAssets.labels[template] != nil { body["listening_template"] = template }
                 if let parent = draft.duetParentID { body["duet_parent_id"] = parent; body["duet_slot"] = "second" }
                 if draft.duetFirst == true {
@@ -57,6 +58,7 @@ enum CoverPublisher {
         let bytes = try Data(contentsOf: frozenURL)
         if resumed {
             var settings: [String: Any] = ["description": description]
+            if let photos = draft.scenePhotos { settings["scene_photos"] = try await WorkScenePhoto.prepareForSave(photos, api: api) }
             if let template = draft.listeningTemplate, WorkListeningAssets.labels[template] != nil { settings["listening_template"] = template }
             _ = try await api.call("/api/studio/tracks/\(Endpoint.pathID(receipt.id))", method: "PUT", body: settings)
         }

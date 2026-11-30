@@ -637,13 +637,17 @@ struct CoverWorkPlayback: View {
     var template: String? = nil
     var photo: UIImage? = nil
     var playable = true
+    var scenePhotos: [WorkScenePhoto]? = nil
+    var previewSceneID: Binding<String?>? = nil
     var body: some View {
         let current = player.current?.id == song.id
         WorkListeningStage(template: template ?? song.listeningTemplate, photo: photo, path: song.listeningArtworkPath,
             position: current ? player.position : 0, duration: current && player.duration > 0 ? player.duration : song.duration,
             playing: current && player.playing, caption: current ? player.workCaption : "",
             play: playable ? { if current { player.toggle() } else { player.play(song, queue: [song]) } } : nil,
-            seek: playable ? { target in if current { player.seek(target) } else { player.play(song, queue: [song], startAt: target) } } : nil)
+            seek: playable ? { target in if current { player.seek(target) } else { player.play(song, queue: [song], startAt: target) } } : nil,
+            scenePhotos: scenePhotos ?? song.scenePhotos ?? [], previewSceneID: previewSceneID,
+            readScenePosition: { current ? player.player.currentTime().seconds : 0 })
     }
 }
 

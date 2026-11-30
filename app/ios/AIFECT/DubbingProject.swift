@@ -47,7 +47,8 @@ struct DubbingWorkStage: View {
                                path: DubbingCover.artworkPath(project), position: at, duration: end,
                                playing: active && player.playing || previewActive && audio.previewing,
                                caption: cue, play: ready || !background.isEmpty ? toggle : nil,
-                               seek: ready || !background.isEmpty ? seek : nil)
+                               seek: ready || !background.isEmpty ? seek : nil, scenePhotos: WorkScenePhoto.read(project),
+                               readScenePosition: { active ? player.player.currentTime().seconds : audio.preview?.currentTime ?? at })
         }
     }
     private func toggle() {
@@ -76,6 +77,9 @@ struct DubbingWorkStage: View {
 }
 
 @MainActor final class DubbingAppearance: ObservableObject {
+    @Published var scenePhotos: [WorkScenePhoto]
+    @Published var previewSceneID: String?
+    private var originalPhotos: [WorkScenePhoto]
     @Published var template: String
     @Published var note: String
     @Published var photo: Data?
@@ -85,16 +89,19 @@ struct DubbingWorkStage: View {
     private let originalNote: String
     init(_ project: [String: Any]) {
         originalTemplate = project.string("listening_template"); originalNote = project.string("listening_description")
+        let photos = WorkScenePhoto.read(project)
+        scenePhotos = photos; originalPhotos = photos
         template = originalTemplate; note = originalNote
     }
-    private struct Draft: Codable { let template: String; let note: String; let photo: Data? }
+    private struct Draft: Codable { let template: String; let note: String; let photo: Data?; var scenePhotos: [WorkScenePhoto]? }
     func restore(from folder: URL) {
         guard let bytes = try? Data(contentsOf: folder.appendingPathComponent("listening.json")),
               let draft = try? JSONDecoder().decode(Draft.self, from: bytes) else { return }
+        scenePhotos = draft.scenePhotos ?? scenePhotos
         template = draft.template; note = draft.note; photo = draft.photo
     }
     func saveDraft(in folder: URL) throws {
-        let data = try JSONEncoder().encode(Draft(template: template, note: note, photo: photo))
+        let data = try JSONEncoder().encode(Draft(template: template, note: note, photo: photo, scenePhotos: scenePhotos))
         try data.write(to: folder.appendingPathComponent("listening.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
     func publish(_ path: String, using connection: API? = nil) async throws {
@@ -103,14 +110,17 @@ struct DubbingWorkStage: View {
         var body: [String: Any] = [:]
         if template != originalTemplate && WorkListeningAssets.labels[template] != nil { body["listening_template"] = template }
         if note != originalNote { body["listening_description"] = note }
+        if scenePhotos != originalPhotos { body["scene_photos"] = try await WorkScenePhoto.prepareForSave(scenePhotos, api: api) }
+        if let photo {
+            let staged = try await api.request(path + "/poster?stage=1", method: "PUT", bytes: photo, type: "image/webp")
+            body["work_photo_version"] = try JSONDecoder().decode([String:String].self, from: staged)["version"]
+        }
         if !body.isEmpty {
             let current = try await api.call(path, fresh: true).object("project")
             body["revision"] = current.int("revision")
             _ = try await api.call(path + "/listening", method: "PUT", body: body)
         }
-        if let photo {
-            _ = try await api.request(path + "/poster", method: "PUT", bytes: photo, type: "image/webp")
-        }
+        originalPhotos = scenePhotos
     }
 }
 
@@ -121,11 +131,14 @@ struct DubbingAppearanceFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             WorkListeningStage(template: appearance.template, photo: appearance.photo.flatMap { UIImage(data: $0) },
-                               path: DubbingCover.artworkPath(project))
+                               path: DubbingCover.artworkPath(project), scenePhotos: appearance.scenePhotos, previewSceneID: $appearance.previewSceneID)
             PhotosPicker(selection: $choice, matching: .images) { Label("커버사진 선택", systemImage: "photo") }
                 .buttonStyle(CatalogButtonStyle()).disabled(appearance.validating)
             Text("JPG·PNG·WebP · 5MB 이하").font(.caption).foregroundStyle(AifectDesign.muted)
             WorkListeningChoices(selected: $appearance.template)
+            if appearance.template == "scene-v1" {
+                WorkScenePhotoEditor(photos: $appearance.scenePhotos, previewID: $appearance.previewSceneID, busyChanged: { appearance.validating = $0 })
+            }
             TextField("작품에 남기는 한마디", text: $appearance.note, axis: .vertical)
                 .lineLimit(2...5).padding(12).background(Brand.card, in: RoundedRectangle(cornerRadius: 10))
                 .onChange(of: appearance.note) { _, value in

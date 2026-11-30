@@ -1310,6 +1310,30 @@ final class StreamingUITests: XCTestCase {
         reveal(save, in: app.scrollViews["studio-artist-scroll"], app: app, hasBottomBar: false); save.tap()
         XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "검증 아티스트 수정")).firstMatch.waitForExistence(timeout: 8))
     }
+    @MainActor func testSceneEditorSharesTheNativeListeningStage() {
+        let app = launch(["-dubbing-management"])
+        app.buttons["main-tab-2"].tap()
+        app.buttons["더빙"].firstMatch.tap()
+        let work = app.buttons["dub-feature-fixture-project"]
+        XCTAssertTrue(work.waitForExistence(timeout: 12))
+        work.tap()
+        let menu = app.buttons["더빙 메뉴"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        app.buttons["감상 화면 수정"].tap()
+        let scene = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "장면전환")).firstMatch
+        XCTAssertTrue(scene.waitForExistence(timeout: 10))
+        if !scene.isHittable { app.swipeUp() }
+        if !scene.isHittable { app.scrollViews.containing(.button, identifier: "영사기").firstMatch.swipeLeft() }
+        scene.tap()
+        XCTAssertTrue(app.staticTexts["장면 사진"].waitForExistence(timeout: 5))
+        capture(app, "scene-transition-editor")
+        let basic = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "기본")).firstMatch
+        if !basic.isHittable { scene.swipeRight() }
+        basic.tap()
+        XCTAssertFalse(app.staticTexts["장면 사진"].exists)
+    }
+
     @MainActor func testAndroidDubbingManagementAndChoices() {
         let app = launch(["-dubbing-management"])
         app.buttons["main-tab-2"].tap(); app.buttons["더빙"].firstMatch.tap()

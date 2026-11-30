@@ -580,6 +580,9 @@ private struct StudioTrackMetadataView: View {
         return formatter
     }()
     @State private var releaseDate = ""
+    @State private var scenePhotos: [WorkScenePhoto] = []
+    @State private var previewSceneID: String?
+    @State private var scenePhotoBusy = false
     @State private var listeningTemplate = ""
     @State private var checkingArtwork = false
     @State private var loading = true
@@ -619,10 +622,11 @@ private struct StudioTrackMetadataView: View {
                         let work = Song(original)
                         Text("미리보기").font(.headline)
                         CoverWorkPlayback(song: work, player: model.player, template: listeningTemplate,
-                                          photo: imageBytes.flatMap { UIImage(data: $0) }, playable: original.string("status") == "published")
+                                          photo: imageBytes.flatMap { UIImage(data: $0) }, playable: original.string("status") == "published", scenePhotos: scenePhotos, previewSceneID: $previewSceneID)
                         if let originalID = work.originalID { NavigationLink("원곡 보기") { OriginalSongPage(id: originalID) } }
                         WorkAppearanceFields(photo: imageBytes.flatMap { UIImage(data: $0) }, path: work.listeningArtworkPath,
-                                             selection: $pickedImage, template: $listeningTemplate)
+                                             selection: $pickedImage, template: $listeningTemplate, scenePhotos: $scenePhotos,
+                                             previewSceneID: $previewSceneID, sceneBusyChanged: { scenePhotoBusy = $0 })
                         DatePicker("발매일", selection: Binding(get: {
                             Self.releaseFormat.date(from: releaseDate) ?? Date(timeIntervalSince1970: original.number("created"))
                         }, set: { releaseDate = Self.releaseFormat.string(from: $0) }),
@@ -667,6 +671,7 @@ private struct StudioTrackMetadataView: View {
             guard owner == model.userID, !Task.isCancelled else { return }
             original = data.object("profile"); title = original.string("title"); description = original.string("description"); tool = original.string("ai_tool"); lyrics = original.string("lyrics"); error = nil
             releaseDate = original.string("release_date")
+            scenePhotos = WorkScenePhoto.read(original)
             listeningTemplate = original.string("listening_template")
             genres = original["genres"] as? [String] ?? [original.string("genre", fallback: "K-POP")]
             moods = original["moods"] as? [String] ?? []; mode = original.string("performance_mode", fallback: "solo"); artistID = original.string("artist_id", fallback: "none")
@@ -677,6 +682,7 @@ private struct StudioTrackMetadataView: View {
     private func save() async {
         guard let owner = model.userID, !busy else { return }
         busy = true; defer { busy = false }
+        guard !scenePhotoBusy else { error = "사진 확인이 끝난 뒤 다시 저장해 주세요."; return }
         var payload = original
         if original.string("kind") == "cover" {
             payload = ["description": description, "release_date": releaseDate]
@@ -695,9 +701,16 @@ private struct StudioTrackMetadataView: View {
             }
         }
         do {
+            if original.string("kind") == "cover" {
+                payload["scene_photos"] = try await WorkScenePhoto.prepareForSave(scenePhotos)
+                if let imageBytes {
+                    let bytes = try await API.shared.request("/api/studio/tracks/\(Endpoint.pathID(id))/image?stage=1", method: "PUT", bytes: imageBytes, type: "image/jpeg")
+                    payload["work_photo_version"] = try JSONDecoder().decode([String:String].self, from: bytes)["version"]
+                }
+            }
             _ = try await API.shared.call("/api/studio/tracks/\(Endpoint.pathID(id))", method: "PUT", body: payload)
             guard owner == model.userID else { return }
-            if let imageBytes {
+            if let imageBytes, original.string("kind") != "cover" {
                 do {
                     _ = try await API.shared.request("/api/studio/tracks/\(Endpoint.pathID(id))/image", method: "PUT", bytes: imageBytes, type: original.string("kind") == "cover" ? "image/jpeg" : "image/webp")
                 } catch {

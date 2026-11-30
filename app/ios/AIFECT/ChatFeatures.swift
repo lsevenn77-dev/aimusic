@@ -6,12 +6,12 @@ import SDWebImageWebPCoder
 /// The server accepts only WebP for private chat. Downsample before decoding so a
 /// full resolution camera image cannot consume unbounded memory; metadata is stripped.
 enum ChatImageEncoder {
-    static func encode(_ bytes: Data) throws -> Data {
+    static func encode(_ bytes: Data, maxPixelSize: Int = 1600) throws -> Data {
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 1600
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
               ] as CFDictionary),
               let data = SDImageWebPCoder.shared.encodedData(with: UIImage(cgImage: cgImage), format: .webP,
                   options: [.encodeCompressionQuality: 0.82, .encodeMaxFileSize: 5 * 1024 * 1024]),

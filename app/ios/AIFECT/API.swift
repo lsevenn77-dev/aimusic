@@ -241,6 +241,7 @@ struct Song: Identifiable, Codable, Hashable {
     var ownerID: String?
     var duetOpen: Bool?
     var karaokeReady: Bool?
+    var scenePhotos: [WorkScenePhoto]?
     var listeningTemplate: String?
     var listeningArtworkPath: String?
     var giftBlockReason: String?
@@ -283,6 +284,7 @@ struct Song: Identifiable, Codable, Hashable {
         isCoverPicked = isCover && data.flag("is_composer_pick")
         coverPickRevision = data.int("cover_pick_revision")
         canManageCoverPick = data.flag("can_manage_cover_pick")
+        scenePhotos = WorkScenePhoto.read(data)
         listeningTemplate = data["listening_template"] as? String
         giftBlockReason = data["gift_block_reason"] as? String
         duetJoinable = data["duet_joinable"].map { ($0 as? NSNumber)?.boolValue ?? false }

@@ -58,6 +58,7 @@
 		C11A28E35F7A3F6101495802 /* DiamondWallet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FBEDBAA3A5EDBAB499CB10B /* DiamondWallet.swift */; };
 		C6C2A62361928A4B062C91AA /* AccountViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52413BDF689677A52F65B4E6 /* AccountViews.swift */; };
 		D4853CDB2E3B8AB0E758C513 /* RemoteArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FD33952AB1DE90E526C458B /* RemoteArtwork.swift */; };
+		1C3EC4F1E7A3472AA03E0AAA /* WorkScenePhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73E50630746D43419F50BA36 /* WorkScenePhotos.swift */; };
 		DE1DF00EC31DB3B81D7D27E8 /* StreamingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26D253B26F61A0C925F8516F /* StreamingUITests.swift */; };
 		E2D56A056209E55C424EB29C /* SocialViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38A348F7A00237063BB365A0 /* SocialViews.swift */; };
 		E5FC76EF2F29117983FBC45D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B76FEEC38A029273DA5D2BC3 /* Assets.xcassets */; };
@@ -123,6 +124,7 @@
 		52413BDF689677A52F65B4E6 /* AccountViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountViews.swift; sourceTree = "<group>"; };
 		5A05FBFEF3A9822E5ADD9F83 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		5FD33952AB1DE90E526C458B /* RemoteArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteArtwork.swift; sourceTree = "<group>"; };
+		73E50630746D43419F50BA36 /* WorkScenePhotos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkScenePhotos.swift; sourceTree = "<group>"; };
 		68106749B0C48EEB2EE1D9B0 /* AIFECTTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AIFECTTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6BAB73057A6EB2C2CD497213 /* ChatFeatures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFeatures.swift; sourceTree = "<group>"; };
 		6DFD1FF4376BA896AD6307E7 /* StreamingUXTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingUXTests.swift; sourceTree = "<group>"; };
@@ -231,6 +233,7 @@
 				854C65D04DBD75D2E6E5FE40 /* RecordingStudio.swift */,
 				10671A9AED61D1BCAF631137 /* RedesignComponents.swift */,
 				5FD33952AB1DE90E526C458B /* RemoteArtwork.swift */,
+				73E50630746D43419F50BA36 /* WorkScenePhotos.swift */,
 				38A348F7A00237063BB365A0 /* SocialViews.swift */,
 				FB12684621CBB687AB1527AC /* StorePayments.swift */,
 				2E3A2C5B55D64F223A38422D /* StreamingUIFixture.swift */,
@@ -502,6 +505,7 @@
 				BA5882EC3DA5C72592E86AC2 /* RecordingStudio.swift in Sources */,
 				7ED4782420FF92F09A6D8A86 /* RedesignComponents.swift in Sources */,
 				D4853CDB2E3B8AB0E758C513 /* RemoteArtwork.swift in Sources */,
+				1C3EC4F1E7A3472AA03E0AAA /* WorkScenePhotos.swift in Sources */,
 				E2D56A056209E55C424EB29C /* SocialViews.swift in Sources */,
 				7B28F024BBF17959C8A9B3AE /* StorePayments.swift in Sources */,
 				5DB6D12AAC45AED891F8EAF9 /* StreamingUIFixture.swift in Sources */,

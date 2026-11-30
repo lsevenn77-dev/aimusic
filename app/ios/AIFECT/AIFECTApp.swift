@@ -6,9 +6,9 @@ import KakaoSDKCommon
 import KakaoSDKAuth
 
 enum WorkListeningAssets {
-    static let labels = ["cover": "기본", "turntable-v1": "턴테이블", "projector-v1": "영사기"]
-    static let choices = ["cover", "turntable-v1", "projector-v1"]
-    static let scenes = ["cover": "ListeningCover", "turntable-v1": "ListeningTurntable", "projector-v1": "ListeningProjector"]
+    static let labels = ["cover": "기본", "turntable-v1": "턴테이블", "projector-v1": "영사기", "scene-v1": "장면전환"]
+    static let choices = ["cover", "turntable-v1", "projector-v1", "scene-v1"]
+    static let scenes = ["cover": "ListeningCover", "turntable-v1": "ListeningTurntable", "projector-v1": "ListeningProjector", "scene-v1": "ListeningScene"]
     private static let images = Dictionary(uniqueKeysWithValues: scenes.values.flatMap { [$0, $0 + "Thumb"] }.compactMap { name -> (String, UIImage)? in
         guard let data = NSDataAsset(name: name)?.data, let image = UIImage(data: data) else { return nil }
         return (name, image)
@@ -58,12 +58,16 @@ struct WorkListeningStage: View {
     var caption = ""
     var play: (() -> Void)? = nil
     var seek: ((Double) -> Void)? = nil
+    var scenePhotos: [WorkScenePhoto] = []
+    var previewSceneID: Binding<String?>? = nil
+    var readScenePosition: (() -> Double)? = nil
     @State private var loadedPhoto: UIImage?
     @State private var photoError = false
     @State private var scrub: Double?
 
     private var mode: String {
         let selected = template ?? "cover"
+        if selected == "scene-v1" { return selected }
         return photoError && photo == nil || WorkListeningAssets.labels[selected] == nil ? "cover" : selected
     }
     var body: some View {
@@ -79,7 +83,7 @@ struct WorkListeningStage: View {
                             .padding(.horizontal, 10).padding(.bottom, 1)
                     }
                     HStack(spacing: 7) {
-                        Button { play?() } label: {
+                        Button { previewSceneID?.wrappedValue = nil; play?() } label: {
                             Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 18))
                                 .frame(width: 34, height: 34).background(.white.opacity(0.10), in: Circle())
                                 .overlay(Circle().strokeBorder(.white.opacity(0.32)))
@@ -87,7 +91,7 @@ struct WorkListeningStage: View {
                         }.buttonStyle(.plain).disabled(play == nil)
                             .accessibilityLabel(playing ? "일시정지" : "재생")
                         Text(timeLabel(scrub ?? position))
-                        Slider(value: Binding(get: { min(duration, scrub ?? position) }, set: { scrub = $0 }),
+                        Slider(value: Binding(get: { min(duration, scrub ?? position) }, set: { previewSceneID?.wrappedValue = nil; scrub = $0 }),
                                in: 0...max(duration, 1), onEditingChanged: { editing in
                             if !editing, let target = scrub { seek?(target); scrub = nil }
                         }).disabled(seek == nil || duration <= 0).accessibilityLabel("재생 위치").tint(Brand.aqua)
@@ -113,7 +117,11 @@ struct WorkListeningStage: View {
     @ViewBuilder private func artwork(_ size: CGFloat) -> some View {
         let cover = photo ?? loadedPhoto ?? WorkListeningAssets.image("ListeningCover")
         let moving = playing && !reduceMotion && scenePhase == .active
-        if mode == "cover" || WorkListeningAssets.image(WorkListeningAssets.scenes[mode] ?? "") == nil {
+        if mode == "scene-v1" {
+            WorkSceneArtwork(photos: scenePhotos, previewID: previewSceneID?.wrappedValue,
+                             position: scrub ?? position, playing: scrub == nil && playing,
+                             readPosition: scrub == nil ? readScenePosition : nil, cover: cover)
+        } else if mode == "cover" || WorkListeningAssets.image(WorkListeningAssets.scenes[mode] ?? "") == nil {
             picture(cover, width: size, height: size)
         } else if mode == "turntable-v1" {
             ZStack(alignment: .topLeading) {
@@ -222,6 +230,9 @@ struct WorkAppearanceFields: View {
     var path: String?
     @Binding var selection: PhotosPickerItem?
     @Binding var template: String
+    var scenePhotos: Binding<[WorkScenePhoto]>? = nil
+    var previewSceneID: Binding<String?>? = nil
+    var sceneBusyChanged: (Bool) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -245,6 +256,9 @@ struct WorkAppearanceFields: View {
             }
             Text("감상 화면 템플릿").font(.subheadline.weight(.semibold)).padding(.top, 5)
             WorkListeningChoices(selected: $template)
+            if template == "scene-v1", let scenePhotos, let previewSceneID {
+                WorkScenePhotoEditor(photos: scenePhotos, previewID: previewSceneID, busyChanged: sceneBusyChanged)
+            }
         }
     }
 }

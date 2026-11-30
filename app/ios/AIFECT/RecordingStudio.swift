@@ -11,6 +11,7 @@ struct RecordingDraft: Codable, Identifiable {
     var duetFirst: Bool? = nil
     var duetLines: [String]? = nil
     var duetMode: String? = nil
+    var scenePhotos: [WorkScenePhoto]? = nil
     var listeningTemplate: String? = nil
     var listeningNote: String? = nil
     var directory: URL { Self.root.appendingPathComponent(id, isDirectory: true) }
@@ -74,6 +75,10 @@ final class RecordingStudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var error: String?
     @Published var words: [(Double, String)] = []
     @Published var draft: RecordingDraft?
+    @Published var scenePhotos: [WorkScenePhoto] = []
+    @Published var previewSceneID: String?
+    @Published var scenePhotoBusy = false
+    var scenePosition: Double { previewing ? audition?.position ?? previewPosition : previewPosition }
     @Published var listeningTemplate = "cover"
     @Published var listeningNote = ""
     @Published var listeningPhoto: Data?
@@ -125,7 +130,9 @@ final class RecordingStudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
         effects = next; reverb = next.room; saveSettings()
     }
     func preserveDraftSettings() throws {
+        guard !scenePhotoBusy else { throw APIError(status: 400, message: "장면 사진 확인이 끝난 뒤 저장해 주세요.") }
         guard var draft else { return }
+        draft.scenePhotos = scenePhotos
         draft.listeningTemplate = listeningTemplate
         draft.listeningNote = listeningNote
         if let listeningPhoto {
@@ -195,6 +202,7 @@ final class RecordingStudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
         folder = draft?.directory ?? RecordingDraft.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         elapsed = draft?.length ?? 0; priorLength = draft?.length ?? 0
         super.init()
+        scenePhotos = draft?.scenePhotos ?? []
         listeningTemplate = draft?.listeningTemplate ?? "cover"
         listeningNote = draft?.listeningNote ?? ""
         listeningPhoto = try? Data(contentsOf: folder.appendingPathComponent("listening-photo.jpg"))
@@ -228,6 +236,7 @@ final class RecordingStudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
             if duetParentID != nil {
                 duetMode = guide.string("mode", fallback: "free"); duetLines = guide["lines"] as? [String] ?? []
                 let partner = Song(data.object("duet").object("partner"))
+                scenePhotos = partner.scenePhotos ?? []
                 listeningTemplate = partner.listeningTemplate ?? "cover"
                 do {
                     if let path = partner.listeningArtworkPath {
@@ -328,7 +337,7 @@ final class RecordingStudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
                     return try RecordingSplice.merge(folder: folder, take: takeURL, start: start, priorLength: prior) { value in Task { @MainActor [weak self] in self?.progress = value } }
                 }.value
                 elapsed = length; priorLength = length
-                let saved = RecordingDraft(id: folder.lastPathComponent, owner: owner, song: song, date: Date(), length: length, duetParentID: duetParentID, duetFirst: duetFirst, duetLines: duetMode == "lyrics" ? duetLines : [], duetMode: duetMode, listeningTemplate: listeningTemplate, listeningNote: listeningNote)
+                let saved = RecordingDraft(id: folder.lastPathComponent, owner: owner, song: song, date: Date(), length: length, duetParentID: duetParentID, duetFirst: duetFirst, duetLines: duetMode == "lyrics" ? duetLines : [], duetMode: duetMode, scenePhotos: scenePhotos, listeningTemplate: listeningTemplate, listeningNote: listeningNote)
                 draft = saved; previewPosition = min(takeStart, length); audition = nil
                 try preserveDraftSettings()
                 await loadWaveform()

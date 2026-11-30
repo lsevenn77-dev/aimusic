@@ -5,6 +5,38 @@ import FirebaseCore
 
 
 final class AIFECTTests: XCTestCase {
+    func testScenePlaybackRetainsExactBoundariesAndSeekOrder() {
+        XCTAssertEqual(WorkSceneTiming(seconds: 0).progress, 1)
+        XCTAssertEqual(WorkSceneTiming(seconds: 5.099).step, 0)
+        XCTAssertEqual(WorkSceneTiming(seconds: 5.1).progress, 0)
+        XCTAssertEqual(WorkSceneTiming(seconds: 5.55).progress, 0.5, accuracy: 0.001)
+        XCTAssertEqual(WorkSceneTiming(seconds: 6).progress, 1)
+        var start = 0
+        var effects = Set<Int>()
+        var previous: Int?
+        for step in 0..<35 {
+            let frame = WorkSceneTiming(seconds: Double(start) / 1000)
+            XCTAssertEqual(frame.step, step)
+            XCTAssertEqual(frame.elapsed, 0)
+            XCTAssertNotEqual(previous, frame.effect.rawValue)
+            effects.insert(frame.effect.rawValue)
+            previous = frame.effect.rawValue
+            start += WorkSceneTiming.intervals[step % 7]
+        }
+        XCTAssertEqual(effects.count, 7)
+        XCTAssertEqual(WorkSceneTiming(seconds: 35.2).step, 7)
+        XCTAssertEqual(WorkSceneTiming(seconds: .nan).step, 0)
+    }
+
+    func testSceneDraftPreservesLocalBytesWithoutSendingThemAsMetadata() throws {
+        let photos = [WorkScenePhoto(id: "b", name: "둘.webp", localWebP: Data([9, 3]), stagedAt: .now),
+                      WorkScenePhoto(id: "a", name: "하나.jpg", url: "/api/tracks/work/scene-photos/a")]
+        let restored = try JSONDecoder().decode([WorkScenePhoto].self, from: JSONEncoder().encode(photos))
+        XCTAssertEqual(restored, photos)
+        XCTAssertEqual(restored.map(\.payload), [["id": "b", "name": "둘.webp"], ["id": "a", "name": "하나.jpg"]])
+        XCTAssertEqual(WorkScenePhoto.read([:]), [])
+    }
+
     func testMusicClassificationKeepsLegacyCacheCompatible() throws {
         let song = Song(["id": "music", "genre": "Funk", "genres": ["Funk", "Pop"], "moods": ["energy", "drive"]])
         XCTAssertEqual(song.genres, ["Funk", "Pop"])

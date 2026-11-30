@@ -265,10 +265,13 @@ struct StudioView: View {
                                         path: studio.duetParentID == nil ? studio.song.listeningArtworkPath : nil,
                                         position: studio.previewPosition, duration: studio.draft?.length ?? 0, playing: studio.previewing,
                                         caption: studio.words.last(where: { $0.0 <= studio.previewPosition })?.1 ?? "",
-                                        play: { studio.togglePreview() }, seek: { studio.seekPreview($0) })
+                                        play: { studio.togglePreview() }, seek: { studio.seekPreview($0) }, scenePhotos: studio.scenePhotos,
+                                        previewSceneID: $studio.previewSceneID, readScenePosition: { studio.scenePosition })
                                     WorkAppearanceFields(photo: studio.listeningPhoto.flatMap { UIImage(data: $0) },
                                         path: studio.duetParentID == nil ? studio.song.listeningArtworkPath : nil,
-                                        selection: $listeningPhotoItem, template: $studio.listeningTemplate).disabled(publishing || studio.processing)
+                                        selection: $listeningPhotoItem, template: $studio.listeningTemplate,
+                                        scenePhotos: $studio.scenePhotos, previewSceneID: $studio.previewSceneID,
+                                        sceneBusyChanged: { studio.scenePhotoBusy = $0 }).disabled(publishing || studio.processing)
                                     if let message = listeningPhotoMessage ?? studio.listeningPhotoIssue { Text(message).font(.caption).foregroundStyle(.secondary) }
                                     TextField("한마디 (선택)", text: $studio.listeningNote, axis: .vertical).textFieldStyle(.roundedBorder).focused($editingDescription)
                                         .onChange(of: studio.listeningNote) { _, text in if text.count > 1000 { studio.listeningNote = String(text.prefix(1000)) } }
@@ -404,7 +407,7 @@ struct StudioView: View {
     }
     private func publish() async {
         publishing = true; uploadProgress = nil; defer { publishing = false; uploadProgress = nil }
-        guard !preparingListeningPhoto, studio.listeningPhotoIssue == nil else { return }
+        guard !studio.scenePhotoBusy, !preparingListeningPhoto, studio.listeningPhotoIssue == nil else { return }
         do { try studio.preserveDraftSettings() } catch { studio.error = error.localizedDescription; return }
         await studio.mix(preview: false)
         guard !Task.isCancelled, let draft = studio.draft, let audio = studio.exportURL, studio.error == nil else { return }
