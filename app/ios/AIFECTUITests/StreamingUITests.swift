@@ -1287,14 +1287,19 @@ final class StreamingUITests: XCTestCase {
         app.buttons["main-tab-4"].tap()
         let studio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "스튜디오")).firstMatch
         XCTAssertTrue(studio.waitForExistence(timeout: 10)); studio.tap()
-        let select = app.buttons["아티스트 일괄 변경"]
+        let select = app.buttons["studio-artist-selection"]
         reveal(select, in: app.scrollViews["creator-studio"], app: app); XCTAssertTrue(select.isHittable); select.tap()
-        let enabled = app.switches.firstMatch
-        reveal(enabled, in: app.scrollViews["creator-studio"], app: app); XCTAssertTrue(enabled.isHittable); enabled.tap()
-        app.buttons["1곡 변경"].tap()
+        let enabled = app.switches["studio-artist-select-fixture-original"]
+        reveal(enabled, in: app.scrollViews["creator-studio"], app: app); XCTAssertTrue(enabled.isHittable)
+        // Tap the switch control rather than the centre of its long label row.
+        enabled.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: enabled)], timeout: 8), .completed)
+        let apply = app.buttons["studio-artist-apply"]
+        reveal(apply, in: app.scrollViews["creator-studio"], app: app, towardTop: true)
+        XCTAssertEqual(apply.label, "1곡 변경"); XCTAssertTrue(apply.isEnabled); apply.tap()
         XCTAssertTrue(app.buttons["제작자 명의"].waitForExistence(timeout: 5))
         app.buttons["제작자 명의"].tap()
-        let artist = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "검증 아티스트")).firstMatch
+        let artist = app.buttons["studio-artist-edit-fixture-artist"]
         reveal(artist, in: app.scrollViews["creator-studio"], app: app); artist.tap()
         let done = app.webViews.buttons["검증 저장"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 12)); done.tap()

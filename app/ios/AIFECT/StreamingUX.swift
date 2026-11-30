@@ -328,15 +328,15 @@ struct CreatorWorkView: View {
                     if let error { RetryCard(message: error) { Task { await load() } } }
                     if tracks.contains(where: { $0.string("kind") != "cover" }) {
                         HStack {
-                            Button(bulkSelecting ? "선택 취소" : "아티스트 일괄 변경") { bulkSelecting.toggle(); bulkIDs.removeAll() }
-                            if bulkSelecting { Button("\(bulkIDs.count)곡 변경") { bulkChoice = true }.disabled(bulkIDs.isEmpty) }
+                            Button(bulkSelecting ? "선택 취소" : "아티스트 일괄 변경") { bulkSelecting.toggle(); bulkIDs.removeAll() }.accessibilityIdentifier("studio-artist-selection")
+                            if bulkSelecting { Button("\(bulkIDs.count)곡 변경") { bulkChoice = true }.disabled(bulkIDs.isEmpty).accessibilityIdentifier("studio-artist-apply") }
                         }.font(.subheadline)
                     }
                     ForEach(visible, id: \.selfID) { row in
                         if bulkSelecting, row.string("kind") != "cover" {
                             Toggle(row.string("title") + " 선택", isOn: Binding(get: { bulkIDs.contains(row.selfID) }, set: { checked in
                                 if checked { bulkIDs.insert(row.selfID) } else { bulkIDs.remove(row.selfID) }
-                            }))
+                            })).accessibilityIdentifier("studio-artist-select-" + row.selfID)
                         }
                         studioTrack(row)
                     }
@@ -347,7 +347,7 @@ struct CreatorWorkView: View {
                         ForEach(data.objects("artists"), id: \.selfID) { artist in
                             Button { editingArtist = SiteWorkspace(artistAction: "profile", id: artist.selfID) } label: {
                                 HStack { ProfilePhoto(person: artist.merging(["profile_kind": "artist"]) { _, v in v }, size: 48); Text(artist.string("name")); Spacer(); Text("수정").font(.subheadline).foregroundStyle(AifectDesign.violet) }.padding(16).background(Brand.card, in: RoundedRectangle(cornerRadius: 18))
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.plain).accessibilityIdentifier("studio-artist-edit-" + artist.selfID)
                         }
                     }
                     NavigationLink("녹음 초안 이어 하기") { RecordingDraftsView().streamingPage() }.frame(minHeight: 44)
