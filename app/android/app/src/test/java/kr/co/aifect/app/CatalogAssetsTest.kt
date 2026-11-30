@@ -15,6 +15,8 @@ class CatalogAssetsTest {
   assertEquals(Endpoint.url("/thumb"),reduced.sources.first());assertFalse(reduced.moves);assertNull(reduced.effect)
   val coin=giftConfirmationArt(item.put("gift_type","star"),true)
   assertEquals(listOf(Endpoint.url("/thumb")),coin.sources);assertFalse(coin.moves);assertNull(coin.effect)
+  val legacy=giftConfirmationArt(JSONObject().put("id","star"),true)
+  assertEquals(listOf(Endpoint.url("/assets/gifts/silver-coin-v1.webp")),legacy.sources);assertFalse(legacy.moves)
   val old=giftConfirmationArt(JSONObject().put("image","/old.webp"),true)
   assertEquals(listOf(Endpoint.url("/old.webp")),old.sources)
  }
