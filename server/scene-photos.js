@@ -22,10 +22,10 @@ function unpack(work){
 export function sceneFields(kind,work){
  const {template,photos}=unpack(work);
  const root=kind==='dubbing'?'/api/dubbing/projects/':'/api/tracks/';
- return {listening_template:template,scene_photos:photos.map(({id,name})=>({id,name,url:root+work.id+'/scene-photos/'+id}))};
+ return {listening_template:template,scene_photos:photos.map(({id,name,crop})=>({id,name,...(crop&&{crop}),url:root+work.id+'/scene-photos/'+id}))};
 }
 export function sameListening(a,b){
- const key=work=>{const s=unpack(work);return JSON.stringify([s.template??defaultListeningTemplate,s.photos.map(p=>[p.id,p.name])]);};
+ const key=work=>{const s=unpack(work);return JSON.stringify([s.template??defaultListeningTemplate,s.photos.map(p=>[p.id,p.name,p.crop??null])]);};
  return key(a)===key(b);
 }
 async function stagedImage(env,user,digest,method){
@@ -69,9 +69,21 @@ export async function prepareListening(env,kind,work,user,body,source=work){
  if(!isListeningTemplate(template))fail(400,'감상 화면 템플릿을 다시 선택해 주세요.');
  const photos=Object.hasOwn(body,'scene_photos')?body.scene_photos:prior.photos;
  if(!Array.isArray(photos)||photos.length>limit)fail(400,'장면 사진은 최대 10장까지 등록할 수 있습니다.');
+ // Older clients send only id/name, including when they reorder a work.
+ const previous=[...prior.photos];
  const entries=photos.map(p=>{
   if(!p||!digestPattern.test(p.id)||typeof p.name!=='string')fail(400,'장면 사진을 다시 선택해 주세요.');
-  return {id:p.id,name:str(p.name,180)};
+  let at=previous.findIndex(old=>old.id===p.id&&old.name===p.name);
+  if(at<0)at=previous.findIndex(old=>old.id===p.id);
+  const old=at<0?null:previous.splice(at,1)[0];
+  const crop=Object.hasOwn(p,'crop')?p.crop:old?.crop;
+  const entry={id:p.id,name:str(p.name,180)};
+  if(crop!=null){
+   const {x,y,zoom}=crop;
+   if(![x,y,zoom].every(Number.isFinite)||x<0||x>1||y<0||y>1||zoom<1||zoom>4)fail(400,'장면 사진의 크롭 범위를 확인해 주세요.');
+   entry.crop={x,y,zoom};
+  }
+  return entry;
  });
  const saved=[];
  for(const entry of entries){

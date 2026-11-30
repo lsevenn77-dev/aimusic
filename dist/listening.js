@@ -29,10 +29,17 @@ function scenePhotoEditorHTML(){
   '<ol data-scene-list></ol><small class="field-help">JPG · PNG · WebP · 사진당 최대 5MB</small><p role="status" class="field-help" data-scene-status></p></fieldset>';
 }
 
+function sceneCropStyle(crop){
+ if(!crop)return '';
+ const align=crop.x*100+'% '+crop.y*100+'%';
+ return 'object-fit:cover;object-position:'+align+';transform-origin:'+align+';transform:scale('+crop.zoom+')';
+}
+
 function bindScenePhotoEditor(form,settings,onPhotos){
  const panel=form.querySelector('[data-scene-settings]'),list=panel.querySelector('ol'),input=panel.querySelector('input');
  const add=panel.querySelector('[data-scene-add]'),status=panel.querySelector('[data-scene-status]');
  const items=(settings.photos||[]).map(p=>({...p})),urls=new Map();
+ const lifetime=new AbortController();
  let selected=-1,replace=-1,processing=false;
  const photoURL=p=>{
   if(!p.file)return p.url;
@@ -41,7 +48,7 @@ function bindScenePhotoEditor(form,settings,onPhotos){
  };
  const observer=new MutationObserver(()=>{
   if(form.isConnected)return;
-  observer.disconnect();for(const src of urls.values())URL.revokeObjectURL(src);
+  observer.disconnect();lifetime.abort();for(const src of urls.values())URL.revokeObjectURL(src);
  });
  observer.observe(document.getElementById('main')||document.body,{childList:true,subtree:true});
  function draw(){
@@ -50,10 +57,12 @@ function bindScenePhotoEditor(form,settings,onPhotos){
   add.disabled=processing||items.length>=10;
   list.innerHTML=items.map((p,i)=>{
    const control=(action,label,iconName,disabled=false)=>'<button type="button" data-scene-act="'+action+'" aria-label="'+(i+1)+'번 '+label+'" title="'+label+'"'+(disabled?' disabled':'')+'>'+icon(iconName,15)+'</button>';
-   return '<li data-index="'+i+'"><button type="button" data-scene-act="preview" aria-pressed="'+(selected===i)+'"><img alt="" loading="lazy" src="'+esc(photoURL(p))+'"><span>'+String(i+1).padStart(2,'0')+' · '+esc(p.name)+'</span></button><div>'+
-    control('up','위로 이동','chevron',!i)+control('down','아래로 이동','chevron',i===items.length-1)+control('replace','사진 교체','image')+control('remove','사진 삭제','trash')+'</div></li>';
+   const url=esc(photoURL(p));
+   const thumb='<i class="scene-thumb">'+(p.crop?'':'<img class="scene-blur" alt="" loading="lazy" src="'+url+'">')+'<img alt="" loading="lazy" src="'+url+'" style="'+esc(sceneCropStyle(p.crop))+'"></i>';
+   return '<li data-index="'+i+'"><button type="button" data-scene-act="preview" aria-pressed="'+(selected===i)+'">'+thumb+'<span>'+String(i+1).padStart(2,'0')+' · '+esc(p.name)+'</span></button><div>'+
+    control('crop','사진 크롭','crop')+control('up','위로 이동','chevron',!i)+control('down','아래로 이동','chevron',i===items.length-1)+control('replace','사진 교체','image')+control('remove','사진 삭제','trash')+'</div></li>';
   }).join('');
-  onPhotos(items.map(photoURL),selected);
+  onPhotos(items.map(p=>({url:photoURL(p),crop:p.crop})),selected);
  }
  function changed(){
   form._scenesChanged=true;
@@ -65,12 +74,32 @@ function bindScenePhotoEditor(form,settings,onPhotos){
   replace=at;input.multiple=at<0;input.click();
  }
  add.onclick=()=>pick(-1);
- list.onclick=event=>{
+ const pausePreview=()=>{
+  const toggle=form.querySelector('.listening-toggle[aria-pressed="true"]');
+  if(toggle)toggle.click();
+ };
+ const edit=(file,p,index,total)=>cropPhotoEditor(file,{signal:lifetime.signal,scene:{crop:p.crop,name:p.name,index,total}});
+ list.onclick=async event=>{
   const button=event.target.closest('[data-scene-act]');
   if(!button||processing||form._busy)return;
   const i=Number(button.closest('li').dataset.index),action=button.dataset.sceneAct;
   if(action==='preview'){selected=i;draw();return;}
   if(action==='replace'){pick(i);return;}
+  if(action==='crop'){
+   const p=items[i];processing=form._scenePending=true;pausePreview();add.disabled=true;
+   try{
+    let file=p.file;
+    if(!file){
+     const response=await fetch(p.url,{credentials:'same-origin',signal:lifetime.signal});
+     if(!response.ok)throw new Error('장면 사진을 열지 못했습니다. 다시 시도해 주세요.');
+     file=await response.blob();
+    }
+    const {crop}=await edit(file,p,1,1);
+    items[i]={...p,crop};selected=i;status.textContent='';changed();
+   }catch(error){if(error.name!=='AbortError')status.textContent=error.message;}
+   finally{processing=form._scenePending=false;if(form.isConnected)draw();}
+   return;
+  }
   if(action==='remove'){items.splice(i,1);selected=Math.min(i,items.length-1);}
   else {const to=action==='up'?i-1:i+1;items.splice(to,0,items.splice(i,1)[0]);selected=to;}
   changed();
@@ -78,19 +107,21 @@ function bindScenePhotoEditor(form,settings,onPhotos){
  input.onchange=async()=>{
   const files=Array.from(input.files||[]);input.value='';
   if(!files.length||processing)return;
-  const target=replace,errors=[];
-  processing=true;form._scenePending=true;add.disabled=true;
+  const target=replace,errors=[],total=Math.min(files.length,target<0?10-items.length:1);
+  processing=true;form._scenePending=true;add.disabled=true;pausePreview();
   try{
-   for(const file of files){
+   for(const [index,file] of files.entries()){
     if(target<0&&items.length===10){errors.push('사진은 최대 10장까지 등록할 수 있습니다.');break;}
     try{
      const optimized=await optimizeSceneFile(file);
      if(!optimized?.size||optimized.type!=='image/webp')throw new Error('JPG·PNG·WebP 사진을 선택해 주세요.');
      if(!form.isConnected)return;
+     const entry={name:file.name.slice(0,180),file:optimized};
+     const {crop}=await edit(optimized,entry,index+1,total);
      const at=target<0?items.length:target;
-     items.splice(at,target<0?0:1,{name:file.name.slice(0,180),file:optimized});
+     items.splice(at,target<0?0:1,{...entry,crop});
      selected=at;changed();
-    }catch(error){errors.push(file.name+' · '+error.message);}
+    }catch(error){if(error.name==='AbortError')break;errors.push(file.name+' · '+error.message);}
    }
   }finally{processing=false;form._scenePending=false;status.textContent=errors.join(' ');draw();}
  };
@@ -114,7 +145,7 @@ function bindScenePhotoEditor(form,settings,onPhotos){
    }catch(error){errors.push(p.name+' · '+error.message);}
   }
   if(errors.length){status.textContent=errors.join(' ');throw new Error('다시 저장하면 실패한 장면 사진만 재시도합니다. '+status.textContent);}
-  return items.map(({id,name})=>({id,name}));
+  return items.map(({id,name,crop})=>({id,name,crop:crop??null}));
  };
  const sync=template=>{panel.hidden=template!=='scene-v1';if(!panel.hidden)draw();};
  return sync;
@@ -123,22 +154,25 @@ function bindScenePhotoEditor(form,settings,onPhotos){
 function bindSceneFrames(scene,host,cover){
  let sources=[],manual=-1,lastTime=0,lastPlaying=false,frame=0,disposed=false;
  const failed=new Set(),layers=new Map(),reduce=matchMedia('(prefers-reduced-motion: reduce)');
- function layer(url){
-  if(!layers.has(url)){
+ const fallback={url:cover||listeningCoverFallback},defaultCover={url:listeningCoverFallback};
+ function layer(photo){
+  if(!layers.has(photo)){
+   const {url,crop}=photo;
    const el=document.createElement('div'),front=new Image(),blur=new Image();
    el.className='scene-frame';el.dataset.sceneLayer='';front.alt=blur.alt='';front.decoding='async';blur.className='scene-blur';
-   el.append(blur,front);layers.set(url,el);
-   front.onload=()=>{if(disposed)return;blur.src=url;draw();};
+   if(!crop)el.append(blur);
+   front.style.cssText=sceneCropStyle(crop);el.append(front);layers.set(photo,el);
+   front.onload=()=>{if(disposed)return;if(!crop)blur.src=url;draw();};
    front.onerror=()=>{if(disposed)return;failed.add(url);draw();};
    front.src=url;
   }
-  return layers.get(url);
+  return layers.get(photo);
  }
  function draw(){
   if(disposed||!scene.isConnected||scene._sceneVisible===false||document.hidden)return;
   const at=scene._sceneTime?scene._sceneTime():lastTime;
-  const live=sources.filter(src=>!failed.has(src));
-  if(!live.length)live.push(failed.has(cover)?listeningCoverFallback:cover||listeningCoverFallback);
+  const live=sources.filter(photo=>!failed.has(photo.url));
+  if(!live.length)live.push(failed.has(fallback.url)?defaultCover:fallback);
   const point=AifectListening.sceneAt(at,live.length);
   const focused=manual>=0?live.indexOf(sources[manual]):-1;
   const index=focused<0?point.index:focused,src=live[index];
@@ -202,7 +236,7 @@ function listeningSceneHTML(template,photo,duration=0,playable=true){
 }
 
 function bindListeningArtwork(scene,template,photo,photos=[]){
- let urls=photos.map(p=>p.url),selected=-1;
+ let urls=photos,selected=-1;
  const host=scene.querySelector('.listening-artwork');
  const draw=(choice,coverSource,render)=>{
   const mode=AifectListening.displayListeningTemplate(choice);

@@ -1,16 +1,16 @@
 // Keep the original album art and its framing while the selected File is in use.
 const albumCoverEdits=new WeakMap();
 const croppedPhotos=new WeakMap();
-async function cropPhotoEditor(file,{shape='square',host,signal,decodeFile,album=false,accept='image/jpeg,image/png,image/webp'}={}){
+async function cropPhotoEditor(file,{shape='square',host,signal,decodeFile,album=false,scene,accept='image/jpeg,image/png,image/webp'}={}){
  const ticket=typeof renderId==='number'?renderId:null;
- if(!album&&!decodeFile&&croppedPhotos.get(file)?.has(shape))return croppedPhotos.get(file).get(shape);
+ if(!scene&&!album&&!decodeFile&&croppedPhotos.get(file)?.has(shape))return croppedPhotos.get(file).get(shape);
  const standard=async f=>{
   if(!['image/jpeg','image/png','image/webp'].includes(f?.type)||f.size>5*1024*1024)throw Error('JPG·PNG·WebP, 5MB 이하 사진을 선택해 주세요.');
   const b=await decodeUploadImage(f);if(!b.width||!b.height||b.width*b.height>64000000){b.close();throw Error('이미지가 너무 큽니다. 가로·세로 크기를 줄여 주세요.');}return b;
  };
  const decode=decodeFile||standard;
  const cancelled=()=>Object.assign(Error('사진 편집을 취소했습니다. 기존 사진은 유지됩니다.'),{name:'AbortError'});
- const prior=album&&albumCoverEdits.get(file);
+ const prior=scene?.crop||(album&&albumCoverEdits.get(file));
  let original=prior?.original||file,bitmap=await decode(original),zoom=prior?.zoom??1,x=prior?.x??.5,y=prior?.y??.5;
  if(signal?.aborted||(ticket!==null&&ticket!==renderId)){bitmap.close();throw cancelled();}
  const circle=shape==='circle';
@@ -21,6 +21,15 @@ async function cropPhotoEditor(file,{shape='square',host,signal,decodeFile,album
  <label>확대·축소<input type="range" min=".5" max="4" step=".001" value="1"></label><div class="photo-crop-tools">${album?'<button type="button" class="small-button" data-crop-fill>정사각형 채우기</button>':''}<button type="button" class="small-button" data-crop-fit>${album?'전체 사진 넣기':'전체 사진'}</button><label class="small-button">다른 사진 선택<input type="file" accept="${accept}" class="sr-only"></label></div>
  <p role="alert"></p>${album?'</div>':''}<div class="inline-actions"><button type="button" class="small-button" data-crop-cancel>취소</button><button type="button" class="primary-button" data-crop-save>${album?'이 이미지 사용':'사진 사용'}</button></div>`;
  if(album){modal.id='album-cover-editor';modal.setAttribute('aria-label',title);}
+ if(scene){
+  modal.classList.add('scene-crop');modal.setAttribute('aria-label','장면 사진 크롭');
+  modal.innerHTML=`<header><h2>장면 사진 크롭</h2><span>${scene.index} / ${scene.total}</span></header>
+   <p class="scene-crop-name"></p><div class="photo-crop-preview"><canvas width="800" height="800" tabindex="0" aria-label="정사각형 구도 미리보기"></canvas></div>
+   <p class="field-help">사진을 움직여 구도를 맞춰 주세요. (1:1)</p>
+   <div class="scene-crop-zoom"><label>확대<input type="range" min="1" max="4" step=".001"></label><output></output><button type="button" class="small-button" data-crop-fit>초기화</button></div>
+   <p role="alert"></p><div class="inline-actions"><button type="button" class="small-button" data-crop-cancel>취소</button><button type="button" class="small-button" data-crop-original>원본 사용</button><button type="button" class="primary-button" data-crop-save>${scene.index<scene.total?'적용 후 다음':'적용'}</button></div>`;
+  modal.querySelector('.scene-crop-name').textContent=scene.name;
+ }
  if(host){host.append(modal);modal.scrollIntoView({block:'nearest'});}else{document.body.append(modal);modal.showModal();}const canvas=modal.querySelector('canvas'),slider=modal.querySelector('[type=range]'),pointers=new Map();
  const fitZoom=()=>Math.min(bitmap.width,bitmap.height)/(circle?Math.hypot(bitmap.width,bitmap.height):Math.max(bitmap.width,bitmap.height));
  const rect=()=>{const factor=800/Math.min(bitmap.width,bitmap.height)*zoom;return {width:bitmap.width*factor,height:bitmap.height*factor};};
@@ -37,11 +46,11 @@ async function cropPhotoEditor(file,{shape='square',host,signal,decodeFile,album
   }else ctx.clearRect(0,0,800,800);
   ctx.drawImage(bitmap.source||bitmap,(800-r.width)*x,(800-r.height)*y,r.width,r.height);
  };
- const scale=v=>{if(locked)return;zoom=Math.max(Math.min(.5,fitZoom()),Math.min(4,v));slider.min=String(Math.min(.5,fitZoom()));slider.value=zoom;draw();};slider.oninput=()=>scale(Number(slider.value));
- modal.querySelector('[data-crop-fit]').onclick=()=>{x=y=.5;scale(fitZoom());};
+ const scale=v=>{if(locked)return;const min=scene?1:Math.min(.5,fitZoom());zoom=Math.max(min,Math.min(4,v));slider.min=String(min);slider.value=zoom;if(scene)modal.querySelector('output').textContent=zoom.toFixed(1)+'×';draw();};slider.oninput=()=>scale(Number(slider.value));
+ modal.querySelector('[data-crop-fit]').onclick=()=>{x=y=.5;scale(scene?1:fitZoom());};
  if(album)modal.querySelector('[data-crop-fill]').onclick=()=>{x=y=.5;scale(1);};
  const move=(dx,dy)=>{const r=rect(),shift=(v,delta,length)=>Math.abs(800-length)<.001?.5:Math.max(0,Math.min(1,v+delta/(800-length)));x=shift(x,dx,r.width);y=shift(y,dy,r.height);draw();};
- if(album)canvas.onkeydown=e=>{
+ if(album||scene)canvas.onkeydown=e=>{
   const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(delta&&!locked){e.preventDefault();const step=e.shiftKey?40:8;move(delta[0]*step,delta[1]*step);}
  };
@@ -59,12 +68,12 @@ async function cropPhotoEditor(file,{shape='square',host,signal,decodeFile,album
    if(album){
     albumCoverEdits.set(value,{original,x,y,zoom});
     optimizedImages.set(value,value);compatibleImages.set(value,value);
-   }else if(!decodeFile){for(const f of [file,value]){if(!croppedPhotos.has(f))croppedPhotos.set(f,new Map());croppedPhotos.get(f).set(shape,value);}}
+   }else if(!scene&&!decodeFile){for(const f of [file,value]){if(!croppedPhotos.has(f))croppedPhotos.set(f,new Map());croppedPhotos.get(f).set(shape,value);}}
    resolve(value);
   };
   const cancel=()=>done(null);
   const lock=v=>{busy=v;save.disabled=replace.disabled=v;if(album){locked=v;slider.disabled=v;modal.querySelector('[data-crop-fill]').disabled=v;modal.querySelector('[data-crop-fit]').disabled=v;}};
-  replace.onchange=async()=>{
+  if(replace)replace.onchange=async()=>{
    const f=replace.files[0];replace.value='';if(!f||busy)return;
    const attempt=++selection;
    if(album)save.disabled=true;else lock(true);alert.textContent='사진을 열고 있습니다…';
@@ -81,8 +90,10 @@ async function cropPhotoEditor(file,{shape='square',host,signal,decodeFile,album
    e.preventDefault();cancel();
   };
   modal.onclick=e=>{if(e.target===modal&&!host){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)cancel();}};
+  if(scene)modal.querySelector('[data-crop-original]').onclick=()=>done({crop:null});
   save.onclick=()=>{
    if(busy||save.disabled)return;
+   if(scene){done({crop:{x,y,zoom}});return;}
    lock(true);
    const failed=message=>{if(!finished){lock(false);alert.textContent=message||'자른 사진을 파일로 만들지 못했습니다. 다시 시도하거나 다른 사진을 선택해 주세요.';}};
    if(album){uploadCanvasFile(canvas,original).then(value=>done(value),err=>failed(err.message));return;}

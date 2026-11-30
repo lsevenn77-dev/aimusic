@@ -26,6 +26,7 @@ test('scene clock is repeatable on seek, wraps the ordered stills and never repe
 test('scene photos save, load, reorder and inherit without sharing mutable work files',async t=>{
  const f=await castingFixture(t),{env,call,sql}=f;
  const a=await upload(env,'other','turntable'),b=await upload(env,'other','projector');
+ const crop={x:.18,y:.72,zoom:2.4};a.crop=crop;
  assert.equal((await upload(env,'other','turntable')).id,a.id);
  sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words,words_state,created,updated) VALUES('one','scene-job','ready',1,'[]','ready',0,0)");
  const body={original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true};
@@ -40,10 +41,17 @@ test('scene photos save, load, reorder and inherit without sharing mutable work 
  const read=async (url,user='')=>worker.fetch(new Request('https://aifect.test'+url,{headers:{cookie:user?'aifect_session='+user:''}}),env,{waitUntil(){}});
  assert.equal((await read(view.scene_photos[0].url)).status,200);
  const inherited=(await call('/api/duets/'+parent)).body.duet.partner;assert.deepEqual(inherited.scene_photos,view.scene_photos);
+ assert.deepEqual(inherited.scene_photos[0].crop,crop);
  const child=(await call('/api/covers','POST',{...body,cover_mode:'duet',duet_parent_id:parent,duet_part:'female'})).body.id;publish(child);
  const changed=await edit(parent,{scene_photos:[b,a],description:'새 한마디'});assert.equal(changed.status,200);
  assert.deepEqual((await detail(child)).scene_photos.map(p=>p.id),[a.id,b.id]);
  assert.deepEqual((await detail(parent)).scene_photos.map(p=>p.id),[b.id,a.id]);
+ assert.equal((await edit(parent,{scene_photos:[{id:a.id,name:a.name}]})).status,200);
+ assert.deepEqual((await detail(parent)).scene_photos[0].crop,crop);
+ assert.equal((await edit(parent,{scene_photos:[{...a,crop:null},a]})).status,200);
+ assert.deepEqual((await detail(parent)).scene_photos.map(p=>p.crop??null),[null,crop]);
+ assert.equal((await edit(parent,{scene_photos:[{...a,crop:{...crop,x:2}}]})).status,400);
+ assert.deepEqual((await detail(child)).scene_photos[0].crop,crop);
  const otherPhoto=await upload(env,'owner','cover');
  assert.equal((await edit(parent,{scene_photos:[otherPhoto],description:'저장 실패'})).status,409);
  assert.equal((await detail(parent)).description,'새 한마디');
@@ -59,16 +67,17 @@ test('scene photos save, load, reorder and inherit without sharing mutable work 
   const response=await call(projectPath(id)+'/listening','PUT',{revision:before.revision,listening_template:'scene-v1',scene_photos:photos},user);
   assert.equal(response.status,200,JSON.stringify(response.body));return response.body.project;
  };
- await f.base();await set(f.root,'owner',[otherPhoto]);
+ await f.base();otherPhoto.crop=crop;await set(f.root,'owner',[otherPhoto]);
  const draft=await f.draft('role_2','actor2');
  const privateProject=await project(draft.pid,'actor2');
  assert.equal(privateProject.scene_photos[0].id,otherPhoto.id);
  assert.equal((await read(privateProject.scene_photos[0].url)).status,404);
  const invite=(await f.submit(draft.pid,'role_2','actor2',draft.rev)).body.casting.combinationId;
  const second=await f.draft('role_3','actor3',invite);
- await set(second.pid,'actor3',[]);
+ await set(second.pid,'actor3',[{...otherPhoto,crop:{...crop,x:1}}]);
  const done=(await f.submit(second.pid,'role_3','actor3',second.rev)).body.casting.combinationId;
- assert.notEqual(done,invite);assert.deepEqual((await project(done,'actor3')).scene_photos,[]);
+ assert.notEqual(done,invite);assert.deepEqual((await project(done,'actor3')).scene_photos[0].crop,{...crop,x:1});
+ assert.deepEqual((await project(invite,'actor2')).scene_photos[0].crop,crop);
  assert.equal((await project(invite,'actor2')).scene_photos[0].id,otherPhoto.id);
 });
 
