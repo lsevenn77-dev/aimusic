@@ -162,18 +162,20 @@ internal class WorkAppearance(template:String,description:String,initialPhotos:J
 }
 
 @Composable internal fun WorkAppearanceFields(state:WorkAppearance, photo:String?, enabled:Boolean=true,noteLimit:Int=500,sceneFolder:File?=null,
- preview:(@Composable ()->Unit)?=null,afterPreview:@Composable ()->Unit={},beforeNote:@Composable ()->Unit={}){
+ pausePreview:()->Unit={},preview:(@Composable ()->Unit)?=null,afterPreview:@Composable ()->Unit={},beforeNote:@Composable ()->Unit={}){
 
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
  var replaceScene by remember { mutableIntStateOf(-1) }
+ var editor by remember { mutableStateOf<ScenePhotoEditor?>(null) }
  val scenePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
   if(uris.isNotEmpty()&&!state.choosing)scope.launch{
    state.choosing=true
    try{
     val result=withContext(Dispatchers.IO){ScenePhotoFiles.pick(context,sceneFolder?:context.cacheDir,state.photos,uris,replaceScene)}
-    state.photos=result.photos;state.selectedScene=result.selectedIndex;state.error=result.errors.joinToString("\n").ifEmpty{null}
-   }catch(e:CancellationException){throw e}catch(e:Exception){state.error=e.message}finally{state.choosing=false}
+    state.choosing=false;state.error=result.errors.joinToString("\n").ifEmpty{null}
+    editor?.confirmSelection(result,replaceScene)
+   }catch(e:CancellationException){state.choosing=false;throw e}catch(e:Exception){state.error=e.message;state.choosing=false}
   }
  }
  val select=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
@@ -226,10 +228,11 @@ internal class WorkAppearance(template:String,description:String,initialPhotos:J
     }
    }
   }
-  if(state.template==ScenePhotoStage.TEMPLATE)AndroidView(factory={ScenePhotoEditor(it)},update={view->
+  if(state.template==ScenePhotoStage.TEMPLATE)AndroidView(factory={ScenePhotoEditor(it).also{view->editor=view}},update={view->
    view.show(state.photos,state.selectedScene,enabled&&!state.choosing,object:ScenePhotoEditor.Listener{
     override fun pick(replaceIndex:Int){replaceScene=replaceIndex;scenePicker.launch(arrayOf("image/jpeg","image/png","image/webp"))}
     override fun preview(index:Int){state.selectedScene=index}
+    override fun cropping(busy:Boolean){if(busy)pausePreview();state.choosing=busy}
     override fun change(photos:JSONArray,selectedIndex:Int){state.photos=photos;state.selectedScene=selectedIndex}
    })
   },modifier=Modifier.fillMaxWidth())

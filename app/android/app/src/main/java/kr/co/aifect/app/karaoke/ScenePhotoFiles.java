@@ -150,7 +150,8 @@ public final class ScenePhotoFiles {
         if (photos != null && photos.length() > ScenePhotoEditor.LIMIT) throw new JSONException("장면 사진은 최대 10장까지 등록할 수 있습니다.");
         for (int i = 0; photos != null && i < photos.length(); i++) {
             JSONObject photo = photos.getJSONObject(i);
-            result.put(new JSONObject().put("id", photo.getString("id")).put("name", photo.getString("name")));
+            result.put(new JSONObject().put("id", photo.getString("id")).put("name", photo.getString("name"))
+                    .put("crop", photo.isNull("crop") ? JSONObject.NULL : photo.getJSONObject("crop")));
         }
         return result;
     }

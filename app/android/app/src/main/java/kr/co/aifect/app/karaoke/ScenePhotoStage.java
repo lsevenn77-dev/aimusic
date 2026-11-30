@@ -42,7 +42,9 @@ public final class ScenePhotoStage extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Rect visible = new Rect();
     private final RectF target = new RectF();
-    private final List<String> sources = new ArrayList<>(), usable = new ArrayList<>();
+    private final List<String> sources = new ArrayList<>();
+    private final List<org.json.JSONObject> crops = new ArrayList<>();
+    private final List<Integer> usable = new ArrayList<>();
     private final Map<String, Photo> loaded = new HashMap<>();
     private final Map<String, Load> loading = new HashMap<>();
     private final Set<String> failed = new HashSet<>();
@@ -68,9 +70,10 @@ public final class ScenePhotoStage extends View {
         boolean changed = !next.equals(snapshot);
         if (changed) {
             snapshot = next;
-            sources.clear();
+            sources.clear();crops.clear();
             for (int i = 0; photos != null && i < Math.min(photos.length(), 10); i++) {
                 sources.add(ScenePhotoImages.source(getContext(), photos.optJSONObject(i)));
+                crops.add(photos.optJSONObject(i)==null?null:photos.optJSONObject(i).optJSONObject("crop"));
             }
             failed.clear();
             refreshUsable();
@@ -106,7 +109,7 @@ public final class ScenePhotoStage extends View {
 
     private void refreshUsable() {
         usable.clear();
-        for (String source : sources) if (!source.isEmpty() && !failed.contains(source)) usable.add(source);
+        for (int i=0;i<sources.size();i++) if (!sources.get(i).isEmpty() && !failed.contains(sources.get(i))) usable.add(i);
         currentSource = nextSource = priorSource = null;
         invalidate();
     }
@@ -150,31 +153,32 @@ public final class ScenePhotoStage extends View {
         int count = usable.size();
         if (count == 0) {
             clearLoads();
-            drawPhoto(canvas, cover, side);
+            drawPhoto(canvas, cover, null, side);
         } else {
             long age = Math.max(0, SystemClock.uptimeMillis() - sampledAt);
             timeline.seek(position);
             int frame = (int) (timeline.step % count);
-            String manual = pinned >= 0 && pinned < sources.size() ? sources.get(pinned) : null;
-            int manualFrame = manual == null ? -1 : usable.indexOf(manual);
+            int manualFrame = usable.indexOf(pinned);
             if (manualFrame >= 0) frame = manualFrame;
             boolean transition = manualFrame < 0 && count > 1 && timeline.step > 0
                     && timeline.offset < SceneTimeline.DURATION_MS && ValueAnimator.areAnimatorsEnabled();
-            String current = usable.get(frame), next = usable.get((frame + 1) % count);
-            String previous = transition ? usable.get((frame + count - 1) % count) : null;
+            int row=usable.get(frame), prior=usable.get((frame+count-1)%count);
+            String current = sources.get(row), next = sources.get(usable.get((frame + 1) % count));
+            String previous = transition ? sources.get(prior) : null;
             prepare(current, next, previous);
             Photo incoming = loaded.get(current), outgoing = loaded.get(previous);
-            if (transition && outgoing != null && incoming != null && incoming != outgoing) {
+            if (transition && outgoing != null && incoming != null) {
                 float progress = Math.min(1f, (timeline.offset + (advancing ? Math.min(age, 250L) : 0L)) / (float) SceneTimeline.DURATION_MS);
-                drawPhoto(canvas, outgoing, side);
-                drawIncoming(canvas, incoming, side, progress * progress * (3 - 2 * progress));
+                drawPhoto(canvas, outgoing,crops.get(prior), side);
+                drawIncoming(canvas, incoming,crops.get(row), side, progress * progress * (3 - 2 * progress));
                 if (advancing && age < 250 && progress < 1) postInvalidateOnAnimation();
-            } else drawPhoto(canvas, incoming != null ? incoming : outgoing != null ? outgoing : cover, side);
+            } else drawPhoto(canvas, incoming != null ? incoming : outgoing != null ? outgoing : cover,
+                    incoming != null ? crops.get(row) : outgoing != null ? crops.get(prior) : null, side);
         }
         canvas.restore();
     }
 
-    private void drawIncoming(Canvas canvas, Photo frame, float side, float progress) {
+    private void drawIncoming(Canvas canvas, Photo frame, org.json.JSONObject crop,float side, float progress) {
         float left = 1 - progress;
         canvas.save();
         if (timeline.effect == SceneTimeline.WIPE) canvas.clipRect(0, 0, side * progress, side);
@@ -188,14 +192,18 @@ public final class ScenePhotoStage extends View {
             }
             canvas.saveLayerAlpha(0, 0, side, side, Math.round(255 * progress));
         }
-        drawPhoto(canvas, frame, side);
+        drawPhoto(canvas, frame,crop, side);
         if (timeline.effect != SceneTimeline.WIPE) canvas.restore();
         canvas.restore();
     }
 
-    private void drawPhoto(Canvas canvas, Photo frame, float side) {
+    private void drawPhoto(Canvas canvas, Photo frame, org.json.JSONObject crop,float side) {
         target.set(0, 0, side, side);
         paint.setColor(Color.WHITE);
+        if(crop!=null){
+            SceneCropDialog.bounds(target,frame.image,side,crop.optDouble("x",.5),crop.optDouble("y",.5),crop.optDouble("zoom",1));
+            canvas.drawBitmap(frame.image,null,target,paint);return;
+        }
         canvas.drawBitmap(frame.background, null, target, paint);
         paint.setColor(0x30000000);
         canvas.drawRect(target, paint);

@@ -26,6 +26,7 @@ public final class ScenePhotoEditor extends LinearLayout {
         void pick(int replaceIndex);
         void change(JSONArray photos, int selectedIndex);
         void preview(int index);
+        void cropping(boolean busy);
     }
 
     private final TextView count;
@@ -39,6 +40,41 @@ public final class ScenePhotoEditor extends LinearLayout {
     private int selected = -1;
     private boolean editable;
     private Listener events;
+    private android.app.AlertDialog dialog;
+
+    public void confirmSelection(ScenePhotoFiles.Selection result, int replace){
+        if(result.selectedIndex<0 || !isAttachedToWindow())return;
+        int first=replace>=0?replace:photos.length();
+        int total=replace>=0?1:result.photos.length()-first;
+        events.cropping(true);
+        openCrop(result.photos,first,1,total,true);
+    }
+
+    private void openCrop(JSONArray source,int index,int ordinal,int total,boolean fresh){
+        if(!isAttachedToWindow())return;
+        try {
+            JSONObject photo=new JSONObject(source.getJSONObject(index).toString());
+            if(fresh)photo.remove("crop");
+            Runnable finish=()->{dialog=null;events.cropping(false);};
+            dialog=SceneCropDialog.open(getContext(),photo,ordinal,total,crop->{
+                try {
+                    photo.put("crop",crop==null?JSONObject.NULL:crop);
+                    JSONArray next=new JSONArray(photos.toString());next.put(index,photo);
+                    photos=next;events.change(next,index);
+                    if(ordinal<total)post(()->openCrop(source,index+1,ordinal+1,total,true));
+                    else finish.run();
+                } catch(org.json.JSONException e){finish.run();}
+            },finish,message->{
+                android.widget.Toast.makeText(getContext(),message,android.widget.Toast.LENGTH_LONG).show();
+                if(ordinal<total){
+                    JSONArray remaining=new JSONArray();
+                    for(int i=0;i<index;i++)remaining.put(source.opt(i));
+                    for(int i=index+1;i<source.length();i++)remaining.put(source.opt(i));
+                    post(()->openCrop(remaining,index,ordinal+1,total,true));
+                } else finish.run();
+            });
+        }catch(org.json.JSONException error){events.cropping(false);}
+    }
 
     public ScenePhotoEditor(Context context) {
         super(context);
@@ -103,13 +139,12 @@ public final class ScenePhotoEditor extends LinearLayout {
             preview.setSelected(chosen);
             preview.setEnabled(editable);
             preview.setOnClickListener(v -> events.preview(at));
-            ImageView thumb = new ImageView(getContext());
-            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            SceneCropDialog.Picture thumb = new SceneCropDialog.Picture(getContext(),photo.optJSONObject("crop"),false);
             thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             preview.addView(thumb, new LayoutParams(dp(32), dp(32)));
             String source = ScenePhotoImages.source(getContext(), photo);
             thumb.setTag(source);
-            thumb.setImageBitmap(thumbs.get(source));
+            thumb.image=thumbs.get(source);
             if (isAttachedToWindow()) requestThumb(source);
             TextView text = label((i + 1) + ". " + name, 12);
             text.setSingleLine();
@@ -117,6 +152,7 @@ public final class ScenePhotoEditor extends LinearLayout {
             text.setPadding(dp(6), 0, 0, 0);
             preview.addView(text);
             row.addView(preview, new LayoutParams(0, -1, 1));
+            action(row, "◩", name + " 크롭", editable, () -> {events.cropping(true);openCrop(photos,at,1,1,false);});
             action(row, "교체", name + " 교체", editable, () -> events.pick(at));
             action(row, "↑", name + " 위로 이동", editable && i > 0, () -> move(at, at - 1));
             action(row, "↓", name + " 아래로 이동", editable && i + 1 < size, () -> move(at, at + 1));
@@ -133,8 +169,8 @@ public final class ScenePhotoEditor extends LinearLayout {
             if (!isAttachedToWindow() || rows.findViewWithTag(source) == null) return;
             thumbs.put(source, image);
             for (int i = 0; i < rows.getChildCount(); i++) {
-                ImageView target = rows.getChildAt(i).findViewWithTag(source);
-                if (target != null) target.setImageBitmap(image);
+                SceneCropDialog.Picture target = rows.getChildAt(i).findViewWithTag(source);
+                if (target != null) {target.image=image;target.invalidate();}
             }
         }));
     }
@@ -196,6 +232,7 @@ public final class ScenePhotoEditor extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        if(dialog!=null){dialog.cancel();dialog=null;}
         for (Future<?> request : requests.values()) request.cancel(true);
         requests.clear();
         thumbs.clear();

@@ -543,6 +543,7 @@ private fun StudioPremiumBanner(limit: Int) {
    }else {
     val work=remember(initial){Song(initial)}
     WorkAppearanceFields(appearance,work.workArtwork(),!working,noteLimit=1000,
+     pausePreview={if(m.current?.id==work.id && m.playing)m.controller?.pause()},
      preview={CoverWorkPlayback(m,work,appearance.template,appearance.image,initial.optString("status")=="published",appearance.photos,appearance.selectedScene)},
      afterPreview={if(work.originalId!=null)TextButton({m.openOriginal(work)}){Text("원곡 보기")}},
      beforeNote={

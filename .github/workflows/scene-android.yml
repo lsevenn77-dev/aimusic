@@ -2,7 +2,7 @@ name: Android scene transitions
 
 on:
   push:
-    branches: [codex/scene-transition-android-20261130]
+    branches: [codex/scene-transition-android-20261130, codex/scene-crop-android-20261130]
 
 permissions:
   contents: read
