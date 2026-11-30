@@ -4,7 +4,6 @@ on:
     branches: [codex/qa-recording-mic-android-20261130]
 permissions:
   contents: read
-  actions: read
 jobs:
   recording:
     runs-on: ubuntu-24.04
@@ -16,17 +15,33 @@ jobs:
         with:
           fetch-depth: 12
           persist-credentials: false
-      - name: Restore the successfully built, identical baseline and candidate APKs
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches/modules-2
+          key: native-lyrics-gradle-${{ runner.os }}-${{ hashFiles('app/android/**/*.gradle', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Build baseline and candidate test apps
         run: |
           set -eu
-          test "$(gh run view 46360985274 --json headSha --jq .headSha)" = 9ea348738914b9e181fc215830ce3c438d3fa43c
-          git diff --exit-code 9ea348738914b9e181fc215830ce3c438d3fa43c HEAD -- app/android
-          gh run download 46360985274 -n recording-device-apks -D "$RUNNER_TEMP/lyrics-apks"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "$AVD_IMAGE"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1' emulator "$AVD_IMAGE"
+          mkdir -p "$RUNNER_TEMP/lyrics-apks"
+          file=app/android/app/src/main/java/kr/co/aifect/app/karaoke/KaraokeActivity.java
+          for state in before after; do
+            if [[ "$state" == before ]]; then git show "6646a1580988c57c0c3695ac195ec94405fbb2f9:$file" > "$file"; else git restore "$file"; fi
+            (cd app/android && bash gradlew --console=plain --max-workers=3 -PaifectTest :app:assembleDebug :app:assembleDebugAndroidTest)
+            cp app/android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/lyrics-apks/$state.apk"
+          done
+          cp app/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/lyrics-apks/"
       - name: Exercise recording on the Android emulator
         run: bash .github/scripts/recording-microphone.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: recording-device-apks
+          path: ${{ runner.temp }}/lyrics-apks/*.apk
+          retention-days: 2
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:

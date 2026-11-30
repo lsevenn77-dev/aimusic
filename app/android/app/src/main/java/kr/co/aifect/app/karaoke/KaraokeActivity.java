@@ -953,7 +953,8 @@ public class KaraokeActivity extends AppCompatActivity {
                     }
                 });
                 photo.getPaint().setFilterBitmap(true);
-                photo.setAlpha(Math.round(255*.18f));
+                // The native muted lyric crosses the bright microphone mesh on narrow screens.
+                photo.setAlpha(Math.round(255*.14f));
                 LayerDrawable layers=new LayerDrawable(new Drawable[]{surface,photo});
                 int edge=dp(1);
                 layers.setLayerInset(1,edge,edge,edge,edge);

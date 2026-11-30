@@ -96,6 +96,7 @@ public class KaraokeDeviceTest {
         }
     }
     @Test public void microphoneBackdropGeometry()throws Exception{
+        screen.onActivity(a->a.getWindow().getDecorView().findViewWithTag("lyric-size-normal").performClick());
         prepareLyricsLayout(false,true);
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         Thread.sleep(500);
@@ -109,9 +110,55 @@ public class KaraokeDeviceTest {
                 frames.put(new org.json.JSONArray().put(location[0]).put(location[1]).put(v.getWidth()).put(v.getHeight()));
             }
         });
-        capture("microphone-screen.png");
-        try(FileOutputStream out=new FileOutputStream(new File(context.getExternalFilesDir(null),"microphone-geometry.json"))){
+        microphoneScreen("microphone-screen.png");
+        try(FileOutputStream out=new FileOutputStream(new File(context.getFilesDir(),"microphone-geometry.json"))){
             out.write(frames.toString().getBytes(StandardCharsets.UTF_8));
+        }
+    }
+    private void microphoneScreen(String name)throws Exception{
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        Thread.sleep(250);
+        Bitmap bitmap=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+        try(FileOutputStream file=new FileOutputStream(new File(context.getFilesDir(),name))){
+            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,file));
+        }finally{bitmap.recycle();}
+    }
+    @Test public void microphoneDuetSizesAndEmpty()throws Exception{
+        screen.close();
+        screen=ActivityScenario.launch(new Intent(context,KaraokeActivity.class).putExtra("origin","http://127.0.0.1:"+server.getLocalPort()).putExtra("trackId","fixture").putExtra("coverMode","duet"));
+        awaitNativeRoom(30);
+        prepareLyricsLayout(true,true);
+        org.json.JSONArray variants=new org.json.JSONArray();
+        for(String size:new String[]{"small","normal","large"}){
+            screen.onActivity(a->{try{
+                android.view.View root=a.getWindow().getDecorView();
+                root.findViewWithTag("lyric-size-"+size).performClick();
+                java.lang.reflect.Field guide=KaraokeActivity.class.getDeclaredField("duetGuide");
+                guide.setAccessible(true);
+                guide.set(a,new org.json.JSONObject().put("mode","lyrics").put("lines",new org.json.JSONArray().put("A").put("B").put("both").put("A").put("B")));
+                java.lang.reflect.Method draw=KaraokeActivity.class.getDeclaredMethod("drawLyrics",double.class);
+                draw.setAccessible(true);draw.invoke(a,6d);
+                org.json.JSONArray colors=new org.json.JSONArray();
+                for(String tag:new String[]{"duet-role-mine","duet-role-partner","duet-role-both"}){
+                    android.widget.TextView row=root.findViewWithTag(tag);assertNotNull(tag,row);
+                    colors.put(new org.json.JSONArray().put(row.getCurrentTextColor()).put(Math.round(row.getTextSize())));
+                }
+                variants.put(colors);
+            }catch(Exception e){throw new RuntimeException(e);}});
+            if(size.equals("normal"))microphoneScreen("mic-duet.png");
+        }
+        screen.onActivity(a->{try{
+            java.lang.reflect.Field words=KaraokeActivity.class.getDeclaredField("words");
+            words.setAccessible(true);words.set(a,new org.json.JSONArray());
+            java.lang.reflect.Method draw=KaraokeActivity.class.getDeclaredMethod("drawLyrics",double.class);
+            draw.setAccessible(true);draw.invoke(a,0d);
+            LyricsTimelineView wheel=a.getWindow().getDecorView().findViewWithTag("karaoke-lyrics");
+            android.widget.LinearLayout rows=(android.widget.LinearLayout)wheel.getChildAt(0);
+            assertTrue(((android.widget.TextView)rows.getChildAt(0)).getText().toString().contains("싱크 가사가 없어요"));
+        }catch(Exception e){throw new RuntimeException(e);}});
+        microphoneScreen("mic-empty.png");
+        try(FileOutputStream file=new FileOutputStream(new File(context.getFilesDir(),"mic-variants.json"))){
+            file.write(variants.toString().getBytes(StandardCharsets.UTF_8));
         }
     }
     @Test public void compactSoloLyricsShowCurrentAndNextTwoLines()throws Exception{
