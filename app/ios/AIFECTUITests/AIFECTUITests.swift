@@ -379,18 +379,23 @@ final class AIFECTUITests: XCTestCase {
         app.launchArguments = ["-feedback-ui-test", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
         app.launch()
         app.buttons["feedback-menu"].tap()
-        app.buttons["음원 상세 검증"].tap()
-        app.buttons.matching(identifier: "sing-song-feedback-song").firstMatch.tap()
-        let wheel = app.scrollViews["studio-lyric-wheel"]
-        let start = app.buttons["start-recording"]
+        app.buttons["녹음 멈춤 검증"].tap()
+        let wheel = app.descendants(matching: .any).matching(identifier: "studio-lyric-wheel").firstMatch
+        let start = app.buttons["restart-recording"]
         XCTAssertTrue(wheel.waitForExistence(timeout: 10))
+        let scroll = app.scrollViews["studio-content"]
+        for _ in 0..<4 {
+            if wheel.isHittable && wheel.frame.midY < start.frame.minY { break }
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.68))
+                .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.34)))
+        }
         XCTAssertTrue(start.isHittable)
         XCTAssertTrue(wheel.isHittable)
         let screen = XCTAttachment(screenshot: app.screenshot())
         screen.name = "microphone-screen"
         screen.lifetime = .keepAlways
         add(screen)
-        let frames = [wheel, start, app.buttons["가사 / 구간 선택해서 부르기"]].map { element in
+        let frames = [wheel, start, app.buttons["review-recording"]].map { element in
             [element.frame.minX, element.frame.minY, element.frame.width, element.frame.height]
         }
         let data = try JSONSerialization.data(withJSONObject: frames)
