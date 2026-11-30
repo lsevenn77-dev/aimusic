@@ -1342,6 +1342,17 @@ final class StreamingUITests: XCTestCase {
         if !second.isHittable { app.swipeUp() }
         second.tap()
         XCTAssertTrue(second.isSelected)
+        let crop = app.buttons["사진 크롭"].firstMatch
+        crop.tap()
+        let zoom = app.sliders["확대"]
+        XCTAssertTrue(zoom.waitForExistence(timeout:10))
+        zoom.adjust(toNormalizedSliderPosition:0.55)
+        capture(app,"scene-crop")
+        app.buttons["적용"].tap()
+        crop.tap()
+        XCTAssertTrue(zoom.waitForExistence(timeout:10))
+        app.buttons["초기화"].tap()
+        app.buttons["취소"].tap()
         capture(app, "scene-transition-editor")
         let basic = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "기본")).firstMatch
         if !basic.isHittable { scene.swipeRight() }

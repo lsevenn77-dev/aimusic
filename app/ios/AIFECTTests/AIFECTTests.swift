@@ -29,11 +29,14 @@ final class AIFECTTests: XCTestCase {
     }
 
     func testSceneDraftPreservesLocalBytesWithoutSendingThemAsMetadata() throws {
-        let photos = [WorkScenePhoto(id: "b", name: "둘.webp", localWebP: Data([9, 3]), stagedAt: .now),
+        let crop=SceneCrop(x:0.25,y:0.75,zoom:2)
+        let photos = [WorkScenePhoto(id: "b", name: "둘.webp", localWebP: Data([9, 3]), stagedAt: .now,crop:crop),
                       WorkScenePhoto(id: "a", name: "하나.jpg", url: "/api/tracks/work/scene-photos/a")]
         let restored = try JSONDecoder().decode([WorkScenePhoto].self, from: JSONEncoder().encode(photos))
         XCTAssertEqual(restored, photos)
-        XCTAssertEqual(restored.map(\.payload), [["id": "b", "name": "둘.webp"], ["id": "a", "name": "하나.jpg"]])
+        XCTAssertEqual(WorkScenePhoto.read(["scene_photos":restored.map(\.payload)]).map(\.crop),[crop,nil])
+        XCTAssertEqual(Set(restored[0].payload.keys),["id","name","crop"])
+        XCTAssertEqual(crop.frame(CGSize(width:200,height:100),side:100),CGRect(x:-75,y:-75,width:400,height:200))
         XCTAssertEqual(WorkScenePhoto.read([:]), [])
     }
 

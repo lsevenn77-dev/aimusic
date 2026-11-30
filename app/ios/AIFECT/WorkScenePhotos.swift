@@ -5,20 +5,57 @@ import UniformTypeIdentifiers
 import ImageIO
 import CryptoKit
 
+struct SceneCrop: Codable, Hashable {
+    var x = 0.5, y = 0.5, zoom = 1.0
+    var values: [String: Double] { ["x": x, "y": y, "zoom": zoom] }
+    func frame(_ source: CGSize, side: CGFloat) -> CGRect {
+        let scale = side / max(1, min(source.width, source.height)) * zoom
+        let w = source.width * scale, h = source.height * scale
+        return CGRect(x: (side-w)*x, y: (side-h)*y, width: w, height: h)
+    }
+}
+
+private struct SceneFramedImage: View {
+    let image: UIImage
+    let crop: SceneCrop?
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            if let crop {
+                let rect = crop.frame(image.size, side: side)
+                Image(uiImage: image).resizable().frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+            } else {
+                ZStack {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: side*1.16, height: side*1.16).clipped().blur(radius: min(16,side/9)).brightness(-0.15)
+                    Image(uiImage: image).resizable().scaledToFit().frame(width: side, height: side)
+                }.frame(width: side, height: side)
+            }
+        }.clipped()
+    }
+}
+
 struct WorkScenePhoto: Codable, Hashable, Identifiable {
     let id: String
     var name: String
     var url: String?
     var localWebP: Data?
     var stagedAt: Date?
+    var crop: SceneCrop?
 
-    var payload: [String: String] { ["id": id, "name": name] }
+    var payload: [String: Any] { ["id": id, "name": name, "crop": crop.map { $0.values as Any } ?? NSNull()] }
     fileprivate var sourceKey: String { localWebP != nil ? id : (url ?? id) }
 
     static func read(_ work: [String: Any]) -> [Self] {
         work.objects("scene_photos").prefix(10).compactMap { row in
             guard let id = row["id"] as? String, let name = row["name"] as? String else { return nil }
-            return Self(id: id, name: name, url: row["url"] as? String)
+            let c = row["crop"] as? [String: Double]
+            var crop: SceneCrop?
+            if let x=c?["x"], let y=c?["y"], let z=c?["zoom"], (0...1).contains(x), (0...1).contains(y), (1...4).contains(z) {
+                crop = SceneCrop(x:x, y:y, zoom:z)
+            }
+            return Self(id: id, name: name, url: row["url"] as? String, crop: crop)
         }
     }
 
@@ -33,7 +70,7 @@ struct WorkScenePhoto: Codable, Hashable, Identifiable {
     }
 
     // A long-lived draft retains its WebP bytes after the server's temporary copy expires.
-    @MainActor static func prepareForSave(_ photos: [Self], api: API? = nil) async throws -> [[String: String]] {
+    @MainActor static func prepareForSave(_ photos: [Self], api: API? = nil) async throws -> [[String: Any]] {
         var sent = Set<String>()
         for photo in photos {
             if let data = photo.localWebP, sent.insert(photo.id).inserted,
@@ -119,9 +156,10 @@ struct WorkSceneArtwork: View {
     }
 
     private func frame(at timing: WorkSceneTiming, manual: String?, quiet: Bool, visible: Bool) -> some View {
-        let available = photos.filter { !failed.contains($0.sourceKey) }
+        let indices = photos.indices.filter { !failed.contains(photos[$0].sourceKey) }
+        let available = indices.map { photos[$0] }
         let count = available.count
-        let pinned = manual.flatMap { id in available.firstIndex { $0.id == id } }
+        let pinned = manual.flatMap { Int($0) }.flatMap { indices.firstIndex(of: $0) }
         let index = pinned ?? (timing.step % max(count, 1))
         let current = count > 0 ? available[index] : nil
         let next = count > 1 ? available[(index + 1) % count] : nil
@@ -136,13 +174,13 @@ struct WorkSceneArtwork: View {
             let size = proxy.size
             ZStack {
                 if canTransition, let old {
-                    photoLayer(old, size)
+                    SceneFramedImage(image: old, crop: previous?.crop)
                         .scaleEffect(timing.effect == .zoomOut ? 1 + 0.12 * p : 1)
                 }
                 if let image = ready ?? old ?? cover {
                     let t: CGFloat = canTransition ? p : 1
                     let effect = timing.effect
-                    photoLayer(image, size)
+                    SceneFramedImage(image: image, crop: ready != nil ? current?.crop : old != nil ? previous?.crop : nil)
                         .scaleEffect(effect == .zoomIn ? 1 + 0.13 * (1-t) : effect == .zoomOut ? 1 + 0.04 * (1-t) : 1)
                         .offset(x: effect == .left ? size.width * (1-t) : effect == .right ? -size.width * (1-t) : 0,
                                 y: effect == .up ? size.height * (1-t) : 0)
@@ -168,14 +206,6 @@ struct WorkSceneArtwork: View {
         }
     }
 
-    private func photoLayer(_ photo: UIImage, _ size: CGSize) -> some View {
-        ZStack {
-            Image(uiImage: photo).resizable().scaledToFill()
-                .frame(width: size.width * 1.16, height: size.height * 1.16).clipped()
-                .blur(radius: 16).brightness(-0.15)
-            Image(uiImage: photo).resizable().scaledToFit().frame(width: size.width, height: size.height)
-        }.frame(width: size.width, height: size.height).clipped()
-    }
 }
 
 private struct PickedSceneFile: Transferable {
@@ -207,16 +237,79 @@ private struct PickedSceneFile: Transferable {
 
 private struct ScenePhotoAttempt: Identifiable {
     let id = UUID()
-    let item: PhotosPickerItem
+    let item: PhotosPickerItem?
     let replacing: Int?
     let oldID: String?
     var file: PickedSceneFile?
+    var framingConfirmed = false
+    var crop: SceneCrop?
     var error = ""
 }
 
 private struct ScenePhotoJob: Identifiable {
     let id = UUID()
     let attempts: [ScenePhotoAttempt]
+}
+
+private struct SceneCropRequest: Identifiable {
+    let id = UUID()
+    let image: UIImage
+    let name: String
+    let count: String
+    let hasNext: Bool
+    let initial: SceneCrop?
+    let finish: (Result<SceneCrop?, Error>) -> Void
+}
+
+private struct SceneCropSheet: View {
+    let request: SceneCropRequest
+    @State var crop: SceneCrop
+    @State private var dragStart: SceneCrop?
+    @State private var pinchStart: Double?
+    var body: some View {
+        GeometryReader { pane in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack { Text("장면 사진 크롭").font(.headline); Spacer(); Text(request.count) }
+                    Text(request.name).font(.caption).lineLimit(1)
+                    let side = max(1, min(pane.size.width-32, pane.size.height * 0.60))
+                    SceneFramedImage(image: request.image, crop: crop)
+                        .frame(width: side, height: side)
+                        .overlay {
+                            Path { path in
+                                for n in [1,2] {
+                                    let p = side * CGFloat(n)/3
+                                    path.move(to: CGPoint(x:p,y:0)); path.addLine(to: CGPoint(x:p,y:side))
+                                    path.move(to: CGPoint(x:0,y:p)); path.addLine(to: CGPoint(x:side,y:p))
+                                }
+                            }.stroke(.white.opacity(0.4),lineWidth:0.7)
+                        }
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture().onChanged { event in
+                            let start = dragStart ?? crop; dragStart = start
+                            let rect = crop.frame(request.image.size, side: side)
+                            if rect.width > side { crop.x = min(1,max(0,start.x-event.translation.width/(rect.width-side))) }
+                            if rect.height > side { crop.y = min(1,max(0,start.y-event.translation.height/(rect.height-side))) }
+                        }.onEnded { _ in dragStart = nil })
+                        .simultaneousGesture(MagnifyGesture().onChanged { event in
+                            let start = pinchStart ?? crop.zoom; pinchStart = start
+                            crop.zoom = min(4,max(1,start*event.magnification))
+                        }.onEnded { _ in pinchStart = nil })
+                        .frame(maxWidth:.infinity)
+                    HStack {
+                        Slider(value:$crop.zoom,in:1...4).accessibilityLabel("확대")
+                        Text(crop.zoom.formatted(.number.precision(.fractionLength(1)))+"×").monospacedDigit()
+                        Button("초기화") { crop = SceneCrop() }
+                    }
+                    HStack {
+                        Button("취소") { request.finish(.failure(CancellationError())) }; Spacer()
+                        Button("원본 사용") { request.finish(.success(nil)) }
+                        Button(request.hasNext ? "적용 후 다음" : "적용") { request.finish(.success(crop)) }.buttonStyle(.borderedProminent)
+                    }
+                }.padding(16)
+            }
+        }.interactiveDismissDisabled()
+    }
 }
 
 struct WorkScenePhotoEditor: View {
@@ -229,6 +322,7 @@ struct WorkScenePhotoEditor: View {
     @State private var showReplace = false
     @State private var job: ScenePhotoJob?
     @State private var failures: [ScenePhotoAttempt] = []
+    @State private var framing: SceneCropRequest?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -275,37 +369,41 @@ struct WorkScenePhotoEditor: View {
         }
         .task(id: job?.id) {
             guard let job else { return }
-            for attempt in job.attempts {
+            for (i,attempt) in job.attempts.enumerated() {
                 guard !Task.isCancelled else { return }
-                await register(attempt)
+                if !(await register(attempt, i+1, job.attempts.count)) { break }
             }
             guard !Task.isCancelled, self.job?.id == job.id else { return }
             self.job = nil
             busyChanged(false)
         }
-        .onDisappear { job = nil; busyChanged(false) }
+        .sheet(item:$framing) { request in
+            SceneCropSheet(request:request,crop:request.initial ?? SceneCrop()).presentationDetents([.large])
+        }
+        .onDisappear { framing?.finish(.failure(CancellationError())); job = nil; busyChanged(false) }
     }
 
     @ViewBuilder private func row(_ photo: WorkScenePhoto, _ index: Int) -> some View {
         HStack(spacing: 2) {
-            Button { previewID = photo.id } label: {
+            Button { previewID = String(index) } label: {
                 HStack(spacing: 6) {
                     WorkSceneThumbnail(photo: photo)
                     Text("\(index + 1). \(photo.name)").lineLimit(1)
                 }.font(.caption).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityAddTraits(previewID == photo.id ? [.isSelected] : [])
-            rowAction("위로 이동", "chevron.up", disabled: index == 0) { photos.swapAt(index, index - 1) }
-            rowAction("아래로 이동", "chevron.down", disabled: index + 1 == photos.count) { photos.swapAt(index, index + 1) }
+            }.buttonStyle(.plain).accessibilityAddTraits(previewID == String(index) ? [.isSelected] : [])
+            rowAction("사진 크롭", "crop", disabled: false) { enqueue([ScenePhotoAttempt(item:nil,replacing:index,oldID:photo.id)]) }
+            rowAction("위로 이동", "chevron.up", disabled: index == 0) { photos.swapAt(index, index - 1); previewID = String(index-1) }
+            rowAction("아래로 이동", "chevron.down", disabled: index + 1 == photos.count) { photos.swapAt(index, index + 1); previewID = String(index+1) }
             rowAction("사진 교체", "arrow.triangle.2.circlepath", disabled: false) {
                 replaceIndex = index; showReplace = true
             }
             rowAction("사진 삭제", "trash", disabled: false) {
                 photos.remove(at: index)
-                if previewID == photo.id { previewID = photos.isEmpty ? nil : photos[min(index, photos.count - 1)].id }
+                previewID = photos.isEmpty ? nil : String(min(index, photos.count-1))
             }
         }.padding(.horizontal, 4)
-            .background(previewID == photo.id ? Brand.aqua.opacity(0.10) : Brand.card, in: RoundedRectangle(cornerRadius: 7))
+            .background(previewID == String(index) ? Brand.aqua.opacity(0.10) : Brand.card, in: RoundedRectangle(cornerRadius: 7))
             .disabled(job != nil)
     }
 
@@ -320,24 +418,45 @@ struct WorkScenePhotoEditor: View {
         busyChanged(true)
     }
 
-    @MainActor private func register(_ original: ScenePhotoAttempt) async {
+    @MainActor private func choose(_ photo: WorkScenePhoto, _ ordinal: Int, _ total: Int) async throws -> SceneCrop? {
+        let image = try await photo.image(maxPixels:1500)
+        try Task.checkCancellation()
+        return try await withCheckedThrowingContinuation { continuation in
+            framing = SceneCropRequest(image:image,name:photo.name,count:"\(ordinal) / \(total)",hasNext:ordinal<total,initial:photo.crop) { result in
+                guard framing != nil else { return }
+                framing=nil; continuation.resume(with:result)
+            }
+        }
+    }
+
+    @MainActor private func register(_ original: ScenePhotoAttempt, _ ordinal:Int, _ total:Int) async -> Bool {
         var attempt = original
         failures.removeAll { $0.id == attempt.id }
         do {
-            if attempt.file == nil { attempt.file = try await attempt.item.loadTransferable(type: PickedSceneFile.self) }
+            if attempt.item == nil, let index=attempt.replacing, photos.indices.contains(index),photos[index].id == attempt.oldID {
+                let crop = try await choose(photos[index],1,1)
+                guard photos.indices.contains(index),photos[index].id == attempt.oldID else { return false }
+                photos[index].crop=crop;previewID=String(index)
+                return true
+            }
+            if attempt.file == nil { attempt.file = try await attempt.item?.loadTransferable(type: PickedSceneFile.self) }
             try Task.checkCancellation()
             guard let file = attempt.file else { throw APIError(status: 0, message: "선택한 사진을 열 수 없습니다.") }
             let index: Int?
             if let prior = attempt.replacing, let oldID = attempt.oldID {
                 if photos.indices.contains(prior), photos[prior].id == oldID { index = prior }
                 else if let moved = photos.firstIndex(where: { $0.id == oldID }) { index = moved }
-                else { return }
+                else { return true }
             } else {
                 guard photos.count < 10 else { throw APIError(status: 0, message: "장면 사진은 최대 10장까지 등록할 수 있습니다.") }
                 index = nil
             }
             let existing = photos.first { $0.id == file.digest }
-            let saved: WorkScenePhoto
+            if !attempt.framingConfirmed {
+                attempt.crop = try await choose(WorkScenePhoto(id:file.digest,name:file.name,localWebP:file.webP),ordinal,total)
+                attempt.framingConfirmed = true
+            }
+            var saved: WorkScenePhoto
             if let existing {
                 saved = WorkScenePhoto(id: existing.id, name: file.name, url: existing.url,
                                        localWebP: existing.localWebP, stagedAt: existing.stagedAt)
@@ -347,16 +466,18 @@ struct WorkScenePhotoEditor: View {
                 guard id == file.digest else { throw APIError(status: 0, message: "등록한 사진을 확인할 수 없습니다.") }
                 saved = WorkScenePhoto(id: id, name: file.name, localWebP: file.webP, stagedAt: Date())
             }
+            saved.crop=attempt.crop
             if let index {
-                guard photos.indices.contains(index), photos[index].id == attempt.oldID else { return }
+                guard photos.indices.contains(index), photos[index].id == attempt.oldID else { return true }
                 photos[index] = saved
-            } else if existing == nil && photos.count < 10 { photos.append(saved) }
-            previewID = saved.id
+                previewID=String(index)
+            } else if photos.count < 10 { photos.append(saved);previewID=String(photos.count-1) }
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !(error is CancellationError) else { return false }
             attempt.error = error.localizedDescription
             failures.append(attempt)
         }
+        return true
     }
 }
 
@@ -365,7 +486,7 @@ private struct WorkSceneThumbnail: View {
     @State private var image: UIImage?
     var body: some View {
         Group {
-            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            if let image { SceneFramedImage(image:image,crop:photo.crop) }
             else { Image(systemName: "photo").foregroundStyle(.secondary) }
         }.frame(width: 34, height: 34).clipShape(RoundedRectangle(cornerRadius: 4)).accessibilityHidden(true)
             .task(id: photo.sourceKey) {

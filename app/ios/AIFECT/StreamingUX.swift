@@ -626,7 +626,10 @@ private struct StudioTrackMetadataView: View {
                         if let originalID = work.originalID { NavigationLink("원곡 보기") { OriginalSongPage(id: originalID) } }
                         WorkAppearanceFields(photo: imageBytes.flatMap { UIImage(data: $0) }, path: work.listeningArtworkPath,
                                              selection: $pickedImage, template: $listeningTemplate, scenePhotos: $scenePhotos,
-                                             previewSceneID: $previewSceneID, sceneBusyChanged: { scenePhotoBusy = $0 })
+                                             previewSceneID: $previewSceneID, sceneBusyChanged: { busy in
+                                                 if busy && model.player.current?.id == work.id && model.player.playing { model.player.pause() }
+                                                 scenePhotoBusy = busy
+                                             })
                         DatePicker("발매일", selection: Binding(get: {
                             Self.releaseFormat.date(from: releaseDate) ?? Date(timeIntervalSince1970: original.number("created"))
                         }, set: { releaseDate = Self.releaseFormat.string(from: $0) }),

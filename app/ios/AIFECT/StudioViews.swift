@@ -271,7 +271,10 @@ struct StudioView: View {
                                         path: studio.duetParentID == nil ? studio.song.listeningArtworkPath : nil,
                                         selection: $listeningPhotoItem, template: $studio.listeningTemplate,
                                         scenePhotos: $studio.scenePhotos, previewSceneID: $studio.previewSceneID,
-                                        sceneBusyChanged: { studio.scenePhotoBusy = $0 }).disabled(publishing || studio.processing)
+                                        sceneBusyChanged: { busy in
+                                            if busy && studio.previewing { studio.togglePreview() }
+                                            studio.scenePhotoBusy = busy
+                                        }).disabled(publishing || studio.processing)
                                     if let message = listeningPhotoMessage ?? studio.listeningPhotoIssue { Text(message).font(.caption).foregroundStyle(.secondary) }
                                     TextField("한마디 (선택)", text: $studio.listeningNote, axis: .vertical).textFieldStyle(.roundedBorder).focused($editingDescription)
                                         .onChange(of: studio.listeningNote) { _, text in if text.count > 1000 { studio.listeningNote = String(text.prefix(1000)) } }
