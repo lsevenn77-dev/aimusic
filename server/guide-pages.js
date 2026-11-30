@@ -78,7 +78,7 @@ function support(signedIn) {
     const action=signedIn ? `data-inquiry="${esc(title)}" aria-haspopup="dialog"` : '';
     return `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${title}</h3><p>${description}</p></div><a class="guide-btn" ${action} aria-label="${title} ${signedIn?'문의하기':'이메일 문의하기'}" href="${mail(subject)}">문의하기${arrow}</a></article>`;
   }).join('');
-  const dialog=signedIn ? `<dialog class="guide-inquiry" aria-labelledby="inquiry-title"><h2 id="inquiry-title"></h2>
+  const dialog=signedIn ? `<dialog class="guide-inquiry" aria-labelledby="inquiry-title"><h2 id="inquiry-title"></h2><p>고객센터 운영진이 문의를 확인합니다. 답변은 메시지함에서 확인해 주세요.</p>
     <form data-limit="${DM_BODY_LIMIT}"><label for="inquiry-body">문의 내용</label><textarea id="inquiry-body" rows="5" required autofocus></textarea>
     <p role="status" data-inquiry-status></p><div class="guide-inquiry-actions"><a data-inquiry-email>이메일로 문의</a><button type="submit" class="guide-btn">문의 보내기</button></div></form>
     <p data-inquiry-sent hidden tabindex="-1">운영자에게 문의를 보냈습니다. <a href="/#dm">메시지 확인</a></p>

@@ -35,6 +35,7 @@ export const AI_UPLOAD_RIGHTS_NOTE = 'Suno 무료 플랜으로 만든 곡은 기
 export const KARAOKE_TERMS_TEXT = '이 곡을 AIFECT 노래방에 MR(반주)로 제공하고, 다른 이용자가 이 곡을 커버해 AIFECT에 공개하는 것을 허락합니다. 이 허락에 필요한 권리를 보유하고 있습니다.';
 export const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const policyLinks = [['/pricing','이용권 · 가격'],['/terms','이용약관'],['/privacy','개인정보처리방침'],['/refund','환불 · 해지 정책'],['/contact','고객센터']];
+export const SUPPORT_MESSAGE_PREFIX = 'support-inquiry-';
 export const SUPPORT_TOPICS = [
   ['headphones','일반 이용 문의','음악 감상, 보관함, 서비스 이용 방법을 문의하세요.','서비스 이용 문의'],
   ['wallet','결제 및 환불·구독 해지','이용권, 골드 결제 내역이나 구독 해지를 문의하세요.','환불·정기결제 해지 요청'],

@@ -60,6 +60,9 @@
     document.dispatchEvent(new CustomEvent('aifect-admin-notices-reset'));
     document.dispatchEvent(new Event('aifect-admin-locked'));
     $('#member-list').replaceChildren();
+    const inquiries=$('#contact-inquiry-content');
+    inquiries.dataset.reviewRequest=String((Number(inquiries.dataset.reviewRequest)||0)+1);
+    inquiries.replaceChildren();
     app.classList.add('locked');
     $('#admin-content').hidden=true;
     const gate=$('#access-gate');
@@ -91,7 +94,7 @@
     $$('.admin-nav-item').forEach(btn=>btn.classList.toggle('active',btn.dataset.view===view));
     if(view==='tracks')loadTrackReview();else stopTrackPreview();
     if(view==='people')loadMembers();
-    if(view==='moderation'){loadCommentReports();loadDubbingReports();}
+    if(view==='moderation'){loadContactInquiries();loadCommentReports();loadDubbingReports();}
     if(view==='dubbing')loadDubbing();
     if(['tracks','moderation','dubbing'].includes(view))void loadReviewCounts();
     if(view==='payouts')loadPayouts();
@@ -478,7 +481,7 @@
     const more=box.querySelector('[data-review-more]');
     if(!cursor)box.innerHTML='<div class="panel-loader">'+loading+'</div>';
     try{
-      const result=await api(url+(cursor?'&cursor='+encodeURIComponent(cursor):''));
+      const result=await api(url+(cursor?(url.includes('?')?'&':'?')+'cursor='+encodeURIComponent(cursor):''));
       if(box.dataset.reviewRequest!==request)return;
       const html=result[field].map(render).join('');
       if(cursor){
@@ -589,6 +592,15 @@
       toast(action==='remove'?'음원을 공개 목록에서 제거했습니다.':'음원을 다시 공개했습니다.');
       await Promise.all([row?refreshReviewRow(row):loadTrackReview(),loadReviewCounts()]);
     }catch(error){toast(error.message);}
+  }
+
+  function loadContactInquiries(){
+    return loadReviewPage({
+      box:$('#contact-inquiry-content'),url:'/api/admin/dashboard/contact-inquiries',field:'inquiries',
+      loading:'문의를 불러오는 중입니다.',empty:'접수된 고객센터 문의가 없습니다.',
+      render:item=>'<article class="management-card"><div class="management-card-head"><h3>'+esc(item.name)+'</h3><span>'+kstDateTime(item.created)+'</span></div>'+
+        (item.public_id?'<p>'+esc(item.public_id)+'</p>':'')+'<p class="inquiry-body">'+esc(item.body)+'</p></article>'
+    });
   }
 
   async function loadCommentReports(){
@@ -801,7 +813,7 @@
     }catch(error){toast(error.message);}finally{button.disabled=false;}
   };
   app.addEventListener('click',e=>{const jump=e.target.closest('[data-jump]');if(jump&&app.contains(jump))navigate(jump.dataset.jump);});
-  async function refreshCurrentView(){if(state.view==='cover-compression')document.dispatchEvent(new CustomEvent('aifect-admin-cover-compression'));if(state.view==='ai-bots')document.dispatchEvent(new CustomEvent('aifect-admin-ai-bots'));await loadDashboard(true);if(state.view==='dubbing')await loadDubbing();if(state.view==='tracks')await loadTrackReview();if(state.view==='moderation')await Promise.all([loadCommentReports(),loadDubbingReports()]);}
+  async function refreshCurrentView(){if(state.view==='cover-compression')document.dispatchEvent(new CustomEvent('aifect-admin-cover-compression'));if(state.view==='ai-bots')document.dispatchEvent(new CustomEvent('aifect-admin-ai-bots'));await loadDashboard(true);if(state.view==='dubbing')await loadDubbing();if(state.view==='tracks')await loadTrackReview();if(state.view==='moderation')await Promise.all([loadContactInquiries(),loadCommentReports(),loadDubbingReports()]);}
   $('#period-select').addEventListener('change',async e=>{state.days=Number(e.target.value)||7;await refreshCurrentView();});
   $('#refresh-button').addEventListener('click',()=>{
     if(state.view==='notice-chat'){document.dispatchEvent(new CustomEvent('aifect-admin-notices-refresh'));return;}
@@ -846,6 +858,7 @@
       }
     }catch(error){toast(error.message);}
   });
+  $('#contact-inquiry-refresh').addEventListener('click',loadContactInquiries);
   $('#comment-report-filter').addEventListener('change',loadCommentReports);
   $('#comment-report-refresh').addEventListener('click',()=>Promise.all([loadCommentReports(),loadReviewCounts()]));
   $('#comment-report-content').addEventListener('click',e=>{const btn=e.target.closest('[data-report-action]');if(btn)resolveCommentReport(btn.dataset.id,btn.dataset.reportAction);});

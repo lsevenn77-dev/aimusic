@@ -17,7 +17,7 @@ import {playerColumnsSQL} from './player.js';
 import {assertUnblocked} from './account-safety.js';
 import {one,rows,query,run,now,id,str,fail,json,rate,rateQuery} from './db.js';
 import {configuredAdminIds,requireUser,isAdmin} from './auth.js';
-import {SUPPORT_TOPICS} from '../shared/site-info.js';
+import {SUPPORT_MESSAGE_PREFIX,SUPPORT_TOPICS} from '../shared/site-info.js';
 import {publicNameSQL,producerNameSQL} from './identity.js';
 import {nicknameBatch} from './nicknames.js';
 import {trackList,trackListQuery,VISIBLE} from './catalog.js';
@@ -156,16 +156,6 @@ export async function socialRoute(req,env,path,user){
  const inquiry=path==='/api/dm/support/inquiry';
  if(!path.startsWith('/api/crews')&&!path.startsWith('/api/dm'))return null;
  const method=req.method,url=new URL(req.url);
- if(inquiry){
-  requireUser(user);
-  if(method!=='POST')fail(405,AifectMessages.unsupportedRequest);
-  const recipients=env.AIFECT_SUPPORT_USER_ID?[env.AIFECT_SUPPORT_USER_ID]:configuredAdminIds(env);
-  const operator=await one(env,`SELECT p.id FROM json_each(?) staff JOIN users u ON u.id=staff.value
-   JOIN producers p ON p.user_id=u.id WHERE u.id<>? AND u.account_type='human' AND u.provider<>'deleted'
-   ORDER BY staff.key LIMIT 1`,JSON.stringify(recipients),user.id);
-  if(!operator)fail(503,'운영자 메시지를 이용할 수 없습니다. 이메일로 문의해 주세요.');
-  path='/api/dm/'+operator.id;
- }
  const gameMenu=path.match(/^\/api\/crews\/([\w-]+)\/games$/);
  if(gameMenu){if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);await member(env,gameMenu[1],user);return json(await crewGameCatalog(env,gameMenu[1]));}
  if(path==='/api/crews'){
@@ -359,8 +349,19 @@ export async function socialRoute(req,env,path,user){
   return json({...summary,conversations:conversations.concat(await noticeConversations(env,user.id))});
  }
  m=path.match(/^\/api\/dm\/([\w-]+)$/);
- if(m){
-  const p=await peer(env,m[1],user,true),settings={muted:p.muted,cleared_sequence:p.cleared_sequence};
+ if(m||inquiry){
+  let p;
+  if(inquiry){
+   requireUser(user);
+   if(method!=='POST')fail(405,AifectMessages.unsupportedRequest);
+   const recipients=env.AIFECT_SUPPORT_USER_ID?[env.AIFECT_SUPPORT_USER_ID]:configuredAdminIds(env);
+   p=await one(env,`SELECT p.id,u.id user_id,${publicNameSQL()} name FROM json_each(?) staff JOIN users u ON u.id=staff.value
+    LEFT JOIN producers p ON p.user_id=u.id WHERE u.id<>? AND u.account_type='human' AND u.provider<>'deleted'
+    ORDER BY staff.key LIMIT 1`,JSON.stringify(recipients),user.id);
+   if(!p)fail(503,'운영자 메시지를 이용할 수 없습니다. 이메일로 문의해 주세요.');
+   assertUnblocked(env,p.user_id);
+  }else p=await peer(env,m[1],user,true);
+  const settings={muted:p.muted,cleared_sequence:p.cleared_sequence};
   if(method==='GET'){
    const before=url.searchParams.get('before'),after=url.searchParams.get('after'),cursor=before||after;
    if((before&&after)||[before,after].some(v=>v!==null&&!/^[1-9]\d{0,14}$/.test(v)))fail(400,'대화 위치를 확인해 주세요.');
@@ -393,11 +394,14 @@ export async function socialRoute(req,env,path,user){
    const [profile,limit,prior]=await env.DB.batch([query(env,'SELECT id FROM producers WHERE user_id=?',user.id),rateQuery(env,'dm:'+user.id,60),query(env,'SELECT id,recipient_id,body,image_id FROM direct_messages WHERE sender_id=? AND request_id=?',user.id,rid)]);
    if(!inquiry&&!profile.results.length)fail(409,'보관함에서 닉네임을 먼저 저장해 주세요.');if(limit.results[0].count>30)fail(429,'요청이 많습니다. 잠시 후 다시 시도해 주세요.');
    const previous=prior.results[0];
-   const matches=message=>message.recipient_id===p.user_id&&message.body===body&&message.image_id===imageId&&
+   const matches=message=>message.id.startsWith(SUPPORT_MESSAGE_PREFIX)===inquiry&&message.recipient_id===p.user_id&&message.body===body&&message.image_id===imageId&&
     (dubbing?sharedDubbingId(message)===trackId:sharedSongId(message)===trackId&&!sharedDubbingId(message));
    if(previous&&!matches(previous))fail(409,'이미 다른 메시지에 사용된 전송 요청입니다.');
    if(!previous&&!trackId)assertDmBody(body);
-   if(inquiry&&!previous&&!profile.results.length)await ensureSocialProfile(env,user);
+   if(inquiry&&!previous){
+    if(!profile.results.length)await ensureSocialProfile(env,user);
+    if(!p.id)await ensureSocialProfile(env,{id:p.user_id,name:p.name});
+   }
    let shareGuard='',shareArgs=[];
    if(trackId){
     const recipient="SELECT 1 FROM users WHERE id=? AND provider<>'deleted' AND account_type='human'";
@@ -415,7 +419,7 @@ export async function socialRoute(req,env,path,user){
      shareArgs=[p.user_id,trackId];
     }
    }
-   const messageId=trackId?(dubbing?'dubbing-share:':'song-share:')+id()+':'+trackId:id();
+   const messageId=trackId?(dubbing?'dubbing-share:':'song-share:')+id()+':'+trackId:(inquiry?SUPPORT_MESSAGE_PREFIX:'')+id();
    const result=await env.DB.batch([
     query(env,`INSERT OR IGNORE INTO direct_messages(id,sender_id,recipient_id,body,request_id,created,image_id)
      SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?))${shareGuard}`,messageId,user.id,p.user_id,body,rid,now(),imageId,user.id,p.user_id,p.user_id,user.id,...shareArgs),

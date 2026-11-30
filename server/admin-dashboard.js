@@ -7,6 +7,7 @@ import {requireUser,isAdmin} from './auth.js';
 import {publicNameSQL} from './identity.js';
 import {eligibleNoticeMember} from './notice-audience.js';
 import {reviewCounts} from './review-queues.js';
+import {SUPPORT_MESSAGE_PREFIX} from '../shared/site-info.js';
 
 const ALLOWED_DAYS=new Set([7,30,90]);
 const toNumber=value=>Number(value||0);
@@ -73,6 +74,15 @@ export async function adminDashboardRoute(req,env,path,user){
  if(req.method!=='GET')fail(405,AifectMessages.unsupportedRequest);
  const url=new URL(req.url);
  if(path==='/api/admin/dashboard/members')return memberDirectory(env,url.searchParams,now());
+ if(path==='/api/admin/dashboard/contact-inquiries'){
+  const cursor=url.searchParams.get('cursor');
+  if(cursor!==null&&!/^[1-9]\d{0,14}$/.test(cursor))fail(400,'목록 위치를 확인해 주세요.');
+  const inquiries=await rows(env,`SELECT d.rowid sequence,d.body,d.created,${publicNameSQL()} name,m.code public_id
+   FROM direct_messages d JOIN users u ON u.id=d.sender_id LEFT JOIN public_profile_ids m ON m.user_id=u.id
+   WHERE d.id GLOB ? ${cursor?'AND d.rowid<?':''} ORDER BY d.rowid DESC LIMIT 51`,SUPPORT_MESSAGE_PREFIX+'*',...(cursor?[Number(cursor)]:[]));
+  const page=inquiries.slice(0,50);
+  return json({inquiries:page,next_cursor:inquiries.length>50?String(page.at(-1).sequence):null});
+ }
  if(path==='/api/admin/dashboard/review-counts')return json(await reviewCounts(env));
  if(path==='/api/admin/dashboard/search'){
   const q=str(url.searchParams.get('q')||'',80,false);
