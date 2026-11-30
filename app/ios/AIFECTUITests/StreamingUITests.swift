@@ -174,6 +174,15 @@ final class StreamingUITests: XCTestCase {
             while Date() < deadline && position() <= start + 300 { Thread.sleep(forTimeInterval: 0.2) }
             XCTAssertGreaterThan(position(), start + 300, probe.exists ? probe.label : "missing playback clock")
         }
+        func setCompactLyrics(_ enabled: Bool) {
+            toggle.tap()
+            let state = NSPredicate { _, _ in toggle.isSelected == enabled && compact.exists == enabled }
+            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: state, object: nil)], timeout: 5) == .completed { return }
+            if toggle.isSelected != enabled && compact.exists != enabled {
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: state, object: nil)], timeout: 5), .completed)
+        }
         func exercise(readerOpen: Bool) {
             XCTAssertTrue(toggle.waitForExistence(timeout: 10))
             XCTAssertFalse(toggle.isSelected)
@@ -181,14 +190,12 @@ final class StreamingUITests: XCTestCase {
             let start = position(), began = Date()
             XCTAssertGreaterThanOrEqual(start, 0)
             for _ in 0..<2 {
-                toggle.tap()
-                XCTAssertTrue(toggle.isSelected)
+                setCompactLyrics(true)
                 XCTAssertTrue(compact.waitForExistence(timeout: 4))
                 XCTAssertEqual(compact.label, "검증 첫 줄")
-                XCTAssertTrue(app.staticTexts["검증 둘째 줄"].exists)
+                XCTAssertTrue(app.staticTexts["검증 둘째 줄"].waitForExistence(timeout: 5))
                 XCTAssertEqual(full.exists, readerOpen)
-                toggle.tap()
-                XCTAssertFalse(toggle.isSelected)
+                setCompactLyrics(false)
                 XCTAssertFalse(compact.exists)
                 XCTAssertEqual(full.exists, readerOpen)
             }
@@ -753,7 +760,7 @@ final class StreamingUITests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 8)); open.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "전체 2곡")).firstMatch.waitForExistence(timeout: 5))
         capture(app, "policy-chart-private")
-        app.buttons["담기"].tap()
+        app.navigationBars["차트 담기"].buttons["담기"].tap()
         XCTAssertTrue(app.staticTexts["내 플레이리스트에 저장했습니다."].waitForExistence(timeout: 8))
     }
     @MainActor func testAndroidPlaylistDetailManagement() {

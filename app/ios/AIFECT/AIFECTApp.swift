@@ -731,7 +731,7 @@ struct MiniPlayer: View {
                             }
                         }.font(.system(size: 11)).foregroundStyle(AifectDesign.muted).frame(maxWidth: .infinity, alignment: .leading)
                         Button { player.miniLyricsOpen.toggle() } label: {
-                            Text("가사").font(.system(size: 12)).frame(width: 44, height: 36)
+                            Text("가사").font(.system(size: 12)).frame(width: 44, height: 36).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                             .foregroundStyle(player.miniLyricsOpen ? Color(aifectHex: 0x8EDDD2) : AifectDesign.text)
                             .accessibilityAddTraits(player.miniLyricsOpen ? .isSelected : [])

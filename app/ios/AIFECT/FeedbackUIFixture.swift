@@ -16,7 +16,7 @@ enum FeedbackUIFixture {
     }
     static let song = Song(["id": "feedback-song", "title": "편집 검증용 녹음", "duration": 20, "kind": "cover", "original_id": "fixture-original", "producer_id": "fixture-profile", "plays": 12])
     static let lyricsPlaybackTest = ProcessInfo.processInfo.arguments.contains("-lyrics-playback-test")
-    static let lyricsSong = Song(["id": "lyrics-test-track", "title": "두 줄 가사 검증곡", "duration": 180])
+    static let lyricsSong = Song(["id": "lyrics-test-track", "title": "두 줄 가사 검증곡", "duration": 420])
     @MainActor static func startLyricsPlayback(_ player: MusicPlayer) throws -> AVPlayerItem {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("lyrics-playback-test.wav")
         let format = AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1)!
