@@ -31,6 +31,7 @@ jobs:
               -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' -parallel-testing-enabled NO \
               -derivedDataPath "$RUNNER_TEMP/MicrophoneBuild" -resultBundlePath "$result" \
               -only-testing:AIFECTUITests/AIFECTUITests/testMicrophoneBackgroundGeometry \
+              -only-testing:AIFECTUITests/AIFECTUITests/testMicrophoneDuetAndEmptySong \
               -only-testing:AIFECTTests/AIFECTTests/testDuetGuideRequiresEveryLineAndBothVoices \
               -only-testing:AIFECTTests/FeedbackTests/testLeadInPlaysPrecedingMusicAndRecordsAtSelectedLyric > "$log" 2>&1 || { tail -n 80 "$log"; exit 1; }
             xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/$version-captures"
@@ -41,6 +42,9 @@ jobs:
           for item in json.loads((captures/'manifest.json').read_text()):
               for a in item.get('attachments', []):
                   name = a.get('suggestedHumanReadableName', '')
+                  if 'native-duet-' in name or 'native-empty-' in name:
+                      suffix = name[name.find('native-'):].split('_')[0].split('.')[0]
+                      shutil.copyfile(captures/a['exportedFileName'], out/(version+'-'+suffix+'.png'))
                   for kind, ext in (('screen','png'),('geometry','json')):
                       if 'microphone-'+kind in name:
                           shutil.copyfile(captures/a['exportedFileName'], out/(version+'.'+ext))

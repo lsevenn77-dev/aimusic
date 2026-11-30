@@ -36,7 +36,15 @@ enum FeedbackUIFixture {
     }
     static let draftID = "AC24A8E1-CA7D-42E5-938E-5E290B00CFE1"
     static let chartTracks: [[String: Any]] = (1...5).map { ["id": "chart-\($0)", "title": "차트곡 \($0)", "producer_id": "fixture-profile", "producer": "프로필 검증 창작자", "duration": 20] }
-    static let lyrics: [[String: Any]] = [["time": 0, "text": "첫 구간"], ["time": 10, "text": "두 번째 구간"], ["time": 12, "text": "세 번째 구간"], ["time": 14, "text": "네 번째 구간"], ["time": 16, "text": "다섯 번째 구간"], ["time": 18, "text": "마지막 구간"]]
+    static let lyrics: [[String: Any]] = {
+        if ProcessInfo.processInfo.arguments.contains("-mic-empty") { return [] }
+        if ProcessInfo.processInfo.arguments.contains("-mic-duet") {
+            return [["time": 0, "text": "처음 만난 이 순간 · the evening lights return"],
+                    ["time": 6, "text": "I hear the doors, I hear the sound"],
+                    ["time": 12, "text": "아주 긴 가사가 어느 화면에서도 자연스럽게 이어지는지 함께 노래해요"]]
+        }
+        return [["time": 0, "text": "첫 구간"], ["time": 10, "text": "두 번째 구간"], ["time": 12, "text": "세 번째 구간"], ["time": 14, "text": "네 번째 구간"], ["time": 16, "text": "다섯 번째 구간"], ["time": 18, "text": "마지막 구간"]]
+    }()
     @MainActor static func draft() throws -> RecordingDraft {
         // Migrate only the former, explicitly named simulator fixture.
         let legacy = RecordingDraft.root.appendingPathComponent("feedback-ui-fixture", isDirectory: true)
@@ -45,7 +53,12 @@ enum FeedbackUIFixture {
            old.id == "feedback-ui-fixture", old.owner == "fixture-user" {
             try FileManager.default.removeItem(at: legacy)
         }
-        let draft = RecordingDraft(id: draftID, owner: "fixture-user", song: song, date: Date(), length: 20)
+        var draft = RecordingDraft(id: draftID, owner: "fixture-user", song: song, date: Date(), length: 20)
+        if ProcessInfo.processInfo.arguments.contains("-mic-duet") {
+            draft.duetFirst = true
+            draft.duetMode = "lyrics"
+            draft.duetLines = ["A", "B", "both"]
+        }
         try FileManager.default.createDirectory(at: draft.directory, withIntermediateDirectories: true)
         let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
         for name in ["voice.wav", "backing.m4a"] {

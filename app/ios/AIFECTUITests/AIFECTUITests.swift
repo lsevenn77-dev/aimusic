@@ -373,6 +373,31 @@ final class AIFECTUITests: XCTestCase {
         let aboutShot = XCTAttachment(screenshot: app.screenshot()); aboutShot.name = "Crew illustrated experience guide"; aboutShot.lifetime = .keepAlways; add(aboutShot)
     }
 
+    @MainActor func testMicrophoneDuetAndEmptySong() throws {
+        continueAfterFailure = false
+        for (mode, font) in [("duet", "UICTContentSizeCategoryS"), ("duet", "UICTContentSizeCategoryXL"), ("empty", "UICTContentSizeCategoryL")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-feedback-ui-test", "-mic-" + mode, "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR", "-UIPreferredContentSizeCategoryName", font]
+            app.launch()
+            app.buttons["feedback-menu"].tap()
+            app.buttons["녹음 멈춤 검증"].tap()
+            let wheel = app.descendants(matching: .any).matching(identifier: "studio-lyric-wheel").firstMatch
+            if mode == "empty" {
+                XCTAssertTrue(app.staticTexts["음악에 맞춰 자유롭게 불러보세요"].waitForExistence(timeout: 10))
+                XCTAssertFalse(wheel.exists)
+            } else {
+                XCTAssertTrue(wheel.waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["내 파트"].exists)
+            }
+            XCTAssertTrue(app.buttons["restart-recording"].exists)
+            let photo = XCTAttachment(screenshot: app.screenshot())
+            photo.name = "native-" + mode + "-" + font
+            photo.lifetime = .keepAlways
+            add(photo)
+            app.terminate()
+        }
+    }
+
     @MainActor func testMicrophoneBackgroundGeometry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
