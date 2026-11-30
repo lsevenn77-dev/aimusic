@@ -429,7 +429,11 @@ final class AIFECTUITests: XCTestCase {
         geometry.lifetime = .keepAlways
         add(geometry)
         app.buttons["review-recording"].tap()
-        XCTAssertTrue(app.buttons["recording-preview"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["게시 설정"].waitForExistence(timeout: 12))
+        let edit = app.buttons["녹음 편집"].firstMatch
+        for _ in 0..<8 { if edit.isHittable { break }; scroll.swipeUp() }
+        edit.tap()
+        XCTAssertTrue(app.navigationBars["녹음 편집"].waitForExistence(timeout: 12))
     }
 
     @MainActor func testSongSingingEntryPreflightEffectsLyricScrollAndStoppedControls() throws {
