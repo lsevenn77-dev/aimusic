@@ -373,6 +373,35 @@ final class AIFECTUITests: XCTestCase {
         let aboutShot = XCTAttachment(screenshot: app.screenshot()); aboutShot.name = "Crew illustrated experience guide"; aboutShot.lifetime = .keepAlways; add(aboutShot)
     }
 
+    @MainActor func testMicrophoneBackgroundGeometry() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-feedback-ui-test", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
+        app.launch()
+        app.buttons["feedback-menu"].tap()
+        app.buttons["음원 상세 검증"].tap()
+        app.buttons.matching(identifier: "sing-song-feedback-song").firstMatch.tap()
+        let wheel = app.scrollViews["studio-lyric-wheel"]
+        let start = app.buttons["start-recording"]
+        XCTAssertTrue(wheel.waitForExistence(timeout: 10))
+        XCTAssertTrue(start.isHittable)
+        XCTAssertTrue(wheel.isHittable)
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = "microphone-screen"
+        screen.lifetime = .keepAlways
+        add(screen)
+        let frames = [wheel, start, app.buttons["가사 / 구간 선택해서 부르기"]].map { element in
+            [element.frame.minX, element.frame.minY, element.frame.width, element.frame.height]
+        }
+        let data = try JSONSerialization.data(withJSONObject: frames)
+        let geometry = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        geometry.name = "microphone-geometry"
+        geometry.lifetime = .keepAlways
+        add(geometry)
+        wheel.swipeUp()
+        XCTAssertTrue(start.isHittable)
+    }
+
     @MainActor func testSongSingingEntryPreflightEffectsLyricScrollAndStoppedControls() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
