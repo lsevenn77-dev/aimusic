@@ -29,7 +29,7 @@ jobs:
             -only-testing:AIFECTTests/OctoberParityTests/testGiftConfirmationKeepsOriginalAnimatedFramesAndStaticCoins \
             -only-testing:AIFECTTests/FeedbackTests/testGiftBatchRetriesOnlyAmbiguousRequestAndUpdatesBalanceImmediately \
             -only-testing:AIFECTUITests/StreamingUITests/testAndroidOwnedGiftInventoryRetryUsesSameRequest \
-            -only-testing:AIFECTUITests/AIFECTUITests/testGiftSheetAndEditorKeyboardDismissal \
+            -only-testing:AIFECTUITests/AIFECTUITests/testSilverGiftConfirmationCancelsThenSubmitsOnce \
             > "$RUNNER_TEMP/gift.log" 2>&1 || { grep -E 'error:|failed|Assertion Failure' "$RUNNER_TEMP/gift.log" | tail -60; tail -40 "$RUNNER_TEMP/gift.log"; exit 1; }
           grep -E 'Test Case|Executed [0-9]+ tests' "$RUNNER_TEMP/gift.log"
       - name: Preserve simulator evidence
