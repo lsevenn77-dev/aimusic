@@ -357,15 +357,60 @@ public class KaraokeDeviceTest {
         assertEquals(PackageManager.PERMISSION_DENIED,ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO));
     }
     @Test public void scenePublicationKeepsTheSelectedTemplateAcrossRecreation()throws Exception{
-        seedTake();
+        seedTake(15);
         onView(withTagValue(org.hamcrest.Matchers.is("recording-publication"))).perform(scrollTo(),click());
         onView(withTagValue(org.hamcrest.Matchers.is(ScenePhotoStage.TEMPLATE))).perform(scrollTo(),click());
         onView(withContentDescription("장면 사진 추가")).perform(scrollTo()).check(matches(isEnabled()));
         onView(withText("0/10")).check(matches(isDisplayed()));
+        android.app.Instrumentation instrument=InstrumentationRegistry.getInstrumentation();
+        ClipData photos=null;
+        for(int i=0;i<2;i++){
+            File file=new File(context.getCacheDir(),"scene-"+i+".png");
+            Bitmap image=Bitmap.createBitmap(96,72,Bitmap.Config.ARGB_8888);
+            image.eraseColor(i==0?0xff5476aa:0xffc97b47);
+            try(FileOutputStream output=new FileOutputStream(file)){image.compress(Bitmap.CompressFormat.PNG,100,output);}
+            image.recycle();
+            android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(context,context.getPackageName()+".fileprovider",file);
+            if(photos==null)photos=ClipData.newUri(context.getContentResolver(),"장면",uri);
+            else photos.addItem(new ClipData.Item(uri));
+        }
+        final ClipData selection=photos;
+        android.app.Instrumentation.ActivityMonitor picker=new android.app.Instrumentation.ActivityMonitor(){
+            @Override public android.app.Instrumentation.ActivityResult onStartActivity(Intent intent){
+                if(!Intent.ACTION_OPEN_DOCUMENT.equals(intent.getAction()))return null;
+                Intent result=new Intent().addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);result.setClipData(selection);
+                return new android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK,result);
+            }
+        };
+        instrument.addMonitor(picker);
+        try{onView(withContentDescription("장면 사진 추가")).perform(scrollTo(),click());}
+        finally{instrument.removeMonitor(picker);}
+        long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
+        while(true){
+            try{onView(withText("2/10")).check(matches(isDisplayed()));break;}
+            catch(Throwable error){if(System.nanoTime()>deadline)throw error;Thread.sleep(100);}
+        }
+        onView(withContentDescription("scene-1.png 위로 이동")).perform(scrollTo(),click());
+        onView(withContentDescription("1번째 장면 scene-1.png 미리보기")).perform(scrollTo(),click());
+        onView(withContentDescription("1번째 장면 scene-1.png 미리보기")).check(matches(isSelected()));
+        onView(withContentDescription("재생")).perform(scrollTo(),click());
+        onView(withContentDescription("일시정지")).check(matches(isDisplayed()));
+        Thread.sleep(6350);
+        onView(withContentDescription("일시정지")).perform(click());
+        onView(withContentDescription("재생")).check(matches(isDisplayed()));
+        onView(isAssignableFrom(ScenePhotoStage.class)).check((view,error)->{
+            if(error!=null)throw error;
+            Bitmap frame=Bitmap.createBitmap(view.getWidth(),view.getHeight(),Bitmap.Config.ARGB_8888);
+            view.draw(new android.graphics.Canvas(frame));
+            int pixel=frame.getPixel(frame.getWidth()/2,frame.getHeight()/2);frame.recycle();
+            assertTrue("Second scene was decoded after the audio crossed its first transition",
+                       android.graphics.Color.blue(pixel)>android.graphics.Color.red(pixel));
+        });
         capture("scene-publish.png");
         screen.recreate();
         onView(withTagValue(org.hamcrest.Matchers.is("recording-publication"))).perform(scrollTo(),click());
         onView(withTagValue(org.hamcrest.Matchers.is(ScenePhotoStage.TEMPLATE))).check(matches(isSelected()));
+        onView(withContentDescription("1번째 장면 scene-1.png 미리보기")).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withContentDescription("장면 사진 추가")).perform(scrollTo()).check(matches(isEnabled()));
         onView(withTagValue(org.hamcrest.Matchers.is(WorkListeningArtwork.BASIC))).perform(scrollTo(),click());
         onView(withContentDescription("장면 사진 추가")).check(matches(org.hamcrest.Matchers.not(isDisplayed())));
@@ -412,10 +457,11 @@ public class KaraokeDeviceTest {
         // This fixture owns the directory; remove only its retained local take after the assertion.
         new File(dry.getParentFile(),"session.json").delete();dry.delete();
     }
-    private File seedTake()throws Exception{
+    private File seedTake()throws Exception{return seedTake(3);}
+    private File seedTake(int seconds)throws Exception{
         AtomicReference<File> result=new AtomicReference<>();screen.onActivity(activity->{try{
             java.lang.reflect.Field field=KaraokeActivity.class.getDeclaredField("dry");field.setAccessible(true);File dry=(File)field.get(activity);result.set(dry);
-            try(FileOutputStream out=new FileOutputStream(dry)){byte[] samples=new byte[48000*3*2];for(int i=0;i<samples.length/2;i++){short value=(short)(8000*Math.sin(i*2*Math.PI*440/48000)*(.5+.5*Math.sin(i/4000.0)));samples[i*2]=(byte)value;samples[i*2+1]=(byte)(value>>8);}out.write(samples);}
+            try(FileOutputStream out=new FileOutputStream(dry)){byte[] samples=new byte[48000*seconds*2];for(int i=0;i<samples.length/2;i++){short value=(short)(8000*Math.sin(i*2*Math.PI*440/48000)*(.5+.5*Math.sin(i/4000.0)));samples[i*2]=(byte)value;samples[i*2+1]=(byte)(value>>8);}out.write(samples);}
             java.lang.reflect.Method finished=KaraokeActivity.class.getDeclaredMethod("audioFinished",boolean.class,String.class);finished.setAccessible(true);finished.invoke(activity,true,null);
         }catch(Exception e){throw new RuntimeException(e);}});return result.get();
     }
