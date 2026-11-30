@@ -1,3 +1,4 @@
+import {markListeningImage} from './scene-photos.js';
 import {fail,id,json,one,query,rate} from './db.js';
 import {viewer,requireUser} from './auth.js';
 import {readImage,encodeStaticImage} from './images.js';
@@ -33,7 +34,7 @@ export async function discardDubbingPoster(env,destination,version){
  try{if(!await one(env,'SELECT id FROM dubbing_projects WHERE id=? AND poster_version=?',destination.id,version))await env.BUCKET.delete(objectKey(destination,version));}catch{}
 }
 
-function validatePoster(data){
+export function validateStillWebp(data){
  const {width,height}=imageDimensions(data,'image/webp');
  if(!width||!height||width*height>64_000_000)fail(400,'썸네일 이미지 크기를 확인해 주세요.');
  const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
@@ -84,9 +85,12 @@ export async function projectPoster(req,env,p,user){
  await rate(env,'dubbing-poster:'+user.id,60,3600);
  const image=await encodeStaticImage(env,await readImage(req));
  if(image.type!=='image/webp')fail(400,'정지 이미지를 선택해 주세요.');
- validatePoster(image.data);
+ validateStillWebp(image.data);
  const version=id(),key=objectKey(p,version);
+ const staging=new URL(req.url).searchParams.get('stage')==='1';
+ if(staging)await markListeningImage(env,'dubbing-poster',p,version);
  await env.BUCKET.put(key,image.data,{httpMetadata:{contentType:'image/webp',cacheControl:'private, no-store'}});
+ if(staging)return json({version});
  try{
   const changed=await query(env,`UPDATE dubbing_projects SET poster_version=? WHERE id=? AND owner_id=? AND poster_version=?
    AND EXISTS(SELECT 1 FROM users u WHERE u.id=dubbing_projects.owner_id AND u.provider!='deleted') AND ${dubbingVisibleSQL('dubbing_projects')} RETURNING id`,version,p.id,user.id,p.poster_version).first();

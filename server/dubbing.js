@@ -3,7 +3,8 @@ import {dubbingEditorDraftRoute} from './dubbing-editor-drafts.js';
 import {dubbingEditInput} from './dubbing-edit-ai.js';
 import {officialRebuild} from './dubbing-original-rebuild.js';
 import {copyDubbingPoster,discardDubbingPoster,dubbingPosterSQL,projectPoster} from './dubbing-poster.js';
-import {initialListeningTemplate,listeningDescriptionInput,listeningTemplateInput} from './listening.js';
+import {prepareListening,sceneFields,readScenePhoto,stagedWorkCover,markListeningImage} from './scene-photos.js';
+import {initialListeningTemplate,listeningDescriptionInput} from './listening.js';
 import {dubbingGifts} from './gifts.js';
 import {recordDubbingPlay,dubbingPlayCountSQL} from './dubbing-plays.js';
 import {dubbingDiscoveryCounts,eligibleDubFinal,noBlockedDubCast} from './dubbing-discovery.js';
@@ -52,7 +53,7 @@ async function dto(env,p,user){
  const canParticipate=!p.removed&&p.visibility==='public'&&['recruiting','recording'].includes(p.state)&&!casting.draft&&!casting.combination?.closed
   &&p.owner_id!==user?.id&&!roles.some(r=>r.mine)&&roles.some(r=>!r.claimed);
  return {posterUrl:p.posterUrl,canEditPoster:!p.removed&&p.owner_id===user?.id,canRecordMultipleRoles:user?.id===officialDubbingProducerId,removed:!!p.removed,community:await dubbingCommunityStatus(env,p,user),reports:p.owner_id===user?.id?await dubbingOwnerReports(env,p):[],id:p.id,title:p.title,ownerName:p.owner_name,ownerId:p.owner_id,isOwner:p.owner_id===user?.id,options:JSON.parse(p.options_json),script,
-  listening_template:p.listening_template??null,listening_description:p.listening_description||'',canParticipate,
+  ...sceneFields('dubbing',p),listening_description:p.listening_description||'',canParticipate,
   source:p.source,rootId:p.root_id||p.id,versions:await dubbingVersions(env,p,user),state:p.state,visibility:p.visibility,revision:p.revision,duration:p.duration,created:p.created,updated:p.updated,
   roles,
   canEdit:!p.removed&&!p.root_id&&p.owner_id===user?.id&&!p.first_recorded_at&&claims.length===0&&p.visibility==='private'&&!await one(env,'SELECT id FROM dubbing_projects WHERE root_id=? LIMIT 1',p.id),recordingAvailable:recordingEnabled(env),recording:await dubbingRecordingStatus(env,p,user),
@@ -61,19 +62,22 @@ async function dto(env,p,user){
 
 async function saveDubbingListening(env,p,user,body){
  owner(p,user);
- const template=listeningTemplateInput(body),description=listeningDescriptionInput(body);
+ const description=listeningDescriptionInput(body);
+ const template=body.scene_photos!==undefined||body.listening_template!==undefined?await prepareListening(env,'dubbing',p,user,body):undefined;
  const destination={id:p.id,owner_id:user.id};
- let poster='';
- if(template!==undefined&&p.root_id&&!p.poster_version&&p.posterUrl){
+ const staged=await stagedWorkCover(env,'dubbing',p,body.work_photo_version);
+ let poster=staged?.version||'';
+ if(!poster&&template!==undefined&&p.root_id&&!p.poster_version&&p.posterUrl){
   const source=await one(env,'SELECT id,owner_id,poster_version FROM dubbing_projects WHERE id=?',p.root_id);
   poster=await copyDubbingPoster(env,source,destination);
  }
  try{
   const saved=await query(env,`UPDATE dubbing_projects SET listening_template=COALESCE(?,listening_template),listening_description=COALESCE(?,listening_description),revision=revision+1,updated=?,
-   poster_version=CASE WHEN ?!='' AND poster_version='' THEN ? ELSE poster_version END
-   WHERE id=? AND owner_id=? AND revision=? AND ${activeOwner} AND ${dubbingVisibleSQL('dubbing_projects')} RETURNING id`,
-   template??null,description??null,now(),poster,poster,p.id,user.id,revision(body.revision)).first();
+   poster_version=CASE WHEN ?!='' THEN ? ELSE poster_version END
+   WHERE id=? AND owner_id=? AND revision=? AND poster_version=? AND ${activeOwner} AND ${dubbingVisibleSQL('dubbing_projects')} RETURNING id`,
+   template??null,description??null,now(),poster,poster,p.id,user.id,revision(body.revision),p.poster_version).first();
   if(!saved)conflict();
+  if(staged&&p.poster_version)await markListeningImage(env,'dubbing-poster',p,p.poster_version);
  }finally{await discardDubbingPoster(env,destination,poster);}
  return json({project:await dto(env,await project(env,p.id,user),user)});
 }
@@ -185,7 +189,7 @@ export async function dubbingRoute(req,env,path,user){
   }catch(e){await discard(env,key);throw e;}
   return json({project:await dto(env,await project(env,pid,user),user)},201);
  }
- const match=path.match(/^\/api\/dubbing\/projects\/([^/]+)(?:\/(poster|listening|gifts|plays|completed|publish|unpublish|performances|claims|sound|background|recording|final|like|comments|report|appeal)(?:\/(.+))?)?$/);
+ const match=path.match(/^\/api\/dubbing\/projects\/([^/]+)(?:\/(poster|scene-photos|listening|gifts|plays|completed|publish|unpublish|performances|claims|sound|background|recording|final|like|comments|report|appeal)(?:\/(.+))?)?$/);
  if(!match)fail(404,'요청을 찾을 수 없습니다.');
  const pid=uuid(match[1]),action=match[2],roleId=match[3],p=await project(env,pid,user);
  const report=await dubbingReportRoute(req,env,p,user,action,roleId);if(report)return report;
@@ -193,6 +197,7 @@ export async function dubbingRoute(req,env,path,user){
  if(p.removed&&(action||method!=='GET'))fail(403,'권리 신고 검토로 이용이 중단된 작품입니다. 이의신청을 이용해 주세요.');
  if(action==='plays'&&!roleId)return recordDubbingPlay(req,env,p,user);
  if(!['GET','HEAD','DELETE'].includes(method)&&user)await assertDubbingCreator(env,user.id);
+ if(action==='scene-photos'&&roleId){if(p.removed)fail(403,'이용이 중단된 작품입니다.');return readScenePhoto(req,env,'dubbing',p,roleId);}
  if(action==='poster'&&!roleId)return projectPoster(req,env,p,user);
  if(action==='listening'&&!roleId&&method==='PUT')return saveDubbingListening(env,p,user,await req.json());
  if(action==='gifts'&&!roleId&&method==='GET'){

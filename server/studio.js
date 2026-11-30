@@ -1,6 +1,6 @@
 import * as AifectMessages from '../shared/system-messages.js';
 import {trackArtworkSQL} from './track-artwork.js';
-import {listeningTemplateInput} from './listening.js';
+import {prepareListening,sceneFields,stagedWorkCover,markListeningImage} from './scene-photos.js';
 import {productionCreditFields} from '../shared/production-credits.js';
 import {classificationFields,coverClassificationWrites} from './music-classification.js';
 import {trackClassification} from '../shared/genres.js';
@@ -47,6 +47,9 @@ export async function studioRoute(req,env,path,user){
    return json({ok:true,version:banner.version});
   }
   const image=await storeImage(req,env,kind,entityId);
+  if(table==='tracks'&&entity.kind==='cover'&&new URL(req.url).searchParams.get('stage')==='1'){
+   await markListeningImage(env,'cover-poster',entity,image.version);return json(image);
+  }
   if(table==='tracks')await run(env,'UPDATE tracks SET has_cover=1,cover_version=?,cover_type=? WHERE id=?',image.version,image.type,entityId);
   else await run(env,`UPDATE ${table} SET image_version=?,image_type=? WHERE id=?`,image.version,image.type,entityId);
   return json({ok:true,version:image.version});
@@ -56,7 +59,7 @@ export async function studioRoute(req,env,path,user){
   const [audio,cover]=await Promise.all([env.BUCKET.head(originalKey(entity)),entity.cover_version?env.BUCKET.head('images/track/'+entity.id+'/'+entity.cover_version):null]);
   uploaded={audio:audio?.size===entity.original_bytes,cover:!!cover?.size};
  }
- if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,...await one(env,`SELECT ${trackArtworkSQL()},o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
+ if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,...(entity.kind==='cover'?sceneFields('cover',entity):{}),...await one(env,`SELECT ${trackArtworkSQL()},o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
  if(req.method==='DELETE'&&table==='artists'){
   const b=await req.json();
   if(b.confirmation!==entityId||b.name!==entity.name)fail(409,'아티스트 정보를 다시 확인한 뒤 삭제해 주세요.');
@@ -86,7 +89,10 @@ export async function studioRoute(req,env,path,user){
  const release=table==='tracks'?releaseDate(b.release_date,entity.release_date):'';
  if(table==='tracks'&&entity.kind==='cover'){
   const description=Object.hasOwn(b,'description')?str(b.description||'',1000,false):null;
-  await run(env,'UPDATE tracks SET description=COALESCE(?,description),release_date=?,listening_template=COALESCE(?,listening_template) WHERE id=? AND user_id=?',description,release,listeningTemplateInput(b)??null,entityId,user.id);
+  const listening=b.scene_photos!==undefined||b.listening_template!==undefined?await prepareListening(env,'cover',entity,user,b):entity.listening_template;
+  const cover=await stagedWorkCover(env,'cover',entity,b.work_photo_version);
+  const saved=await query(env,"UPDATE tracks SET description=COALESCE(?,description),release_date=?,listening_template=?,has_cover=CASE WHEN ? IS NULL THEN has_cover ELSE 1 END,cover_version=COALESCE(?,cover_version),cover_type=COALESCE(?,cover_type) WHERE id=? AND user_id=? AND listening_template IS ? AND cover_version=? AND status!='deleted' RETURNING id",description,release,listening,cover?.version??null,cover?.version??null,cover?.type??null,entityId,user.id,entity.listening_template,entity.cover_version).first();
+  if(!saved)fail(409,'작품이 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
   return json({ok:true,id:entityId});
  }
  if(table==='tracks'){

@@ -307,21 +307,19 @@ function bindWorkPhoto(form,session,options={}){
  if(session?.coverFile||session?.inheritedCoverFile||options.selectedFile)pick(session?.coverFile||options.selectedFile||null);
 }
 function applyWorkPhoto(profile){
- const update=t=>{if(t?.id===profile.id)Object.assign(t,{artwork_id:profile.artwork_id,cover_version:profile.cover_version,has_cover:profile.has_cover,work_cover_version:profile.work_cover_version,work_has_cover:profile.work_has_cover,listening_template:profile.listening_template,description:profile.description,release_date:profile.release_date});};
+ const update=t=>{if(t?.id===profile.id)Object.assign(t,{artwork_id:profile.artwork_id,cover_version:profile.cover_version,has_cover:profile.has_cover,work_cover_version:profile.work_cover_version,work_has_cover:profile.work_has_cover,listening_template:profile.listening_template,scene_photos:profile.scene_photos,description:profile.description,release_date:profile.release_date});};
  update(trackMap.get(profile.id));update(current);library.likes.forEach(update);
  if(current?.id===profile.id){const art=$('#now-playing .mini-cover');if(art)art.outerHTML=cover(current,'mini-cover');window.dispatchEvent(new Event('aifect-artwork-change'));}
 }
 function bindCoverListeningEdit(form){
  const url='/api/studio/tracks/'+encodeURIComponent(form.dataset.id);
  const photo=form.querySelector('.work-photo-preview').dataset.savedSrc;
- bindListeningEditor(form,{template:form.dataset.listeningTemplate,photo});
+ bindListeningEditor(form,{template:form.dataset.listeningTemplate,photos:JSON.parse(form.dataset.scenePhotos||'[]'),photo});
  form.onsubmit=busyForm(form,async fd=>{
   if(form._photoPending)throw new Error('커버사진을 확인하고 있습니다. 잠시 뒤 다시 저장해 주세요.');
-  if(form._photo){
-   try{await uploadFile(url+'/image',form._photo,undefined,{allowFallback:true});}
-   catch(error){form._clearWorkPhoto();throw error;}
-  }
-  await api(url,'PUT',{description:fd.get('description')||'',release_date:fd.get('release_date')||'',listening_template:form._listeningTemplate});
+  const photos=form._scenesChanged?await form._scenePayload():undefined;
+  const version=form._photo?await stageWorkPhoto(url+'/image',form._photo):undefined;
+  await api(url,'PUT',{description:fd.get('description')||'',release_date:fd.get('release_date')||'',listening_template:form._listeningTemplate,scene_photos:photos,work_photo_version:version});
   const {profile}=await api(url,'GET',undefined,{fresh:true});
   applyWorkPhoto(profile);
   toast('커버곡 정보를 저장했습니다.');
@@ -416,7 +414,7 @@ function coverEditHTML(t,fromWorks=false){
  const fields='<div class="listening-date">'+releaseDateField(t)+'</div><label class="form-field">한마디<textarea name="description" rows="3" maxlength="1000">'+esc(t.description||'')+'</textarea></label>';
  return '<article class="listening-edit-page"><header class="listening-edit-heading">'+studioWorkBackHTML(true)+
   '<h1>커버곡 수정</h1><p>커버사진과 감상 화면, 발매일과 한마디를 수정할 수 있습니다.</p></header>'+
-  '<form id="cover-edit-form" data-id="'+esc(t.id)+'" data-listening-template="'+esc(t.listening_template||'')+'" class="surface upload-form">'+
+  '<form id="cover-edit-form" data-id="'+esc(t.id)+'" data-scene-photos="'+esc(JSON.stringify(t.scene_photos||[]))+'" data-listening-template="'+esc(t.listening_template||'')+'" class="surface upload-form">'+
   coverListeningFields(t,t.listening_template,{canReset:!!t.work_has_cover,playable:t.status==='published',duration:t.duration,previewTitle:true,afterPreview:original,fields})+
   '<footer class="listening-edit-footer">'+(fromWorks?'':'<a class="text-link" href="#studio">스튜디오로</a>')+'<button type="submit" class="primary-button">저장</button></footer><p class="form-error" role="alert"></p></form></article>';
 }

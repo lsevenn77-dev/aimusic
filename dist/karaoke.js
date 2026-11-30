@@ -344,6 +344,7 @@ function bindSing(id){
  cleanupSing();if(!$('#sing')||!routeSing)return;
  sing={id,routeHash:location.hash,historyKey:window.navigation?.currentEntry?.key,owner:me?.id,data:routeSing,state:'loading',cursor:0,keySemitones:0,mix:preferredRecordingMix(me?.id),mode:routeSing.mode||'solo',part:routeSing.part||'male',parent:routeSing.duet?.parent_id||null};if(!canEditPaid())sing.mix.tone=0;sing.duetGuide=sing.parent?routeSing.duet?.guide||null:{version:1,mode:'free',lines:[]};
  const s=sing,wheel=$('#sing-wheel'),seek=$('#sing-seek');
+ s.scenePhotos=routeSing.duet?.partner?.scene_photos||[];
  s.listeningTemplate=routeSing.duet?.partner?.listening_template??AifectListening.defaultListeningTemplate;
  const transport=$('.sing-transport'),lyricLines=wheel.querySelectorAll('.sing-line-text,.field-help');
  const desktopTransport=matchMedia('(min-width:1024px), (min-width:801px) and (hover:hover) and (pointer:fine)');
@@ -746,7 +747,8 @@ function bindMixControls(){
 }
 function bindReview(){
  const s=sing,form=$('#sing-upload-form'),source=s.data.duet?.partner||s.data.track;
- const scene=bindListeningEditor(form,{template:s.listeningTemplate,photo:trackArtworkPath(source),photoSession:s,
+ const scene=bindListeningEditor(form,{template:s.listeningTemplate,photo:trackArtworkPath(source),photoSession:s,photos:s.scenePhotos,
+  onScenes(photos){s.scenePhotos=photos;queueSingDraft(s);},
   onTemplate(value){s.listeningTemplate=value;queueSingDraft(s);}});
  bindSingListening(s,scene);
  const retry=form.querySelector('[data-retry-inherited-photo]');if(retry)retry.onclick=()=>loadSingInheritedPhoto(s);
@@ -875,7 +877,7 @@ async function uploadSung(fd){
  const progress=$('#sing-upload-form .upload-progress'),note=progress.querySelector('p');progress.hidden=false;note.textContent='부른 구간을 합치고 있습니다…';
  try{
   refreshVocalGuide(s);const file=await renderSung(s,p=>{if(sing===s)note.textContent='고음질 MP3로 변환 중 '+Math.round(p*100)+'%';},publication.cover_mode);if(sing!==s)return;
-  const draft=await api('/api/covers','POST',{request_id:s.publishRequest,original_id:s.id,...publication,...(premiumEdit?{recording_edit:edits}:{}),listening_template:form._listeningTemplate,description:fd.get('description')||'',own_voice:fd.has('own_voice'),rights:fd.has('rights'),extension:'mp3',bytes:file.size});
+  const draft=await api('/api/covers','POST',{request_id:s.publishRequest,original_id:s.id,...publication,...(premiumEdit?{recording_edit:edits}:{}),listening_template:form._listeningTemplate,scene_photos:await form._scenePayload(),description:fd.get('description')||'',own_voice:fd.has('own_voice'),rights:fd.has('rights'),extension:'mp3',bytes:file.size});
   if(draft.cover_mode!==publication.cover_mode||draft.publish_as!==publication.publish_as||(draft.duet_parent_id||null)!==publication.duet_parent_id)throw new Error('저장된 공개 종류가 선택과 달라 업로드를 중단했습니다. 녹음은 그대로 보관됩니다.');
   let completed={};
   if(!['published','processing','queued'].includes(draft.status)){

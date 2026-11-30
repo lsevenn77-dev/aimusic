@@ -142,7 +142,7 @@ function clearFullLyrics(){
 function refreshLyricsPanel(){const panel=$('#song-lyrics');if(panel&&current?.id===panel.dataset.track){panel.outerHTML=lyricsPanel(current);bindLyricsPanel();}}
 function setCurrentLyrics(t){resetLyricLines();try{currentCues=hasFullLyrics(t)&&t.lyrics_mode==='synced'?AifectLyrics.parseLrc(t.lyrics):[];}catch{currentCues=[];}updateSyncedLyrics(true);}
 function bindLyricsPanel(){
- const expand=$('#lyrics-expand'),panel=$('#song-lyrics'),trackId=expand?.dataset.track||panel?.dataset.track;
+ const expand=$('#lyrics-expand'),panel=$('#song-lyrics'),trackId=expand?.dataset.track||panel?.dataset.track||$('.work-listening[data-listening-track]')?.dataset.listeningTrack;
  const inline=$('.song-main-column > .song-detail-lyrics');
  if(expand)expand.onclick=()=>{
   if(inline&&(expandedLyrics?.button===expand||expandedLyricsLoad?.button===expand)){
@@ -152,7 +152,7 @@ function bindLyricsPanel(){
   return openExpandedLyrics(trackMap.get(trackId));
  };
  const track=trackMap.get(trackId);if(track&&current?.id===track.id){current=track;try{currentCues=hasFullLyrics(track)?AifectLyrics.parseLrc(track.lyrics):[];}catch{currentCues=[];}}
- if(expand&&track&&(pendingPlayerLyricsTrack===track.id||location.hash.endsWith('?lyrics=1'))){
+ if((expand||$('.work-listening[data-listening-track]'))&&track&&(pendingPlayerLyricsTrack===track.id||location.hash.endsWith('?lyrics=1'))){
   void openExpandedLyrics(track,pendingPlayerLyricsTrack===track.id?$('#player-lyric'):expand);
  }
  pendingPlayerLyricsTrack=null;
@@ -166,7 +166,7 @@ function openPlayerLyrics(){
  if(!current||current.kind==='dubbing')return;
  const route='#song/'+encodeURIComponent(current.id);
  const button=$('#lyrics-expand'),samePage=location.hash.split('?')[0]===route;
- if(samePage&&button?.dataset.track===current.id&&$('.song-main-column')){
+ if(samePage&&(button?.dataset.track===current.id||$('.work-listening')?.dataset.listeningTrack===current.id)&&$('.song-main-column')){
   void openExpandedLyrics(trackMap.get(current.id)||current,$('#player-lyric'));
   return;
  }
@@ -217,8 +217,9 @@ function closeExpandedLyrics(){
  state.button.setAttribute('aria-expanded','false');
 }
 async function openExpandedLyrics(t,opener=$('#lyrics-expand')){
- const column=$('.song-main-column'),button=$('#lyrics-expand');
- if(!t||!column||button?.dataset.track!==t.id||expandedLyricsLoad?.button===button)return;
+ const column=$('.song-main-column'),cover=$('.work-listening')?.dataset.listeningTrack;
+ const button=$('#lyrics-expand')||(cover===t?.id?$('#player-lyric'):null);
+ if(!t||!column||!button||button.dataset.track!==t.id&&cover!==t.id||expandedLyricsLoad?.button===button)return;
  if(expandedLyrics?.card.isConnected&&expandedLyrics.track.id===t.id)return;
  const inline=$('.song-main-column > .song-detail-lyrics');
  let cues=null,textLines=[],rows='',synced=false;
@@ -230,7 +231,7 @@ async function openExpandedLyrics(t,opener=$('#lyrics-expand')){
   rows=cues.map((c,i)=>'<button type="button" data-expanded-lyric="'+i+'" data-lyric-index="'+i+'" data-seek="'+c.time+'" data-track="'+esc(t.id)+'" aria-label="'+time(c.time)+' '+esc(c.text||'간주')+'">'+esc(c.text||'♪ 간주')+'</button>').join('');
  }else{
   const load=expandedLyricsLoad={button},route=location.hash,account=me?.id;
-  const stillCurrent=()=>expandedLyricsLoad===load&&button===$('#lyrics-expand')&&column===$('.song-main-column')&&
+  const stillCurrent=()=>expandedLyricsLoad===load&&button===($('#lyrics-expand')||(cover===t.id?$('#player-lyric'):null))&&column===$('.song-main-column')&&
    (!inline||location.hash===route&&me?.id===account);
   button.setAttribute('aria-busy','true');
   try{

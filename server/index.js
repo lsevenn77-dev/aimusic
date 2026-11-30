@@ -78,6 +78,7 @@ import {uploadAdsRoute} from './upload-ads.js';
 import {lyricsRoute} from './lyrics.js';
 import {alignmentRoute} from './alignment.js';
 import {karaokeRoute} from './karaoke.js';
+import {stageScenePhoto,cleanScenePhotos} from './scene-photos.js';
 import {coverRoute} from './covers.js';
 import {duetRoute} from './duets.js';
 import {giftRoute} from './gifts.js';
@@ -208,7 +209,7 @@ async function fetchRequest(req,env,ctx){
   const editorPayload=/^\/api\/dubbing\/editor-drafts\/[\w-]+$/.test(path);
   const noticesAdmin=path==='/api/admin/notices'||path.startsWith('/api/admin/notices/');
   const maxJson=noticesAdmin?noticeJsonLimit:path==='/api/visits'?256:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
-  const binary=path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
+  const binary=path==='/api/listening/photos'||path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
   // Some ingress requests expose an empty stream for HEAD/GET (Content-Length: 0).
   // Rebuilding those with a body throws before the public media handler runs.
   const profileMultipart=path==='/api/me/profile'&&req.method==='PUT'&&req.headers.get('content-type')?.startsWith('multipart/form-data');
@@ -261,6 +262,7 @@ async function fetchRequest(req,env,ctx){
    const data=path==='/api/discovery'?await homeTracks(env,url.searchParams.get('slots')):{playlists:await homePlaylists(env,user?.id||'')};
    return await filterBlockedResponse(env,json(data));
   }
+  if(path==='/api/listening/photos')return await stageScenePhoto(req,env,user);
   const followPage=await followManagement(req,env,path,user);if(followPage)return followPage;
   if(path.startsWith('/api/crew-fishing/'))return await fishingRoute(req,env,path,user,Date.now(),fishingClock);
   if(path.startsWith('/api/crew-rhythm/'))return await rhythmRoute(req,env,path,user);
@@ -373,7 +375,7 @@ function recheckProductDeletions(env,ctx,item){
 }
 export default {fetch:serve,async scheduled(event,env,ctx){
  ctx.waitUntil(pruneVisits(env));ctx.waitUntil(runLyricBatch(env));ctx.waitUntil(dispatchScheduledPush(env));ctx.waitUntil(runBotEngine(env));
- ctx.waitUntil(cleanKaraokeFiles(env));ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
+ ctx.waitUntil(cleanScenePhotos(env));ctx.waitUntil(cleanKaraokeFiles(env));ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
  ctx.waitUntil(runNoticeJobs(env));ctx.waitUntil(retrySignupWelcomes(env));
  ctx.waitUntil(checkPendingDeletions(env));ctx.waitUntil(runProductPurgeJobs(env));
 }};

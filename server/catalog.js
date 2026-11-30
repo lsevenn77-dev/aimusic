@@ -1,3 +1,4 @@
+import {sceneFields,readScenePhoto} from './scene-photos.js';
 import {readCoverEdit} from './cover-edit.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {publicContentContext,trackBlockScope,artistBlockScope} from './block-policy.js';
@@ -167,6 +168,11 @@ export async function catalogRoute(req,env,path,user){
   if(period)result.chart=pageCharts.includes(chart)?{...period,basis:chart==='covers'?'published_solo_covers':'qualified_listens',comparison}:{...period,weights:CHART_WEIGHTS,basis:'normalized_engagement',max_score:100,comparison};
   return json(result);
  }
+ const scenePhoto=path.match(/^\/api\/tracks\/([\w-]+)\/scene-photos\/([a-f0-9]{64})$/);
+ if(scenePhoto){
+  const own=user&&await one(env,"SELECT * FROM tracks WHERE id=? AND user_id=? AND kind='cover' AND status!='deleted'",scenePhoto[1],user.id);
+  return readScenePhoto(req,env,'cover',own||await published(env,scenePhoto[1]),scenePhoto[2]);
+ }
  let m=path.match(/^\/api\/tracks\/([\w-]+)(?:\/(like|comments|covers))?$/);
  if(m){
   const tid=m[1],detail=await published(env,tid);if(method!=='GET'&&detail.kind==='original')await assertArtistInteraction(env,detail.artist_id,user?.id);
@@ -189,7 +195,7 @@ export async function catalogRoute(req,env,path,user){
    }
    const lyricSource=detail.kind==='cover'&&!readCoverEdit(detail.recording_edit)?.window?await one(env,'SELECT lyrics FROM tracks WHERE id=?',detail.original_id):detail;
    const coverListening=detail.kind==='cover'?{
-    listening_template:detail.listening_template??null,
+    ...sceneFields('cover',detail),
     duet_joinable:detail.cover_mode==='duet'&&detail.duet_open===1&&!detail.duet_parent_id&&detail.user_id!==user?.id&&!!await one(env,`SELECT 1 FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND ${SINGABLE()}`,detail.original_id),
    }:{};
    return json({track:{...track,...coverListening,...(canManageCoverPick?{can_manage_cover_pick:true}:{}),creator_description:creatorDescription,gift_block_reason:await giftBlockReason(env,user?.id,detail),ai_comments:ai.n,...listenerLyrics(lyricSource,user),karaoke_ready:!!karaoke}});

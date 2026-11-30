@@ -234,7 +234,7 @@ async function uploadCover(fd){
  if(choice==='duet'&&!fd.has('duet_consent'))throw new Error('듀엣 참여 모집은 다른 사람이 이어 부르는 것에 동의해 주세요.');
  const body={original_id:form.dataset.original,publish_as:choice==='solo'?'solo':'duet_invitation',cover_mode:choice,duet_slot:choice==='solo'?'':'first',duet_consent:choice==='duet'&&fd.has('duet_consent'),description:fd.get('description')||'',own_voice:fd.has('own_voice'),rights:fd.has('rights'),extension:file.name.split('.').pop().toLowerCase(),bytes:file.size};
  uploadStage(form,'1 / 3 · 커버곡 정보를 저장하고 있습니다.');
- const draft=await uploadRequest('/api/covers','POST',{...body,listening_template:form._listeningTemplate,request_id:form._publishRequest??=crypto.randomUUID()});
+ const draft=await uploadRequest('/api/covers','POST',{...body,listening_template:form._listeningTemplate,scene_photos:await form._scenePayload?.(),request_id:form._publishRequest??=crypto.randomUUID()});
  if(draft.cover_mode!==body.cover_mode||draft.publish_as!==body.publish_as||draft.duet_parent_id)throw new Error('저장된 공개 종류가 선택과 달라 업로드를 중단했습니다. 선택한 파일은 유지됩니다.');
  if(['published','processing','queued'].includes(draft.status)){location.hash='studio';return;}
  if(!image?.size&&draft.has_cover)await api(`/api/studio/tracks/${draft.id}/image`,'DELETE');

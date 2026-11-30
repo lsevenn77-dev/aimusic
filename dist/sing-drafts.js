@@ -12,7 +12,7 @@ async function saveSingDraft(s=sing){
  if(s.draftWrite&&s.writeRevision===revision)return s.draftWrite;
  const data={key:singDraftKey(s),owner:s.owner,id:s.id,mode:s.mode,part:s.part,parent:s.parent,title:s.data.track.title,artist:s.data.track.artist,samples:s.voice?.getChannelData(0).slice()||new Float32Array(),beforePunch:s.beforePunch?.getChannelData(0),rate:s.voice?.sampleRate||32000,duetGuide:s.duetGuide,keySemitones:singingKey(s),keyEvents:s.keyEvents,mix:{...s.mix},editBaseline:s.editMixBaseline,crop:s.crop??null,punchUndo:s.punchUndo||[],legacyPunch:!!s.legacyPunch,cursor:s.cursor,description:s.description||'',coverFile:s.coverFile||null,
   backingFile:!s.parent?s.backingFile:null,mrVersion:s.data.mr_version,words:s.data.words,
-  listeningTemplate:s.listeningTemplate,inheritedCoverFile:s.inheritedCoverFile||null,consents:s.consents,mobilePublication:s.mobilePublication,
+  listeningTemplate:s.listeningTemplate,scenePhotos:s.scenePhotos,inheritedCoverFile:s.inheritedCoverFile||null,consents:s.consents,mobilePublication:s.mobilePublication,
   publishRequest:s.publishRequest??=crypto.randomUUID(),updated:Date.now()};
  const write=(s.draftWrite||Promise.resolve()).catch(()=>{}).then(()=>draftOp('put',data.key,data));s.draftWrite=write;s.writeRevision=revision;paintDraftStatus(s);try{await write;s.savedAt=data.updated;s.draftError=false;if((s.revision||0)===revision)s.dirty=false;}catch(e){s.draftError=true;throw e;}finally{if(s.draftWrite===write)s.draftWrite=null;paintDraftStatus(s);}
 }
@@ -38,6 +38,7 @@ async function restoreSingDraft(s){
   if(!canEditPaid())s.mix.tone=0;s.keySemitones=singingKey({keySemitones:d.keySemitones});
   if(Array.isArray(d.keyEvents)&&d.keyEvents.length&&d.keyEvents[0].at===0&&d.keyEvents.every((e,i)=>Number.isFinite(e.at)&&(!i||e.at>d.keyEvents[i-1].at)&&e.key===singingKey({keySemitones:e.key})))s.keyEvents=d.keyEvents;
   s.cursor=s.voice?Math.min(d.cursor||0,s.voice.duration):0;s.description=d.description||'';s.coverFile=d.coverFile||null;s.publishRequest=d.publishRequest||('draft:'+d.key+':'+d.updated);
+  if(Array.isArray(d.scenePhotos))s.scenePhotos=d.scenePhotos;
   if(Object.hasOwn(d,'listeningTemplate'))s.listeningTemplate=d.listeningTemplate;
   if(d.inheritedCoverFile instanceof Blob)s.inheritedCoverFile=d.inheritedCoverFile;
   s.consents=d.consents;s.mobilePublication=d.mobilePublication;

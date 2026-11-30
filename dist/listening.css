@@ -259,6 +259,31 @@
 .listening-editor-fields .form-field textarea, .listening-editor-fields input[type=date] { width: 100%; background: var(--ds-bg); color: var(--ds-text); font-size: 15px; font-weight: 400; }
 .listening-editor-fields .form-field textarea { min-height: 90px; }
 .listening-editor-fields .field-help { margin: 4px 0 0; }
+.scene-frame, .scene-frame img { position:absolute; inset:0; width:100%; height:100%; }
+.scene-frame { overflow:hidden; background:var(--ds-bg); }
+.scene-frame img { object-fit:contain; }
+.scene-frame .scene-blur { object-fit:cover; transform:scale(1.12); filter:blur(16px) brightness(.63); }
+#main .scene-settings { position:relative; padding-top:5px; }
+#main .scene-settings[hidden] { display:none; }
+.scene-settings legend span { color:var(--ds-muted); font-size:12px; font-weight:400; }
+#main .scene-settings .scene-add { position:absolute; inset:auto 0 100% auto; min-height:32px; padding:0 10px; font-size:13px; }
+.scene-settings ol { list-style:none; padding:0; margin:4px 0 6px; max-height:232px; overflow:auto; }
+.scene-settings li { display:flex; align-items:center; gap:4px; min-width:0; padding:1px 3px; margin-bottom:4px; border:1px solid var(--ds-border); border-radius:6px; }
+.scene-settings li:has([aria-pressed=true]) { border-color:var(--ds-mint); }
+.scene-settings [data-scene-act=up] svg { transform:rotate(-90deg); }
+.scene-settings [data-scene-act=down] svg { transform:rotate(90deg); }
+.scene-settings li > div { display:flex; flex:none; }
+#main .scene-settings li button { min-width:28px; min-height:40px; padding:3px; border:0; background:transparent; color:var(--ds-text); }
+#main .scene-settings li button:disabled { opacity:.35; }
+#main .scene-settings li [data-scene-act=preview] { display:flex; flex:1; align-items:center; gap:8px; min-width:0; text-align:left; }
+.scene-settings li img { width:34px; height:34px; object-fit:cover; border-radius:4px; }
+.scene-settings li span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.scene-settings [data-scene-status]:empty { display:none; }
+@media(max-width:800px) {
+ .scene-settings ol { max-height:204px; }
+ #main .scene-settings .scene-add { min-height:44px; }
+ #main .scene-settings li button { min-height:44px; min-width:44px; }
+}
 .listening-choices { display: flex; gap: 9px; overflow-x: auto; padding: 2px 2px 5px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: var(--ds-border) transparent; }
 #main .listening-editor .listening-choice {
  flex: 0 0 var(--choice-width,86px); position: relative; display: grid; justify-items: center; gap: 4px;

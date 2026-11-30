@@ -1,6 +1,6 @@
 import * as AifectMessages from '../shared/system-messages.js';
 import {copyDubbingPoster,discardDubbingPoster,dubbingPosterSQL,isInheritedDubbingPoster,posterURL} from './dubbing-poster.js';
-import {initialListeningTemplate} from './listening.js';
+import {prepareListening,sameListening} from './scene-photos.js';
 import {one,rows,query,run,now,id,json,fail,rate} from './db.js';
 import {requireUser} from './auth.js';
 import {publicNameSQL} from './identity.js';
@@ -86,7 +86,7 @@ async function startDraft(env,root,user,body){
  const source=target&&(target.poster_version||target.listening_template!=null)?target:root;
  const poster=await copyDubbingPoster(env,source,destination);
  try{
-  await env.DB.batch([cloneProject(env,root,body.id,user.id,'private',token,{template:initialListeningTemplate(target||root),description:'',poster}),...(bg?[cloneBackground(env,bg,body.id,token)]:[]),
+  await env.DB.batch([cloneProject(env,root,body.id,user.id,'private',token,{template:await prepareListening(env,'dubbing',destination,user,{},source),description:'',poster}),...(bg?[cloneBackground(env,bg,body.id,token)]:[]),
   query(env,'INSERT INTO dubbing_role_claims(project_id,role_id,user_id,created) VALUES(?,?,?,?)',body.id,body.roleId,user.id,now()),
   query(env,'INSERT INTO dubbing_casting_drafts(project_id,root_id,target_id,destination_id,role_id,created,base_recording_id) VALUES(?,?,?,?,?,?,?)',body.id,root.id,target?.id||null,target?.id||id(),body.roleId,now(),target?null:base?.id||null)]);
  }finally{await discardDubbingPoster(env,destination,poster);}
@@ -132,7 +132,7 @@ export async function submitCastingRecording(env,p,user,record,body){
  const target=draft.target_id?await accessible(env,draft.target_id,user):null;
  const targetArtwork=target&&(target.poster_version||target.listening_template!=null)?target:root;
  // A customized submission keeps the selected cast in a new work owned by the submitter.
- const ownEdition=!!target&&(!!p.listening_description||initialListeningTemplate(p)!==initialListeningTemplate(target)||!await isInheritedDubbingPoster(env,p,targetArtwork));
+ const ownEdition=!!target&&(!!p.listening_description||!sameListening(p,target)||!await isInheritedDubbingPoster(env,p,targetArtwork));
  const pid=ownEdition?id():draft.destination_id,statements=[],destination={id:pid,owner_id:user.id};
  let poster='';
  // The destination is locked only if the submitting draft still has the exact
@@ -151,7 +151,7 @@ export async function submitCastingRecording(env,p,user,record,body){
   const selected=target?await rows(env,"SELECT id FROM dubbing_recordings WHERE project_id=? AND state='submitted' ORDER BY role_id",target.id):base?[base]:[];
   const eligibility=target?` AND EXISTS(SELECT 1 FROM dubbing_projects target WHERE target.id=? AND target.revision=? AND target.state!='complete' AND target.visibility='public' AND ${dubbingVisibleSQL('target')} AND ${targetCanJoin})`:'';
   poster=await copyDubbingPoster(env,p,destination);
-  statements.push(cloneProject(env,root,pid,user.id,'public',token,{template:initialListeningTemplate(p),description:p.listening_description||'',poster},`p.visibility='public' AND ${sourceGuard}${eligibility}`,
+  statements.push(cloneProject(env,root,pid,user.id,'public',token,{template:await prepareListening(env,'dubbing',destination,user,{},p),description:p.listening_description||'',poster},`p.visibility='public' AND ${sourceGuard}${eligibility}`,
    [...sourceArgs,...(target?[target.id,target.revision,...targetArgs]:[])]));
   statements.push(query(env,`INSERT INTO dubbing_combinations(project_id,root_id,last_participation,offsets_json)
    SELECT ?,?,?,COALESCE((SELECT offsets_json FROM dubbing_combinations WHERE project_id=?),'{}')

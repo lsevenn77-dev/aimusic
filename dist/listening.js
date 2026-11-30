@@ -5,8 +5,179 @@ const listeningDevices={
  'projector-v1':'projector',
 };
 
+
+async function stageWorkPhoto(path,file){
+ const image=await optimizeUploadImage(file,{allowFallback:true});
+ const response=await fetch(path+'?stage=1',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':image.type},body:image});
+ const result=await response.json();
+ if(!response.ok||!result.version)throw new Error(result.error||'커버사진을 저장하지 못했습니다.');
+ return result.version;
+}
+async function optimizeSceneFile(file){
+ if(!file.type){
+  const bytes=new Uint8Array(await file.slice(0,12).arrayBuffer());
+  const tag=(start,end)=>String.fromCharCode(...bytes.slice(start,end));
+  const type=tag(0,4)==='RIFF'&&tag(8,12)==='WEBP'?'image/webp':bytes[0]===255&&bytes[1]===216?'image/jpeg':
+   bytes[0]===137&&tag(1,4)==='PNG'?'image/png':'';
+  if(type)file=new File([file],file.name,{type,lastModified:file.lastModified});
+ }
+ return optimizeUploadImage(file);
+}
+function scenePhotoEditorHTML(){
+ return '<fieldset class="scene-settings" data-scene-settings hidden><legend>장면 사진 <span data-scene-count>0/10</span></legend>'+
+  '<button type="button" class="small-button scene-add" data-scene-add>+ 사진 추가</button><input hidden data-scene-input type="file" accept="image/jpeg,image/png,image/webp" multiple>'+
+  '<ol data-scene-list></ol><small class="field-help">JPG · PNG · WebP · 사진당 최대 5MB</small><p role="status" class="field-help" data-scene-status></p></fieldset>';
+}
+
+function bindScenePhotoEditor(form,settings,onPhotos){
+ const panel=form.querySelector('[data-scene-settings]'),list=panel.querySelector('ol'),input=panel.querySelector('input');
+ const add=panel.querySelector('[data-scene-add]'),status=panel.querySelector('[data-scene-status]');
+ const items=(settings.photos||[]).map(p=>({...p})),urls=new Map();
+ let selected=-1,replace=-1,processing=false;
+ const photoURL=p=>{
+  if(!p.file)return p.url;
+  if(!urls.has(p.file))urls.set(p.file,URL.createObjectURL(p.file));
+  return urls.get(p.file);
+ };
+ const observer=new MutationObserver(()=>{
+  if(form.isConnected)return;
+  observer.disconnect();for(const src of urls.values())URL.revokeObjectURL(src);
+ });
+ observer.observe(document.getElementById('main')||document.body,{childList:true,subtree:true});
+ function draw(){
+  for(const [file,url] of urls)if(!items.some(p=>p.file===file)){URL.revokeObjectURL(url);urls.delete(file);}
+  panel.querySelector('[data-scene-count]').textContent=items.length+'/10';
+  add.disabled=processing||items.length>=10;
+  list.innerHTML=items.map((p,i)=>{
+   const control=(action,label,iconName,disabled=false)=>'<button type="button" data-scene-act="'+action+'" aria-label="'+(i+1)+'번 '+label+'" title="'+label+'"'+(disabled?' disabled':'')+'>'+icon(iconName,15)+'</button>';
+   return '<li data-index="'+i+'"><button type="button" data-scene-act="preview" aria-pressed="'+(selected===i)+'"><img alt="" loading="lazy" src="'+esc(photoURL(p))+'"><span>'+String(i+1).padStart(2,'0')+' · '+esc(p.name)+'</span></button><div>'+
+    control('up','위로 이동','chevron',!i)+control('down','아래로 이동','chevron',i===items.length-1)+control('replace','사진 교체','image')+control('remove','사진 삭제','trash')+'</div></li>';
+  }).join('');
+  onPhotos(items.map(photoURL),selected);
+ }
+ function changed(){
+  form._scenesChanged=true;
+  settings.onScenes?.(items.map(p=>({...p})));
+  draw();
+ }
+ function pick(at){
+  if(processing||form._busy)return;
+  replace=at;input.multiple=at<0;input.click();
+ }
+ add.onclick=()=>pick(-1);
+ list.onclick=event=>{
+  const button=event.target.closest('[data-scene-act]');
+  if(!button||processing||form._busy)return;
+  const i=Number(button.closest('li').dataset.index),action=button.dataset.sceneAct;
+  if(action==='preview'){selected=i;draw();return;}
+  if(action==='replace'){pick(i);return;}
+  if(action==='remove'){items.splice(i,1);selected=Math.min(i,items.length-1);}
+  else {const to=action==='up'?i-1:i+1;items.splice(to,0,items.splice(i,1)[0]);selected=to;}
+  changed();
+ };
+ input.onchange=async()=>{
+  const files=Array.from(input.files||[]);input.value='';
+  if(!files.length||processing)return;
+  const target=replace,errors=[];
+  processing=true;form._scenePending=true;add.disabled=true;
+  try{
+   for(const file of files){
+    if(target<0&&items.length===10){errors.push('사진은 최대 10장까지 등록할 수 있습니다.');break;}
+    try{
+     const optimized=await optimizeSceneFile(file);
+     if(!optimized?.size||optimized.type!=='image/webp')throw new Error('JPG·PNG·WebP 사진을 선택해 주세요.');
+     if(!form.isConnected)return;
+     const at=target<0?items.length:target;
+     items.splice(at,target<0?0:1,{name:file.name.slice(0,180),file:optimized});
+     selected=at;changed();
+    }catch(error){errors.push(file.name+' · '+error.message);}
+   }
+  }finally{processing=false;form._scenePending=false;status.textContent=errors.join(' ');draw();}
+ };
+ form._scenePayload=async()=>{
+  if(processing)throw new Error('장면 사진을 확인하고 있습니다. 잠시 뒤 다시 저장해 주세요.');
+  const errors=[],sent=new Map();
+  for(const p of items){
+   if(!p.file)continue;
+   // Keep successful uploads across a partially failed save. Drafts retain the optimized file.
+   if(p.id&&p.stagedAt>Date.now()-20*3600000)continue;
+   try{
+    const bytes=await p.file.arrayBuffer();
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if(!sent.has(digest)){
+     const res=await fetch('/api/listening/photos',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'image/webp'},body:p.file});
+     const reply=await res.json();
+     if(!res.ok||reply.id!==digest)throw new Error(reply.error||'사진을 업로드하지 못했습니다.');
+     sent.set(digest,reply.id);
+    }
+    p.id=sent.get(digest);p.stagedAt=Date.now();
+   }catch(error){errors.push(p.name+' · '+error.message);}
+  }
+  if(errors.length){status.textContent=errors.join(' ');throw new Error('다시 저장하면 실패한 장면 사진만 재시도합니다. '+status.textContent);}
+  return items.map(({id,name})=>({id,name}));
+ };
+ const sync=template=>{panel.hidden=template!=='scene-v1';if(!panel.hidden)draw();};
+ return sync;
+}
+
+function bindSceneFrames(scene,host,cover){
+ let sources=[],manual=-1,lastTime=0,lastPlaying=false,frame=0,disposed=false;
+ const failed=new Set(),layers=new Map(),reduce=matchMedia('(prefers-reduced-motion: reduce)');
+ function layer(url){
+  if(!layers.has(url)){
+   const el=document.createElement('div'),front=new Image(),blur=new Image();
+   el.className='scene-frame';el.dataset.sceneLayer='';front.alt=blur.alt='';front.decoding='async';blur.className='scene-blur';
+   el.append(blur,front);layers.set(url,el);
+   front.onload=()=>{if(disposed)return;blur.src=url;draw();};
+   front.onerror=()=>{if(disposed)return;failed.add(url);draw();};
+   front.src=url;
+  }
+  return layers.get(url);
+ }
+ function draw(){
+  if(disposed||!scene.isConnected||scene._sceneVisible===false||document.hidden)return;
+  const at=scene._sceneTime?scene._sceneTime():lastTime;
+  const live=sources.filter(src=>!failed.has(src));
+  if(!live.length)live.push(failed.has(cover)?listeningCoverFallback:cover||listeningCoverFallback);
+  const point=AifectListening.sceneAt(at,live.length);
+  const focused=manual>=0?live.indexOf(sources[manual]):-1;
+  const index=focused<0?point.index:focused,src=live[index];
+  const progress=focused>=0||reduce.matches?1:point.progress;
+  const previous=live[point.previous],next=live[(index+1)%live.length];
+  const front=layer(src);
+  let back=null;
+  if(progress<1&&previous!==src)back=layer(previous);
+  if(front.lastChild.complete&&front.lastChild.naturalWidth){
+   if(back&&back!==front){if(host.firstElementChild!==back)host.prepend(back);back.removeAttribute('style');}
+   if(host.lastElementChild!==front)host.append(front);
+   for(const child of [...host.children])if(child!==front&&child!==back)child.remove();
+   const t=1-progress,effect=point.effect;
+   front.style.opacity=String(effect==='wipe'?1:progress);
+   front.style.transform=t&&effect==='left'?'translateX('+t*100+'%)':t&&effect==='right'?'translateX('+(-t*100)+'%)':
+    t&&effect==='up'?'translateY('+t*100+'%)':t&&effect==='zoomIn'?'scale('+(1-.07*t)+')':t&&effect==='zoomOut'?'scale('+(1+.07*t)+')':'';
+   front.style.clipPath=t&&effect==='wipe'?'inset(0 '+t*100+'% 0 0)':'';
+  }else if(!host.children.length)host.append(front);
+  if(next!==src)layer(next);
+  for(const [key,el] of layers)if(key!==src&&key!==next&&el!==back&&!host.contains(el)){
+   el.lastChild.onload=el.lastChild.onerror=null;layers.delete(key);
+  }
+ }
+ function animate(){
+  frame=0;if(disposed||!scene.isConnected||document.hidden||scene._sceneVisible===false)return;
+  draw();
+  if(scene.hasAttribute('data-listening-playing')&&scene._sceneTime&&!reduce.matches&&sources.length>1)frame=requestAnimationFrame(animate);
+ }
+ return {
+  photos(list,at){sources=list;manual=at;draw();},
+  paint(time,playing,scrubbing){if(playing&&!lastPlaying||scrubbing||Math.abs(time-lastTime)>1)manual=-1;lastTime=time;lastPlaying=playing;draw();},
+  motion(){if(!frame)animate();},
+  close(){disposed=true;cancelAnimationFrame(frame);for(const el of layers.values())el.lastChild.onload=el.lastChild.onerror=null;layers.clear();}
+ };
+}
+
 function listeningArtworkHTML(template,photo){
  const mode=AifectListening.displayListeningTemplate(template),device=listeningDevices[mode];
+ if(mode==='scene-v1')return '';
  const image='<img class="listening-photo" src="'+esc(photo||listeningCoverFallback)+'" alt="" decoding="async">';
  if(!device)return image;
  const src=listeningAssetRoot+device;
@@ -30,11 +201,17 @@ function listeningSceneHTML(template,photo,duration=0,playable=true){
   '<span data-listening-elapsed>0:00</span><input type="range" aria-label="재생 위치" min="0" max="'+(Number(duration)||0)+'" value="0" step=".1"'+(playable?'':' disabled')+'><span data-listening-duration>'+time(duration)+'</span></div></div>';
 }
 
-function bindListeningArtwork(scene,template,photo){
+function bindListeningArtwork(scene,template,photo,photos=[]){
+ let urls=photos.map(p=>p.url),selected=-1;
  const host=scene.querySelector('.listening-artwork');
  const draw=(choice,coverSource,render)=>{
   const mode=AifectListening.displayListeningTemplate(choice);
+  scene._frames?.close();scene._frames=null;
   scene.dataset.template=mode;
+  if(mode==='scene-v1'){
+   host.replaceChildren();scene._frames=bindSceneFrames(scene,host,coverSource);
+   scene._frames.photos(urls,selected);scene._frames.motion();return;
+  }
   if(render)host.innerHTML=listeningArtworkHTML(mode,coverSource);
   const device=host.querySelector('.listening-device'),cover=host.querySelector('.listening-photo');
   const badDevice=()=>{if(device.isConnected)draw(AifectListening.defaultListeningTemplate,coverSource,true);};
@@ -48,19 +225,20 @@ function bindListeningArtwork(scene,template,photo){
   if(cover.complete&&!cover.naturalWidth)badPhoto();
  };
  draw(template,photo,false);
+ scene._setScenePhotos=(list,index)=>{urls=list;selected=index;scene._frames?.photos(list,index);};
  return (choice,coverSource)=>draw(choice,coverSource,true);
 }
 
 function listeningEditorHTML(template,photo,photoField,duration=0,playable=false,{afterPreview='',fields='',previewTitle=false}={}){
  const mode=AifectListening.displayListeningTemplate(template);
  const choices=AifectListening.listeningTemplates.map(({id,label})=>{
-  const sample=listeningDevices[id]||'cover';
+  const sample=id==='scene-v1'?'scene':listeningDevices[id]||'cover';
   return '<button class="listening-choice" type="button" data-listening-template="'+id+'" aria-pressed="'+(id===mode)+'">'+
    '<img src="'+listeningAssetRoot+sample+'-thumb.webp?v=ae09414d" width="76" height="76" loading="lazy" alt=""><span>'+label+'</span><span class="listening-choice-check" aria-hidden="true">'+icon('check',12)+'</span></button>';
  }).join('');
  return '<div class="listening-editor"><div class="listening-preview">'+(previewTitle?'<h3>미리보기</h3>':'')+
   listeningSceneHTML(template,photo,duration,playable)+afterPreview+'</div><div class="listening-editor-fields">'+
-  photoField+'<fieldset><legend>감상 화면 템플릿</legend><div class="listening-choices">'+choices+'</div></fieldset>'+fields+'</div></div>';
+  photoField+'<fieldset><legend>감상 화면 템플릿</legend><div class="listening-choices">'+choices+'</div></fieldset>'+scenePhotoEditorHTML()+fields+'</div></div>';
 }
 
 function bindListeningEditor(form,settings){
@@ -69,12 +247,15 @@ function bindListeningEditor(form,settings){
  const buttons=[...form.querySelectorAll('[data-listening-template]')];
  let selected=settings.template,photo=settings.photo;
  form._listeningTemplate=AifectListening.isListeningTemplate(selected)?selected:undefined;
- const paintArtwork=bindListeningArtwork(scene,selected,photo);
+ const paintArtwork=bindListeningArtwork(scene,selected,photo,settings.photos);
+ const syncPhotos=bindScenePhotoEditor(form,settings,(urls,index)=>scene._setScenePhotos(urls,index));
+ syncPhotos(selected);
  for(const choice of buttons)choice.onclick=()=>{
   selected=choice.dataset.listeningTemplate;
   form._listeningTemplate=selected;
   for(const button of buttons)button.setAttribute('aria-pressed',String(button===choice));
   paintArtwork(selected,photo);
+  syncPhotos(selected);
   settings.onTemplate?.(selected);
  };
  bindWorkPhoto(form,settings.photoSession,{
@@ -101,18 +282,20 @@ function listeningSceneState(scene){
   if(duration.textContent!==total)duration.textContent=total;
   if(caption.textContent!==(line||''))caption.textContent=line||'';
   caption.hidden=!line;
+  scene._frames?.paint(scrubbing?Number(range.value):position,playing,scrubbing);
  },motion(running){
   scene.toggleAttribute('data-listening-playing',running);
+  scene._frames?.motion();
  }};
 }
 
 function bindListeningMotion(scene,controls,isPlaying,stopSignal){
  let visible=!('IntersectionObserver' in window);
- const paint=()=>controls.motion(visible&&!document.hidden&&isPlaying());
+ const paint=()=>{scene._sceneVisible=visible&&!document.hidden;controls.motion(scene._sceneVisible&&isPlaying());};
  const observer=visible?null:new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;paint();},{threshold:.01});
  observer?.observe(scene);
  document.addEventListener('visibilitychange',paint,{signal:stopSignal});
- stopSignal?.addEventListener('abort',()=>{observer?.disconnect();controls.motion(false);},{once:true});
+ stopSignal?.addEventListener('abort',()=>{observer?.disconnect();controls.motion(false);scene._frames?.close();},{once:true});
  return paint;
 }
 
@@ -155,8 +338,8 @@ function mountListeningPlayback(track,region){
  const active=()=>matches()&&!window.AifectAudioAds?.active;
  const playing=()=>active()&&!audio.paused&&!audio.ended;
  const artwork=dubbing?dubbingListeningArtwork(track):trackArtworkPath(track);
- if(!scene.closest('#cover-edit-form'))bindListeningArtwork(scene,track.listening_template,artwork);
- const paintMotion=bindListeningMotion(scene,state,playing,signal);
+ if(!scene.closest('#cover-edit-form'))bindListeningArtwork(scene,track.listening_template,artwork,track.scene_photos);
+ const paintMotion=bindListeningMotion(scene,state,()=>playing()&&audio.readyState>=3&&!audio.seeking,signal);
  const transcript=dubbing?dubbingListeningCues(track):[];
  const captionAt=at=>{
   if(dubbing)return (current.listeningCues||transcript).find(line=>at>=line.start&&at<line.end)?.text||'';
@@ -172,10 +355,11 @@ function mountListeningPlayback(track,region){
  };
  const position=()=>active()?(audio.readyState?audio.currentTime:restoredPosition):0;
  let scrubbing=false,busy=false;
+ scene._sceneTime=()=>scrubbing?Number(state.range.value):position();
  const paint=()=>{
   if(!scene.isConnected){abort.abort();if(listeningPlayback?.abort===abort)listeningPlayback=null;return;}
   const at=position(),total=length()||0;
-  state.paint(at,total,playing(),active()?captionAt(at):'',scrubbing);
+  state.paint(at,total,playing(),active()?captionAt(scrubbing?Number(state.range.value):at):'',scrubbing);
   paintMotion();
  };
  listeningPlayback={abort,paint,operate};
@@ -206,7 +390,7 @@ function mountListeningPlayback(track,region){
  state.range.oninput=()=>{scrubbing=true;paint();};
  state.range.onchange=()=>{const to=Number(state.range.value);scrubbing=false;void operate(to);};
  state.range.onpointercancel=state.range.onblur=()=>{scrubbing=false;paint();};
- for(const event of ['timeupdate','play','pause','seeking','seeked','loadedmetadata','durationchange','ended','emptied'])audio.addEventListener(event,paint,{signal});
+ for(const event of ['timeupdate','play','playing','waiting','stalled','pause','seeking','seeked','loadedmetadata','durationchange','ended','emptied'])audio.addEventListener(event,paint,{signal});
  if(!Number(track.duration)&&scene.closest('#cover-edit-form')){
   scene.setAttribute('data-duration-unknown','');
   coverEditMediaDuration(track.id,signal).then(seconds=>{
@@ -297,13 +481,12 @@ function coverListeningHTML(t,comments,gifts){
  const action=listeningActionHTML;
  const buttons=[
   action({label:'좋아요',symbol:'heart',attributes:'data-like="'+id+'" aria-pressed="'+on+'"',cls:on?'is-active':'',extra:'<span class="sr-only" data-like-count>'+number(t.likes||0)+'</span>'}),
-  action({label:'가사',symbol:'lyrics',attributes:'id="lyrics-expand" data-track="'+id+'" aria-expanded="false"',cls:'listening-desktop-action'}),
   action({label:'댓글',symbol:'message',attributes:'data-listening-comment aria-controls="comment-form" aria-expanded="false"',cls:'listening-mobile-action'}),
   action({label:'담기',symbol:'plus',attributes:'data-listening-add="'+id+'" aria-haspopup="dialog"'}),
   t.gift_block_reason?'':action({label:'선물',symbol:'gift',attributes:'data-gift="'+id+'" aria-haspopup="dialog"'}),
   action({label:'공유',symbol:'share-2',attributes:'data-song-share="'+id+'" aria-haspopup="dialog"'}),
  ];
- return '<article class="work-listening">'+listeningBackHTML('#play')+'<section class="listening-hero">'+
+ return '<article class="work-listening" data-listening-track="'+id+'">'+listeningBackHTML('#play')+'<section class="listening-hero">'+
   listeningSceneHTML(t.listening_template,trackArtworkPath(t),t.duration)+
   '<div class="listening-work-info"><div class="listening-title"><h1>'+esc(t.title)+'</h1><span>'+type+'</span></div>'+
   '<div class="listening-credit"><a class="listening-author" href="#producer/'+esc(t.producer_id)+'">'+
@@ -483,7 +666,6 @@ function dubbingListeningHTML(p,gifts){
  const canPlay=dubbingListeningPlayable(p),showSave=p.state==='complete'&&!!p.recording?.final?.audioUrl;
  const actions=[
   action({label:'좋아요',symbol:'heart',attributes:'id="dubbing-like" aria-pressed="'+on+'"',cls:on?'is-active':'',extra:'<span class="sr-only" data-like-count>'+number(p.community?.likes||0)+'</span>'}),
-  action({label:'대사',symbol:'lyrics',attributes:'data-listening-transcript aria-controls="dubbing-listening-transcript" aria-expanded="false"',cls:'listening-desktop-action'}),
   action({label:'댓글',symbol:'message',attributes:'data-listening-comment aria-controls="dubbing-comment-form" aria-expanded="false"',cls:'listening-mobile-action'}),
   action({label:'담기',symbol:'plus',attributes:showSave?'data-listening-add aria-haspopup="dialog"':'disabled title="완성된 더빙을 담을 수 있습니다."'}),
   gifts.gift_block_reason?'':action({label:'선물',symbol:'gift',attributes:'data-dubbing-listening-gift aria-haspopup="dialog"'}),
@@ -493,13 +675,6 @@ function dubbingListeningHTML(p,gifts){
  const participation=p.canParticipate?'<div class="listening-participation"><span>참여 '+occupied+'/'+p.roles.length+'개 배역</span>'+
   '<button type="button" class="small-button" data-listening-join>참여하기</button></div>':'';
  const cast='<span>'+userNickname(p.ownerName,{userId:p.ownerId})+'</span>';
- const timeline=dubbingListeningCues(p);
- const list=p.script.lines.map(line=>{
-  const role=p.roles.find(role=>role.id===line.roleId)?.name||'';
-  const cue=timeline.find(cue=>cue.id===line.id);
-  const label='<strong>'+esc(role)+'</strong> '+esc(line.text);
-  return '<li>'+(cue&&canPlay?'<button type="button" class="text-link" data-listening-dubbing-seek="'+cue.start+'" aria-label="'+time(cue.start)+' '+esc(role)+' '+esc(line.text)+'">'+label+'</button>':label)+'</li>';
- }).join('');
  const manage='#dubbing/'+id+'?manage=1';
  return '<article class="work-listening">'+listeningBackHTML('#karaoke/dubbing?tab=discover')+
   '<section class="listening-hero">'+listeningSceneHTML(p.listening_template,dubbingListeningArtwork(p),p.duration,canPlay)+
@@ -508,8 +683,7 @@ function dubbingListeningHTML(p,gifts){
   participation+'<div class="listening-actions">'+actions.join('')+'</div><div class="inline-actions listening-work-links">'+
   (p.isOwner?'<a class="text-link" href="'+manage+'">작품 관리</a>':'<button type="button" class="text-link" data-dubbing-rights-report>권리 침해 신고</button>')+
   '<a class="text-link listening-mobile-action" href="'+manage+'">대본 보기</a></div></div></section>'+
-  '<div class="listening-detail"><div class="song-main-column"><section id="dubbing-listening-transcript" class="surface listening-transcript" hidden>'+
-  '<h2>대사</h2><ol>'+list+'</ol></section>'+dubbingCommunityHTML(p,{listening:true})+'</div>'+
+  '<div class="listening-detail"><div class="song-main-column">'+dubbingCommunityHTML(p,{listening:true})+'</div>'+
   '<aside class="song-sidebar"><section class="surface song-support-rank" data-dubbing-gift-ranking="'+id+'">'+songSupportRankingHTML(gifts,'작품')+'</section>'+
   songSupportCardsHTML()+'</aside></div></article>';
 }
@@ -532,15 +706,6 @@ function bindDubbingListeningPage(region,p){
    await giftDialog(data.recipient_profile_id,{dubbingId:p.id},true);
   }catch(error){if(gift.isConnected)toast(error.message);}
   finally{if(gift.isConnected)gift.disabled=false;}
- };
- const transcript=panel.querySelector('[data-listening-transcript]'),lines=panel.querySelector('.listening-transcript');
- transcript.onclick=()=>{
-  lines.hidden=!lines.hidden;
-  transcript.setAttribute('aria-expanded',String(!lines.hidden));
- };
- lines.onclick=event=>{
-  const button=event.target.closest('[data-listening-dubbing-seek]');
-  if(button)void listeningPlayback?.operate(Number(button.dataset.listeningDubbingSeek));
  };
  bindDubbingCommunity(p,panel);
 }
@@ -567,27 +732,18 @@ function dubbingListeningSettingsHTML(p,{recorder=false}={}){
 
 function bindDubbingListeningSettings(form,p,onChange){
  if(!form)return null;
- const scene=bindListeningEditor(form,{template:p.listening_template,photo:dubbingListeningArtwork(p),onTemplate:onChange,onPhotoChange:onChange});
+ const scene=bindListeningEditor(form,{template:p.listening_template,photos:p.scene_photos,photo:dubbingListeningArtwork(p),onTemplate:onChange,onPhotoChange:onChange,onScenes:onChange});
  form.elements.listening_description.oninput=()=>onChange?.();
  const submit=async(fields=new FormData(form))=>{
   if(form._photoPending)throw new Error('커버사진을 확인하고 있습니다. 잠시 뒤 다시 저장해 주세요.');
   const note=fields.get('listening_description')||'';
-  if(!form._photo&&note===p.listening_description&&(!form._listeningTemplate||form._listeningTemplate===p.listening_template))return;
+  if(!form._scenesChanged&&!form._photo&&note===p.listening_description&&(!form._listeningTemplate||form._listeningTemplate===p.listening_template))return;
   const route='/api/dubbing/projects/'+encodeURIComponent(p.id);
-  if(form._photo){
-   const image=await optimizeUploadImage(form._photo);
-   const response=await fetch(route+'/poster',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':image.type},body:image});
-   const result=await response.json();
-   if(!response.ok||!result.posterUrl)throw new Error(result.error||'커버사진을 저장하지 못했습니다.');
-   invalidateReads();
-   p.posterUrl=result.posterUrl;
-   form.querySelector('.work-photo-preview').dataset.savedSrc=result.posterUrl;
-   form._clearWorkPhoto();
-  }
-  if(note!==p.listening_description||(form._listeningTemplate&&form._listeningTemplate!==p.listening_template)){
-   const {project}=await api(route+'/listening','PUT',{revision:p.revision,listening_template:form._listeningTemplate,listening_description:note});
-   Object.assign(p,project);
-  }
+  const photos=form._scenesChanged?await form._scenePayload():undefined;
+  const version=form._photo?await stageWorkPhoto(route+'/poster',form._photo):undefined;
+  const {project}=await api(route+'/listening','PUT',{revision:p.revision,listening_template:form._listeningTemplate,listening_description:note,scene_photos:photos,work_photo_version:version});
+  Object.assign(p,project);form._scenesChanged=false;
+  if(version){form.querySelector('.work-photo-preview').dataset.savedSrc=p.posterUrl;form._clearWorkPhoto();}
   if(typeof markMyWorkChanged==='function')markMyWorkChanged('dubbing:'+p.id);
   if(current?.kind==='dubbing'&&current.id===p.id){
    current.posterUrl=p.posterUrl;renderPlayerActions(current);
@@ -603,6 +759,7 @@ function bindDubbingListeningSettingsPreview(scene,p){
  const state=listeningSceneState(scene),abort=new AbortController(),signal=abort.signal;
  const isCurrent=()=>current?.id===p.id&&current.kind==='dubbing';
  const isPlaying=()=>isCurrent()&&!audio.paused&&!audio.ended;
+ scene._sceneTime=()=>isCurrent()?audio.currentTime:0;
  const cadence=bindListeningMotion(scene,state,isPlaying,signal);
  const cues=dubbingListeningCues(p);
  const paint=()=>{
