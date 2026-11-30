@@ -5,6 +5,25 @@
   background:var(--ds-bg)!important;
   background-image:none!important;
 }
+/* Row one contains the seek bar. An absolute grid child follows its height without sizing any track. */
+#main #sing.web-studio:not(.is-reviewing):not(.is-punch-page):not(.is-punch-recording) > .sing-recording {
+  position:relative;
+  isolation:isolate;
+}
+#main #sing.web-studio:not(.is-reviewing):not(.is-punch-page):not(.is-punch-recording) > .sing-recording::before {
+  content:'';
+  position:absolute;
+  grid-row:2 / auto;
+  inset:0;
+  z-index:-1;
+  border-radius:0 0 var(--ds-radius-card) var(--ds-radius-card);
+  background:url('/assets/recording-microphone-bg.webp') 15% bottom / cover no-repeat;
+  opacity:0.18;
+  pointer-events:none;
+  /* Upcoming mobile lyrics use the existing muted text on the dark page surface. */
+  @media(max-width:800px), (max-width:1023px) and (hover:none) { opacity:0.04; }
+}
+
 #main #sing.web-studio {
   --studio-pink:var(--ds-selected);
   --studio-blue:var(--ds-progress);
@@ -404,13 +423,6 @@
 
     @media(hover:hover) and (pointer:fine) {
       > #main > #sing {
-        &::before {
-          background-image:var(--record-cover-background,none);
-          background-size:100% 100%;
-          background-repeat:no-repeat;
-          background-clip:padding-box;
-        }
-
         .sing-recording .studio-transport {
           /* Leave one lyric row for the controls when the viewport has room. */
           --record-lyric-reserve:clamp(0px,calc(30dvh - 150px),var(--record-line));
