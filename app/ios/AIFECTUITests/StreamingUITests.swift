@@ -1329,8 +1329,13 @@ final class StreamingUITests: XCTestCase {
         let menu = app.buttons["더빙 메뉴"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
-        app.buttons["감상 화면 수정"].tap()
-        let scene = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "장면전환")).firstMatch
+        let edit = app.buttons["감상 화면 수정"]
+        XCTAssertTrue(edit.waitForExistence(timeout:5))
+        edit.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        let sheet = app.navigationBars["감상 화면 수정"]
+        if !sheet.waitForExistence(timeout:3), edit.exists && edit.isHittable { edit.tap() }
+        XCTAssertTrue(sheet.waitForExistence(timeout:8),app.debugDescription)
+        let scene = app.buttons["listening-template-scene-v1"]
         XCTAssertTrue(scene.waitForExistence(timeout: 10))
         if !scene.isHittable { app.swipeUp() }
         if !scene.isHittable { app.scrollViews.containing(.button, identifier: "영사기").firstMatch.swipeLeft() }
@@ -1354,7 +1359,7 @@ final class StreamingUITests: XCTestCase {
         app.buttons["초기화"].tap()
         app.buttons["취소"].tap()
         capture(app, "scene-transition-editor")
-        let basic = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "기본")).firstMatch
+        let basic = app.buttons["listening-template-cover"]
         if !basic.isHittable { scene.swipeRight() }
         basic.tap()
         XCTAssertFalse(app.staticTexts["장면 사진"].exists)

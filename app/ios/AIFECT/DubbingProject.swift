@@ -76,7 +76,7 @@ struct DubbingWorkStage: View {
     }
 }
 
-@MainActor final class DubbingAppearance: ObservableObject {
+@MainActor final class DubbingAppearance: ObservableObject, Identifiable {
     @Published var scenePhotos: [WorkScenePhoto]
     @Published var previewSceneID: String?
     private var originalPhotos: [WorkScenePhoto]
@@ -299,19 +299,17 @@ struct DubbingProjectPage: View {
         .sheet(isPresented: Binding(get: { giftRecipient != nil }, set: { if !$0 { giftRecipient = nil } })) {
             if let giftRecipient { NavigationStack { GiftWalletView(person: giftRecipient, compact: true) } }
         }
-        .sheet(isPresented: Binding(get: { appearance != nil }, set: { if !$0 && !busy { appearance = nil } })) {
-            if let appearance {
-                NavigationStack {
-                    ScrollView { DubbingAppearanceFields(appearance: appearance, project: project).padding(16) }
-                        .navigationTitle("감상 화면 수정").navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) { Button("취소") { self.appearance = nil }.disabled(busy) }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("저장") { Task { await saveAppearance(appearance) } }
-                                    .disabled(appearance.validating || busy)
-                            }
-                        }.interactiveDismissDisabled(busy)
-                }
+        .sheet(item: $appearance) { appearance in
+            NavigationStack {
+                ScrollView { DubbingAppearanceFields(appearance: appearance, project: project).padding(16) }
+                    .navigationTitle("감상 화면 수정").navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("취소") { self.appearance = nil }.disabled(busy) }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("저장") { Task { await saveAppearance(appearance) } }
+                                .disabled(appearance.validating || busy)
+                        }
+                    }.interactiveDismissDisabled(busy)
             }
         }
         .task(id: model.walletRevision) { if project.string("visibility") == "public" { await refreshRanking() } }

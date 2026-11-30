@@ -218,7 +218,8 @@ struct WorkListeningChoices: View {
                                         .background(Brand.aqua, in: Circle()).padding(6).accessibilityHidden(true)
                                 }
                             }
-                    }.buttonStyle(.plain).accessibilityAddTraits(active ? [.isSelected] : [])
+                    }.buttonStyle(.plain).accessibilityLabel(WorkListeningAssets.labels[key] ?? "")
+                        .accessibilityIdentifier("listening-template-"+key).accessibilityAddTraits(active ? [.isSelected] : [])
                 }
             }
         }
