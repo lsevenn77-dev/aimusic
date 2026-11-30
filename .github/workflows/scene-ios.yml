@@ -28,3 +28,16 @@ jobs:
             ${{ runner.temp }}/Scene.xcresult
             ${{ runner.temp }}/scene.log
           retention-days: 7
+      - name: Build the device archive for signing
+        run: |
+          set -o pipefail
+          xcodebuild archive -project app/ios/AIFECT.xcodeproj -scheme AIFECT -configuration Release \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO \
+            -archivePath "$RUNNER_TEMP/AIFECT.xcarchive" | tail -80
+          ditto -c -k --keepParent "$RUNNER_TEMP/AIFECT.xcarchive" "$RUNNER_TEMP/AIFECT-unsigned.xcarchive.zip"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: AIFECT-iOS-device-archive-unsigned
+          path: ${{ runner.temp }}/AIFECT-unsigned.xcarchive.zip
+          if-no-files-found: error
+          retention-days: 7
