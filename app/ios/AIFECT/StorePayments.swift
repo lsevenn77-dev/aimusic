@@ -120,11 +120,11 @@ struct PaymentStoreView: View {
                 if summaryFailed { Button("내 이용권 다시 확인") { refresh += 1 } }
                 if model.userID == nil { Button("로그인하고 내 이용권 확인") { _ = model.requireLogin() } }
                 Text("무료 회원은 제작곡을 월 3곡, Premium 회원은 월 10곡 등록할 수 있습니다. 등록된 전체 가사, 무제한 플레이리스트와 커버 업로드는 공통 혜택입니다.")
-                Text("Premium은 광고 없이 최대 AAC 256kbps로 감상할 수 있습니다. 음색 보정·구간 재녹음·구간 크롭과 골드 닉네임·Premium 배지·문라이트 골드 테두리를 제공합니다.")
+                Text("Premium은 광고 없이 지원 곡을 최대 AAC 256kbps로 감상할 수 있습니다. 웹 녹음 편집에서 음색 보정·구간 재녹음·구간 크롭을 제공합니다. 프로필에서는 골드 닉네임·Premium 배지·문라이트 골드 테두리를 이용할 수 있습니다.")
                 if summary.flag("can_start_subscription"), let product = store.products.first(where: { $0.id == StorePayments.premiumID }) {
                     purchaseButton(product, title: "Premium 월간 구독", suffix: " / 월")
                 }
-                Text("구매 가능 여부와 최종 가격은 App Store 구매 화면에서 확인해 주세요. 구독은 매월 자동 갱신되며 Apple 계정의 구독 관리에서 해지할 수 있습니다.").font(.caption).foregroundStyle(.secondary)
+                Text("구매 가능 여부와 최종 가격은 App Store 구매 화면에서 확인해 주세요. 유료 구독을 시작하면 매월 자동 갱신되며 Apple 계정의 구독 관리에서 해지할 수 있습니다.").font(.caption).foregroundStyle(.secondary)
             }
             Section("골드 충전") {
                 ForEach(store.products.filter { StorePayments.goldIDs.contains($0.id) }) { product in

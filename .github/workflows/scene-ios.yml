@@ -17,6 +17,7 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/Scene.xcresult" \
             -only-testing:AIFECTTests/AIFECTTests/testAdsUseTheServerExpiryAndRequireAnAccount \
+            -only-testing:AIFECTTests/AIFECTTests/testHeldCashCannotBeConvertedOrPaidOut \
             -only-testing:AIFECTTests/AIFECTTests/testAdCadenceCountsListeningAndExcludesPreview \
             -only-testing:AIFECTUITests/StreamingUITests/testCompactLyricsPreserveReaderAndRunningAudio \
             -only-testing:AIFECTUITests/StreamingUITests/testChartSavesAllTracksInOrderAsAPrivatePlaylist \

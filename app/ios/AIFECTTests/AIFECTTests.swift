@@ -127,6 +127,11 @@ final class AIFECTTests: XCTestCase {
         ads.setAccount(nil, premiumUntil: 0)
         XCTAssertFalse(ads.eligible)
     }
+    func testHeldCashCannotBeConvertedOrPaidOut() {
+        let wallet: [String: Any] = ["available": 0, "held": 24_000, "balance": 24_000, "min_payout_diamonds": 100]
+        XCTAssertFalse(DiamondPolicy.valid(1, action: .exchange, wallet: wallet, hasAccount: true))
+        XCTAssertFalse(DiamondPolicy.valid(24_000, action: .payout, wallet: wallet, hasAccount: true))
+    }
     func testPushRouteRequiresKnownKindRecipientAndTarget() {
         XCTAssertNil(PushDestination(["kind": "unknown", "target": "1", "recipient": "owner"]))
         XCTAssertNil(PushDestination(["kind": "dm", "target": "1"]))
