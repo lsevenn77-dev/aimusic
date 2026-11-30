@@ -29,10 +29,13 @@ export async function giftInventoryList(env,uid){
   (i.currency!='gold' OR COALESCE((SELECT sum(l.gold) FROM gift_inventory_lots l WHERE l.inventory_id=i.id),0)=i.value) AND NOT EXISTS(SELECT 1 FROM gift_inventory_lots l JOIN gold_purchases ON gold_purchases.id=l.purchase_id WHERE l.inventory_id=i.id AND NOT (${paid})) available
   FROM gift_inventory i WHERE i.user_id=? AND ${ready('i')} ORDER BY ${priority}`,uid);
  const products=await catalog(env,items.map(i=>i.gift_type));
- return items.map(({expires_at,grant_terms,...i})=>({...i,
-  ...(grant_terms?{expires_at,expired:false,grant_origin:JSON.parse(grant_terms).origin}:{}),
-  acquisition:i.source==='purchase'?'purchase':['reward','reward_locked'].includes(i.source)?'admin':'unknown',
-  giftable:!!i.available&&['purchase','reward'].includes(i.source),image:giftRuntime(products.get(i.gift_type))?.image||'',available:!!i.available}));
+ return items.map(({expires_at,grant_terms,...i})=>{
+  const {image='',artwork,animation,effect}=giftRuntime(products.get(i.gift_type)) || {};
+  return {...i,image,artwork,animation,effect,
+   ...(grant_terms?{expires_at,expired:false,grant_origin:JSON.parse(grant_terms).origin}:{}),
+   acquisition:i.source==='purchase'?'purchase':['reward','reward_locked'].includes(i.source)?'admin':'unknown',
+   giftable:!!i.available&&['purchase','reward'].includes(i.source),available:!!i.available};
+ });
 }
 async function acquire(env,uid,b,operator=null){
  const key=requestId(b),product=await productById(env,b.gift_type),gift=giftRuntime(product),quantity=b.quantity??1;

@@ -1,10 +1,10 @@
 // Catalog art is immutable; private candidates exist only in the read-only review document.
 function catalogImagePath(path){
  if(typeof path!=='string')return false;
- if(/^\/assets\/[a-zA-Z0-9_./-]+\.(png|webp|jpg|gif)$/.test(path)&&!path.includes('..'))return true;
+ if(/^\/assets\/[a-zA-Z0-9_./-]+\.(png|apng|webp|jpg|gif)$/.test(path)&&!path.includes('..'))return true;
  if(document.documentElement.hasAttribute?.('data-product-preview')&&
-    /^\/api\/product-review\/[A-Za-z0-9_-]{10,768}\.[A-Za-z0-9_-]{43}\/asset\/[a-zA-Z]+\.(png|webp|jpg|gif)$/.test(path))return true;
- const versioned=/^\/api\/(product-assets|admin\/product-files)\/[\w-]+\/[0-9a-f-]{36}\/[a-zA-Z]+\.(webp|png|gif|jpg)$/.exec(path);
+    /^\/api\/product-review\/[A-Za-z0-9_-]{10,768}\.[A-Za-z0-9_-]{43}\/asset\/[a-zA-Z]+\.(png|apng|webp|jpg|gif)$/.test(path))return true;
+ const versioned=/^\/api\/(product-assets|admin\/product-files)\/[\w-]+\/[0-9a-f-]{36}\/[a-zA-Z]+\.(webp|png|apng|gif|jpg)$/.exec(path);
  return !!versioned&&(versioned[1]==='product-assets'||document.documentElement.hasAttribute?.('data-product-preview'));
 }
 // Only equipped avatars and the open product detail register a base image here.

@@ -142,6 +142,7 @@ export function decorationRuntime(product){
  return {...product.original,sku:product.id,name:product.name,kind:product.type==='frame'?'PROFILE_FRAME':'TALKING_ROOM_THEME',
   currency:product.currency,periodPrices:product.options,assetPaths,
   motion:mode==='animated'||mode==='layered'?'LAYERED':'STATIC',
+  ...(product.type==='frame' && mode==='animated'?{animation:files.base}:{}),
   ...(product.activeVersion?{catalog_thumbnail:files.thumbnail}:{}),
   ...(product.type==='theme'&&product.asset.themeArtwork?{themeArtwork:product.asset.themeArtwork,assetVersion:product.activeVersion}:{}),
   ...(product.type==='theme'?{uiMode:product.uiMode}:{}),...(product.eventOnly?{event_only:true}:{})};

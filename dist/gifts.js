@@ -28,7 +28,7 @@ function ownedGiftGroups(items = [], selectedId) {
   if (!item.giftable || !item.available) continue;
   let group = groups.get(item.gift_type);
   if (!group) {
-   group = {id:item.id, name:item.gift_name, image:item.image, ids:[]};
+   group = {...item, name:item.gift_name, ids:[]};
    groups.set(item.gift_type, group);
   }
   if (item.id === selectedId) { group.id = item.id; group.ids.unshift(item.id); }
@@ -45,17 +45,32 @@ function giftInventorySection(title, cards) {
  return cards ? `<section class="gift-owned-section"><h3>${title}</h3><div class="gift-catalog gift-owned-catalog">${cards}</div></section>` : '';
 }
 
-function confirmGiftTransfer({name,image,recipient,quantity,amount,currency,started = false,composeAction}) {
+function confirmGiftTransfer({name,image,product = {},recipient,quantity,amount,currency,started = false,composeAction}) {
  const sheet = document.createElement('dialog');
  sheet.className = 'gift-transfer-confirm' + (composeAction ? ' gift-transfer-confirm--compose' : '');
  sheet.setAttribute('aria-labelledby', 'gift-transfer-title');
- sheet.setAttribute('aria-describedby', 'gift-transfer-question gift-transfer-notice');
+ sheet.setAttribute('aria-describedby', 'gift-transfer-question');
+ const paths = product.assetPaths || {};
+ const themeLayer = [product.themeArtwork?.mobile,product.themeArtwork?.desktop].find(layer => layer?.effect);
+ const coin = image === AifectGifts.FREE_GIFT.image || product.gift_type === AifectGifts.FREE_GIFT.id || product.id === AifectGifts.FREE_GIFT.id || image?.startsWith('/assets/currency/');
+ const still = coin ? image : product.artwork || paths.overlay || themeLayer?.src || (paths.mobileEffect && paths.roomMobile) || image;
+ const motion = !coin && product.animation;
+ const effect = !coin && (product.effect || paths.effect || themeLayer?.effect || paths.mobileEffect);
+ const source = motion && motion !== still ? `<source media="(prefers-reduced-motion: no-preference)" srcset="${esc(motion)}">` : '';
  const payment = amount == null ? '' : `<p class="gift-confirm-cost">결제 금액 ${shopPrice(amount, currency)}</p>`;
  const period = started ? '<p>남은 이용 기간이 그대로 이전됩니다.</p>' : '';
- sheet.innerHTML = `<form method="dialog"><h2 id="gift-transfer-title">선물하기</h2>${giftArt({image})}
+ sheet.innerHTML = `<form method="dialog"><h2 id="gift-transfer-title">선물하기</h2>
+  <span class="gift-confirm-art"><picture>${source}<img class="gift-art" src="${esc(still)}" alt="" width="72" height="72"></picture></span>
   <p id="gift-transfer-question"><strong>${esc(recipient)}</strong>님에게<br>${esc(name)} ${number(quantity)}개를 선물하시겠습니까?</p>
-  ${payment}${period}<p id="gift-transfer-notice">보낸 선물은 취소할 수 없습니다.</p>
+  ${payment}${period}
   <div class="gift-confirm-actions"><button type="submit" value="cancel" class="small-button" autofocus>취소</button><button type="submit" value="send" class="primary-button">${esc(composeAction || '선물하기')}</button></div></form>`;
+ const art = sheet.querySelector('.gift-confirm-art'), picture = art.querySelector('picture'), base = art.querySelector('img');
+ if (!coin) base.addEventListener('load', () => art.classList.add('gift-confirm-art--ready'), {once:true});
+ base.addEventListener('error', () => {
+  const failedSource = picture.querySelector('source');
+  if (failedSource) failedSource.remove();
+  else if (image && base.getAttribute('src') !== image) base.src = image;
+ });
  const owner = $('#dialog');
  return new Promise(resolve => {
   const cancel = () => { if (sheet.open) sheet.close('cancel'); };
@@ -70,6 +85,7 @@ function confirmGiftTransfer({name,image,recipient,quantity,amount,currency,star
   sheet.addEventListener('click', event => { if (event.target === sheet) cancel(); });
   document.body.append(sheet);
   sheet.showModal();
+  if (effect && effect !== still && effect !== motion) frameEffects.set(picture,effect);
  });
 }
 
@@ -261,7 +277,7 @@ async function giftDialog(tid, initial = null, personal = false) {
    const preventClose=event=>event.preventDefault();
    try {
     const stored = category === 'inventory';
-    const accepted = await confirmGiftTransfer({name:item.name,image:item.image,recipient:t.producer,quantity:count,...(!stored?{amount:item.price*count,currency:item.unit}:{})});
+    const accepted = await confirmGiftTransfer({name:item.name,image:item.image,product:decoration?.p || owned || chosen,recipient:t.producer,quantity:count,...(!stored?{amount:item.price*count,currency:item.unit}:{})});
     if (!accepted || !active()) return;
     let path, body;
     if (stored) {

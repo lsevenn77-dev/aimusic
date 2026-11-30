@@ -396,7 +396,7 @@ function shopGiftDialog(product, period, initialQuantity, wallet) {
     path:decoration ? '/api/decorations/gift' : '/api/gifts/checkout',
     body:{profile_id:recipient.id,...(decoration ? {sku:product.sku,period,expected_gold:amount} :
      {gift_type:product.id,quantity,[currency === 'S' ? 'silver' : 'gold']:amount})},
-    review:{name,image,quantity,recipient:recipient.name,amount,currency}
+    review:{name,image,product,quantity,recipient:recipient.name,amount,currency}
    };
   },
   async refresh() {

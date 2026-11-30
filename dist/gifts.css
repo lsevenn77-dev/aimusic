@@ -829,10 +829,14 @@ body.chat-active .player{display:none!important}
 .gift-transfer-confirm::backdrop { background: color-mix(in srgb,var(--ds-bg) 70%,transparent); }
 .gift-transfer-confirm form { margin: 0; text-align: center; }
 .gift-transfer-confirm h2 { margin: 0 0 12px; text-align: start; font-size: 20px; }
-.gift-transfer-confirm .gift-art { width: 72px; height: 72px; margin: 0 auto 10px; }
+.gift-confirm-art { display: grid; width: 72px; height: 72px; margin: 0 auto 8px; }
+.gift-confirm-art > * { grid-area: 1 / 1; }
+.gift-confirm-art :is(picture,img) { display: block; width: 100%; height: 100%; object-fit: contain; }
+@media (prefers-reduced-motion: no-preference) {
+ .gift-confirm-art--ready { animation: gift-arrive .7s cubic-bezier(.2,.7,.2,1); }
+}
 .gift-transfer-confirm p { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
-.gift-transfer-confirm #gift-transfer-notice { color: var(--ds-muted); }
-.gift-confirm-actions { display: flex; gap: 8px; margin-top: 16px; }
+.gift-confirm-actions { display: flex; gap: 8px; margin-top: 12px; }
 .gift-transfer-confirm .gift-confirm-actions button {
  flex: 1;
  min-width: 0;

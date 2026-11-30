@@ -60,6 +60,23 @@ test('immediate purchase confirms exact currency and price and resends only the 
  assert.equal(b.reviews.at(-1).amount,10);assert.equal(b.reviews.at(-1).currency,'S');assert.equal(b.reviews.at(-1).quantity,5);
  assert.equal((await f.call('/api/gold/balance')).body.silver_balance,90);
 });
+test('catalog and owned gift confirmations receive the same original animated asset and still fallback',async t=>{
+ const {b,f,writes}=await setup(t);
+ const version=crypto.randomUUID(),prefix='/api/product-assets/heart/'+version+'/';
+ f.sql.prepare("INSERT INTO product_catalog(product_id,definition,revision,active_version,last_request,updated) VALUES('heart','{}',1,?,'qa',1)").run(version);
+ const files={thumbnail:{extension:'webp'},base:{extension:'gif'},fallback:{extension:'png'}};
+ f.sql.prepare(`INSERT INTO product_asset_versions(product_id,id,label,mode,renderer,files,originals,hash,created,published_at)
+  VALUES('heart',?,'1.0','animated','gift-standard',?,'{}','qa',1,1)`).run(version,JSON.stringify(files));
+ const owned=(await f.call('/api/me/gift-inventory')).body.items[0];
+ for(const selection of ['heart',{giftInventoryId:owned.id}]){
+  await b.open(selection);b.decisions.push(false);await b.submit();
+  const {image,product}=b.reviews.at(-1);
+  assert.equal(image,prefix+'thumbnail.webp');
+  assert.equal(product.animation,prefix+'base.gif');
+  assert.equal(product.artwork,prefix+'fallback.png');
+ }
+ assert.equal(writes().length,0);
+});
 test('refund-restricted, unknown and received stock cannot be selected',async t=>{
  const {b,f,writes}=await setup(t);
  f.sql.exec("INSERT INTO gold_orders(id,user_id,request_id,state,created,expires,updated) VALUES('paid','owner','fixture-refund','refund_review',0,1,0)");

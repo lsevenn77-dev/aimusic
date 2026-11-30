@@ -51,7 +51,7 @@ function fixtureData(snapshot,claims,path){
  const period=Object.keys(decor?.periodPrices||{})[0];
  const item={id:'qa-entitlement',item_key:snapshot.id,source:'decoration_stock',stored:true,available:true,giftable:true,
   status:'UNUSED',period_code:period,permanent:period==='PERMANENT',expires_at:0,product:decor};
- const owned=gift?[{id:'qa-gift',gift_type:gift.id,gift_name:gift.name,image:gift.image,giftable:true,available:true,
+ const owned=gift?[{id:'qa-gift',gift_type:gift.id,gift_name:gift.name,image:gift.image,artwork:gift.artwork,animation:gift.animation,effect:gift.effect,giftable:true,available:true,
   value:gift.gold??gift.silver,expires_at:0,grant_origin:null}]:[];
  const profile={id:'qa-profile-1',user_id:'qa-member-1',name:'아리아',public_id:'QAA0001',bio:'상품 적용 검수용 프로필입니다.',
   profile_frame:decor?.kind==='PROFILE_FRAME'?decor.sku:null,

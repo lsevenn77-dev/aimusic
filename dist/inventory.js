@@ -185,7 +185,7 @@ function inventoryRecipientDialog(item,state) {
    return {
     path:endpoint+encodeURIComponent(ids[0])+'/send',
     body:{inventory_ids:ids,profile_id:recipient.id},
-    review:{name:item.name,image:item.image,quantity,recipient:recipient.name}
+    review:{name:item.name,image:item.image,product:item.product || item,quantity,recipient:recipient.name}
    };
   },
   async refresh() {

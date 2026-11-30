@@ -633,7 +633,7 @@ class VoiceRoomClient {
    if(serial===giftDialogSerial&&modal.open&&modal.querySelector('[data-room-gift-loading]'))modal.close();
   }
  }
- giftSummary(){const form=$('#voice-gift-form');if(!form)return;const g=this.roomGiftChoices?.find(g=>g.id===form.elements.gift_type.value);$('#voice-gift-summary').textContent=g?`총 ${number(g.gold*Number(form.elements.quantity.value))} g · 보낸 선물은 취소할 수 없습니다.`:'';}
+ giftSummary(){const form=$('#voice-gift-form');if(!form)return;const g=this.roomGiftChoices?.find(g=>g.id===form.elements.gift_type.value);$('#voice-gift-summary').textContent=g?`총 ${number(g.gold*Number(form.elements.quantity.value))} g`:'';}
  async loadGiftChoices(){
   const form=$('#voice-gift-form');
   if(!form?.isConnected)return;
