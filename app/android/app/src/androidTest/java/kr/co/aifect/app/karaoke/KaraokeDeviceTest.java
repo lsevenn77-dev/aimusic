@@ -95,6 +95,25 @@ public class KaraokeDeviceTest {
             assertTrue(row+": appears on screen without an Espresso scroll",line.getGlobalVisibleRect(visible));assertEquals(row+": horizontal text is not clipped",line.getWidth(),visible.width());assertEquals(row+": the whole current/next lyric row is visible",line.getHeight(),visible.height());assertTrue(row+": stays within the visible lyric wheel",viewport.contains(visible));
         }
     }
+    @Test public void microphoneBackdropGeometry()throws Exception{
+        prepareLyricsLayout(false,true);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        Thread.sleep(500);
+        org.json.JSONArray frames=new org.json.JSONArray();
+        screen.onActivity(a->{
+            for(String tag:new String[]{"karaoke-lyrics","recording-primary","recording-complete"}){
+                android.view.View v=a.getWindow().getDecorView().findViewWithTag(tag);
+                assertNotNull(v);
+                int[] location=new int[2];
+                v.getLocationOnScreen(location);
+                frames.put(new org.json.JSONArray().put(location[0]).put(location[1]).put(v.getWidth()).put(v.getHeight()));
+            }
+        });
+        capture("microphone-screen.png");
+        try(FileOutputStream out=new FileOutputStream(new File(context.getExternalFilesDir(null),"microphone-geometry.json"))){
+            out.write(frames.toString().getBytes(StandardCharsets.UTF_8));
+        }
+    }
     @Test public void compactSoloLyricsShowCurrentAndNextTwoLines()throws Exception{
         prepareLyricsLayout(false,false);
         screen.onActivity(a->{
