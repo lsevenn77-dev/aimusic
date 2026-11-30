@@ -9,6 +9,9 @@ export function setup({api,refreshCounts,openInquiry}){
  const options=items=>Object.entries(items).map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'</option>').join('');
  for(const [name,choices] of Object.entries({kind:targetTypes,reason:reportReasons,status:states}))filters.elements[name].insertAdjacentHTML('beforeend',options(choices));
  let offset=0,sequence=0,opened=0;
+ document.addEventListener('aifect-admin-locked',()=>{
+  ++sequence;++opened;offset=0;root.replaceChildren();detail.replaceChildren();
+ });
  const endpoint='/api/admin/support/reports';
  async function load(){
   const ticket=++sequence;

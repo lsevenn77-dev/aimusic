@@ -60,9 +60,9 @@
     document.dispatchEvent(new CustomEvent('aifect-admin-notices-reset'));
     document.dispatchEvent(new Event('aifect-admin-locked'));
     $('#member-list').replaceChildren();
-    const inquiries=$('#contact-inquiry-content');
-    inquiries.dataset.reviewRequest=String((Number(inquiries.dataset.reviewRequest)||0)+1);
-    inquiries.replaceChildren();
+    ++supportListRequest;++supportDetailRequest;
+    supportOffset=0;supportCursors.clear();
+    $('#support-inquiries').replaceChildren();$('#support-thread').replaceChildren();
     app.classList.add('locked');
     $('#admin-content').hidden=true;
     const gate=$('#access-gate');
