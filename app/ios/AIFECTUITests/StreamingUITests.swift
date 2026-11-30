@@ -55,6 +55,72 @@ final class StreamingUITests: XCTestCase {
     @MainActor private func capture(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
+    @MainActor func testOriginalUploadGenresAndLyricModes() {
+        let app = launch(["-home-density", "-studio-parity"])
+        app.buttons["main-tab-4"].tap()
+        let studio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "스튜디오")).firstMatch
+        XCTAssertTrue(studio.waitForExistence(timeout: 10))
+        studio.tap()
+        let upload = app.buttons["studio-upload"]
+        XCTAssertTrue(upload.waitForExistence(timeout: 10))
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: upload)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
+        upload.tap()
+        XCTAssertTrue(app.buttons["음원 선택"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["커버 이미지 선택"].exists)
+
+        func photograph(_ name: String) {
+            let image = app.screenshot().pngRepresentation
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".png")
+            XCTAssertNoThrow(try image.write(to: path))
+            let attachment = XCTAttachment(data: image, uniformTypeIdentifier: "public.png")
+            attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+        }
+        func show(_ control: XCUIElement) {
+            let scroll = app.scrollViews.firstMatch
+            for _ in 0..<18 {
+                let frame = control.exists ? control.frame : .zero
+                if control.exists && control.isHittable && frame.midY > 110 && frame.midY < app.frame.maxY - 80 { return }
+                let above = !frame.isEmpty && frame.midY <= 110
+                let from = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: above ? 0.35 : 0.65))
+                let to = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: above ? 0.65 : 0.35))
+                from.press(forDuration: 0.08, thenDragTo: to)
+            }
+            XCTFail("Could not reveal \(control.description)\n\(app.debugDescription)")
+        }
+        photograph("aifect-upload-form")
+        let recommendation = app.buttons["+ K-POP"]
+        show(recommendation); recommendation.tap()
+        XCTAssertTrue(app.buttons["K-POP 장르 삭제"].exists)
+        let custom = app.textFields["장르 검색 또는 직접 입력"]
+        show(custom); custom.tap(); custom.typeText("NebulaPulse\n")
+        XCTAssertTrue(app.buttons["NebulaPulse 장르 삭제"].waitForExistence(timeout: 5))
+        let done = app.toolbars.buttons["완료"].firstMatch
+        if done.exists && done.isHittable { done.tap() }
+        let selected = app.buttons["✓ K-POP"]
+        show(selected)
+        XCTAssertTrue(app.buttons["K-POP 장르 삭제"].exists)
+        photograph("aifect-upload-genres")
+
+        func chooseLyrics(_ from: String, _ to: String) {
+            let predicate = NSPredicate(format: "label CONTAINS %@ OR label == %@ OR value == %@", "가사 등록 방식", from, from)
+            let button = app.buttons.matching(predicate).firstMatch
+            let popup = app.popUpButtons.matching(predicate).firstMatch
+            let picker = button.exists || !popup.exists ? button : popup
+            show(picker); picker.tap()
+            let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", to)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5)); item.tap()
+        }
+        chooseLyrics("가사 입력하고 자동 싱크 (추천)", "가사가 없는 노래")
+        XCTAssertTrue(app.staticTexts["가사 변환 없이 등록됩니다."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["TXT 파일 불러오기"].exists)
+        chooseLyrics("가사가 없는 노래", "나중에 등록")
+        XCTAssertTrue(app.staticTexts["스튜디오에서 가사를 추가할 수 있습니다."].waitForExistence(timeout: 5))
+        chooseLyrics("나중에 등록", "직접 싱크 등록 / LRC")
+        XCTAssertTrue(app.buttons["LRC 파일 불러오기"].waitForExistence(timeout: 5))
+        chooseLyrics("직접 싱크 등록 / LRC", "가사 입력하고 자동 싱크 (추천)")
+        XCTAssertTrue(app.buttons["TXT 파일 불러오기"].waitForExistence(timeout: 5))
+    }
     @MainActor func testBottomTabsReceiveDirectTouchAfterLaunch() {
         let app = launch(["-home-density"])
         for index in [2, 3, 4, 1, 0, 2] {

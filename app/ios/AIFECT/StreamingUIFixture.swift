@@ -89,6 +89,8 @@ enum StreamingUIFixture {
             } else { result = ["tracks": args.contains("-playlist-management") || query.contains(where: { $0.name == "chart" && $0.value == "newcomers" }) ? [original, cover] : [original], "chart": ["comparison": ["available": true]]] }
         case "/api/studio":
             result = ["producer": ["id": "fixture-own-profile", "name": "검증 계정"], "tracks": [studioTrack], "artists": args.contains("-studio-parity") ? [studioArtist] : [], "upload_quota": ["used": 1, "limit": 3, "remaining": 2]]
+        case "/api/studio/upload-options":
+            result = ["recommended_genres": Array(StudioChoices.genres.prefix(12)), "lyrics_languages": ["ko": "한국어"], "ai_tools": [["name": "Suno"]]]
         case "/api/studio/tracks/fixture-original":
             if request.httpMethod == "PUT" {
                 guard body["lyrics_mode"] == nil, body.string("ai_tool") == "검증 도구", body["lyrics"] == nil else { return (400, "application/json", Data("{\"error\":\"수정하지 않은 메타데이터가 변경됐습니다.\"}".utf8)) }
