@@ -180,6 +180,26 @@ final class AIFECTUITests: XCTestCase {
         XCTAssertTrue(app.sliders["녹음 중 반주 음량"].exists)
     }
 
+    @MainActor func testSilverGiftConfirmationCancelsThenSubmitsOnce() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-feedback-ui-test", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
+        app.launch()
+        let menu = app.buttons["feedback-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        menu.tap(); app.buttons["선물창 검증"].tap()
+        let choose = app.buttons["보내기"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10)); choose.tap()
+        let title = app.staticTexts["실버 1개를 보낼까요?"]
+        XCTAssertTrue(title.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "취소할 수 없")).firstMatch.exists)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "gift-confirmation-silver"; shot.lifetime = .keepAlways; add(shot)
+        app.buttons["취소"].tap()
+        XCTAssertTrue(choose.waitForExistence(timeout: 8)); choose.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 8)); app.buttons["선물 보내기"].tap()
+        XCTAssertTrue(app.staticTexts["1개 전송 완료"].waitForExistence(timeout: 8))
+    }
+
     @MainActor func testGiftSheetAndEditorKeyboardDismissal() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

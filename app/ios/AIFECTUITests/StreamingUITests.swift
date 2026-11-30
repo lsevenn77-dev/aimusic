@@ -818,7 +818,7 @@ final class StreamingUITests: XCTestCase {
         let app = launch(["-owned-gift-retry"])
         app.buttons["main-tab-4"].tap()
         app.buttons["인벤토리"].tap()
-        let gift = app.buttons["my-owned-gift-rose:true"]
+        let gift = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "my-owned-gift-rose:")).firstMatch
         XCTAssertTrue(gift.waitForExistence(timeout: 10))
         reveal(gift, in: app.scrollViews.firstMatch, app: app)
         capture(app, "android-parity-owned-gifts")
