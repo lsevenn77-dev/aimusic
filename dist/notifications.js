@@ -16,7 +16,7 @@ function activityRowHTML(n){
  const sourceLabel={artist:'아티스트 프로필',message:'메시지',profile:'프로필',talking_room:'토킹룸',karaoke:'노래방',work:'작품 상세',inventory:'인벤토리',shop:'선물 상점'}[n.source_type];
  const giftSource=sourceLabel?[sourceLabel,n.gift_source_title].filter(Boolean).join(' · '):'출처 확인 불가';
  const giftDetail=`<div class="activity-detail activity-gift-detail"><b class="activity-value ${esc(n.currency)}">${shopPrice(n.amount,n.currency==='gold'?'G':'S')}</b><span class="activity-gift-separator" aria-hidden="true">·</span><span class="activity-gift-source" title="${esc(giftSource)}">${esc(giftSource)}</span></div>`;
- const avatar=n.actor_profile_id&&n.actor_image_version?'/media/producer/'+encodeURIComponent(n.actor_profile_id)+'?v='+encodeURIComponent(n.actor_image_version||'default'):'/assets/default-avatar.svg?v=20261130-headphones-square';
+ const avatar=n.actor_profile_id&&n.actor_image_version?'/media/producer/'+encodeURIComponent(n.actor_profile_id)+'?v='+encodeURIComponent(n.actor_image_version||'default'):'/assets/default-avatar.webp?v=20261130-gray-headphones';
  const destination=href||'#notifications?unavailable='+encodeURIComponent(n.unavailable_reason||'1');
  const purpose=gift?'선물 받은 곳 보기':['comment','fan_comment','fan_post'].includes(n.kind)?'댓글·응원 보기':n.kind==='artist_follower'?'아티스트 보기':studio?'스튜디오':n.kind==='work_status'?'작품 관리':n.kind.startsWith('crew_')?'크루·요청 보기':'작품 보기';
  const detail=gift?giftDetail:(studio?['detail']:['artist_name','source_title','detail']).filter(k=>n[k]).map(k=>`<span title="${esc(n[k])}">${k==='artist_name'?userNickname(n[k],{artistId:n.artist_id,entityType:'artist'}):esc(n[k])}</span>`).join('');

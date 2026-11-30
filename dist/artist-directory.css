@@ -67,7 +67,7 @@
  max-width:none; max-height:none; margin:0; border:0; border-radius:0;
  object-fit:cover; object-position:50% 28%;
 }
-#main .artist-directory .directory-photo>img:is([src="/assets/default-avatar.svg"],[src^="/assets/default-avatar.svg?"]) {
+#main .artist-directory .directory-photo>img:is([src="/assets/default-avatar.svg"],[src^="/assets/default-avatar.svg?"], [src="/assets/default-avatar.webp"],[src^="/assets/default-avatar.webp?"]) {
  object-fit:contain; object-position:center;
  background:#252e3a;
 }
@@ -143,8 +143,8 @@
 
 /* Profile dashboard gallery. */
 /* Only fallback images use this square avatar; uploaded photos stay intact. */
-#main .mp-artists-card .artist-ui-card .profile-avatar:has(>img:is([src="/assets/default-avatar.svg"],[src^="/assets/default-avatar.svg?"])){background:#252e3a}
-#main .mp-artists-card .artist-ui-card .profile-avatar>img:is([src="/assets/default-avatar.svg"],[src^="/assets/default-avatar.svg?"]){border-radius:10px;object-fit:contain;object-position:center;background:#252e3a}
+#main .mp-artists-card .artist-ui-card .profile-avatar:has(>img:is([src="/assets/default-avatar.svg"],[src^="/assets/default-avatar.svg?"], [src="/assets/default-avatar.webp"],[src^="/assets/default-avatar.webp?"])){background:#252e3a}
+#main .mp-artists-card .artist-ui-card .profile-avatar>img:is([src="/assets/default-avatar.svg"],[src^="/assets/default-avatar.svg?"], [src="/assets/default-avatar.webp"],[src^="/assets/default-avatar.webp?"]){border-radius:10px;object-fit:contain;object-position:center;background:#252e3a}
 #main .mp-artists-card .artist-ui-card{container-type:inline-size;box-sizing:border-box;min-width:0;border:1px solid var(--ds-line);border-radius:12px;background:color-mix(in srgb,var(--ds-panel) 78%,transparent);background-image:none;box-shadow:none;transition:background-color .18s ease,border-color .18s ease;color:var(--ds-text)}
 #main .mp-artists-card .artist-ui-card:hover{background-color:color-mix(in srgb,var(--ds-panel) 92%,transparent);border-color:color-mix(in srgb,var(--ds-body) 25%,transparent);box-shadow:none;transform:none}
 #main .mp-artists-card .artist-ui-card::before,#main .mp-artists-card .artist-ui-card::after{content:none;display:none}

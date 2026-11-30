@@ -134,7 +134,7 @@
  };
  function memberMarkup(member){
   const image=member.profile_id&&member.image_version?'/media/producer/'+encodeURIComponent(member.profile_id)+'?v='+
-   encodeURIComponent(member.image_version):'/assets/default-avatar.svg?v=20261130-headphones-square';
+   encodeURIComponent(member.image_version):'/assets/default-avatar.webp?v=20261130-gray-headphones';
   return '<span class="notice-member-person"><img src="'+esc(image)+'" alt="" loading="lazy"><span><b>'+
    esc(member.name||'회원 정보를 확인해 주세요.')+'</b><small>'+esc(member.public_id||'')+'</small></span></span>';
  }

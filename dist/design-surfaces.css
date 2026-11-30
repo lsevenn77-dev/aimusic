@@ -126,7 +126,7 @@ main:has(>.dm-thread-header) {min-height:0}
 body:has(.chat-panel) .page-wrap {padding-bottom:0}
 
 /* Shared default for new members, missing photos, and failed image requests. */
-.profile-avatar {background:#252e3a url('/assets/default-avatar.svg?v=20261130-headphones-square') center/cover no-repeat}
+.profile-avatar {background:#252e3a url('/assets/default-avatar.webp?v=20261130-gray-headphones') center/cover no-repeat}
 .profile-avatar>img.profile-avatar-image {display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
 .profile-avatar>img.profile-avatar-image[hidden] {display:none}
 

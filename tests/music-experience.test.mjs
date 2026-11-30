@@ -41,7 +41,7 @@ test('cover grid/list presentation uses the cover ID and never enables unpublish
 });
 test('profile photo reuses the single photo safely and needs no separate banner',()=>{
  const {c}=context();assert.match(c.profilePhotoHTML({id:'p',image_version:'photo 1'}),/src="\/media\/producer\/p\?v=photo%201"/);
- assert.match(c.profilePhotoHTML({id:'p'}),/src="\/assets\/default-avatar\.svg\?v=20261130-headphones-square"/);
+ assert.match(c.profilePhotoHTML({id:'p'}),/src="\/assets\/default-avatar\.webp\?v=20261130-gray-headphones"/);
  assert.doesNotMatch(c.profilePhotoHTML({id:'" onerror="bad',image_version:'"'}),/onerror="/);
 });
 test('support panels replace the catalog with one profile or song gift-dialog banner',()=>{
