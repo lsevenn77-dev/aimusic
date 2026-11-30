@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {chromium,webkit,devices} from 'playwright-core';
 
 const base=path.dirname(fileURLToPath(import.meta.url));
@@ -117,9 +118,8 @@ async function draft(page,profile){
  log(profile,'게시 버튼으로 녹음 업로드·완료 API 및 작품 장면 설정 저장',{status:studio.status,names:studio.scene_photos.map(p=>p.name),note:studio.description});
 }
 
-const browser=await webkit.launch();
+const ctx=await webkit.launchPersistentContext(await mkdtemp(path.join(tmpdir(),'scene-webkit-')),{...devices['iPhone 13'],viewport:{width:390,height:844},deviceScaleFactor:1});
 try {
- const ctx=await browser.newContext({...devices['iPhone 13'],viewport:{width:390,height:844},deviceScaleFactor:1});
  await ctx.addCookies([{name:'qa_user',value:'owner',url:origin}]);
  await ctx.route(/^https?:\/\/(?!127\.0\.0\.1:)/,r=>r.abort());
  const page=await ctx.newPage();
@@ -127,6 +127,16 @@ try {
  page.on('pageerror',e=>{throw e});
  await page.goto(origin+'/_test-state');
  console.log('Web Audio support',await page.evaluate(()=>[typeof AudioContext, typeof OfflineAudioContext]));
- await draft(page,'ios');
+ try {await draft(page,'ios');}
+ catch(error){
+  console.log('Draft diagnostics',await page.evaluate(async()=>{
+    const form=document.querySelector('#sing-upload-form');
+    const state={message:form?.querySelector('.form-error')?.textContent,toast:document.querySelector('#toast')?.innerText,status:document.querySelector('[data-save-status]')?.innerText,state:sing?.state};
+    try{await saveSingDraft();}catch(e){state.storage=e.name+' '+e.message;state.stack=e.stack;}
+    return state;
+  }));
+  await page.screenshot({path:path.join(out,'ios-draft-failure.png')});
+  throw error;
+ }
  await writeFile(path.join(out,'mac-webkit-draft.json'),JSON.stringify(evidence,null,2));
-} finally {await browser.close();}
+} finally {await ctx.close();}

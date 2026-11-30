@@ -34,10 +34,12 @@ jobs:
             if curl -fsS "http://127.0.0.1:4880/_test-state"; then break; fi
             sleep 1
           done
-          node qa/draft.mjs
+          draft_result=0
+          node qa/draft.mjs || draft_result=$?
           cd qa
           node setup-dubbing.mjs
           node dubbing.mjs
+          exit "$draft_result"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
