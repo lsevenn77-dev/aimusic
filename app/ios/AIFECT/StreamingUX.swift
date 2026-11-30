@@ -957,6 +957,7 @@ struct ChartSaveButton: View {
     @State private var requestID = UUID()
     @State private var submitted = false
     @State private var saving = false
+    @State private var saved = false
     @State private var error: String?
     var body: some View {
         Button("차트 담기", systemImage: "plus") {
@@ -969,8 +970,10 @@ struct ChartSaveButton: View {
             date.dateFormat = "yy.MM.dd"
             name = [chart, period, date.string(from: Date())].compactMap { $0 }.joined(separator: " · ")
             requestID = UUID(); submitted = false; error = nil; open = true
-        }.buttonStyle(ParityPill()).disabled(tracks.isEmpty)
-        .sheet(isPresented: $open) {
+        }.buttonStyle(ParityPill()).disabled(tracks.isEmpty).accessibilityIdentifier("chart-save")
+        .sheet(isPresented: $open, onDismiss: {
+            if saved { saved = false; model.notice = "내 플레이리스트에 저장했습니다." }
+        }) {
             NavigationStack {
                 Form {
                     TextField("플레이리스트 이름", text: $name).disabled(submitted)
@@ -996,7 +999,7 @@ struct ChartSaveButton: View {
                 "name": name.trimmingCharacters(in: .whitespacesAndNewlines), "items": items, "request_id": requestID.uuidString
             ])
             guard model.userID == owner else { return }
-            open = false; model.notice = "내 플레이리스트에 저장했습니다."
+            saved = true; open = false
             await model.loadLibrary()
         } catch {
             guard model.userID == owner, !Task.isCancelled else { return }

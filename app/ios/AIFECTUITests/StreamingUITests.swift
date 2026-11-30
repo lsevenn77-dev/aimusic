@@ -745,10 +745,12 @@ final class StreamingUITests: XCTestCase {
     }
     @MainActor func testChartSavesAllTracksInOrderAsAPrivatePlaylist() {
         let app = launch(["-playlist-management"])
-        app.buttons["인기 차트"].firstMatch.tap()
+        app.buttons["home-section-인기 차트"].tap()
+        let all = app.buttons["home-chart-all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 8)); all.tap()
         XCTAssertTrue(app.buttons["함께 부르는 검증용 멜로디 상세"].waitForExistence(timeout: 10))
-        let open = app.buttons["차트 담기"]
-        reveal(open, in: app.scrollViews.firstMatch, app: app, towardTop: true); open.tap()
+        let open = app.buttons["chart-save"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8)); open.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "전체 2곡")).firstMatch.waitForExistence(timeout: 5))
         capture(app, "policy-chart-private")
         app.buttons["담기"].tap()

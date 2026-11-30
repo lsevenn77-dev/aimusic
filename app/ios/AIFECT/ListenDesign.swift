@@ -135,7 +135,7 @@ struct ListenView: View {
             HStack { Text("추천 음악").font(.system(size: 20, weight: .bold)); Spacer(); NavigationLink { MusicCollectionView(title: "추천 음악", path: "/api/catalog?section=tracks&chart=top").streamingPage() } label: { HStack(spacing: 4) { Text("모두 보기"); Image(systemName: "chevron.right") }.font(.system(size: 12)).foregroundStyle(AifectDesign.muted) } }.frame(minHeight: 48)
             VStack(spacing: 0) { ForEach(model.chart.prefix(5)) { song in HomeTrackRow(song: song, queue: model.chart, player: model.player) } }
         case "인기 차트":
-            HStack { Text("인기 차트").font(.headline); Spacer(); Button("전체 보기") { page = "차트" }.font(.caption).frame(minHeight: 44) }
+            HStack { Text("인기 차트").font(.headline); Spacer(); Button("전체 보기") { page = "차트" }.font(.caption).frame(minHeight: 44).accessibilityIdentifier("home-chart-all") }
             if !weeklyChart.isEmpty {
                 let start = chartPage * 10
                 HStack {
