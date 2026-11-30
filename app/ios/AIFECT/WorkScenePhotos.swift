@@ -186,11 +186,11 @@ private struct PickedSceneFile: Transferable {
         FileRepresentation(importedContentType: .image) { received in
             let file = received.file
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize
-            guard let size, size > 0, size <= 10 * 1024 * 1024 else {
-                throw APIError(status: 0, message: "10MB 이하의 사진을 선택해 주세요.")
+            guard let size, size > 0, size <= 5 * 1024 * 1024 else {
+                throw APIError(status: 0, message: "5MB 이하의 사진을 선택해 주세요.")
             }
             let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
-            guard bytes.count <= 10 * 1024 * 1024,
+            guard bytes.count <= 5 * 1024 * 1024,
                   let source = CGImageSourceCreateWithData(bytes as CFData, nil),
                   let type = CGImageSourceGetType(source) as String?,
                   [UTType.jpeg.identifier, UTType.png.identifier, UTType.webP.identifier].contains(type),
@@ -249,7 +249,7 @@ struct WorkScenePhotoEditor: View {
                     }
                 }.frame(height: min(202, CGFloat(photos.count) * 46))
             }
-            Text("JPG · PNG · WebP · 사진당 최대 10MB").font(.caption2).foregroundStyle(.secondary)
+            Text("JPG · PNG · WebP · 사진당 최대 5MB").font(.caption2).foregroundStyle(.secondary)
             if job != nil { ProgressView("장면 사진 등록 중").font(.caption) }
             ForEach(failures) { failure in
                 HStack {
@@ -310,7 +310,7 @@ struct WorkScenePhotoEditor: View {
     }
 
     private func rowAction(_ text: String, _ symbol: String, disabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(.caption).frame(width: 34, height: 44) }
+        Button(action: action) { Image(systemName: symbol).font(.caption).frame(width: 44, height: 44) }
             .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.35 : 1).accessibilityLabel(text)
     }
 

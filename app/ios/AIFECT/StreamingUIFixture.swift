@@ -151,6 +151,17 @@ enum StreamingUIFixture {
                                             ["id":"guest", "name":"여행자", "claimed":true, "participant":"봄밤"]],
                                   "script": ["title": "더빙 연습", "lines": lines, "roles": [["id":"guide", "name":"안내자"], ["id":"guest", "name":"여행자"]], "scenes": [["id":"scene_1", "title":"첫 장면", "description":"막차에서"]]],
                                   "versions": args.contains("-dubbing-management") ? (1...4).map { ["id":"version-\($0)", "ownerName":"참여자 \($0)", "participants":1, "roleCount":2, "state":"recruiting"] } : [], "options": ["genres": ["일상"], "idea": "막차에서 만난 두 사람의 이야기"]]]
+            if args.contains("-scene-photos"), var project = result["project"] as? [String: Any] {
+                let root = "/api/dubbing/projects/fixture-project/"
+                project["scene_photos"] = ["첫 장면", "둘째 장면"].enumerated().map { index, name in
+                    ["id": String(repeating: String(index + 1), count: 64), "name": name + ".webp", "url": root + "scene-photos/" + String(index)]
+                }
+                project["listening_template"] = "scene-v1"
+                project["sound"] = ["id": "fixture-sound", "state": "ready", "audioUrl": root + "background"]
+                result["project"] = project
+            }
+        case "/api/dubbing/projects/fixture-project/scene-photos/0", "/api/dubbing/projects/fixture-project/scene-photos/1":
+            return (200, "image/png", UIImage(named: path.hasSuffix("0") ? "HomePromotion-karaoke" : "CommunityStudio")?.pngData() ?? Data())
         case "/api/dubbing/projects/fixture-project/claims/guide" where request.httpMethod == "POST":
             guard body.int("revision") == 1 && !claimedDubbingRole else { return (409, "application/json", Data()) }
             claimedDubbingRole = true; result = ["ok": true]
