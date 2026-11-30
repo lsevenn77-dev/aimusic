@@ -462,7 +462,7 @@ private fun StudioPremiumBanner(limit: Int) {
     }
    }else{
     if(cover){
-     appearance.prepare(context,body)
+     appearance.prepare(m.api.appContext,body)
      appearance.imageFile?.let{body.put("work_photo_version",m.api.uploadListeningPhoto("/api/studio/tracks/$trackId/image?stage=1",it).getString("version"))}
     }
     stage="음원 정보 저장 중…";m.api.call("/api/studio/tracks/$trackId","PUT",body)
