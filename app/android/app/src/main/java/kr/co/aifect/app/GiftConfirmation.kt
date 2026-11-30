@@ -38,10 +38,11 @@ import org.json.JSONObject
 internal data class GiftConfirmationArt(val sources: List<String>, val effect: String?, val moves: Boolean)
 
 internal fun giftConfirmationArt(gift: JSONObject, allowMotion: Boolean): GiftConfirmationArt {
-    val image = CatalogAssets.giftImage(gift)
+    val legacySilver = gift.optString("gift_type") == "star" || gift.optString("id") == "star"
+    val silverCoin = "/assets/gifts/silver-coin-v1.webp"
+    val image = CatalogAssets.giftImage(gift) ?: if (legacySilver) CatalogAssets.url(silverCoin) else null
     val path = image?.let { URI(it).path }.orEmpty()
-    val currency = gift.optString("gift_type") == "star" || gift.optString("id") == "star" ||
-        path.startsWith("/assets/currency/") || path == "/assets/gifts/silver-coin-v1.webp"
+    val currency = legacySilver || path.startsWith("/assets/currency/") || path == silverCoin
     if (currency) return GiftConfirmationArt(listOfNotNull(image), null, false)
     val artwork = CatalogAssets.fromObject(gift, "artwork", "overlay", "roomMobile", "roomCard")
     val animation = CatalogAssets.fromObject(gift, "animation")
