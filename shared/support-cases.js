@@ -11,8 +11,7 @@ export const reportReasons = {
 export const noticeText = {
   inquiry_received:['문의가 접수되었습니다.','문의하신 내용을 확인한 후 답변을 안내해 드리겠습니다.'],
   inquiry_answered:['문의에 대한 답변이 등록되었습니다.','고객센터 답변을 확인해 주세요.'],
-  report_received:['신고가 접수되었습니다.','신고하신 내용을 검토한 후 처리 결과를 안내해 드리겠습니다.'],
-  report_resolved:['신고 검토가 완료되었습니다.','신고하신 내용에 대한 처리 결과를 확인해 주세요.'],
+  report_received:['신고가 접수되었습니다.','운영자가 신고 내용을 검토합니다.'],
   report_action:['운영자의 안내가 도착했습니다.','처리 사유 및 이의제기 방법을 확인해 주세요.']
 };
 export const targetTypes={original:'제작곡',solo_cover:'솔로 커버',duet_cover:'듀엣 커버',duet_wait:'듀엣 참여 대기',dub_script:'더빙 대본',dub_final:'더빙 완성작',dub_legacy:'기존 더빙 권리 신고',comment:'댓글·답글',member:'회원',artist:'AI 아티스트',artist_photo:'아티스트 갤러리',profile_photo:'회원 갤러리',playlist:'공개 플레이리스트',fan_post:'팬 게시물·답글',crew_notice:'크루 공지',crew:'크루',dm:'개인 메시지',room:'토킹룸·노래방',room_member:'방 참여자',crew_message:'크루 채팅',room_chat:'실시간 채팅'};

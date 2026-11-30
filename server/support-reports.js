@@ -198,12 +198,12 @@ export async function decideReport(env,user,b){
    writes.push(checked('UPDATE tracks SET status=? WHERE id=? AND status=?'+(action==='restored'?' AND '+remaining:''),next,tid,prev,...(action==='restored'?[first.target_kind,tid]:[])));
   }
  }
- const notify=(recipient,kind,report)=>{
-  const [title,detail]=noticeText[kind];
-  return query(env,`INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created) SELECT ?,?,?,'report',?,?,?,? WHERE ${guard} AND EXISTS(SELECT 1 FROM users WHERE id=? AND provider!='deleted')`,op+':'+kind+':'+report,recipient,kind,report,title,detail,nowAt,op,recipient);
- };
- for(const r of selected)writes.push(notify(r.reporter_id,'report_resolved',r.id));
- if(action!=='dismissed'&&first.owner_id)writes.push(notify(first.owner_id,'report_action',first.id));
+ if(action!=='dismissed'&&first.owner_id){
+  const [title,detail]=noticeText.report_action;
+  writes.push(query(env,`INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created)
+   SELECT ?,?,'report_action','report',?,?,?,? WHERE ${guard} AND EXISTS(SELECT 1 FROM users WHERE id=? AND provider!='deleted')`,
+   op+':report_action:'+first.id,first.owner_id,first.id,title,detail,nowAt,op,first.owner_id));
+ }
  let result;
  try{result=await env.DB.batch(writes);}
  catch(error){const existing=await one(env,'SELECT target FROM admin_audit WHERE id=?',op);if(existing&&JSON.parse(existing.target).fingerprint===fingerprint)return json({ok:true,replayed:true,audit_id:op});throw error;}

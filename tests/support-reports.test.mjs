@@ -62,7 +62,7 @@ test('one open report per target, reporter and reason; filters and selected clos
   assert.deepEqual(counters(await group()),[4,2,2,1,2]);
   assert.deepEqual(receipts(f,'owner'),[]);
   assert.equal(f.sql.prepare("SELECT count(*) n FROM activity_notifications WHERE kind='report_received'").get().n,4);
-  assert.equal(f.sql.prepare("SELECT count(*) n FROM activity_notifications WHERE kind='report_resolved'").get().n,2);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM activity_notifications WHERE kind='report_resolved'").get().n,0);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM push_outbox').get().n,0);
 });
 
@@ -101,12 +101,13 @@ test('source identity, evidence and snapshot stay private through a confirmed ac
   assert.equal((await decide(f,decision([selected(id,3)],'restored'))).status,200);
   assert.equal(current(f,'one'),'published');
   const notices=(await read(f,'/api/notifications','owner')).body.items.filter(n=>n.target===id);
-  assert.ok(notices.length>0);
+  assert.deepEqual(notices.map(n=>n.kind),['report_action','report_action']);
+  assert.deepEqual(receipts(f,'other'),[['report_received',id]]);
   assert.ok(notices.every(n=>n.href==='#notifications?report='+id&&n.available===1&&!n.actor_id));
   assert.equal((await read(f,group)).body.history.length,3);
 });
 
-test('different operators on one version produce only one final action and one result notice',async t=>{
+test('concurrent decisions record one outcome and notify only the owner of a warning',async t=>{
   const f=await setup(t,'second-operator');
   const id=await submit(f,request('playback'));
   const attempts=await Promise.all([decide(f,decision([selected(id)],'warning')),decide(f,decision([selected(id)],'dismissed'),'second-operator')]);
@@ -114,7 +115,8 @@ test('different operators on one version produce only one final action and one r
   assert.equal(f.sql.prepare('SELECT version FROM support_reports WHERE id=?').get(id).version,2);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM support_report_events WHERE report_id=?').get(id).n,1);
   assert.equal(f.sql.prepare("SELECT count(*) n FROM admin_audit WHERE action='support:decision'").get().n,1);
-  assert.equal(f.sql.prepare("SELECT count(*) n FROM activity_notifications WHERE target=? AND kind='report_resolved'").get(id).n,1);
+  assert.deepEqual(receipts(f,'other'),[['report_received',id]]);
+  assert.deepEqual(receipts(f,'owner'),attempts[0].status===200?[['report_action',id]]:[]);
   assert.equal(current(f,'one'),'published');
 });
 
@@ -157,7 +159,7 @@ test('private messages and independent targets require existing access and suppo
   assert.equal((await f.call(memberAPI,'POST',request('abuse',{type:'dm',target_id:'message'}),'other')).status,404);
 });
 
-test('receipt and result failures roll back case, audit, visibility and notifications; the same requests can succeed afterward',async t=>{
+test('receipt and owner notice failures roll back the transaction and allow a retry',async t=>{
   const f=await setup(t);
   const interrupt=()=>f.sql.exec("CREATE TEMP TRIGGER fail_report_notice BEFORE INSERT ON activity_notifications WHEN NEW.target_kind='report' BEGIN SELECT RAISE(ABORT,'simulated notification failure'); END");
   const resume=()=>f.sql.exec('DROP TRIGGER fail_report_notice');
@@ -180,7 +182,46 @@ test('receipt and result failures roll back case, audit, visibility and notifica
   assert.equal((await decide(f,remove)).status,200);
   assert.equal((await decide(f,remove)).body.replayed,true);
   assert.deepEqual(receipts(f,'owner'),[['report_action',id]]);
-  assert.deepEqual(receipts(f,'other'),[['report_received',id],['report_resolved',id]]);
+  assert.deepEqual(receipts(f,'other'),[['report_received',id]]);
+});
+
+test('operator decisions preserve the reporter inbox, historical results and messages',async t=>{
+  const f=await setup(t);
+  for(const platform of ['android','ios']){
+    const device={platform,account_id:'other',token:platform+'-'+crypto.randomUUID()};
+    assert.equal((await f.call('/api/push/device','PUT',device,'other')).status,200);
+  }
+  const past=await submit(f,request('abuse'));
+  assert.equal((await decide(f,decision([selected(past)],'dismissed'))).status,200);
+  f.sql.prepare(`INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created,read_at)
+    VALUES('historic-result','other','report_resolved','report',?,'신고 검토가 완료되었습니다.','기존 안내 본문',1,2)`).run(past);
+  const inbox=async()=>(await read(f,'/api/notifications','other')).body;
+  for(const action of ['advice','revision','warning','removed']){
+    const id=await submit(f,request('privacy'));
+    const before=await inbox();
+    const receipt=before.items.find(n=>n.target===id);
+    assert.deepEqual([receipt.kind,receipt.source_title,receipt.detail],['report_received','신고가 접수되었습니다.','운영자가 신고 내용을 검토합니다.']);
+    const apply=async(kind,version)=>{
+      const priorOwnerNotices=receipts(f,'owner').length;
+      const result=await decide(f,decision([selected(id,version)],kind,{confirm:true}));
+      assert.equal(result.status,200,JSON.stringify(result.body));
+      assert.deepEqual(await inbox(),before);
+      assert.equal(receipts(f,'owner').length,priorOwnerNotices+1);
+      assert.ok(receipts(f,'owner').some(([notice,target])=>notice==='report_action'&&target===id));
+    };
+    await apply(action,1);
+    if(action==='removed'){
+      assert.equal((await f.call(memberAPI+'/'+id+'/appeal','POST',{request_id:crypto.randomUUID(),version:2,note:'이의제기합니다.'},'owner')).status,201);
+      await apply('upheld',3);
+      await apply('restored',4);
+    }
+  }
+  const old=(await inbox()).items.find(n=>n.id==='historic-result');
+  assert.deepEqual([old.kind,old.detail,old.read_at],['report_resolved','기존 안내 본문',2]);
+  await f.drain();
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM push_outbox WHERE recipient='other'").get().n,0);
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM direct_messages').get().n,0);
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM support_inquiry_messages').get().n,0);
 });
 
 test('three distinct quality reporters across old and new records enter the existing track review queue without hiding the work',async t=>{
