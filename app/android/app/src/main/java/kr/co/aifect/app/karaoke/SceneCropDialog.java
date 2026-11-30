@@ -18,6 +18,13 @@ import org.json.JSONObject;
 
 /** Coordinates are fractions of the overflow on each axis after filling the square. */
 final class SceneCropDialog {
+    static Bitmap background(Bitmap image) {
+        Bitmap small=Bitmap.createBitmap(14,14,Bitmap.Config.ARGB_8888);
+        int w=image.getWidth(),h=image.getHeight(),side=Math.min(w,h),left=(w-side)/2,top=(h-side)/2;
+        new Canvas(small).drawBitmap(image,new android.graphics.Rect(left,top,left+side,top+side),
+                new android.graphics.Rect(0,0,14,14),new Paint(Paint.FILTER_BITMAP_FLAG));
+        return small;
+    }
     static void bounds(RectF rect, Bitmap image, float side, double x, double y, double zoom) {
         double scale = side / Math.min(image.getWidth(), (double)image.getHeight()) * zoom;
         double w = image.getWidth()*scale, h = image.getHeight()*scale;
@@ -29,7 +36,7 @@ final class SceneCropDialog {
         private final boolean grid;
         private final RectF rect = new RectF();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        Bitmap image;
+        Bitmap image,backdrop;
         double x=.5, y=.5, zoom=1;
         boolean framed;
         Picture(Context context, JSONObject crop, boolean grid) {
@@ -41,11 +48,15 @@ final class SceneCropDialog {
             if(grid)side=Math.min(side,Math.round(getResources().getDisplayMetrics().heightPixels*.49f));
             setMeasuredDimension(side,side);
         }
+        void setImage(Bitmap value){
+            image=value;backdrop=!framed && value!=null?background(value):null;invalidate();
+        }
         @Override protected void onDraw(Canvas canvas){
             if(image==null)return;
             int side=getWidth();paint.setColor(0xffffffff);
             if(framed)bounds(rect,image,side,x,y,zoom);
             else {
+                rect.set(0,0,side,side);canvas.drawBitmap(backdrop,null,rect,paint);
                 float fit=side/(float)Math.max(image.getWidth(),image.getHeight());
                 float w=image.getWidth()*fit,h=image.getHeight()*fit;
                 rect.set((side-w)/2,(side-h)/2,(side+w)/2,(side+h)/2);
@@ -88,7 +99,7 @@ final class SceneCropDialog {
         LinearLayout panel=new LinearLayout(context);panel.setOrientation(LinearLayout.VERTICAL);panel.setGravity(Gravity.CENTER_HORIZONTAL);
         int pad=Math.round(12*context.getResources().getDisplayMetrics().density);panel.setPadding(pad,pad,pad,0);
         TextView name=new TextView(context);name.setText(photo.optString("name"));panel.addView(name);
-        Picture preview=new Picture(context,photo.optJSONObject("crop"),true);panel.addView(preview,new LinearLayout.LayoutParams(-1,-2));
+        Picture preview=new Picture(context,photo.optJSONObject("crop"),true);preview.setContentDescription("정사각형 구도 미리보기");panel.addView(preview,new LinearLayout.LayoutParams(-1,-2));
         SeekBar slider=new SeekBar(context);slider.setContentDescription("확대");slider.setMax(3000);slider.setProgress((int)Math.round((preview.zoom-1)*1000));
         TextView zoomLabel=new TextView(context);panel.addView(zoomLabel);panel.addView(slider,new LinearLayout.LayoutParams(-1,pad*4));
         Runnable showZoom=()->zoomLabel.setText(String.format(java.util.Locale.ROOT,"%.1f×",preview.zoom));showZoom.run();

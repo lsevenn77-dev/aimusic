@@ -30,10 +30,7 @@ public final class ScenePhotoStage extends View {
         final Bitmap image, background;
         Photo(Bitmap source) {
             image = source;
-            background = Bitmap.createBitmap(14, 14, Bitmap.Config.ARGB_8888);
-            int w = source.getWidth(), h = source.getHeight(), side = Math.min(w, h);
-            int left = (w - side) / 2, top = (h - side) / 2;
-            new Canvas(background).drawBitmap(source, new Rect(left, top, left + side, top + side), new Rect(0, 0, 14, 14), new Paint(Paint.FILTER_BITMAP_FLAG));
+            background = SceneCropDialog.background(source);
         }
     }
     private static final class Load { Future<?> task; }

@@ -135,7 +135,7 @@ public class KaraokeActivity extends AppCompatActivity {
         String owner=draftOwner(origin,account==null?NativeSession.cookie(this):"user:"+account);
         scenePicker=registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(),uris->{
             if(uris.isEmpty()||checkingListeningPhoto||state==State.UPLOADING)return;
-            int replace=replaceScene;checkingListeningPhoto=true;
+            int replace=replaceScene;checkingListeningPhoto=true;refreshListeningArtwork();
             files.execute(()->{try{
                 ScenePhotoFiles.Selection result=ScenePhotoFiles.pick(this,directory,scenePhotos,uris,replace);
                 ui.post(()->{if(destroyed)return;checkingListeningPhoto=false;sceneEditor.confirmSelection(result,replace);

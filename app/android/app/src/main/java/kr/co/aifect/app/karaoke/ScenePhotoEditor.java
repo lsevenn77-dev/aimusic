@@ -9,7 +9,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.ImageView;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -144,7 +144,7 @@ public final class ScenePhotoEditor extends LinearLayout {
             preview.addView(thumb, new LayoutParams(dp(32), dp(32)));
             String source = ScenePhotoImages.source(getContext(), photo);
             thumb.setTag(source);
-            thumb.image=thumbs.get(source);
+            thumb.setImage(thumbs.get(source));
             if (isAttachedToWindow()) requestThumb(source);
             TextView text = label((i + 1) + ". " + name, 12);
             text.setSingleLine();
@@ -152,7 +152,10 @@ public final class ScenePhotoEditor extends LinearLayout {
             text.setPadding(dp(6), 0, 0, 0);
             preview.addView(text);
             row.addView(preview, new LayoutParams(0, -1, 1));
-            action(row, "◩", name + " 크롭", editable, () -> {events.cropping(true);openCrop(photos,at,1,1,false);});
+            ImageButton crop = new ImageButton(getContext(),null,android.R.attr.borderlessButtonStyle);
+            crop.setImageResource(android.R.drawable.ic_menu_crop);crop.setContentDescription(name+" 크롭");
+            crop.setEnabled(editable);crop.setOnClickListener(v->{events.cropping(true);openCrop(photos,at,1,1,false);});
+            row.addView(crop,new LayoutParams(dp(44),dp(44)));
             action(row, "교체", name + " 교체", editable, () -> events.pick(at));
             action(row, "↑", name + " 위로 이동", editable && i > 0, () -> move(at, at - 1));
             action(row, "↓", name + " 아래로 이동", editable && i + 1 < size, () -> move(at, at + 1));
@@ -170,7 +173,7 @@ public final class ScenePhotoEditor extends LinearLayout {
             thumbs.put(source, image);
             for (int i = 0; i < rows.getChildCount(); i++) {
                 SceneCropDialog.Picture target = rows.getChildAt(i).findViewWithTag(source);
-                if (target != null) {target.image=image;target.invalidate();}
+                if (target != null) target.setImage(image);
             }
         }));
     }

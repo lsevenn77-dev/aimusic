@@ -68,5 +68,7 @@ grep -Eq "^OK \\($# tests?\\)$" "$out/instrumentation.txt"
 if [[ "$suite" == "kr.co.aifect.app.karaoke.KaraokeDeviceTest" ]]; then
   adb exec-out run-as kr.co.aifect.app.test cat files/scene-publish.png >"$out/scene-publish.png"
   test -s "$out/scene-publish.png"
+  adb exec-out run-as kr.co.aifect.app.test cat files/scene-crop.png >"$out/scene-crop.png"
+  test -s "$out/scene-crop.png"
 fi
 adb logcat -d -s LyricsDeviceTest:I | tee "$out/lyrics-playback.txt"

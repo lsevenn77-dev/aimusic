@@ -389,9 +389,15 @@ public class KaraokeDeviceTest {
         for(String action:new String[]{"적용 후 다음","원본 사용"}){
             long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
             while(true){
-                try{onView(withText(action)).check(matches(isEnabled())).perform(click());break;}
+                try{onView(withText(action)).check(matches(isEnabled()));break;}
                 catch(Throwable error){if(System.nanoTime()>=until)throw error;Thread.sleep(100);}
             }
+            if(action.equals("적용 후 다음")){
+                onView(withContentDescription("확대")).perform(click());
+                onView(withContentDescription("정사각형 구도 미리보기")).perform(swipeLeft());
+                capture(new File(context.getFilesDir(),"scene-crop.png"));
+            }
+            onView(withText(action)).perform(click());
         }
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
         while(true){
@@ -421,6 +427,13 @@ public class KaraokeDeviceTest {
         screen.recreate();
         onView(withTagValue(org.hamcrest.Matchers.is("recording-publication"))).perform(scrollTo(),click());
         onView(withTagValue(org.hamcrest.Matchers.is(ScenePhotoStage.TEMPLATE))).check(matches(isSelected()));
+        screen.onActivity(activity->{try{
+            java.lang.reflect.Field field=KaraokeActivity.class.getDeclaredField("scenePhotos");field.setAccessible(true);
+            org.json.JSONArray restored=(org.json.JSONArray)field.get(activity);
+            assertTrue(restored.getJSONObject(0).isNull("crop"));
+            org.json.JSONObject crop=restored.getJSONObject(1).getJSONObject("crop");
+            assertTrue(crop.getDouble("zoom")>1);assertTrue(crop.getDouble("x")>.5);
+        }catch(Exception error){throw new AssertionError(error);}});
         onView(withContentDescription("1번째 장면 scene-1.png 미리보기")).perform(scrollTo()).check(matches(isDisplayed()));
         onView(withContentDescription("장면 사진 추가")).perform(scrollTo()).check(matches(isEnabled()));
         onView(withTagValue(org.hamcrest.Matchers.is(WorkListeningArtwork.BASIC))).perform(scrollTo(),click());
