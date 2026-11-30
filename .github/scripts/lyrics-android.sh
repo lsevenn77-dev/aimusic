@@ -64,6 +64,15 @@ fi
 classes=()
 for method in "$@"; do classes+=("$suite#$method"); done
 selection=$(IFS=,; echo "${classes[*]}")
+mkdir -p "$out/screens"
+(
+  for ((i=0;i<100;i++)); do
+    filename=$(printf 'frame-%03d.png' "$i")
+    adb exec-out screencap -p >"$out/screens/$filename" || break
+    sleep 0.2
+  done
+) &
+frames_pid=$!
 timeout 5m adb shell am instrument -w -r -e timeout_msec 120000 -e class "$selection" kr.co.aifect.app.devicecheck/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' | tee "$out/instrumentation.txt"
 grep -Eq "^OK \\($# tests?\\)$" "$out/instrumentation.txt"
 if [[ "$suite" == "kr.co.aifect.app.karaoke.KaraokeDeviceTest" ]]; then
@@ -71,11 +80,5 @@ if [[ "$suite" == "kr.co.aifect.app.karaoke.KaraokeDeviceTest" ]]; then
   test -s "$out/scene-publish.png"
 fi
 adb logcat -d -s LyricsDeviceTest:I | tee "$out/lyrics-playback.txt"
-mkdir -p "$out/screens"
-for screen in policy-chart-private policy-event-pass; do
-  for dir in /sdcard/Android/data/kr.co.aifect.app.test/files/design-2549 /storage/emulated/0/Android/data/kr.co.aifect.app.test/files/design-2549 /data/user/0/kr.co.aifect.app.test/files/design-2549; do
-    adb exec-out run-as kr.co.aifect.app.test cat "$dir/$screen.png" >"$out/screens/$screen.png" 2>/dev/null || true
-    if file "$out/screens/$screen.png" | grep -q 'PNG image data'; then break; fi
-  done
-  file "$out/screens/$screen.png" | grep 'PNG image data'
-done
+kill "$frames_pid" 2>/dev/null || true
+wait "$frames_pid" 2>/dev/null || true
