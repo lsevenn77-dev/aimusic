@@ -80,7 +80,9 @@ private fun validStudioAutoLyrics(text:String):Boolean{
 @Composable internal fun CreatorStudioScreen(m:MusicModel){
  val account=m.user?.optString("id")
  var editing by rememberSaveable(account){mutableStateOf<String?>(null)}
- var artist by remember(account){mutableStateOf<JSONObject?>(null)}
+ var selectingArtists by rememberSaveable(account){mutableStateOf(false)}
+ var selectedIds by remember(account){mutableStateOf(emptySet<String>())}
+ var chooseBulk by rememberSaveable(account){mutableStateOf(false)}
  var operation by remember(account){mutableStateOf<Pair<Song,String>?>(null)}
  var filter by rememberSaveable{mutableStateOf("전체")}
  if(editing!=null){StudioTrackEditor(m,editing!!.takeUnless{it=="new"}){editing=null;m.loadStudio()};return}
@@ -109,11 +111,19 @@ private fun validStudioAutoLyrics(text:String):Boolean{
   item{
    Row(verticalAlignment=Alignment.CenterVertically){Text("내 음원 · 앨범 커버",fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));IconButton(onClick=m::loadStudio,enabled=!m.studioBusy){Icon(Icons.Outlined.Refresh,"스튜디오 새로고침")}}
    Chips(listOf("전체","제작곡","커버"),filter){filter=it}
+   if(m.myTracks.any{!it.cover})Row{
+    TextButton(onClick={selectingArtists=!selectingArtists;selectedIds=emptySet()}){Text(if(selectingArtists)"선택 취소" else "아티스트 일괄 변경")}
+    if(selectingArtists)TextButton(enabled=selectedIds.isNotEmpty(),onClick={chooseBulk=true}){Text("${selectedIds.size}곡 변경")}
+   }
    if(m.studioBusy)LinearProgressIndicator(Modifier.fillMaxWidth())
    m.studioError?.let{Text(it,color=Pink);TextButton(onClick=m::loadStudio){Text("다시 불러오기")}}
   }
   items(tracks,key={it.id}){song->
    StudioPanel(Modifier.testTag("studio-track-${song.id}")){
+    if(selectingArtists&&!song.cover)Row(verticalAlignment=Alignment.CenterVertically){
+     Checkbox(song.id in selectedIds,{checked->selectedIds=if(checked)selectedIds+song.id else selectedIds-song.id})
+     Text("선택")
+    }
     Row(verticalAlignment=Alignment.CenterVertically){if(song.art!=null)StudioImage(song.art,m,Modifier.size(68.dp))else Artwork(song,Modifier.size(68.dp));Column(Modifier.weight(1f).padding(start=12.dp)){
      Text(song.title,fontSize=16.sp,fontWeight=FontWeight.Bold);Text(studioStatus(song.raw.optString("status")),color=Aqua,fontSize=12.sp)
      Text(if(song.cover)"커버 · ${song.credit}" else song.genreLabel,color=Muted,fontSize=12.sp)
@@ -134,14 +144,23 @@ private fun validStudioAutoLyrics(text:String):Boolean{
   if(tracks.isEmpty()&&!m.studioBusy&&m.studioError==null)item{Empty("아직 올린 음악이 없어요","음원 업로드 또는 부르기에서 첫 음악을 남겨보세요.")}
   item{StudioPanel{Text("내 프로필",fontSize=18.sp,fontWeight=FontWeight.Bold);Text("제작곡과 커버곡이 모두 내 프로필에 모여요.",color=Muted,fontSize=13.sp);TextButton(onClick=m::editProfile,modifier=Modifier.fillMaxWidth()){Text("프로필 사진 · 소개 수정")}}}
   if(artists.isNotEmpty())item{Text("AI 가수 · 아티스트 프로필",fontSize=18.sp,fontWeight=FontWeight.Bold)}
-  items(artists,key={"artist-"+it.getString("id")}){a->StudioPanel{Row(verticalAlignment=Alignment.CenterVertically){Avatar(a.optString("name"),JSONObject(a.toString()).put("profile_kind","artist"),48);Text(a.optString("name"),Modifier.weight(1f).padding(start=12.dp));TextButton(onClick={artist=a}){Text("수정")}}}}
+  items(artists,key={"artist-"+it.getString("id")}){a->StudioPanel{Row(verticalAlignment=Alignment.CenterVertically){Avatar(a.optString("name"),JSONObject(a.toString()).put("profile_kind","artist"),48);Text(a.optString("name"),Modifier.weight(1f).padding(start=12.dp));TextButton(onClick={m.openCurrentWorkspace("artist/"+a.getString("id")+"?edit=profile","프로필 수정")}){Text("수정")}}}}
   item{TextButton(onClick={m.showDiamonds=true},modifier=Modifier.fillMaxWidth()){Text("다이아 · 정산 내역 보기")}}
  }
  operation?.let{(song,action)->AlertDialog(onDismissRequest={if(!m.busy)operation=null},title={Text(if(action=="delete")"음원을 삭제할까요?" else if(action=="unpublish")"비공개로 바꿀까요?" else "다시 처리할까요?")},text={Text(if(action=="delete")"${song.title}\n삭제한 음원은 복구할 수 없어요." else song.title)},confirmButton={TextButton(enabled=!m.busy,onClick={m.action{
   m.api.call("/api/uploads/${song.id}"+(if(action=="delete")"" else "/$action"),if(action=="delete")"DELETE" else "POST")
   operation=null;m.loadStudio();m.refreshLibrary(true);m.notice="변경했어요."
  }}){Text("확인")}},dismissButton={TextButton(onClick={operation=null},enabled=!m.busy){Text("취소")}})}
- artist?.let{StudioArtistEditor(m,it){artist=null;m.loadStudio()}}
+ if(chooseBulk)AppFormPage(onDismissRequest={if(!m.busy)chooseBulk=false},title={Text("아티스트 일괄 변경")},text={
+  Column(Modifier.verticalScroll(rememberScrollState())){
+   (listOf("none" to "제작자 명의")+artists.map{it.getString("id") to it.getString("name")}).forEach{(id,label)->
+    TextButton(enabled=!m.busy,onClick={m.action{
+     m.api.call("/api/studio/tracks/artists","PUT",payload("track_ids" to JSONArray(selectedIds.toList()),"artist_id" to id))
+     selectedIds=emptySet();selectingArtists=false;chooseBulk=false;m.loadStudio();m.refreshMyDashboard(true)
+    }}){Text(label)}
+   }
+  }
+ },confirmButton={TextButton(enabled=!m.busy,onClick={chooseBulk=false}){Text("취소")}})
 }
 
 @Composable
@@ -326,7 +345,6 @@ private fun StudioPremiumBanner(limit: Int) {
  var genres by rememberSaveable{mutableStateOf(initial.optJSONArray("genres")?.let{(0 until it.length()).joinToString(", "){i->it.optString(i)}}?:initial.optString("genre","K-POP"))}
  var moods by rememberSaveable{mutableStateOf(initial.optJSONArray("moods")?.let{(0 until it.length()).joinToString(", "){i->it.optString(i)}}?:"")}
  var artistId by rememberSaveable{mutableStateOf(initial.optString("artist_id","none"))}
- var newArtist by rememberSaveable{mutableStateOf("")}
  var mode by rememberSaveable{mutableStateOf(initial.optString("performance_mode","solo"))}
  var lyricsMode by rememberSaveable{mutableStateOf(if(data.optJSONObject("alignment")?.optString("state") in listOf("queued","processing","ready","failed"))"auto" else initial.optString("lyrics_mode",if(creating)"auto" else "none"))}
  var lyrics by rememberSaveable{mutableStateOf(initial.optString("lyrics"))}
@@ -412,7 +430,6 @@ private fun StudioPremiumBanner(limit: Int) {
    draftId!=null->null
    title.isBlank()->"title" to "곡 제목을 입력해 주세요."
    producer.isBlank()->"producer" to "제작자 이름을 입력해 주세요."
-   artistId=="new"&&newArtist.isBlank()->"artist" to "아티스트 이름을 입력해 주세요."
    uploadGenres.isEmpty()->"genres" to "장르를 추가해 주세요."
    lyricsMode=="auto"&&!validStudioAutoLyrics(autoSource)->"lyrics" to "자동 싱크 가사를 확인해 주세요. 최대 6,000자·200줄, 한 줄 300자입니다."
    lyricsMode=="synced"&&lyrics.isBlank()->"lyrics" to "LRC 파일을 불러오거나 타임코드를 입력해 주세요."
@@ -430,7 +447,7 @@ private fun StudioPremiumBanner(limit: Int) {
     val chosen=if(creating)uploadGenres else genres.split(',').map{it.trim()}.filter{it.isNotEmpty()}
     put("title",title.trim());put("description",description);put("ai_tool",if(creating){if(noAI)"AI 사용 안 함" else credit}else tool.trim());put("genre",chosen.firstOrNull().orEmpty())
     put("genres",JSONArray(chosen));put("moods",JSONArray(moods.split(',').map{it.trim()}.filter{it.isNotEmpty()}))
-    if(artistId=="new"){remove("artist_id");put("artist",newArtist.trim())}else put("artist_id",artistId)
+    put("artist_id",artistId)
     put("performance_mode",mode)
     if(!creating)put("is_ai",tool.trim()!="AI 사용 안 함")
     remove("lyrics_mode");remove("lyrics");remove("lyrics_source");remove("lyrics_language")
@@ -508,7 +525,6 @@ private fun StudioPremiumBanner(limit: Int) {
     }
     if(creating)StudioField("작곡가 / 제작자 이름",producer,{producer=it.take(60)},editable,"studio-producer",Modifier.bringIntoViewRequester(sectionKeys.getValue("producer")).focusRequester(focusKeys.getValue("producer")),true)
     OutlinedButton(onClick={artistPicker=true},enabled=editable,modifier=Modifier.fillMaxWidth()){Text("AI 아티스트 · "+when(artistId){"none"->"선택 안 함 (내 활동명)";"new"->"새 아티스트";else->artists.find{it.optString("id")==artistId}?.optString("name")?:"내 활동명"})}
-    if(artistId=="new")StudioField("새 아티스트 이름",newArtist,{newArtist=it.take(60)},editable,"studio-artist",Modifier.bringIntoViewRequester(sectionKeys.getValue("artist")).focusRequester(focusKeys.getValue("artist")),true)
     if(creating){
      HorizontalDivider()
      StudioUploadGenres(m,audio,availableOptions,uploadGenres,editable,Modifier.bringIntoViewRequester(sectionKeys.getValue("genres")),focusKeys.getValue("genres")){uploadGenres=ArrayList(it)}
@@ -593,7 +609,13 @@ private fun StudioPremiumBanner(limit: Int) {
  }},confirmButton={TextButton(onClick={qa=false}){Text("닫기")}})
  if(confirmLeave)AlertDialog(onDismissRequest={confirmLeave=false},title={Text("스튜디오로 돌아갈까요?")},text={Text("저장하지 않은 변경사항은 사라져요.")},confirmButton={TextButton(onClick=::discard){Text("돌아가기")}},dismissButton={TextButton(onClick={confirmLeave=false}){Text("계속 수정")}})
  if(artistPicker)AppFormPage(onDismissRequest={artistPicker=false},title={Text("AI 아티스트")},text={Column(Modifier){
-  (listOf("none" to "선택 안 함 (내 활동명)")+(if(trackId==null)listOf("new" to "새 아티스트 만들기")else emptyList())+artists.map{it.getString("id") to it.optString("name")}).forEach{(id,name)->TextButton(onClick={artistId=id;artistPicker=false}){Text(name)}}
+  (listOf("none" to "선택 안 함 (내 활동명)")+listOf("new" to "새 아티스트 만들기")+artists.map{it.getString("id") to it.optString("name")}).forEach{(id,name)->TextButton(onClick={
+    artistPicker=false
+    if(id=="new"){
+     val producer=m.studioData.optJSONObject("producer")?.presentText("id").orEmpty()
+     if(CurrentNavigation.safeID(producer))m.openCurrentWorkspace("profile-artists/$producer?edit=new","아티스트 등록"){created->if(created!=null)artistId=created}
+    }else artistId=id
+   }){Text(name)}}
  }},confirmButton={TextButton(onClick={artistPicker=false}){Text("닫기")}})
 }
 
@@ -716,21 +738,6 @@ private fun uploadGenreKey(value:String)=Normalizer.normalize(value,Normalizer.F
   },label={Text("+ $tag")},enabled=enabled)}
  }
  if(error.isNotEmpty())Text(error,color=Muted,fontSize=12.sp)
-}
-
-@Composable private fun StudioArtistEditor(m:MusicModel,a:JSONObject,close:()->Unit){
- var name by remember{mutableStateOf(a.optString("name"))};var bio by remember{mutableStateOf(a.optString("bio"))};var genre by remember{mutableStateOf(a.optString("genre","K-POP"))}
- var picture by remember{mutableStateOf<Uri?>(null)};var busy by remember{mutableStateOf(false)};var error by remember{mutableStateOf<String?>(null)}
- val account=m.user?.optString("id");val scope=rememberCoroutineScope()
- val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){picture=it}
- AppPage(title="아티스트 수정",onDismissRequest={if(!busy)close()},containerColor=Ink){Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-  Text("AI 아티스트 수정",fontSize=22.sp);StudioField("이름",name,{name=it.take(60)},!busy);StudioField("장르",genre,{genre=it.take(80)},!busy)
-  OutlinedTextField(bio,{bio=it.take(1000)},label={Text("소개")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-  picture?.let{AsyncImage(it,"선택한 사진",Modifier.size(100.dp))}
-  OutlinedButton(onClick={picker.launch("image/*")},enabled=!busy){Text("프로필 사진 변경")}
-  error?.let{Text(it,color=Pink)}
-  BrandButton(onClick={scope.launch{busy=true;try{m.api.call("/api/studio/artists/${a.getString("id")}","PUT",payload("name" to name,"bio" to bio,"genre" to genre));picture?.let{m.api.uploadWebp("/api/studio/artists/${a.getString("id")}/image",it)};m.api.invalidateReads();if(account==m.user?.optString("id")){m.notice="아티스트를 저장했어요.";close()}}catch(e:Exception){if(e is CancellationException)throw e;error=e.message}finally{busy=false}}},enabled=!busy&&name.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("저장")}
- }}
 }
 
 @Composable private fun StudioBackingControls(m:MusicModel,id:String,k:JSONObject?,saving:Boolean){

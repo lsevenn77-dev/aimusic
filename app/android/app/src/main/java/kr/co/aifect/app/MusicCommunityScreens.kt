@@ -78,7 +78,7 @@ import org.json.JSONObject
 }
 
 @Composable internal fun MusicProfileHeader(m:MusicModel,p:JSONObject,tracks:List<Song>,covers:List<Song>,followers:Int,myPage:Boolean=false,close:(()->Unit)?=null){
- val own=p.optString("user_id")==m.user?.optString("id")
+ val own=m.user!=null&&p.optString("profile_kind","producer")=="producer"&&p.optString("user_id")==m.user?.optString("id")
  val person=p.optString("profile_kind","producer")=="producer"
  val music=(tracks+covers).distinctBy{it.id}
  val name=p.optString("display_name",p.optString("name")).ifBlank{m.user?.optString("name").orEmpty()}
@@ -100,7 +100,7 @@ import org.json.JSONObject
    else close?.let{dismiss->IconButton(onClick=dismiss,modifier=Modifier.testTag("profile-close")){Icon(Icons.Rounded.Close,"프로필 닫기",tint=SoftText)}}
   }
   if(person&&!own&&!myPage) UserSafety(m,p.optString("user_id"),p.optString("id"),name)
-  if(!person&&p.optString("bio").isNotBlank())ProfileBiography(p.optString("bio"))
+  if(!person)p.optJSONObject("fanpage")?.optJSONObject("settings")?.let{it.presentText("full_introduction").ifBlank{it.presentText("introduction")}}.orEmpty().ifBlank{p.presentText("bio")}.takeIf{it.isNotBlank()}?.let{ProfileBiography(it)}
   HorizontalDivider(Modifier.padding(top=12.dp,bottom=4.dp),color=Stroke.copy(alpha=.6f))
   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
    ProfileStatistic("공개곡",music.size,Modifier.weight(1f),"$context-stat-music")
@@ -111,6 +111,16 @@ import org.json.JSONObject
    if(own){
     TextButton(onClick=m::editProfile,modifier=Modifier.testTag("$context-edit"),contentPadding=PaddingValues(horizontal=6.dp)){Icon(Icons.Rounded.Tune,null,Modifier.size(16.dp));Text("프로필 수정",fontSize=12.sp,modifier=Modifier.padding(start=4.dp))}
     Spacer(Modifier.weight(1f))
+   }else if(!person&&p.optBoolean("can_manage")){
+    var settings by remember{mutableStateOf(false)}
+    Box{
+     TextButton(onClick={settings=true}){Text("설정")}
+     DropdownMenu(expanded=settings,onDismissRequest={settings=false}){
+      listOf("profile" to "프로필 수정","background" to "배경 이미지 변경").forEach{(action,label)->
+       DropdownMenuItem(text={Text(label)},onClick={settings=false;m.openCurrentWorkspace("artist/"+p.getString("id")+"?edit="+action,label)})
+      }
+     }
+    }
    }else if(p.optString("profile_kind")!="listener")BrandButton(onClick=m::follow,enabled=!m.busy,modifier=Modifier.weight(1f).testTag("profile-follow"),contentPadding=PaddingValues(horizontal=8.dp)){Text(if(m.follows.any{it.optString("target_id")==p.optString("id")&&it.optString("kind")==p.optString("profile_kind","producer")})"팔로잉" else "팔로우",fontSize=12.sp)}
    if(person&&!own){
     OutlinedButton(onClick={m.openMessages(p.optString("id"))},modifier=Modifier.weight(1f).testTag("profile-message"),contentPadding=PaddingValues(horizontal=6.dp)){Text("메시지",fontSize=12.sp)}

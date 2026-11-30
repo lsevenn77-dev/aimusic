@@ -310,7 +310,7 @@ class NativePerformanceTest{
   val savesBefore=requests.count{it.first.endsWith("/recording")||it.first.startsWith("PUT ")}
   ui.onNodeWithTag("dubbing-save-all").performClick();ui.waitForIdle()
   assertEquals(savesBefore,requests.count{it.first.endsWith("/recording")||it.first.startsWith("PUT ")})
-  ui.onNodeWithText("전체 제출").performClick();ui.onNodeWithText("동의하고 제출").performClick();text("제출 완료")
+  ui.onNodeWithText("전체 제출").performClick();ui.onNodeWithText("동의하고 제출").assertIsNotEnabled();ui.onAllNodes(isToggleable()).onLast().performClick();ui.onNodeWithText("동의하고 제출").performClick();text("제출 완료")
   assertEquals(2,requests.count{it.first.startsWith("PUT ")});assertEquals(1,requests.count{it.first.endsWith("/submit")})
   val submitted=JSONObject(requests.first{it.first.endsWith("/submit")}.second.toString(Charsets.UTF_8));assertTrue(submitted.getBoolean("rightsAccepted"));capture("dubbing-submitted")
  }

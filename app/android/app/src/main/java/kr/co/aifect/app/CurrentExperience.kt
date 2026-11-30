@@ -313,9 +313,11 @@ private val NoneDescription:String?=null
         if(version.isNotBlank()&&version!="0"&&version!="null")AsyncImage(Endpoint.url("/media/artist/${artist.optString("id")}?v=$version"),"${artist.optString("name")} 아티스트 사진",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
        }
        Text(artist.optString("name"),fontSize=13.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=5.dp))
+       TextButton(onClick={m.openCurrentWorkspace("artist/"+artist.getString("id")+"?edit=profile","프로필 수정")}){Text("편집")}
       }}
       }
      }
+     if(CurrentNavigation.safeID(pid))TextButton(onClick={m.openCurrentWorkspace("profile-artists/$pid?edit=new","아티스트 등록")}){Text("신규 등록")}
      if(artists.isEmpty())Text("등록된 아티스트가 없어요.",fontSize=13.sp,color=Muted)
     }}
 

@@ -65,6 +65,8 @@ class NativePerformanceActivity:ComponentActivity(){
       val player=music
       DisposableEffect(player){player.playbackVisible(true);onDispose{player.playbackVisible(false)}}
       NativeDubbingScreen(api,player,route,{route=it},{finish()})
+      player.profile?.let{ProfileSheet(player,it)}
+      player.workspace?.let{CurrentWorkspacePage(player,it)}
       if(player.showGifts)GiftSheet(player)
       if(player.showRewards)RewardsSheet(player)
       if(player.showBilling){

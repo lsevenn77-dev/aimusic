@@ -318,12 +318,12 @@ internal class WorkAppearance(template:String,description:String,initialPhotos:J
    Text(if(song.raw.optString("cover_mode")=="duet")"듀엣" else "커버",fontSize=12.sp,color=Pink)
    if(song.raw.optBoolean("can_manage_cover_pick"))TrackActionsMenu(song,m)
   }
-  Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-   TextButton(onClick={m.openProfile(song.producerId,showCovers=true)},contentPadding=PaddingValues(0.dp)){
+  val credits=song.raw.optJSONObject("collaboration")
+  if(credits!=null)CollaborationCredits(m,credits,"duet",song.id)else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+   TextButton(enabled=CurrentNavigation.safeID(song.producerId)&&!song.raw.isWithdrawn(),onClick={m.openProfile(song.producerId,showCovers=true)},contentPadding=PaddingValues(0.dp)){
     Avatar(song.credit,JSONObject().put("id",song.producerId).put("image_version",song.raw.opt("producer_image_version")),size=26)
     Text(song.credit,Modifier.padding(start=6.dp),color=SoftText)
    }
-   if(song.originalId!=null)TextButton({m.openOriginal(song)}){Text("원곡 듣기")}
   }
   if(song.description.isNotBlank())Text(song.description,color=SoftText)
   val canJoin=if(song.raw.has("duet_joinable"))song.raw.optBoolean("duet_joinable") else song.openDuetFor(m.user?.optString("id"))

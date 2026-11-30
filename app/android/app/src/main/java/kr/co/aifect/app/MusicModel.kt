@@ -72,16 +72,17 @@ class MusicModel(app:Application):AndroidViewModel(app) {
  internal var playMode by mutableStateOf("song")
  internal var playSection by mutableStateOf("recommended")
  internal var communityMode by mutableStateOf("voice")
- internal fun openCurrentWorkspace(route:String,title:String){
+ internal fun openCurrentWorkspace(route:String,title:String,artistClosed:((String?)->Unit)?=null){
   if(!CurrentNavigation.workspaceRoute(route)){notice="연결할 화면을 확인하지 못했어요.";return}
   if((route.startsWith("live/")||route.startsWith("voice/")||route=="dubbing/new"||route in setOf("relations","gift-inventory"))&&!authenticated())return
-  controller?.pause();fullPlayer=false
+  if(!route.startsWith("artist/")&&!route.startsWith("profile-artists/")&&!route.startsWith("member/"))controller?.pause()
+  fullPlayer=false
   if(MobileExperienceRoute.valid(route)){openMobileExperience(getApplication(),route);return}
   if(route=="live/create"){openNativePerformance(getApplication(),this,"live/create");return}
   if(route=="voice/create"||route.startsWith("voice/")||route=="dubbing/new"||route.startsWith("dubbing/")){
    openNativePerformance(getApplication(),this,if(route=="voice/create")"voice" else route);return
   }
-  workspace=CurrentWorkspace(route,title)
+  workspace=CurrentWorkspace(route,title,artistClosed)
  }
  internal fun openCurrentSong(id:String){
   if(!CurrentNavigation.safeID(id))return
@@ -1066,7 +1067,7 @@ class MusicModel(app:Application):AndroidViewModel(app) {
 
   requestProfile("$type:$id:$showCovers",JSONObject(seed?.toString()?:"{}").put("id",id).put("profile_kind",type).put("show_covers",showCovers),api.peek(path)?.let{publicProfilePage(it,type,showCovers)}){publicProfilePage(api.call(path,fresh=true),type,showCovers)}
  }
- private fun publicProfilePage(data:JSONObject,type:String,showCovers:Boolean=false)=ProfilePage(data.getJSONObject("profile").put("profile_kind",type).put("show_covers",showCovers).put("dubbings",data.optJSONArray("dubbings")).put("gallery",data.optJSONArray("gallery")).put("invite_crew",data.optJSONObject("invite_crew")).put("can_manage",data.optBoolean("can_manage")),data.tracks(),data.tracks("covers"),data.optInt("followers"))
+ private fun publicProfilePage(data:JSONObject,type:String,showCovers:Boolean=false)=ProfilePage(data.getJSONObject("profile").put("profile_kind",type).put("show_covers",showCovers).put("dubbings",data.optJSONArray("dubbings")).put("gallery",data.optJSONArray("gallery")).put("invite_crew",data.optJSONObject("invite_crew")).put("can_manage",data.optBoolean("can_manage")).put("fanpage",data.optJSONObject("fanpage")),data.tracks(),data.tracks("covers"),data.optInt("followers"))
  private fun copyProfile(page:ProfilePage)=ProfilePage(JSONObject(page.person.toString()),page.tracks.map{Song(JSONObject(it.raw.toString()))},page.covers.map{Song(JSONObject(it.raw.toString()))},page.followers)
  private fun requestProfile(key:String,placeholder:JSONObject,snapshot:ProfilePage?=null,fetch:suspend ()->ProfilePage){
   profileJob?.cancel();val request=++profileRequest;val scope=readScope();val cacheKey="${scope.account}:${scope.generation}:${scope.apiRevision}:${scope.mutation}:$key"

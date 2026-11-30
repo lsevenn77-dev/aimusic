@@ -41,7 +41,19 @@ import org.json.JSONObject
  var currentRoute by remember{mutableStateOf(destination.route)}
  var fileReply by remember{mutableStateOf<ValueCallback<Array<Uri>>?>(null)}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){r->fileReply?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode,r.data));fileReply=null}
- fun close(){m.api.invalidateReads();m.workspace=null;if(destination.route.startsWith("profile-gallery/"))m.refreshMyDashboard(fresh=true)}
+ fun close(artistId:String?=null){
+  if(m.workspace!==destination)return
+  m.api.invalidateReads();m.workspace=null
+  if(account!=m.user?.optString("id"))return
+  if(destination.route.startsWith("artist/")||destination.route.startsWith("profile-artists/")){
+   m.refreshMyDashboard(fresh=true);m.loadStudio()
+   m.refresh()
+   if(m.search.isNotBlank())m.searchFor(m.search)
+   if(m.rankOpen)m.loadRankings()
+   m.profile?.takeIf{it.optString("profile_kind")=="artist"}?.let{m.openProfile(it.getString("id"),"artist")}
+   destination.artistClosed?.invoke(artistId)
+  }else if(destination.route.startsWith("profile-gallery/"))m.refreshMyDashboard(fresh=true)
+ }
  fun requestClose(){close()}
  fun nativeDestination(raw:String):Boolean{
   val root=raw.substringBefore('?')
@@ -98,6 +110,12 @@ import org.json.JSONObject
       override fun shouldOverrideUrlLoading(v:WebView,r:WebResourceRequest):Boolean{
        if(!r.isForMainFrame)return false
        val url=r.url.toString()
+       if(r.url.scheme=="aifect-artist"&&r.url.host=="close"){
+        if(destination.route.contains("?edit=")&&CurrentNavigation.sameOrigin(v.url.orEmpty(),Endpoint.origin)){
+         close(r.url.lastPathSegment?.takeIf(CurrentNavigation::safeID))
+        }
+        return true
+       }
        MobileExperienceRoute.fromUrl(url,Endpoint.origin)?.let{m.controller?.pause();openMobileExperience(context,it);return true}
        if(!CurrentNavigation.sameOrigin(url,Endpoint.origin)){failure="앱 작업 화면에서 외부 페이지를 열 수 없어요.";return true}
        return false
@@ -105,6 +123,10 @@ import org.json.JSONObject
       override fun onPageFinished(v:WebView,url:String){
        if(!CurrentNavigation.sameOrigin(url,Endpoint.origin))return
        v.evaluateJavascript(workspaceStyleScript(),null)
+       if(destination.route.contains("?edit="))v.evaluateJavascript("""if(!window.aifectEditorListener){window.aifectEditorListener=true;window.addEventListener('aifect:artist-editor-closed',event=>{
+        const id=event.detail?.saved===true?event.detail.artist_id:'';
+        location.assign('aifect-artist://close/'+(/^[A-Za-z0-9_-]{1,120}$/.test(id)?id:''));
+       });}""",null)
       }
       override fun doUpdateVisitedHistory(v:WebView,url:String,isReload:Boolean){
        if(!CurrentNavigation.sameOrigin(url,Endpoint.origin))return

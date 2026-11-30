@@ -325,7 +325,8 @@ internal fun manualDubbingScript(title:String,text:String,options:JSONObject):JS
       Text(p.optString("title"),Modifier.weight(1f,false),fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=3,overflow=TextOverflow.Ellipsis)
       DubbingChip("더빙",Pink)
      }
-     Text(p.optString("ownerName"),Modifier.padding(vertical=6.dp),color=Muted)
+     val credits=p.optJSONObject("collaboration")
+     if(credits!=null)CollaborationCredits(music,credits,"dubbing",p.getString("id"))else Text(p.optString("ownerName"),Modifier.padding(vertical=6.dp),color=Muted)
      p.optString("listening_description").takeIf{it.isNotBlank()&&it!="null"}?.let{Text(it,color=SoftText)}
      if(p.optBoolean("canParticipate")){
       Text("참여 ${roles.count{it.optBoolean("claimed")}}/${roles.size}개 배역",Modifier.padding(top=6.dp),color=Muted,fontSize=12.sp)
@@ -482,7 +483,7 @@ internal class DubbingSaveJobs:ViewModel(){
  val appearance=remember(id){WorkAppearance(project.optString("listening_template"),project.optString("listening_description"),project.optJSONArray("scene_photos"))}
  DisposableEffect(appearance){onDispose{appearance.close()}}
  val audio=remember{NativeDubbingAudio(context,api)};val running by audio.running.collectAsState();val status by audio.status.collectAsState();val count by audio.countdown.collectAsState();val level by audio.level.collectAsState();val elapsed by audio.elapsed.collectAsState()
- var view by remember{mutableStateOf(JSONObject())};var sound by remember{mutableStateOf(project.optJSONObject("sound")?:JSONObject())};var error by remember{mutableStateOf<String?>(null)};var busy by remember{mutableStateOf(false)};var drafts by remember{mutableStateOf<DubbingDrafts?>(null)};var changed by remember{mutableIntStateOf(0)};var selected by rememberSaveable{mutableIntStateOf(0)};var submit by remember{mutableStateOf(false)};var recordLine by remember{mutableStateOf<JSONObject?>(null)}
+ var view by remember{mutableStateOf(JSONObject())};var sound by remember{mutableStateOf(project.optJSONObject("sound")?:JSONObject())};var error by remember{mutableStateOf<String?>(null)};var busy by remember{mutableStateOf(false)};var drafts by remember{mutableStateOf<DubbingDrafts?>(null)};var changed by remember{mutableIntStateOf(0)};var selected by rememberSaveable{mutableIntStateOf(0)};var submit by remember{mutableStateOf(false)};var afterWithdrawal by remember(id,roleId){mutableStateOf(false)};var recordLine by remember{mutableStateOf<JSONObject?>(null)}
  var leaving by remember{mutableStateOf(false)}
  var continuous by rememberSaveable{mutableStateOf(false)}
  var gain by rememberSaveable{mutableFloatStateOf(1f)}
@@ -686,11 +687,12 @@ internal class DubbingSaveJobs:ViewModel(){
   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
    if(project.optBoolean("isOwner"))WorkAppearanceFields(appearance,currentDubbingImage(project),!busy,sceneFolder=drafts?.directory)
    Text("내 음성을 함께 만든 더빙 작품으로 공개하는 데 동의합니다. 제출한 녹음은 수정할 수 없어요.")
+   Row(verticalAlignment=Alignment.CenterVertically){Checkbox(afterWithdrawal,{afterWithdrawal=it},enabled=!busy);Text(CollaborationVoice.TEXT,fontSize=12.sp)}
    if(project.optJSONObject("casting")?.optJSONObject("draft")!=null)Text("공개한 녹음은 AIFECT에서 다른 배역과 조합해 공개할 수 있습니다.",fontSize=12.sp)
    if(project.optBoolean("isOwner"))TextButton(::saveDraft,enabled=!busy&&!appearance.choosing){Text("초안 저장")}
    error?.let{Text(it,color=Pink)}
   }
- },confirmButton={TextButton(enabled=!busy&&!appearance.choosing,onClick={task{
+ },confirmButton={TextButton(enabled=afterWithdrawal&&!busy&&!appearance.choosing,onClick={task{
   saveAll()
   if(project.optBoolean("isOwner")){
    val fresh=api.call(path,fresh=true).getJSONObject("project")
@@ -698,6 +700,7 @@ internal class DubbingSaveJobs:ViewModel(){
   }
   val rev=view.getJSONObject("recording").getJSONArray("roles").objects().first{it.getString("roleId")==roleId}.getInt("revision")
   val body=payload("revision" to rev,"rightsAccepted" to true)
+  if(afterWithdrawal)body.put("collaboration_voice_consent",CollaborationVoice.VERSION)
   if(project.optJSONObject("casting")?.let{it.optJSONObject("draft")!=null||it.optBoolean("isRoot")&&project.optBoolean("isOwner")}==true)
    body.put("visibility","public").put("licenseVersion","casting-2026-11-01")
   try{view=api.call("$path/recording/$roleId/submit","POST",body)}

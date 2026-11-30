@@ -17,7 +17,7 @@ internal object CurrentNavigation {
    "dubbing"->parts.size==2&&(parts[1]=="new"||safeID(parts[1]))
    "voice","live"->parts.size==2&&safeID(parts[1])
    "crew"->parts.size==2&&safeID(parts[1])
-   "profile-gallery","profile-artists","producer-songs"->parts.size==2&&safeID(parts[1])
+   "artist","member","profile-gallery","profile-artists","producer-songs"->parts.size==2&&safeID(parts[1])
    "relations","gift-inventory"->parts.size==1
    else->false
   }
@@ -45,4 +45,4 @@ internal object CurrentNavigation {
  fun playLoaderVisible(loading:Boolean,shown:Int,offset:Int):Boolean=loading&&(shown==0||offset>0)
 }
 
-internal data class CurrentWorkspace(val route:String,val title:String){init{require(CurrentNavigation.workspaceRoute(route))}}
+internal data class CurrentWorkspace(val route:String,val title:String,val artistClosed:((String?)->Unit)?=null){init{require(CurrentNavigation.workspaceRoute(route))}}

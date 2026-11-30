@@ -102,6 +102,7 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
  var messages by remember(accountId,selected){mutableStateOf<List<JSONObject>>(emptyList())}
  var latestSequence by remember(accountId,selected){mutableLongStateOf(0L)}
  var joinedBoundary by remember(accountId,selected){mutableStateOf<Long?>(null)}
+ var crewRevision by remember(accountId,selected){mutableStateOf<Long?>(null)}
  var chatGeneration by remember(accountId){mutableIntStateOf(0)}
  var earlier by remember(accountId,selected){mutableStateOf(false)}
  var body by remember(accountId,selected){mutableStateOf("")}
@@ -143,6 +144,12 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
    val member=history.optJSONObject("membership")?.takeIf{it.optString("crew_id")==cid&&it.optString("user_id")==accountId&&crewJoinedSequence(it)!=null}
    if(member==null){denyMembership(cid);error="크루 가입 상태를 다시 확인해주세요.";return}
    val boundary=crewJoinedSequence(member)!!
+   val revision=member.optLong("crew_revision")
+   if(crewRevision!=null&&crewRevision!=revision){
+    crewRevision=revision;messages=emptyList();latestSequence=0L;earlier=false;historyReady=false;chatGeneration++
+    load(refresh=true);return
+   }
+   crewRevision=revision
    if(joinedBoundary!=null&&joinedBoundary!=boundary){
     // Neither optimistic sends nor a before/after cursor may cross leave/rejoin.
     // Keep the watcher alive while its own callback reloads the new boundary.
@@ -363,6 +370,7 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
  androidx.activity.compose.BackHandler(!embedded&&!profileOverlay){m.dismissMessages()}
  fun openMessageProfile(person:JSONObject){
   // The DM API's id is a producer profile id; message sender_id/recipient_id are account ids.
+  if(person.isWithdrawn())return
   val id=person.optString("id").takeIf{it.isNotBlank()&&it!="null"}?:return
   m.openProfile(id)
  }
@@ -380,6 +388,13 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
   val cursor=if(older)chatCursor(messages,true)else if(!refreshLatest&&latestSequence>0)"?after=$latestSequence" else ""
   val d=m.api.call("/api/dm/$pid"+cursor)
   if(!current(pid))return
+  val peer=d.optJSONObject("peer")
+  if(peer?.isWithdrawn()==true&&data?.optJSONObject("peer")?.isWithdrawn()!=true){
+   messages=emptyList();body="";latestSequence=0
+   NativeChatCache.clear(context,accountId,pid)
+   data=d
+   if(cursor.isNotEmpty()){load(refreshLatest=true);return}
+  }
   data=d;synced=true;if(older||latestSequence==0L)earlier=d.optBoolean("has_more")
   val cutoff=d.optJSONObject("settings")?.optLong("cleared_sequence")?:0L
   NativeChatCache.clearThrough(context,accountId,pid,cutoff)
@@ -395,7 +410,7 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
   }
   if(!older&&cursor.isNotEmpty()&&d.optBoolean("has_more"))load()
  }
- fun send(retry:JSONObject?=null){val pid=peerId?:return;if(!current(pid)||(retry==null&&body.isBlank())||sending)return
+ fun send(retry:JSONObject?=null){val pid=peerId?:return;if(!synced||data?.optJSONObject("peer")?.isWithdrawn()==true||!current(pid)||(retry==null&&body.isBlank())||sending)return
   val rid=retry?.optString("request_id")?:UUID.randomUUID().toString()
   val pending=retry?.let{JSONObject(it.toString())}?:payload("id" to "pending:$rid","request_id" to rid,"body" to body.trim(),"created" to System.currentTimeMillis()/1000,"sender_id" to accountId)
   val person=data?.optJSONObject("peer");val hadEarlier=earlier
@@ -445,16 +460,16 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
   }
  }
  val content:@Composable ()->Unit={
-  val peer=data?.optJSONObject("peer")
+  val peer=data?.optJSONObject("peer")?.takeIf{synced}
   val panelModifier=if(embedded)Modifier.fillMaxSize()else Modifier.fillMaxWidth().fillMaxHeight()
   Column(panelModifier.imePadding().testTag("dm-panel")){
    if(peerId!=null)Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
     if(m.messagePeer!=null)IconButton(onClick={if(!embedded&&m.messagesReturnToProfile)m.dismissMessages() else m.messagePeer=null},modifier=Modifier.testTag("dm-back")){Icon(Icons.AutoMirrored.Rounded.ArrowBack,if(!embedded&&m.messagesReturnToProfile)"이전 페이지로" else "대화 목록으로")}
     if(m.messagePeer!=null&&peer!=null)MessageProfileAvatar(peer,"dm-peer-profile-"+peer.optString("id"),44){openMessageProfile(peer)}
     if(!embedded||peerId!=null)Text(peer?.optString("name")?:"대화",fontSize=21.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
-    if(peer!=null)UserSafety(m,peer.optString("user_id"),peer.optString("id"),peer.optString("name"),compact=true)
+    if(peer!=null&&!peer.isWithdrawn())UserSafety(m,peer.optString("user_id"),peer.optString("id"),peer.optString("name"),compact=true)
     DmActions(m,peerId,peer?.optString("name").orEmpty(),data?.optJSONObject("settings")?.optInt("muted")==1,{value->data=JSONObject((data?:JSONObject()).toString()).put("settings",payload("muted" to if(value)1 else 0))},{body="";messages=emptyList();conversations=conversations.filterNot{it.optString("id")==peerId};m.messagePeer=null})
-    if(m.messagePeer!=null&&peer!=null){
+    if(m.messagePeer!=null&&peer!=null&&!peer.isWithdrawn()){
      val id=peer.optString("id");val followed=m.follows.any{it.optString("kind")=="producer"&&it.optString("target_id")==id}
      TextButton(onClick={m.followPerson(id)},enabled=!m.busy,modifier=Modifier.testTag("dm-peer-follow"),contentPadding=PaddingValues(horizontal=6.dp)){Text(if(followed)"팔로잉" else "팔로우",fontSize=12.sp)}
     }
@@ -462,7 +477,7 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
    error?.let{Text(it,color=Pink,modifier=Modifier.padding(horizontal=18.dp))}
    if(m.messagePeer==null){
     inboxState.SaveableStateProvider("inbox:$accountId"){
-     MessageInbox(m,conversations,synced,Modifier.fillMaxWidth().weight(1f),
+     MessageInbox(m,if(synced)conversations else emptyList(),synced,Modifier.fillMaxWidth().weight(1f),
       readAll={sheetScope.launch{try{m.api.call("/api/dm/read-all","POST");load()}catch(e:Exception){if(e is CancellationException)throw e;error=e.message}}},
       onConversationDeleted={id->
        inboxRevision.longValue++
@@ -471,10 +486,13 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
       },openProfile=::openMessageProfile)
     }
    }else{
-    ChatHistory(m,messages,earlier,historyLoading,{if(!historyLoading){historyLoading=true;sheetScope.launch{try{load(older=true)}catch(e:Exception){if(e is CancellationException)throw e;if(current(peerId))error=e.message}finally{historyLoading=false}}}},m.user?.optString("id"),false,peer=peer?.optString("name")?:"",retry={send(it)},modifier=Modifier.weight(1f).padding(horizontal=8.dp),fill=true,peerPerson=peer,openPeer={peer?.let{openMessageProfile(it)}})
+    ChatHistory(m,if(synced)messages else emptyList(),synced&&earlier,historyLoading,{if(!historyLoading){historyLoading=true;sheetScope.launch{try{load(older=true)}catch(e:Exception){if(e is CancellationException)throw e;if(current(peerId))error=e.message}finally{historyLoading=false}}}},m.user?.optString("id"),false,peer=peer?.optString("name")?:"",retry={send(it)},modifier=Modifier.weight(1f).padding(horizontal=8.dp),fill=true,peerPerson=peer,openPeer={peer?.let{openMessageProfile(it)}})
     if(connection.isNotBlank())Text(connection,color=Muted,fontSize=11.sp,modifier=Modifier.padding(horizontal=18.dp))
+    if(peer?.isWithdrawn()==true)Text("탈퇴한 회원과의 대화는 읽기만 가능합니다.",Modifier.padding(14.dp),color=Muted)
+    else if(synced&&peer!=null){
     DmAttachments(m,peerId!!,sending){if(sending)m.notice="메시지 전송이 끝나면 사진을 다시 선택해주세요." else send(it)}
     ChatComposer(body,{body=it},"메시지",sending,Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=10.dp).testTag("dm-composer"),"dm"){send()}
+    }
    }
   }
  }
@@ -486,6 +504,7 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
 
 @Composable private fun MessageProfileAvatar(person:JSONObject,tag:String,size:Int=38,open:()->Unit){
  val name=person.optString("name")
+ if(person.isWithdrawn()){Avatar(name,JSONObject(),size);return}
  Box(Modifier.size(size.dp).testTag(tag).clickable(onClickLabel="상대 페이지 보기",role=Role.Button,onClick=open).semantics(mergeDescendants=true){contentDescription="$name 페이지 보기"},contentAlignment=Alignment.Center){Avatar(name,person,size)}
 }
 

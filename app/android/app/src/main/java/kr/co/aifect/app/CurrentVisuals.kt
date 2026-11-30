@@ -113,23 +113,9 @@ internal fun currentDubbingImage(p:JSONObject):String {
    ReadStatus(read)
    project?.let{p->
     DubbingWorkScene(m,p)
-    Text(p.optString("ownerName"),color=Muted)
-    (p.opt("listening_description") as? String)?.takeIf{it.isNotBlank()}?.let{Text(it,color=SoftText)}
-    val participants=p.optJSONArray("roles").objects().filter{it.optBoolean("claimed")}
-     .distinctBy{it.opt("participantUserId") as? String?:it.optString("participant")}
-    if(participants.isNotEmpty()){
-     Text("참여자",fontWeight=FontWeight.SemiBold)
-     participants.forEach{role->
-      val userId=role.opt("participantUserId") as? String
-      val name=role.optString("participant","참여자")
-      if(userId!=null&&CurrentNavigation.safeID(userId)){
-       val member=currentRead(m,"/api/member-preview/$userId")
-       val code=member.data?.optJSONObject("profile")?.opt("public_id") as? String
-       Text(if(code.isNullOrBlank())name else "$name · ID $code",color=SoftText)
-       if(member.error!=null)TextButton(member::retry){Text("참여자 ID 다시 불러오기")}
-      }else Text(name,color=SoftText)
-     }
-    }
+    val credits=p.optJSONObject("collaboration")
+    if(credits!=null)CollaborationCredits(m,credits,"dubbing",p.getString("id"))else Text(p.optString("ownerName"),color=Muted)
+    p.presentText("listening_description").takeIf{it.isNotBlank()}?.let{Text(it,color=SoftText)}
    }
   }},dismissButton={TextButton(dismiss){Text("닫기")}},confirmButton={
    if(project!=null)TextButton({dismiss();m.openCurrentWorkspace("dubbing/$id",project.optString("title"))}){Text("작품 열기")}

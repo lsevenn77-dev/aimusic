@@ -80,7 +80,8 @@ internal object NativeChatCache {
   return snapshot
  }
  suspend fun saveConversations(context:Context,accountId:String,conversations:List<JSONObject>)=withContext(Dispatchers.IO){
-  io.withLock{val old=readLocked(context,accountId);writeLocked(context,accountId,old.copy(conversations=conversations.take(100).map{JSONObject(it.toString())}))}
+  io.withLock{val old=readLocked(context,accountId);writeLocked(context,accountId,old.copy(conversations=conversations.take(100).map{JSONObject(it.toString())},
+   threads=old.threads.filterNot{(id,thread)->thread.peer?.isWithdrawn()!=true&&conversations.any{it.presentText("id")==id&&it.isWithdrawn()}}))}
  }
  suspend fun saveThread(context:Context,accountId:String,peerId:String,peer:JSONObject?,messages:List<JSONObject>,earlier:Boolean,draft:String?=null,readSequence:Long?=null)=withContext(Dispatchers.IO){
   io.withLock{

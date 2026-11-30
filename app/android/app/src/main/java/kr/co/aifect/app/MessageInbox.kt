@@ -102,6 +102,7 @@ import java.net.URLEncoder
      }
      if(unread>0)Spacer(Modifier.align(Alignment.TopEnd).size(9.dp).background(StreamPurple,CircleShape))
     }else if(p.optString("notice_type")=="official")Box(Modifier.size(48.dp).background(StreamPurple.copy(alpha=.18f),CircleShape),contentAlignment=Alignment.Center){Icon(Icons.Rounded.Campaign,null,tint=Aqua)}
+    else if(p.isWithdrawn())Avatar(name,JSONObject(),48)
     else Box(Modifier.size(48.dp).testTag("dm-list-profile-"+id).combinedClickable(onClickLabel="상대 페이지 보기",onLongClickLabel="대화 기록 삭제",onLongClick=onLongClick,onClick={openProfile(p)})){Avatar(name,p,48)}
     Column(Modifier.weight(1f).padding(horizontal=12.dp)){
      Row(verticalAlignment=Alignment.CenterVertically){

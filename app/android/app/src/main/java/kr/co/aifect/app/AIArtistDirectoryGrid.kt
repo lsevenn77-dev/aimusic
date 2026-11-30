@@ -142,7 +142,7 @@ private fun AIArtistSquareTile(a:JSONObject,m:MusicModel){
      overflow=TextOverflow.Ellipsis,
      modifier=Modifier.weight(1f).testTag("ai-artist-followers-$id")
     )
-    Surface(
+    if(m.user==null||a.presentText("user_id")!=m.user?.presentText("id")&&(a.presentText("producer_id").isEmpty()||a.presentText("producer_id")!=m.user?.presentText("profile_id")))Surface(
      onClick={m.followArtist(id)},
      enabled=!m.busy,
      modifier=Modifier.height(33.dp).widthIn(min=64.dp).testTag("ai-artist-follow-$id"),

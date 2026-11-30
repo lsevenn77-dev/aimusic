@@ -157,7 +157,6 @@ internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=
     }
    }
   if(navigationOpen)NavigationSheet(m,{navigationOpen=false})
-  m.workspace?.let{key(m.user?.optString("id"),it.route){CurrentWorkspacePage(m,it)}}
   if(m.rankOpen&&m.detail==null&&m.profile==null&&!m.fullPlayer&&!m.showLogin&&m.collection==null)CoverRankingSheet(m)
   m.collection?.let { CollectionSheet(m,it,sing) }
   if(m.showLogin)LoginSheet(m,browser,social)
@@ -196,6 +195,7 @@ internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=
     }
    }
   }
+  m.workspace?.let{key(m.user?.optString("id"),it.route){CurrentWorkspacePage(m,it)}}
   if(createList)PlaylistEditor("새 플레이리스트","",false,m.busy,{createList=false}){name,public->m.createList(name,public,createWithSong){createList=false;createWithSong=null}}
    }
   }
@@ -246,6 +246,9 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
  }
 }
 @Composable internal fun Avatar(name:String,p:JSONObject?=null,size:Int=38){
+ if(p?.isWithdrawn()==true||p?.optBoolean("deleted_artist")==true){
+  DefaultProfileArtwork(if(p.isWithdrawn())"탈퇴한 회원" else "삭제된 아티스트",Modifier.size(size.dp).clip(CircleShape));return
+ }
  val display=frameDisplay(p)
  val decorated=p?.optString("profile_kind")!="artist"&&(profileMediaUrl(display?.optString("overlay").orEmpty().ifBlank{p?.optString("profile_frame_artwork").orEmpty()})!=null||p?.optString("profile_frame")=="crew-outline")
  val scale=if(decorated)display?.optDouble("scale",1.26)?.toFloat()?.coerceIn(1f,1.6f)?:1.26f else 1f
@@ -643,7 +646,7 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
  if(edit)PlaylistEditor("플레이리스트 편집",p.optString("name"),p.optInt("is_public")==1,m.busy,{edit=false}){name,public->m.renameList(name,public);edit=false}
  if(deleting)AlertDialog(onDismissRequest={deleting=false},title={Text("플레이리스트를 삭제할까요?")},text={Text("목록과 곡 순서가 삭제돼요. 원곡과 좋아요는 그대로 남아요.")},confirmButton={TextButton(onClick={m.deleteList();deleting=false}){Text("삭제")}},dismissButton={TextButton(onClick={deleting=false}){Text("취소")}})
 }
-@Composable private fun ProfileSheet(m:MusicModel,p:JSONObject){
+@Composable internal fun ProfileSheet(m:MusicModel,p:JSONObject){
  var tab by rememberSaveable(p.optString("id")){mutableStateOf(if(p.optBoolean("show_covers"))"커버" else "전체")}
  var grid by rememberSaveable(p.optString("id")){mutableStateOf(true)}
  var viewAll by rememberSaveable(p.optString("id")){mutableStateOf<String?>(null)}
@@ -674,8 +677,14 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
     if(originals.isEmpty()&&covers.isEmpty()&&dubbings.isEmpty())item{Text("아직 공개한 작품이 없어요.",Modifier.padding(vertical=12.dp),color=Muted,fontSize=13.sp)}
     if(p.optJSONArray("gallery").objects().isNotEmpty())item{PublicProfileGallery(m,p)}
    }else{
-   item{Chips(if(p.optString("profile_kind")=="artist")listOf("음악","갤러리")else listOf("전체","제작곡","커버","듀엣"),if(tab=="전체"&&p.optString("profile_kind")=="artist")"음악" else tab){tab=it};if(tab!="갤러리")MusicLayoutControl(tracks.size,grid,{grid=it},"profile")}
-   if(tab=="갤러리")item{ArtistPhotoGallery(m,p)}else{
+   item{Chips(if(p.optString("profile_kind")=="artist")listOf("음악","갤러리","프로필")else listOf("전체","제작곡","커버","듀엣"),if(tab=="전체"&&p.optString("profile_kind")=="artist")"음악" else tab){tab=it};if(tab!="갤러리"&&tab!="프로필")MusicLayoutControl(tracks.size,grid,{grid=it},"profile")}
+   if(tab=="프로필")item{
+    val fan=p.optJSONObject("fanpage");val settings=fan?.optJSONObject("settings")
+    listOf("상세 소개" to (settings?.presentText("full_introduction").orEmpty().ifBlank{settings?.presentText("introduction").orEmpty()}.ifBlank{p.presentText("bio")}),"음악 스타일과 콘셉트" to settings?.presentText("concept"),"세계관" to settings?.presentText("world"),"소속 제작자" to fan?.optJSONObject("producer")?.presentText("name")).forEach{(label,value)->
+     if(!value.isNullOrBlank()){Text(label,fontWeight=FontWeight.SemiBold);Text(value,color=SoftText);Spacer(Modifier.height(10.dp))}
+    }
+    if(p.optBoolean("can_manage"))TextButton(onClick={m.openCurrentWorkspace("artist/"+p.getString("id")+"?edit=profile","프로필 수정")}){Text("프로필 수정")}
+   }else if(tab=="갤러리")item{ArtistPhotoGallery(m,p)}else{
    musicGallery(tracks,m,grid,columns,"profile")
    if(tracks.isEmpty())item{Empty("이 탭에 공개된 음악이 없어요","새로운 음악이 공개되면 여기에서 만나요.")}
    }

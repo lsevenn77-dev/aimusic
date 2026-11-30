@@ -97,7 +97,7 @@ public class KaraokeActivity extends AppCompatActivity {
     private TextView presetDescription;
     private SharedPreferences effectPrefs;
     private EditText description;
-    private CheckBox ownVoice,rights;
+    private CheckBox ownVoice,rights,afterWithdrawal;
     private LinearLayout reviewFields,syncFields;
     private AudioManager audioManager;
     private ActivityResultLauncher<String> microphone,saveAudio;
@@ -346,6 +346,8 @@ public class KaraokeActivity extends AppCompatActivity {
         reviewFields=box();reviewFields.addView(text("내 커버곡 공개하기",18,Color.WHITE));
         description=new EditText(this);description.setTextColor(Color.WHITE);description.setHintTextColor(MUTED);description.setHint("한마디 (선택)");description.setMaxLines(4);description.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});reviewFields.addView(description);
         ownVoice=check("제가 직접 부른 목소리이며 AI 음성 복제가 아닙니다.");rights=check("원곡자의 허용 범위 안에서 이 녹음을 공개할 권리가 있습니다.");reviewFields.addView(ownVoice);reviewFields.addView(rights);
+        afterWithdrawal=check(kr.co.aifect.app.CollaborationVoice.TEXT);
+        afterWithdrawal.setVisibility("duet".equals(coverMode)||!duetParent.isEmpty()?View.VISIBLE:View.GONE);reviewFields.addView(afterWithdrawal);
         upload=button("커버곡으로 올리기",true);upload.setOnClickListener(v->upload());reviewFields.addView(upload);
         Button saveLocal=button("부른 구간 파일로 저장",false);saveLocal.setOnClickListener(v->{if(state==State.REVIEW||state==State.PAUSED)checkPremiumExport();});reviewFields.addView(saveLocal);
         reviewFields.addView(text("녹음과 효과는 현재 기기에 계정별로 임시저장돼요. 다른 기기로 동기화되지 않으며 앱 데이터를 지우면 사라져요. 공개할 때만 서버로 전송돼요.",12,MUTED));add(reviewFields,18);
@@ -674,7 +676,7 @@ public class KaraokeActivity extends AppCompatActivity {
         syncFields.setVisibility(reviewing?View.VISIBLE:View.GONE);offset.setEnabled(reviewing);
         for(Button b:new Button[]{slower,resetSync,faster})b.setEnabled(reviewing);
         reviewFields.setVisibility(reviewing?View.VISIBLE:View.GONE);
-        upload.setEnabled(state==State.REVIEW||state==State.PAUSED);description.setEnabled(!busy);ownVoice.setEnabled(!busy);rights.setEnabled(!busy);
+        upload.setEnabled(state==State.REVIEW||state==State.PAUSED);description.setEnabled(!busy);ownVoice.setEnabled(!busy);rights.setEnabled(!busy);afterWithdrawal.setEnabled(!busy);
         for(SeekBar bar:new SeekBar[]{echo,room,size,voice,backing,hear,noise,effectStrength,toneControl})bar.setEnabled(!busy);
         customButton.setEnabled(!busy);customMore.setEnabled(!busy);for(Button b:presetButtons)b.setEnabled(!busy);for(Button b:noiseButtons)b.setEnabled(!busy);effectStrength.setEnabled(!busy&&!presetId.equals("original")&&!presetId.equals("custom"));
         boolean canSeek=state!=State.LOADING&&state!=State.UPLOADING&&state!=State.STOPPING;
@@ -847,13 +849,13 @@ public class KaraokeActivity extends AppCompatActivity {
         if(state!=State.REVIEW&&state!=State.PAUSED)return;
         if(checkingListeningPhoto||!listeningPhotoIssue.isEmpty()){message(checkingListeningPhoto?"커버사진을 확인하고 있습니다.":listeningPhotoIssue);return;}
         if(!ownVoice.isChecked()||!rights.isChecked()){message("직접 부른 목소리와 공개 권한에 동의해주세요.");return;}
-        final CoverPublication publication=new CoverPublication(kind,duetParent);try{publication.requireRecordingMode(coverMode);}catch(IllegalArgumentException e){message(e.getMessage());return;}publicationKind=kind;
+        final boolean consentAfterWithdrawal=afterWithdrawal.isChecked();final CoverPublication publication=new CoverPublication(kind,duetParent);try{publication.requireRecordingMode(coverMode);if(publication.mode.equals("duet")&&!consentAfterWithdrawal){message("탈퇴 후 공동작품의 녹음 이용에 동의해 주세요.");return;}}catch(IllegalArgumentException e){message(e.getMessage());return;}publicationKind=kind;
         VocalEffects.Settings settings=engine.settings;String note=description.getText().toString(),sceneTemplate=listeningTemplate;JSONObject guideSnapshot=null;try{if(duetGuide!=null)guideSnapshot=new JSONObject(duetGuide.toString());}catch(Exception ignored){}final JSONObject chosenGuide=guideSnapshot;setState(State.UPLOADING);message("선택한 효과를 반영해 커버곡을 만들고 있어요…");
         files.execute(()->{
             try{
                 boolean retry=draftId!=null;JSONObject previous=retry?api.json("/api/studio/tracks/"+draftId,"GET",null).getJSONObject("profile"):null;if(previous!=null)verifyPublication(publication,previous);String extension=previous==null?"mp3":previous.optString("original_ext","wav");if(!extension.equals("mp3")&&!extension.equals("wav"))throw new IOException("이전 업로드 파일 형식을 확인해주세요.");
                 File encoded=finalCover("cover",settings,publication.mode.equals("duet"),extension);JSONObject publishGuide=publication.invitation()?(coverMode.equals("duet")&&chosenGuide!=null?chosenGuide:DuetGuide.empty()):null;if(publishGuide!=null&&publishGuide.optString("mode").equals("free"))publishGuide.put("activity",activityJson(VocalActivity.detect(dry,settings.offsetMs,engine.duration())));
-                if(draftId==null){JSONObject body=new JSONObject().put("original_id",trackId).put("publish_as",publication.kind).put("cover_mode",publication.mode).put("duet_slot",publication.slot).put("duet_parent_id",publication.parent.isEmpty()?JSONObject.NULL:publication.parent).put("duet_consent",publication.invitation()).put("duet_guide",publishGuide==null?JSONObject.NULL:publishGuide).put("description",note).put("own_voice",true).put("rights",true).put("extension",extension).put("bytes",encoded.length());body.put("scene_photos",ScenePhotoFiles.prepare(this,scenePhotos,api));if(WorkListeningArtwork.isTemplate(sceneTemplate))body.put("listening_template",sceneTemplate);draftId=api.json("/api/covers","POST",body).getString("id");ui.post(()->{if(!destroyed)saveSession();});}
+                if(draftId==null){JSONObject body=new JSONObject().put("original_id",trackId).put("publish_as",publication.kind).put("cover_mode",publication.mode).put("duet_slot",publication.slot).put("duet_parent_id",publication.parent.isEmpty()?JSONObject.NULL:publication.parent).put("duet_consent",publication.invitation()).put("duet_guide",publishGuide==null?JSONObject.NULL:publishGuide).put("description",note).put("own_voice",true).put("rights",true).put("extension",extension).put("bytes",encoded.length());if(publication.mode.equals("duet")&&consentAfterWithdrawal)body.put("collaboration_voice_consent",kr.co.aifect.app.CollaborationVoice.VERSION);body.put("scene_photos",ScenePhotoFiles.prepare(this,scenePhotos,api));if(WorkListeningArtwork.isTemplate(sceneTemplate))body.put("listening_template",sceneTemplate);draftId=api.json("/api/covers","POST",body).getString("id");ui.post(()->{if(!destroyed)saveSession();});}
                 final String submittedId=draftId;
                 JSONObject savedProfile=api.json("/api/studio/tracks/"+submittedId,"GET",null).getJSONObject("profile");verifyPublication(publication,savedProfile);
                 ui.post(()->{if(!destroyed)message("커버곡을 업로드하고 있어요…");});
