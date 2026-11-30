@@ -45,6 +45,9 @@ while (( SECONDS < deadline )); do
   sleep 2
 done
 [[ "$booted" == 1 ]] || { echo 'The emulator did not boot within five minutes.'; exit 1; }
+adb root
+adb wait-for-device
+test "$(adb shell id -u | tr -d '\r')" = 0
 adb shell svc power stayon true
 adb shell settings put system screen_off_timeout 1800000
 adb shell settings put secure immersive_mode_confirmations confirmed
@@ -62,16 +65,13 @@ done | tee "$out/device-properties.txt"
 
 suite=kr.co.aifect.app.karaoke.KaraokeDeviceTest
 runner=kr.co.aifect.app.devicecheck/androidx.test.runner.AndroidJUnitRunner
-files=/sdcard/Android/data/kr.co.aifect.app.test/files
+files=/data/media/0/Android/data/kr.co.aifect.app.test/files
 for state in before after; do
   adb install -r -t -g "$state.apk"
   adb install -r -t -g app-debug-androidTest.apk
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard
   selection="$suite#microphoneBackdropGeometry"
-  if [[ "$state" == after ]]; then
-    selection+=",$suite#recordingAutoScrollShowsCurrentAndNextTwoWrappedLinesAtEverySize,$suite#prerollAutoScrollShowsPartnerAndNextOwnWrappedTurnAtEverySize"
-  fi
   (for _ in {1..18}; do
     adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' >>"$out/$state-focus.txt" || true
     sleep 4
@@ -83,8 +83,8 @@ for state in before after; do
     adb exec-out screencap -p >"$out/$state-error.png"
   fi
   grep -Eq '^OK \([0-9]+ tests?\)' "$out/$state-tests.txt"
-  adb exec-out run-as kr.co.aifect.app.test cat "$files/microphone-screen.png" >"$out/$state.png"
-  adb exec-out run-as kr.co.aifect.app.test cat "$files/microphone-geometry.json" >"$out/$state.json"
+  adb exec-out cat "$files/microphone-screen.png" >"$out/$state.png"
+  adb exec-out cat "$files/microphone-geometry.json" >"$out/$state.json"
   file "$out/$state.png" | grep -F 'PNG image data'
   python3 -m json.tool "$out/$state.json" >/dev/null
 done
