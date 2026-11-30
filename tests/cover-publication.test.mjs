@@ -51,7 +51,7 @@ test('file uploads require explicit publication and stop before audio on inconsi
  await assert.rejects(c.uploadCover(data('solo')),/공개 종류가 선택과 달라/);assert.equal(files.length,2);
 });
 test('server rejects inconsistent confirmed publication before creating rows and persists correct types',async t=>{
- const f=await fixture(t);f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20 WHERE id='one'");
+ const f=await fixture(t);f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'");
  f.sql.exec("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0)");
  const base={original_id:'one',extension:'mp3',bytes:128,own_voice:true,rights:true};
  const before=f.sql.prepare('SELECT count(*) n FROM tracks').get().n;

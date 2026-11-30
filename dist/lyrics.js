@@ -4,16 +4,16 @@ function cleanLyricsTextInput(input,preserveLrc=false){
  if(cleaned.removed){const direction=input.selectionDirection;input.value=cleaned.text;input.setSelectionRange(cleaned.selectionStart,cleaned.selectionEnd,direction||'none');}
  return cleaned.removed;
 }
-function lyricsEditorHTML(t={}){
+function lyricsEditorHTML(t={},afterFields=''){
  const mode=t.alignment&&['queued','processing','ready','failed','applied'].includes(t.alignment.state)?'auto':t.lyrics_mode||(t.id?'none':'auto');
  const mark=t.id?'':uploadRequiredMark;
  const later=mode==='none'?'none':'later';
  const choices=[['auto','가사 입력하고 자동 싱크 (추천)'],['no_lyrics','가사가 없는 노래'],[later,'나중에 등록'],['synced','직접 싱크 등록 / LRC']];
  return `<section id="lyrics-editor" class="lyrics-editor ${t.id?'':'upload-section'}" data-track="${esc(t.id||'')}" data-duration="${Number(t.duration)||1200}" data-published="${esc(t.lyrics||'')}">
- ${t.id?'<div class="form-section-heading"><h2>가사 및 싱크</h2></div>':'<h2>가사 등록</h2>'}
+ ${t.id?'<div class="form-section-heading"><h2>가사 및 싱크</h2></div>':'<h2><span class="upload-step" aria-hidden="true">02</span>가사와 노래방 반주</h2><p class="upload-section-help">가사를 등록한 곡만 노래방에서 이용할 수 있습니다. 가사가 없는 곡도 감상용으로 등록할 수 있습니다.</p>'}
  <label class="form-field">가사 등록 방식<select name="lyrics_mode" id="lyrics-mode">${choices.map(([value,label])=>`<option value="${value}" ${mode===value?'selected':''}>${label}</option>`).join('')}</select></label>
- <p class="field-help" data-lyrics-note="no_lyrics" ${mode==='no_lyrics'?'':'hidden'}>가사 변환 없이 등록됩니다.</p>
- <p class="field-help" data-lyrics-note="later" ${['none','later'].includes(mode)?'':'hidden'}>스튜디오에서 가사를 추가할 수 있습니다.</p>
+ <p class="field-help lyrics-mode-note" data-lyrics-note="no_lyrics" ${mode==='no_lyrics'?'':'hidden'}>이 곡은 감상용으로 등록되며 노래방에는 등록되지 않습니다.</p>
+ <p class="field-help lyrics-mode-note" data-lyrics-note="later" ${['none','later'].includes(mode)?'':'hidden'}>${mode==='none'&&t.lyrics?'등록된 가사는 그대로 유지됩니다. 스튜디오에서 가사를 수정할 수 있습니다.':'음원은 먼저 등록할 수 있습니다. 가사를 추가하기 전까지 노래방에는 등록되지 않습니다.'}</p>
  ${alignmentEditorHTML(t,mode==='auto')}
  <div id="lyrics-edit-body" ${mode!=='synced'?'hidden':''}>
   <label class="form-field">가사 파일 불러오기<input id="lyrics-file" type="file" accept=".lrc,.txt"><small class="field-help">LRC 또는 TXT · UTF-8 · 최대 64KB</small></label>
@@ -24,8 +24,8 @@ function lyricsEditorHTML(t={}){
    <div class="inline-actions"><button type="button" id="lyrics-preview-play" class="small-button" disabled>${icon('audio-play')} 음원 미리 듣기</button><output id="lyrics-clock">00:00.000</output><button type="button" id="lyrics-stamp-next" class="small-button" disabled>다음 줄에 현재 시간 찍기</button></div>
    <input id="lyrics-preview-seek" type="range" min="0" max="0" step="0.01" value="0" aria-label="가사 싱크 미리 듣기 위치" disabled>
    <p class="field-help" id="lyrics-audio-help">${t.status==='published'?'음원을 들으며 시간을 조정할 수 있습니다.':'음원을 선택하면 미리 들으며 시간을 지정할 수 있습니다.'}</p>
-  </div><div id="lyrics-rows" class="lyrics-rows"></div></details><p class="field-help">시간은 직접 입력할 수 있습니다. 예 00:12.500 · 최대 12,000자</p>
-  <p id="lyrics-editor-error" class="form-error" role="alert"></p></section>`;
+  </div><div id="lyrics-rows" class="lyrics-rows"></div></details><p class="field-help" data-lyrics-manual-help ${mode==='synced'?'':'hidden'}>시간은 직접 입력할 수 있습니다. 예 00:12.500 · 최대 12,000자</p>
+  <p id="lyrics-editor-error" class="form-error" role="alert"></p>${afterFields}</section>`;
 }
 function cleanupLyricsEditor(){if(lyricEditor){clearTimeout(lyricEditor.alignmentTimer);for(const event of ['onpause','onplay','ontimeupdate','onloadedmetadata','onerror'])lyricEditor.audio[event]=null;lyricEditor.audio.pause();lyricEditor.audio.removeAttribute('src');lyricEditor.audio.load();if(lyricEditor.url)URL.revokeObjectURL(lyricEditor.url);lyricEditor=null;}lyricPanelState=null;closeExpandedLyrics();}
 function bindLyricsEditor(){
@@ -54,6 +54,7 @@ function bindLyricsEditor(){
   const noLyrics=$('[data-lyrics-note="no_lyrics"]'),later=$('[data-lyrics-note="later"]');
   if(noLyrics)noLyrics.hidden=mode.value!=='no_lyrics';
   if(later)later.hidden=!['none','later'].includes(mode.value);
+  const manualHelp=$('[data-lyrics-manual-help]');if(manualHelp)manualHelp.hidden=!manual;
   if(!root.dataset.track){autoSource.required=automatic;source.required=manual;}
   if(!manual)player.pause?.();
   if(preview)preview.hidden=!manual&&!root.dataset.published;

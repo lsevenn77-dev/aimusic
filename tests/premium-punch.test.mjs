@@ -92,7 +92,7 @@ test('ordinary continuation keeps only the prefix of any previous premium edit a
 test('premium authorization is server enforced for opening and recording, while normal singing stays free',async t=>{
  const f=await fixture(t),path='/api/karaoke/one/rerecord',crop='/api/karaoke/one/crop';
  const selection={duration:20,start:1,end:6};
- f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20 WHERE id='one'");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'");
  f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,words,created,updated) VALUES('one','job','ready',1,'ready',?,0,0)").run(JSON.stringify(words));
  assert.equal((await f.call(path,'GET',null,null)).status,401);
  assert.equal((await f.call(crop,'POST',selection,null)).status,401);
@@ -118,7 +118,7 @@ test('premium authorization is server enforced for opening and recording, while 
 
 test('manual punch can be authorized without aligned lyrics',async t=>{
  const f=await fixture(t);
- f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20 WHERE id='one'; UPDATE users SET premium_until=unixepoch()+60 WHERE id='owner'");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'; UPDATE users SET premium_until=unixepoch()+60 WHERE id='owner'");
  f.sql.exec("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,words,created,updated) VALUES('one','mr-only','ready',1,'attention','[]',0,0)");
  const result=await f.call('/api/karaoke/one/rerecord','POST',{duration:20,manual:true,start:0,end:2.25});
  assert.equal(result.status,200);assert.deepEqual(result.body.range,{start:0,end:2.25});
@@ -126,7 +126,7 @@ test('manual punch can be authorized without aligned lyrics',async t=>{
 
 test('premium edit publication preserves authority and rebases cropped lyrics',async t=>{
  const f=await fixture(t,{BUCKET:{head:async()=>({size:300})}});
- f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20 WHERE id='one'");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'");
  const aligned=words.map(line=>({...line,w:line.w.map(word=>({...word,s:line.s}))}));
  f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,words,created,updated) VALUES('one','crop-job','ready',1,'ready',?,0,0)").run(JSON.stringify(aligned));
  const body={request_id:'8997e72b-6bed-4fda-8c98-dd14c2661450',original_id:'one',extension:'mp3',bytes:300,own_voice:true,rights:true,
@@ -153,7 +153,7 @@ test('premium edit publication preserves authority and rebases cropped lyrics',a
 
 test('duet invitations carry their cropped clock and retain inherited part assignments',async t=>{
  const f=await fixture(t,{BUCKET:{head:async()=>({size:300})}});
- f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20 WHERE id='one'; UPDATE users SET premium_until=unixepoch()+60 WHERE id='owner'");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'; UPDATE users SET premium_until=unixepoch()+60 WHERE id='owner'");
  const aligned=words.map(line=>({...line,w:line.w.map(word=>({...word,s:line.s}))}));
  f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,words,created,updated) VALUES('one','crop-duet','ready',1,'ready',?,0,0)").run(JSON.stringify(aligned));
  const base={original_id:'one',extension:'mp3',bytes:300,own_voice:true,rights:true,cover_mode:'duet'};

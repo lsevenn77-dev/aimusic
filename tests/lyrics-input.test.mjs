@@ -17,6 +17,7 @@ function editor(initial=''){
  elements.get('#auto-lyrics-editor').dataset.job='null';elements.get('#auto-lyrics-editor').dataset.track='';
  elements.set('#auto-lyrics-source',input(initial));elements.get('#auto-lyrics-language').value='ko';
  elements.set('#lyrics-edit-body',input());elements.set('#auto-lyrics-filename',input());elements.get('#lyrics-audio').pause=()=>{};
+ for(const selector of ['[data-lyrics-note="no_lyrics"]','[data-lyrics-note="later"]','[data-lyrics-manual-help]'])elements.set(selector,input());
  const c=vm.createContext({AifectLyrics,AifectAlignment,audio:{addEventListener(){}},$:selector=>elements.get(selector)||null,esc:s=>s,setTimeout,clearTimeout,FormData,TextDecoder,Event});
  for(const file of ['alignment.js','lyrics.js'])vm.runInContext(readFileSync(new URL('../dist/'+file,import.meta.url),'utf8'),c);
  c.bindLyricsEditor();return {c,elements,auto:elements.get('#auto-lyrics-source'),manual:elements.get('#lyrics-source')};
@@ -74,4 +75,20 @@ test('editing an individual lyric row clears annotations without rebuilding and 
  box.listeners.input({target:row,isComposing:false});assert.equal(row.value,'나의 노래');assert.equal(row.selectionStart,5);
  setValue(row,'나의 [female]노래');box.listeners.input({target:row,isComposing:true});assert.equal(row.value,'나의 [female]노래');
  box.listeners.compositionend({target:row});assert.equal(row.value,'나의 노래');assert.equal(vm.runInContext('lyricEditor.dirty',e.c),false);
+});
+
+test('lyrics mode changes keep draft text and show only the relevant guidance and required fields',()=>{
+ const e=editor('입력해 둔 자동 싱크 가사'),mode=e.elements.get('#lyrics-mode');
+ e.elements.get('#lyrics-editor').dataset.track='';
+ e.manual.value='[00:01]입력해 둔 직접 싱크 가사';
+ for(const selected of ['synced','no_lyrics','later','auto']){
+  mode.value=selected;mode.onchange();
+  assert.equal(e.auto.required,selected==='auto');
+  assert.equal(e.manual.required,selected==='synced');
+  assert.equal(e.elements.get('[data-lyrics-manual-help]').hidden,selected!=='synced');
+  assert.equal(e.elements.get('[data-lyrics-note="no_lyrics"]').hidden,selected!=='no_lyrics');
+  assert.equal(e.elements.get('[data-lyrics-note="later"]').hidden,selected!=='later');
+  assert.equal(e.auto.value,'입력해 둔 자동 싱크 가사');
+  assert.equal(e.manual.value,'[00:01]입력해 둔 직접 싱크 가사');
+ }
 });

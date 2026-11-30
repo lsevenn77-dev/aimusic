@@ -5,7 +5,7 @@ import {fixture} from './fixture.mjs';
 test('separate tracks require a complete pair, a joinable invitation and a signed-in partner',async t=>{
  const objects=new Map(),bucket={head:async k=>objects.has(k)?{size:objects.get(k).length}:null,get:async k=>({body:objects.get(k)})};
  const f=await fixture(t,{BUCKET:bucket});
- f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=6 WHERE id='one';INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,words,created,updated) VALUES('one','job','ready',1,'ready','[]',0,0);");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=6,lyrics='함께 부르는 가사' WHERE id='one';INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,words,created,updated) VALUES('one','job','ready',1,'ready','[]',0,0);");
  const invitation=await (await f.call('/api/covers','POST',{original_id:'one',cover_mode:'duet',duet_consent:true,rights:true,own_voice:true,extension:'mp3',bytes:1024})).body;const id=invitation.id;assert.ok(id);
  f.sql.prepare("UPDATE tracks SET status='published' WHERE id=?").run(id);
  const base='/api/duets/'+id,info=async()=>(await f.call(base,'GET',null,'other')).body;

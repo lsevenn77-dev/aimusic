@@ -39,7 +39,7 @@ test('web crew works preserve real recruitment eligibility and the existing popu
   INSERT INTO crews(id,owner_id,name,created) VALUES('crew','owner','Crew',0);
   INSERT INTO crew_members(crew_id,user_id,role,joined) VALUES('crew','owner','owner',0),('crew','other','member',0);
   INSERT INTO producers(id,user_id,name,created) VALUES('other-profile','other','Member',0);
-  UPDATE tracks SET karaoke_at=1 WHERE id='one';
+  UPDATE tracks SET karaoke_at=1,lyrics='함께 부르는 가사' WHERE id='one';
   INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated)
   VALUES('one','ready-mr','ready',1,'ready',0,0);
   INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,kind,original_id,cover_mode,duet_open,duet_part,original_key)

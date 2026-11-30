@@ -7,7 +7,7 @@ const ownCover={original_id:'one',extension:'wav',bytes:128,own_voice:true,right
 
 test('cover scene defaults, explicit basic, omitted edits and duet settings remain distinct',async t=>{
  const {call,sql}=await fixture(t);
- sql.exec("UPDATE tracks SET karaoke_at=1,duration=20 WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words,words_state,created,updated) VALUES('one','listening-job','ready',1,'[]','ready',0,0)");
+ sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words,words_state,created,updated) VALUES('one','listening-job','ready',1,'[]','ready',0,0)");
  const created=await call('/api/covers','POST',ownCover,'other');
  assert.equal(created.status,201);
  const track=id=>call('/api/tracks/'+id).then(result=>result.body.track);

@@ -32,7 +32,7 @@ test('the mix is a valid 16-bit stereo WAV and peaks are measured across channel
 async function singFixture(t){
  const bucket={async head(k){return k.startsWith('karaoke/one/')?{size:3}:null;},async get(k){return k.startsWith('karaoke/one/')?{body:new Uint8Array([1,2,3]),size:3}:null;}};
  const f=await fixture(t,{BUCKET:bucket});
- f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20 WHERE id='one'");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='처음 가사 다음' WHERE id='one'");
  f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,lyrics_text,words,words_state,created,updated) VALUES('one','job','ready',1,'처음 가사',?,'attention',0,0)").run(JSON.stringify(lines));
  const raw=(path,user='owner')=>worker.fetch(new Request('https://aifect.test'+path,{headers:user?{Cookie:'aifect_session='+user}:{}}),{DB:f.DB,BUCKET:bucket},{waitUntil(){}});
  return {...f,raw};

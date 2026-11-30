@@ -51,8 +51,10 @@ export const artistCardCountsSQL = () => `
   AND NOT EXISTS(SELECT 1 FROM artist_follow_blocks ab WHERE ab.artist_id=a.id AND ab.user_id=f.user_id)
  ) followers`;
 import {readyMediaSQL} from './karaoke-media.js';
-// A playable MR remains available while optional lyric or replacement jobs are running.
-export const SINGABLE=(t='t')=>`(${t}.kind='original' AND ${t}.karaoke_at>0 AND ${t}.rights_accepted>0 AND EXISTS(SELECT 1 FROM karaoke_jobs k WHERE k.track_id=${t}.id AND ${readyMediaSQL('k')}))`;
+import {hasKaraokeLyricsSQL} from './karaoke-eligibility.js';
+// Lyrics are required for karaoke; word timing and replacement jobs can remain
+// pending while an existing MR and the creator's current lyric text are usable.
+export const SINGABLE=(t='t')=>`(${t}.kind='original' AND ${t}.karaoke_at>0 AND ${t}.rights_accepted>0 AND ${hasKaraokeLyricsSQL(t)} AND EXISTS(SELECT 1 FROM karaoke_jobs k WHERE k.track_id=${t}.id AND ${readyMediaSQL('k')}))`;
 const trackCommentCountSQL="(SELECT count(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.track_id=t.id AND c.deleted_at=0 AND cu.account_type='human')";
 // Covers keep the original's AI artist in artist_id; their performer is the uploader's profile.
 const SELECT=`SELECT t.id,t.title,t.genre,t.genres_json,t.moods_json,t.classification_source,t.classification_updated,t.tags,t.description,CASE WHEN t.kind='cover' THEN o.lyrics_mode ELSE t.lyrics_mode END lyrics_mode,t.ai_tool,t.participation,t.duration,t.created,t.release_date,${trackArtworkSQL()},CASE WHEN ${namedArtistSQL()} THEN t.artist_id ELSE NULL END artist_id,(t.kind='original' AND ${namedArtistSQL()}) has_ai_artist,t.producer_id,p.image_version producer_image_version,${playerColumnsSQL('p.user_id')},(SELECT state FROM lyric_jobs WHERE track_id=t.id AND state!='cancelled') alignment_state,

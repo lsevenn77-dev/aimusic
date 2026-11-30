@@ -8,7 +8,7 @@ import {hash} from '../server/auth.js';
 
 async function setup(t){
  const f=await fixture(t);
- f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id IN ('one','two'); INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0)");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,lyrics='함께 부르는 가사' WHERE id IN ('one','two'); INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0)");
  const seed=(id,{mode='solo',parent=null,open=0,user='other',status='published',created=1,published=created,original='one'}={})=>f.sql.prepare("INSERT INTO tracks(id,user_id,producer_id,artist_id,title,kind,original_id,cover_mode,duet_parent_id,duet_open,status,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,first_published_at) VALUES(?,?,'producer','artist',?,'cover',?,?,?,?,?,'Rock','',1,'wav',128,?,?)").run(id,user,id,original,mode,parent,open,status,created,published);
  const list=async(view='all',extra='',user='owner')=>{const r=await f.call('/api/tracks/one/covers?view='+view+extra,'GET',undefined,user);assert.equal(r.status,200,JSON.stringify(r.body));return r.body;};
  return {...f,seed,list};

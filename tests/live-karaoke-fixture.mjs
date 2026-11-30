@@ -36,10 +36,10 @@ export async function liveFixture(t){
  for(const id of ['one','two','three','hidden'])f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,lyrics_text,words,created,updated) VALUES(?,?,'ready',1,'ready','Test lyric',?,0,0)").run(id,'job-'+id,words);
  f.sql.exec("UPDATE karaoke_jobs SET state='queued' WHERE track_id='three'");
  const addSong=(id,changes={})=>{
-  f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,duration,karaoke_at) VALUES(?,'owner','artist','producer',?,'Rock','QA',1,'wav',128,0,'published',120,1)").run(id,'Live '+id);
+  f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,duration,karaoke_at,lyrics) VALUES(?,'owner','artist','producer',?,'Rock','QA',1,'wav',128,0,'published',120,1,'Test lyric')").run(id,'Live '+id);
   f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,lyrics_text,words,created,updated) VALUES(?,?,'ready',1,'ready','Test lyric',?,0,0)").run(id,'job-'+id,words);
   for(const [column,value] of Object.entries(changes)){
-   assert.ok(['kind','original_id','rights_accepted','duration','karaoke_at'].includes(column));
+   assert.ok(['kind','original_id','rights_accepted','duration','karaoke_at','lyrics_mode','lyrics'].includes(column));
    f.sql.prepare('UPDATE tracks SET '+column+'=? WHERE id=?').run(value,id);
   }
  };

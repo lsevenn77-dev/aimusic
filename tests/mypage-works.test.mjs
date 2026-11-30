@@ -8,7 +8,7 @@ import {options,sampleScript,memoryBucket} from './dubbing-fixtures.mjs';
 
 test('authenticated work feed pages across types and ties, with scoped item refreshes',async t=>{
  const f=await fixture(t,{DUBBING_ENABLED:'true',BUCKET:memoryBucket()});
- f.sql.exec("INSERT INTO producers(id,user_id,name,created,nickname_confirmed) VALUES('friend','other','Other',0,1); UPDATE tracks SET created=100,karaoke_at=1 WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0)");
+ f.sql.exec("INSERT INTO producers(id,user_id,name,created,nickname_confirmed) VALUES('friend','other','Other',0,1); UPDATE tracks SET created=100,karaoke_at=1,lyrics='함께 부르는 가사' WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0)");
  const insert=f.sql.prepare("INSERT INTO tracks(id,user_id,producer_id,artist_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,kind,original_id,cover_mode,duet_parent_id,duet_open,duet_part,original_key) VALUES(?,?,?,'artist',?,'Rock','',1,'wav',128,50,?,'cover','one',?,?,?,?,'audio')");
  for(let i=0;i<20;i++)insert.run('cover-'+String(i).padStart(2,'0'),'owner','producer','Cover','published','solo',null,0,'');
  insert.run('invite','owner','producer','Open duet','published','duet',null,1,'male');
@@ -63,7 +63,7 @@ test('authenticated work feed pages across types and ties, with scoped item refr
 
 test('profile counts completed public children of the exact duet parent and preserves join ownership',async t=>{
  const f=await fixture(t);
- f.sql.exec("UPDATE tracks SET karaoke_at=1; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0)");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,lyrics='함께 부르는 가사'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0)");
  const seed=(id,owner,parent,open,status='published')=>f.sql.prepare("INSERT INTO tracks(id,user_id,producer_id,artist_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,kind,original_id,cover_mode,duet_parent_id,duet_open) VALUES(?,?,'producer','artist',?,'Rock','',1,'wav',128,0,?,'cover','one','duet',?,?)").run(id,owner,id,status,parent,open);
  seed('parent','owner',null,1);seed('child','other','parent',0);seed('draft','other','parent',0,'hidden');seed('unfinished','other','parent',1);seed('unrelated','other',null,0);f.sql.exec("UPDATE tracks SET duet_part='male',original_key='ready' WHERE id='parent'");
  const get=async user=>(await f.call('/api/producers/producer?dashboard=1','GET',undefined,user)).body.covers.find(t=>t.id==='parent');

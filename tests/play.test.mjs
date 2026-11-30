@@ -53,7 +53,7 @@ test('responsive song rows preserve catalog and recording targets without giving
 
 async function setup(t){
  const f=await fixture(t,{DUBBING_ENABLED:'true',BUCKET:memoryBucket()});
- f.sql.exec("UPDATE tracks SET karaoke_at=1; INSERT INTO producers(id,user_id,name,created) VALUES('friend','other','Friend',0)");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,lyrics='함께 부르는 가사'; INSERT INTO producers(id,user_id,name,created) VALUES('friend','other','Friend',0)");
  const cover=(id,{mode='solo',parent=null,open=0,created=10,status='published',owner='other'}={})=>f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,kind,original_id,cover_mode,duet_parent_id,duet_open) VALUES(?,?,'artist',?,?,'Rock','',1,'wav',128,?,?,'cover','one',?,?,?)").run(id,owner,owner==='other'?'friend':'producer',id,created,status,mode,parent,open);
  cover('solo');cover('half',{mode:'duet',open:1});cover('duet',{mode:'duet',parent:'half',created:20});cover('closed-half',{mode:'duet'});cover('private',{status:'hidden'});cover('processing',{status:'processing'});
  const dub=async(title,{state='complete',visibility='public',created=30,ready=true,who='other'}={})=>{
@@ -143,7 +143,7 @@ test('song pagination searches beyond the first page and duet entry keeps existi
  f.sql.exec("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','ready','ready',1,'ready',0,0)");
  for(let i=0;i<30;i++){
   const id='mr-'+i;
-  f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,karaoke_at) VALUES(?,'owner','artist','producer',?,'Rock','QA',1,'wav',128,?,'published',1)").run(id,id,i+1);
+  f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,karaoke_at,lyrics) VALUES(?,'owner','artist','producer',?,'Rock','QA',1,'wav',128,?,'published',1,'함께 부르는 가사')").run(id,id,i+1);
   f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES(?,?,'ready',1,'ready',0,0)").run(id,id);
  }
  const first=(await f.call('/api/play/songs?tab=latest')).body,next=(await f.call('/api/play/songs?tab=latest&offset='+first.nextOffset)).body;

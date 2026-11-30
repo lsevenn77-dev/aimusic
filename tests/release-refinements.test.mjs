@@ -67,7 +67,7 @@ test('live lightweight gold and silver are auth gated, never expose diamonds and
  assert.equal(JSON.stringify((await f.call('/api/me')).body).includes('blocked_ids'),false);
 });
 test('singing participation excludes hidden and blocked covers, and shows only real participants',async t=>{
- const f=await fixture(t);f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0); INSERT INTO producers(id,user_id,name,created) VALUES('peer','other','Other',0)");
+ const f=await fixture(t);f.sql.exec("UPDATE tracks SET karaoke_at=1,lyrics='함께 부르는 가사' WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES('one','job','ready',1,'ready',0,0); INSERT INTO producers(id,user_id,name,created) VALUES('peer','other','Other',0)");
  const insert=f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,kind,original_id) VALUES(?,?,'artist',?,?,'Rock','QA',1,'wav',128,1,?,'cover','one')");
  insert.run('c1','owner','producer','Cover1','published');insert.run('c2','other','peer','Cover2','published');insert.run('secret','owner','producer','Hidden','hidden');
  let r=await f.call('/api/karaoke');assert.equal(r.status,200,JSON.stringify(r.body));let one=r.body.tracks.find(t=>t.id==='one');assert.equal(one.covers,2);assert.equal(one.cover_participants.length,2);assert.ok(!JSON.stringify(r.body).includes('Hidden'));

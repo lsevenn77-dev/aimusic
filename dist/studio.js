@@ -36,6 +36,27 @@ const bannerURL=p=>p?.banner_version?`/media/banner/${p.id}?v=${p.banner_version
 function imageField(label,name,src='',round=false,required=false,compact=required){return `<div class="image-field ${round?'is-portrait':''}"><div class="image-preview ${round?'profile-avatar':''}">${src||round?`<img class="${round?'profile-avatar-image':''}" src="${esc(src||DEFAULT_AVATAR)}" alt="${label} 미리보기">`:`<span>${icon('plus')}</span>`}</div><div class="image-field-controls"><label class="form-field"><span>${label}${required?uploadRequiredMark:''}</span><input type="file" name="${name}" accept="image/jpeg,image/png,image/webp" ${required?'required':''} aria-label="${label}" data-image-input></label><p class="field-help">${compact?'JPG · PNG · WebP · 최대 5MB · 정사각형 권장<br>최대 1,600px WebP로 자동 저장':'JPG · PNG · WebP / 최대 5MB<br>업로드 시 WebP로 자동 압축합니다 (최대 1600px).<br>정사각형 이미지를 권장합니다.'}</p><span class="image-selection" role="status"></span><button type="button" class="text-link" data-reset-image hidden>선택 취소</button></div></div>`;}
 function uploadQuotaHTML(q){return q?`<section class="upload-quota" aria-label="이번 달 제작곡 업로드"><strong>이번 달 제작곡 ${q.used} / ${q.limit}곡 · ${q.remaining}곡 남음</strong><p>매월 1일 한국시간에 새로 시작합니다. 커버곡은 제한 없이 올릴 수 있습니다.</p></section>`:'';}
 const uploadRequiredMark='<span class="upload-required-mark" aria-hidden="true">*</span>';
+const uploadSectionHeading=(number,title)=>`<h2><span class="upload-step" aria-hidden="true">${number}</span>${title}</h2>`;
+function uploadBackingTrackHTML(){
+ return `<div class="upload-backing" data-upload-backing>
+  <h3>노래방 반주 (MR)</h3>
+  <p class="field-help upload-backing-guide" data-mr-auto-note><strong>반주 파일을 올리지 않아도 10분 이하 곡은 노래방용 MR을 자동으로 만듭니다.</strong><br>가사와 반주가 준비되면 노래방에서 제공됩니다. 직접 만든 반주가 있다면 아래에 올려 주세요.</p>
+  <p class="field-help" data-mr-no-lyrics-note hidden>가사가 없는 곡은 노래방에 제공되지 않으므로 반주 파일을 등록하지 않아도 됩니다.</p>
+  <label class="form-field" data-mr-upload-field><span>직접 만든 반주 등록 <small class="upload-optional">선택</small></span><input name="initial_mr" type="file" accept=".wav,.flac,.mp3" aria-label="직접 만든 반주 등록" aria-describedby="upload-mr-help"><small class="field-help" id="upload-mr-help">WAV · FLAC · MP3 · 최대 80MB. 원곡과 시작점과 길이가 같은 파일을 선택해 주세요.</small></label>
+ </div>`;
+}
+function bindUploadBackingTrack(form){
+ const mode=form?.querySelector('#lyrics-mode'),file=form?.querySelector('[name="initial_mr"]');
+ if(!mode||!file)return;
+ const update=()=>{
+  const noLyrics=mode.value==='no_lyrics';
+  file.disabled=noLyrics;
+  form.querySelector('[data-mr-auto-note]').hidden=noLyrics;
+  form.querySelector('[data-mr-no-lyrics-note]').hidden=!noLyrics;
+  form.querySelector('[data-mr-upload-field]').hidden=noLyrics;
+ };
+ mode.addEventListener('change',update);update();
+}
 function uploadHTML(d){
  const producer=d.producer;
  return `<div class="upload-page-heading"><h1>음원 업로드</h1>
@@ -43,17 +64,23 @@ function uploadHTML(d){
  </div>${uploadQuotaHTML(d.upload_quota)}
  <div class="upload-layout"><form id="upload-form" class="surface upload-form">
   <section class="upload-section">
-   <h2>음원 및 커버 이미지</h2>
+   ${uploadSectionHeading('01','음원과 기본 정보')}
+   <p class="upload-section-help">공개할 음원과 커버 이미지를 선택하고 곡 제목을 입력해 주세요.</p>
    <div class="upload-files">
     <label class="file-zone"><strong>원본 음원${uploadRequiredMark}</strong><input name="audio" type="file" accept=".wav,.flac,.mp3" required aria-label="원본 음원"><span>WAV · FLAC · MP3 · 최대 80MB · 5초~20분</span></label>
     ${imageField('커버 이미지','cover','',false,true)}
-    <label class="form-field">직접 만든 반주 (선택)<input name="initial_mr" type="file" accept=".wav,.flac,.mp3"><small class="field-help">원곡과 길이가 같은 WAV · FLAC · MP3, 최대 80MB. 파일을 선택하지 않으면 자동으로 MR을 만듭니다.</small></label>
    </div>
-  </section>
-  <section class="upload-section"><h2>곡 기본 정보</h2>
    ${formField(`<span>곡 제목${uploadRequiredMark}</span>`,'title','text','','required maxlength="120" placeholder="최대 120자"')}
   </section>
-  <section class="upload-section"><h2>제작자 및 아티스트</h2>
+  ${lyricsEditorHTML({},uploadBackingTrackHTML())}
+  <section class="upload-section">${uploadSectionHeading('03','장르와 곡 소개')}
+   <p class="upload-section-help">장르는 최대 3개, 기분·활동은 최대 4개까지 선택할 수 있습니다.</p>
+   ${uploadGenresHTML()}
+   <label class="form-field"><span>곡 소개 <small class="upload-optional">선택</small></span><textarea name="description" maxlength="4000" placeholder="곡을 만든 계기나 가사에 담은 이야기를 소개해 주세요. (최대 4,000자)"></textarea></label>
+   ${songTagFieldHTML()}
+  </section>
+  <section class="upload-section">${uploadSectionHeading('04','제작자와 아티스트')}
+   <p class="upload-section-help">곡을 만든 사람과 곡에 표시할 아티스트를 정해 주세요.</p>
    <div class="upload-profile-grid">
     <div><h3>작곡가 · 제작자</h3>
      ${formField(`<span>작곡가 / 제작자 이름${uploadRequiredMark}</span>`,'producer','text',producer?.name||me.name,'required maxlength="60"')}
@@ -63,20 +90,18 @@ function uploadHTML(d){
     </div>
     <div><h3>AI 가수 · 아티스트</h3>
      <label class="form-field">표시할 이름<select name="artist_id" id="upload-artist"><option value="none">내 활동명으로 표시</option><option value="">새 AI 가수 만들기</option>${d.artists.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label>
+     <p class="field-help">AI 가수를 선택하지 않아도 내 활동명으로 곡을 등록할 수 있습니다.</p>
      <div id="upload-artist-fields"></div>
     </div>
    </div>
   </section>
-  <section class="upload-section"><h2>장르 및 곡 소개</h2>
-   ${uploadGenresHTML()}
-   <label class="form-field">곡 소개<textarea name="description" maxlength="4000" placeholder="곡에 담은 이야기를 소개해 주세요. (최대 4,000자)"></textarea></label>
+  <section class="upload-section">${uploadSectionHeading('05','제작 크레딧')}
+   <p class="upload-section-help">AI를 사용하지 않은 곡도 환영합니다. 사용한 도구와 사람이 참여한 부분은 곡 이야기의 크레딧에 표시됩니다.</p>
+   ${productionCreditsFieldsHTML('',true)}${participationFields()}
   </section>
-  ${lyricsEditorHTML()}
-  <section class="upload-section"><h2>제작 크레딧 및 태그</h2>
-   ${productionCreditsFieldsHTML('',true)}${participationFields()}${songTagFieldHTML()}
-  </section>
-  <section class="upload-section"><h2>등록 동의${uploadRequiredMark}</h2>
+  <section class="upload-section">${uploadSectionHeading('06','등록 동의'+uploadRequiredMark)}
    ${originalUploadConsentHTML()}
+   <p class="field-help upload-submit-help">등록 후 음원 변환과 가사·반주 준비 상태는 스튜디오에서 확인할 수 있습니다.</p>
    <button type="submit" class="primary-button" id="upload-submit">음원 등록 ${icon('upload')}</button>
    <div class="upload-progress" hidden><progress aria-label="파일 전송 진행률" max="100" value="0"></progress><p role="status" aria-live="polite"></p><small>전송이 끝날 때까지 이 화면을 유지해 주세요.</small></div>
   </section>
@@ -84,10 +109,13 @@ function uploadHTML(d){
  </form></div>`;
 }
 function uploadQaHTML(){
- return `<div class="upload-qa"><h2>업로드 Q&A</h2><dl>
+ return `<div class="upload-qa"><h2 tabindex="-1" autofocus>업로드 Q&A</h2><dl>
   <dt>어떤 파일을 준비해야 하나요?</dt><dd>5초~20분, 80MB 이하 WAV·FLAC·MP3와 5MB 이하 JPG·PNG·WebP 커버가 필요합니다. 커버는 정사각형을 권장하며 최대 1,600px WebP로 압축됩니다.</dd>
+  <dt>AI를 100% 사용해야 하나요?</dt><dd>아닙니다. AI 없이 직접 만든 곡도 등록할 수 있습니다. 사람이 직접 만들거나 AI를 활용해 완성한 음악을 모두 환영합니다. 제작 크레딧에서 사용한 AI 도구를 복수 선택하거나 ‘AI 사용 안 함’을 선택해 주세요.</dd>
   <dt>장르는 어떻게 추가하나요?</dt><dd>한글·영문 검색, 직접 입력, 추천, 자동 기입을 함께 사용할 수 있습니다. 최대 3개이며 첫 장르가 대표 장르입니다. 자동 기입은 버튼을 누를 때 선택한 음원을 분석해 빈자리에 추가합니다.</dd>
   <dt>어떤 가사 방식을 선택하나요?</dt><dd>자동 싱크는 음원 변환 후 적용됩니다. 가사가 없으면 ‘가사가 없는 노래’, 스튜디오에서 추가하려면 ‘나중에 등록’을 선택하세요. 직접 싱크에서는 줄마다 시간을 지정하거나 LRC 파일을 불러올 수 있습니다.</dd>
+  <dt>가사가 없는 곡도 등록할 수 있나요?</dt><dd>감상용 음원으로 등록할 수 있지만 노래방에는 등록되지 않습니다. ‘나중에 등록’을 선택한 곡도 가사를 등록하기 전까지 노래방에 표시되지 않습니다. 10분 이하 곡은 이후 가사와 반주가 준비되면 노래방에서 이용할 수 있습니다.</dd>
+  <dt>노래방 반주를 꼭 직접 올려야 하나요?</dt><dd>10분 이하 곡은 반주를 직접 올리지 않아도 AIFECT가 노래방용 반주(MR)를 자동으로 만듭니다. 가사와 반주가 준비되면 노래방에서 제공됩니다. 직접 만든 반주가 있다면 원곡과 시작점과 길이가 같은 WAV·FLAC·MP3 파일을 올려 주세요. 자동 생성된 반주에는 일부 보컬이나 잡음이 남을 수 있습니다. 10분을 초과하는 곡은 감상용으로만 등록됩니다.</dd>
   <dt>가사 파일과 입력 제한은 무엇인가요?</dt><dd>자동 싱크는 최대 6,000자·200줄·줄당 300자입니다. 반복 가사는 모두 적고, 대괄호 안 설명은 자동으로 제외합니다. UTF-8 TXT(자동 싱크) 또는 LRC·TXT(직접 싱크)는 최대 64KB입니다.</dd>
   <dt>등록하면 어디에 표시되나요?</dt><dd>커버는 곡 목록과 플레이어에, 제작자와 아티스트의 사진·소개는 각 프로필에 표시됩니다. 프로필은 스튜디오에서 수정할 수 있습니다. 감상용 음원과 60초 미리 듣기가 자동으로 생성됩니다.</dd>
   <dt>업로드 횟수와 이용 조건은 어디에서 확인하나요?</dt><dd>이번 달 제작곡 한도는 화면 상단에 표시됩니다. 매월 1일 한국시간에 초기화되며 커버곡은 제한이 없습니다. 저작권과 반주·커버 이용허락은 <a href="/terms#original-upload" target="_blank" rel="noopener">음원 이용허락 약관</a>에서 확인할 수 있습니다.</dd>
@@ -369,7 +397,7 @@ function bindStudioForms(){
    uploadFormDraft=null;
   }
  }
- bindImageInputs();bindLyricsEditor();bindTrackCoverForm();bindProductionCredits();bindSongTagSuggestions();
+ bindImageInputs();bindLyricsEditor();bindUploadBackingTrack(uploadForm);bindTrackCoverForm();bindProductionCredits();bindSongTagSuggestions();
  if(remembered){
   const rows=uploadForm.querySelectorAll('#lyrics-rows input');
   if(rows.length===remembered.directRows.length)rows.forEach((field,index)=>{field.value=remembered.directRows[index];});

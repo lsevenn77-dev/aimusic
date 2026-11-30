@@ -14,6 +14,7 @@ import {punchLyricRange} from '../shared/punch-recording.js';
 import {coverEditWords,readCoverEdit} from './cover-edit.js';
 import {duetSource} from './duets.js';
 import {validRecordingWindow,MIN_COVER_SECONDS} from '../shared/recording-window.js';
+import {hasKaraokeLyricsSQL} from './karaoke-eligibility.js';
 
 import {activeMedia,queueMedia,mediaKey,inputKey,sourceStampSQL,sameKaraokeSourceSQL,eligibleTrack,karaokeErrorAudit,probeKaraokeObject,karaokeStatus,currentKaraokeResponse,checkKaraokeMedia,queuedCleanup} from './karaoke-media.js';
 export {karaokeStatus,currentKaraokeResponse} from './karaoke-media.js';
@@ -152,7 +153,7 @@ async function singRoute(req,env,path,user){
  s=path.match(/^\/media\/([\w-]+)\/mr$/);
  if(s&&['GET','HEAD'].includes(req.method)){
   requireUser(user);
-  if(!await one(env,`SELECT t.id FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND ${eligibleTrack('t')}`,s[1]))fail(404,'노래방 MR을 찾을 수 없습니다.');
+  if(!await one(env,`SELECT t.id FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND ${eligibleTrack('t')} AND ${hasKaraokeLyricsSQL()}`,s[1]))fail(404,'노래방 MR을 찾을 수 없습니다.');
   return currentKaraokeResponse(req,env,s[1]);
  }
  return null;

@@ -14,7 +14,7 @@ async function setup(t){
  f.sql.prepare("INSERT INTO users(id,email,name,created) VALUES(?,'repair@example.test','Test creator',0)").run(owner);
  f.sql.prepare("INSERT INTO producers(id,user_id,name,created) VALUES(?,?,'Test creator',0)").run(producer,owner);
  for(const [id,original,title] of targets){
-  f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,karaoke_at) VALUES(?,'owner','artist','producer',?,'Pop','QA',1,'mp3',1234,1,'published',1)").run(original,title);
+  f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,created,status,karaoke_at,lyrics) VALUES(?,'owner','artist','producer',?,'Pop','QA',1,'mp3',1234,1,'published',1,'함께 부르는 가사')").run(original,title);
   f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,created,updated) VALUES(?,?,'ready',1,'ready',0,0)").run(original,'karaoke:'+original);
   f.sql.prepare("INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,ai_tool,rights_accepted,original_ext,original_bytes,original_key,duration,created,status,kind,original_id,cover_mode,duet_part,duet_open,duet_guide) VALUES(?,?,'artist',?,?,'Pop','',1,'mp3',123456,'existing/audio.mp3',178.9,2,'published','cover',?,'duet','male',1,?)").run(id,owner,producer,title,original,'{"version":1,"mode":"free","lines":[]}');
  }

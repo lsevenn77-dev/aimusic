@@ -3,6 +3,8 @@ import {parseLrc} from './lyrics.js';
 // Separation runs on the shared server one song at a time; long tracks would hold the queue for too long.
 export const KARAOKE_MAX_SECONDS=600;
 
+export {hasKaraokeLyrics,KARAOKE_LYRIC_WHITESPACE_CODES} from './karaoke-eligibility.js';
+
 // The creator's own synced lyrics are the only word source: returns the sung lines, or '' when there is nothing to align.
 export function karaokeLineTimings(track){
  if(track.lyrics_mode!=='synced'||!track.lyrics)return [];
