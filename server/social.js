@@ -16,7 +16,8 @@ import {comparePublicWorks,dubbingLikesSQL,dubbingPublishedAtSQL} from './play.j
 import {playerColumnsSQL} from './player.js';
 import {assertUnblocked} from './account-safety.js';
 import {one,rows,query,run,now,id,str,fail,json,rate,rateQuery} from './db.js';
-import {requireUser,isAdmin} from './auth.js';
+import {configuredAdminIds,requireUser,isAdmin} from './auth.js';
+import {SUPPORT_TOPICS} from '../shared/site-info.js';
 import {publicNameSQL,producerNameSQL} from './identity.js';
 import {nicknameBatch} from './nicknames.js';
 import {trackList,trackListQuery,VISIBLE} from './catalog.js';
@@ -152,8 +153,19 @@ async function crewDetail(env,cid,user,webWorks=false){
 }
 async function peer(env,pid,user,withSettings=false){requireUser(user);const p=await one(env,`SELECT p.id,p.user_id,${playerColumnsSQL('p.user_id')},${producerNameSQL()} name,${producerNameSQL()} chat_nickname,p.image_version${withSettings?',COALESCE((SELECT muted FROM dm_settings WHERE user_id=? AND peer_id=p.user_id),0) muted,COALESCE((SELECT cleared_sequence FROM dm_settings WHERE user_id=? AND peer_id=p.user_id),0) cleared_sequence':''} FROM producers p WHERE p.id=?`,...(withSettings?[user.id,user.id,pid]:[pid]));if(!p)fail(404,'프로필을 찾을 수 없습니다.');assertUnblocked(env,p.user_id);if(p.user_id===user.id)fail(400,'다른 이용자에게 메시지를 보내 주세요.');return p;}
 export async function socialRoute(req,env,path,user){
+ const inquiry=path==='/api/dm/support/inquiry';
  if(!path.startsWith('/api/crews')&&!path.startsWith('/api/dm'))return null;
  const method=req.method,url=new URL(req.url);
+ if(inquiry){
+  requireUser(user);
+  if(method!=='POST')fail(405,AifectMessages.unsupportedRequest);
+  const recipients=env.AIFECT_SUPPORT_USER_ID?[env.AIFECT_SUPPORT_USER_ID]:configuredAdminIds(env);
+  const operator=await one(env,`SELECT p.id FROM json_each(?) staff JOIN users u ON u.id=staff.value
+   JOIN producers p ON p.user_id=u.id WHERE u.id<>? AND u.account_type='human' AND u.provider<>'deleted'
+   ORDER BY staff.key LIMIT 1`,JSON.stringify(recipients),user.id);
+  if(!operator)fail(503,'운영자 메시지를 이용할 수 없습니다. 이메일로 문의해 주세요.');
+  path='/api/dm/'+operator.id;
+ }
  const gameMenu=path.match(/^\/api\/crews\/([\w-]+)\/games$/);
  if(gameMenu){if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);await member(env,gameMenu[1],user);return json(await crewGameCatalog(env,gameMenu[1]));}
  if(path==='/api/crews'){
@@ -366,19 +378,26 @@ export async function socialRoute(req,env,path,user){
    await run(env,'UPDATE direct_messages SET read_at=? WHERE sender_id=? AND recipient_id=? AND read_at=0'+(sequence===undefined?'':' AND rowid<=?'),now(),p.user_id,user.id,...(sequence===undefined?[]:[sequence]));return json({ok:true});
   }
   if(method==='POST'){
-   const b=await req.json(),rid=requestId(b),imageId=b.image_id||null,trackId=b.track_id??null,dubbing=b.track_kind==='dubbing';
+   let b=await req.json();
+   if(inquiry){
+    if(!SUPPORT_TOPICS.some(([,title])=>title===b?.category))fail(400,'문의 유형을 선택해 주세요.');
+    const prefix='['+b.category+']\n';
+    b={request_id:b.request_id,body:prefix+str(b.body,DM_BODY_LIMIT-prefix.length)};
+   }
+   const rid=requestId(b),imageId=b.image_id||null,trackId=b.track_id??null,dubbing=b.track_kind==='dubbing';
    if(b.track_kind!==undefined&&(!dubbing||!trackId))fail(400,'공유할 작품을 확인해 주세요.');
    if(trackId!==null&&(imageId||typeof trackId!=='string'||!/^[\w-]{1,128}$/.test(trackId)))fail(400,'공유할 곡을 확인해 주세요.');
    const body=dubbing?'더빙을 공유했습니다.\nhttps://aifect.co.kr/#dubbing/'+trackId:trackId?dmSongShareLabel:imageId?'사진':str(b.body,DM_BODY_LIMIT);
    if(imageId&&(typeof imageId!=='string'||!/^[-\w]{1,80}$/.test(imageId)))fail(400,'이미지 정보를 확인해 주세요.');
    if(imageId&&!await one(env,'SELECT id FROM chat_images WHERE id=? AND sender_id=? AND recipient_id=? AND expires>? AND deleted=0',imageId,user.id,p.user_id,now()))fail(400,'다시 이미지를 선택해 주세요.');
    const [profile,limit,prior]=await env.DB.batch([query(env,'SELECT id FROM producers WHERE user_id=?',user.id),rateQuery(env,'dm:'+user.id,60),query(env,'SELECT id,recipient_id,body,image_id FROM direct_messages WHERE sender_id=? AND request_id=?',user.id,rid)]);
-   if(!profile.results.length)fail(409,'보관함에서 닉네임을 먼저 저장해 주세요.');if(limit.results[0].count>30)fail(429,'요청이 많습니다. 잠시 후 다시 시도해 주세요.');
+   if(!inquiry&&!profile.results.length)fail(409,'보관함에서 닉네임을 먼저 저장해 주세요.');if(limit.results[0].count>30)fail(429,'요청이 많습니다. 잠시 후 다시 시도해 주세요.');
    const previous=prior.results[0];
    const matches=message=>message.recipient_id===p.user_id&&message.body===body&&message.image_id===imageId&&
     (dubbing?sharedDubbingId(message)===trackId:sharedSongId(message)===trackId&&!sharedDubbingId(message));
    if(previous&&!matches(previous))fail(409,'이미 다른 메시지에 사용된 전송 요청입니다.');
    if(!previous&&!trackId)assertDmBody(body);
+   if(inquiry&&!previous&&!profile.results.length)await ensureSocialProfile(env,user);
    let shareGuard='',shareArgs=[];
    if(trackId){
     const recipient="SELECT 1 FROM users WHERE id=? AND provider<>'deleted' AND account_type='human'";

@@ -1,5 +1,6 @@
 // Lucide 0.468.0 (ISC / MIT); see dist/third-party/Lucide-LICENSE.txt.
 const shapes = {
+  copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   wallet:'<path d="M20 8V5H5a2 2 0 0 0 0 4h16v11H5a2 2 0 0 1-2-2V7m18 5h-5v5h5m-3-2.5h.01"/>',
   flag:'<path d="M4 22V4c5-5 11 5 16 0v10c-5 5-11-5-16 0"/>',
   settings:'<path d="M4 3v7m0 4v7m8-18v13m0 4v1m8-18v1m0 4v13M1 10h6m2 6h6m2-12h6"/>',

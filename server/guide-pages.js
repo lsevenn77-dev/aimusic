@@ -1,5 +1,6 @@
 import { aboutIcon as icon } from './about-icons.js';
-import { BUSINESS, PREMIUM, APP_PREMIUM, PREMIUM_RECORDING_BENEFITS, escapeHTML as esc } from '../shared/site-info.js';
+import {DM_BODY_LIMIT} from '../shared/chat-sticker-body.js';
+import { SUPPORT_TOPICS, BUSINESS, PREMIUM, APP_PREMIUM, PREMIUM_RECORDING_BENEFITS, escapeHTML as esc } from '../shared/site-info.js';
 import { currencyAmount, WEB_GOLD_PACKS, WEB_GOLD_BONUS_PERCENT } from '../shared/gifts.js';
 import { uploadQuotaResult } from './upload-limits.js';
 
@@ -71,24 +72,29 @@ function pricing(body) {
     <aside class="guide-review" id="toss-test">${more(review[2],review[3])}</aside>`};
 }
 
-function support() {
-  const types=[
-    ['headphones','일반 이용 문의','음악 감상, 보관함, 서비스 이용 방법을 문의하세요.','서비스 이용 문의'],
-    ['wallet','결제 및 환불·구독 해지','이용권, 골드 결제 내역이나 구독 해지를 문의하세요.','환불·정기결제 해지 요청'],
-    ['shield-check','개인정보 및 계정 삭제','개인정보 열람·정정, 탈퇴 또는 계정 삭제를 요청하세요.','개인정보 열람·삭제·탈퇴 요청'],
-    ['flag','콘텐츠 신고 및 권리 침해','신고할 곡이나 게시물의 링크와 사유를 알려 주세요.','콘텐츠 권리 침해 신고'],
-    ['settings','오류 및 기술 문제','문제가 생긴 화면과 기기, 브라우저 또는 앱 버전을 알려 주세요.','오류 및 기술 문제']
-  ];
+function support(signedIn) {
   const help=[['/pricing','이용권 · 가격'],['/refund','환불 · 해지 정책'],['/privacy','개인정보처리방침'],['/account/recovery','로그인 · 비밀번호 도움말'],['/account/delete','계정 삭제'],['/#membership','내 구독 관리'],['/terms','이용약관']];
-  return {title:'무엇을 도와드릴까요?',label:'고객센터',lead:'이용 문의와 신고·환불·계정 관련 요청 안내',body:`<div class="guide-support"><section><h2>문의 유형 선택</h2><div class="guide-requests">${types.map(([i,t,d,s])=>`<article class="guide-card guide-request"><span class="guide-tile">${icon(i)}</span><div><h3>${t}</h3><p>${d}</p></div><a class="guide-btn" aria-label="${t} 이메일 문의" href="${mail(s)}">문의하기${arrow}</a></article>`).join('')}</div></section>
-    <aside class="guide-support-side"><div class="guide-card guide-contact"><span class="guide-label">연락처</span><h2>고객센터</h2><a class="guide-address" href="mailto:${BUSINESS.email}">${BUSINESS.email}</a><button type="button" data-copy-email="${BUSINESS.email}" class="guide-btn" hidden>이메일 주소 복사</button><span role="status" data-copy-status></span><div class="guide-phone">전화 <a href="tel:${BUSINESS.phone}">${BUSINESS.phone}</a></div></div>
-    <div class="guide-help"><h2>자주 찾는 도움말</h2>${help.map(([url,label])=>link(url,label)).join('')}</div></aside></div>
-    <section class="guide-block"><h2>문의 전 준비해 주세요</h2><p>회신받을 이메일과 문의 내용을 적어 주세요. 관련 곡·페이지 링크가 있으면 함께 보내 주세요. 오류 문의에는 발생 시점, 기기와 앱·브라우저 버전, 재현 순서가 도움이 됩니다.</p><p>비밀번호, 카드번호, 주민등록번호는 보내지 마세요. 이메일 문의는 접수 순서에 따라 확인하며, 법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>`};
+  const cards=SUPPORT_TOPICS.map(([glyph,title,description,subject])=>{
+    const action=signedIn ? `data-inquiry="${esc(title)}" aria-haspopup="dialog"` : '';
+    return `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${title}</h3><p>${description}</p></div><a class="guide-btn" ${action} aria-label="${title} ${signedIn?'문의하기':'이메일 문의하기'}" href="${mail(subject)}">문의하기${arrow}</a></article>`;
+  }).join('');
+  const dialog=signedIn ? `<dialog class="guide-inquiry" aria-labelledby="inquiry-title"><h2 id="inquiry-title"></h2>
+    <form data-limit="${DM_BODY_LIMIT}"><label for="inquiry-body">문의 내용</label><textarea id="inquiry-body" rows="5" required autofocus></textarea>
+    <p role="status" data-inquiry-status></p><div class="guide-inquiry-actions"><a data-inquiry-email>이메일로 문의</a><button type="submit" class="guide-btn">문의 보내기</button></div></form>
+    <p data-inquiry-sent hidden tabindex="-1">운영자에게 문의를 보냈습니다. <a href="/#dm">메시지 확인</a></p>
+    <button type="button" class="guide-inquiry-close" aria-label="닫기">×</button></dialog>` : '';
+  return {title:'무엇을 도와드릴까요?',label:'고객센터',lead:signedIn?'문의 유형을 선택하면 운영자에게 비공개 메시지를 보낼 수 있습니다.':'문의 유형을 선택하면 이메일 작성 화면이 열립니다. 로그인하면 운영자에게 비공개 메시지를 보낼 수 있습니다.',
+    body:`<div class="guide-support"><section><h2>문의 유형 선택</h2><div class="guide-requests">${cards}</div></section>
+    <aside class="guide-help"><h2>자주 찾는 도움말</h2>${help.map(([url,label])=>link(url,label)).join('')}</aside></div>
+    <section class="guide-block"><h2>문의 전 준비해 주세요</h2>
+    <p>관련 곡이나 페이지 링크를 함께 보내 주세요. 오류를 문의할 때는 문제가 발생한 시점과 기기, 앱·브라우저 버전, 재현 순서를 알려 주세요.</p>
+    <p>메시지로 보낸 문의의 답변은 <a href="/#dm">메시지함</a>에서 확인할 수 있습니다. 이메일로 문의할 때는 회신받을 주소를 사용해 주세요.</p>
+    <p>비밀번호, 카드번호, 주민등록번호는 보내지 마세요. 문의는 접수 순서에 따라 확인하며, 법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>${dialog}`};
 }
 
 // Same presentation boundary as /about: both supported renderers supply the
 // branded header, policy nav, SEO, business footer and full legal document.
-export function guidePresentation(html,path) {
+export function guidePresentation(html,path,signedIn=false) {
   path=path.replace(/\/$/,'');
   if (!routes.has(path)) return html;
   const shell=/<header class="legal-header">(<a class="legal-brand"[\s\S]*?<\/a>)(<a href="[^"]+">[^<]+<\/a>)<\/header><main class="legal-content">[\s\S]*?<h1>([^<]+)<\/h1><p class="legal-lead">([^<]+)<\/p>(<nav class="legal-toc"[^>]*>[\s\S]*?<\/nav>)([\s\S]*?)<\/main>/;
@@ -98,7 +104,7 @@ export function guidePresentation(html,path) {
   let page;
   switch (path) {
     case '/pricing': page = pricing(body); break;
-    case '/contact': page = support(); break;
+    case '/contact': page = support(signedIn); break;
     case '/privacy': page = policyDocument(body, title, {label:'개인정보', indexLabels:privacyIndexLabels}); break;
     default: page = policyDocument(body, title);
   }
@@ -110,7 +116,7 @@ export function guidePresentation(html,path) {
     .replace('<script defer src="/footer-layout.js"></script>','')
     .replace('<script defer src="/scroll-top.js"></script>','')
     .replace('family=Manrope:wght@200&family=Noto+Sans+KR:wght@400','family=DM+Sans:wght@400;500;600;700&amp;family=Noto+Sans+KR:wght@400;500;600;700')
-    .replace('</head>','<link rel="stylesheet" href="/ui-region-scale.css"><link rel="stylesheet" href="/currency.css"><link rel="stylesheet" href="/guide-pages.css?v=2"><script defer src="/guide-pages.js?v=1"></script></head>')
+    .replace('</head>','<link rel="stylesheet" href="/ui-region-scale.css"><link rel="stylesheet" href="/currency.css"><link rel="stylesheet" href="/guide-pages.css?v=3"><script defer src="/guide-pages.js?v=2"></script></head>')
     .replace('<header class="guide-header">','<header id="guide-top" class="guide-header">')
     .replace('</main>','<a class="guide-up guide-btn" href="#guide-top">↑ 맨 위로</a></main>');
 }

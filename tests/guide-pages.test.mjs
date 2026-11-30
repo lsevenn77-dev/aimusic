@@ -5,6 +5,8 @@ import { guidePresentation } from '../server/guide-pages.js';
 import { brandPublicDocument } from '../shared/web-brand.js';
 import { BUSINESS,PREMIUM,APP_PREMIUM } from '../shared/site-info.js';
 import { WEB_GOLD_PACKS } from '../shared/gifts.js';
+import {fixture} from './fixture.mjs';
+import worker from '../server/index.js';
 
 const original=path=>brandPublicDocument(publicPage(path));
 const render=path=>guidePresentation(original(path),path);
@@ -51,11 +53,56 @@ test('comparison discloses both channel prices without enabling recurring sales;
   for(const p of WEB_GOLD_PACKS)assert.ok(html.includes('/#gold?pack='+p.gold));
   for(const limit of ['월 3곡','월 10곡','무제한'])assert.ok(html.includes(limit));
 });
-test('contact provides five distinct addressed messages, a plain address and recovery paths without a submission form',()=>{
+test('guest contact has five addressed email subjects and one visible set of contact details in the footer',()=>{
   const html=render('/contact'),cards=html.match(/<article class="guide-card guide-request">[\s\S]*?<\/article>/g);
   assert.equal(cards.length,5);
   const subjects=cards.map(card=>new URL(links(card)[0]));
   assert.ok(subjects.every(u=>u.protocol==='mailto:'&&u.pathname===BUSINESS.email));
   assert.equal(new Set(subjects.map(u=>u.searchParams.get('subject'))).size,5);
   assert.ok(html.includes('data-copy-email="'+BUSINESS.email+'"'));assert.doesNotMatch(html,/<form\b/);
+  const text=html.replace(/<[^>]+>/g,'');
+  assert.equal(text.split(BUSINESS.email).length,2);assert.equal(text.split(BUSINESS.phone).length,2);
+  assert.match(html,/<footer[^>]*><section class="guide-contact"/);
+  assert.match(html,/법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다/);
+});
+test('only a valid member session gets the private inquiry dialog on either contact URL',async t=>{
+  const {DB}=await fixture(t);
+  for(const [session,path,member] of [['other','/contact',true],['expired','/contact/',false],['','/contact',false]]){
+    const response=await worker.fetch(new Request('https://aifect.test'+path,{headers:{cookie:'aifect_session='+session}}),{DB});
+    assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);
+    assert.match(response.headers.get('vary'),/cookie/i);
+    assert.ok(response.headers.get('content-security-policy').includes('https://aifect.test/api/dm/support/inquiry'));
+    const html=await response.text();
+    assert.equal(html.includes('<dialog class="guide-inquiry"'),member);
+    assert.equal([...html.matchAll(/aria-haspopup="dialog"/g)].length,member?5:0);
+    if(member)assert.match(html,/data-inquiry="결제 및 환불·구독 해지"/);
+  }
+});
+test('a member inquiry reaches the existing operator conversation once with its category',async t=>{
+  const {call,sql}=await fixture(t,{ADMIN_USER_IDS:'missing,owner'});
+  const path='/api/dm/support/inquiry',input={category:'결제 및 환불·구독 해지',body:'구독 내역을 확인하고 싶습니다.',request_id:'contact-request-0001'};
+  const send=(data=input,user='other')=>call(path,'POST',data,user);
+  assert.equal((await send(input,'')).status,401);
+  assert.equal((await send({...input,category:'unknown'})).status,400);
+  assert.equal((await send({...input,body:'  '})).status,400);
+  assert.equal((await send({...input,body:'가'.repeat(2000)})).status,400);
+  assert.equal((await send(input,'owner')).status,503);
+  const results=await Promise.all([send(),send()]);
+  assert.ok(results.every(r=>r.status===201));
+  assert.equal(results[0].body.message.id,results[1].body.message.id);
+  assert.equal((await send({...input,body:'다른 문의'})).status,409);
+  const body='['+input.category+']\n'+input.body;
+  assert.equal((await call('/api/dm?notices=unified')).body.conversations.find(c=>c.user_id==='other').last_message,body);
+  assert.ok((await call('/api/notices/official','GET',null,'other')).body.items.some(m=>m.mine&&m.body===body));
+  sql.prepare('INSERT INTO user_blocks(user_id,blocked_id,created) VALUES(?,?,0)').run('owner','other');
+  assert.equal((await send({...input,request_id:'contact-request-0002'})).status,403);
+  assert.equal(sql.prepare('SELECT count(*) n FROM direct_messages').get().n,1);
+});
+test('the designated support recipient receives a normal private message without admin permissions',async t=>{
+  const {call}=await fixture(t,{AIFECT_SUPPORT_USER_ID:'owner',ADMIN_USER_IDS:'missing'});
+  const data={category:'일반 이용 문의',body:'감상 방법을 알려 주세요.',request_id:'contact-designated-01'};
+  assert.equal((await call('/api/dm/support/inquiry','POST',data,'other')).status,201);
+  const inbox=await call('/api/dm?notices=unified','GET',null,'other');
+  assert.equal(inbox.body.conversations.find(c=>c.user_id==='owner').last_message,'[일반 이용 문의]\n'+data.body);
+  assert.equal((await call('/api/me')).body.admin,false);
 });
