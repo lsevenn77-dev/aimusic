@@ -337,7 +337,10 @@ struct DubbingProjectPage: View {
                 Text(project.string("title")).font(.system(size: 22, weight: .bold)).lineLimit(3)
                 DubbingBadge(text: "더빙", color: Brand.pink).fixedSize()
             }
-            Text("\(project.string("ownerName")) · \(timeLabel(project.number("duration")))").font(.system(size: 13)).foregroundStyle(AifectDesign.secondaryText)
+            if let collaboration = WorkCollaboration(project.object("collaboration")) {
+                CollaborationProfiles(credit: collaboration, kind: "dubbing", id: project.selfID)
+                Text(timeLabel(project.number("duration"))).font(.caption).foregroundStyle(AifectDesign.muted)
+            } else { Text("\(project.string("ownerName")) · \(timeLabel(project.number("duration")))").font(.system(size: 13)).foregroundStyle(AifectDesign.secondaryText) }
             if !project.string("listening_description").isEmpty { Text(project.string("listening_description")).font(.subheadline) }
             if project.flag("canParticipate") {
                 Text("참여 \(roles.filter { $0.flag("claimed") }.count)/\(roles.count)개 배역").font(.caption).foregroundStyle(AifectDesign.muted)
@@ -918,10 +921,9 @@ struct CompletedDubbingView: View {
                             Text(project.string("title")).font(.title2.bold())
                             DubbingBadge(text: "더빙", color: Brand.pink)
                         }
-                        Text(project.string("ownerName")).font(.subheadline).foregroundStyle(AifectDesign.secondaryText)
+                        if let collaboration = WorkCollaboration(project.object("collaboration")) { CollaborationProfiles(credit: collaboration, kind: "dubbing", id: project.selfID) }
+                        else { Text(project.string("ownerName")).font(.subheadline).foregroundStyle(AifectDesign.secondaryText) }
                         if !project.string("listening_description").isEmpty { Text(project.string("listening_description")).font(.subheadline) }
-                        Text("참여자").font(.headline)
-                        ForEach(project.objects("roles").filter { $0.flag("claimed") }, id: \.selfID) { role in CompletedDubbingParticipant(role: role) }
                         if let work = SiteWorkspace(area: "dubbing", key: id, title: project.string("title")) {
                             NavigationLink { DubbingProjectPage(space: work) } label: { Text("작품 열기") }
                                 .buttonStyle(CatalogButtonStyle(filled: true, fullWidth: true))
@@ -934,15 +936,4 @@ struct CompletedDubbingView: View {
         }.preferredColorScheme(.dark).presentationDetents([.medium, .large])
     }
     private func load() async { do { let data = try await API.shared.call("/api/dubbing/projects/" + Endpoint.pathID(id)); try Task.checkCancellation(); project = data.object("project"); error = nil } catch is CancellationError { } catch { self.error = error.localizedDescription } }
-}
-private struct CompletedDubbingParticipant: View {
-    let role: [String: Any]
-    @State private var publicID = ""
-    var body: some View {
-        Text(role.string("participant", fallback: "참여자") + (publicID.isEmpty ? "" : " · ID " + publicID)).font(.subheadline)
-            .task {
-                let id = role.string("participantUserId"); guard SiteWorkspace.validKey(id) else { return }
-                if let result = try? await API.shared.call("/api/member-preview/" + Endpoint.pathID(id)) { publicID = result.object("profile").string("public_id") }
-            }
-    }
 }

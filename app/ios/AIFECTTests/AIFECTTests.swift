@@ -5,6 +5,19 @@ import FirebaseCore
 
 
 final class AIFECTTests: XCTestCase {
+    func testArtistWorkspaceAndCollaborationIdentity() throws {
+        XCTAssertEqual(SiteWorkspace(artistAction: "profile", id: "a1")?.path, "/#artist/a1?edit=profile")
+        XCTAssertEqual(SiteWorkspace(artistAction: "background", id: "a1")?.path, "/#artist/a1?edit=background")
+        XCTAssertEqual(SiteWorkspace(artistAction: "new", id: "p1")?.path, "/#profile-artists/p1?edit=new")
+        XCTAssertNil(SiteWorkspace(artistAction: "new", id: "../other"))
+        let row: [String: Any] = ["id":"w", "kind":"cover", "collaboration":["recruiter":["name":"모집자"], "participants":[["user_id":"gone", "profile_id":"stale", "name":"옛 이름", "image_version":"v1", "withdrawn":1, "roles":["기관사"]]], "can_consent":true]]
+        let song = Song(row)
+        let credit = try XCTUnwrap(song.collaboration?.participants.first)
+        XCTAssertEqual(credit.name, "탈퇴한 회원"); XCTAssertNil(credit.profileID); XCTAssertEqual(credit.imageVersion, ""); XCTAssertEqual(credit.roles, ["기관사"])
+        XCTAssertFalse(OwnedWork(song: song, dubbing: nil).canManage("participant"))
+        XCTAssertTrue(song.collaboration?.canConsent == true)
+        XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(song)).collaboration, song.collaboration)
+    }
     func testScenePlaybackRetainsExactBoundariesAndSeekOrder() {
         XCTAssertEqual(WorkSceneTiming(seconds: 0).progress, 1)
         XCTAssertEqual(WorkSceneTiming(seconds: 5.099).step, 0)

@@ -68,6 +68,7 @@ enum ChatHistory {
     private var readSequence = -1
     @Published private(set) var loaded = false
     @Published private(set) var unavailable = false
+    var withdrawn: Bool { !crew && peer.flag("withdrawn") }
     var basePath: String { crew ? String(path.dropLast("/messages".count)) : path }
     init(owner: String, path: String, crew: Bool, api: API? = nil) {
         self.owner = owner; self.path = path; self.crew = crew; self.api = api ?? .shared
@@ -96,7 +97,15 @@ enum ChatHistory {
                 return // next poll starts without the previous membership's cursor
             }
             boundary = nextBoundary; loaded = true; muted = settings.flag("muted")
-            if !crew { peer = data.object("peer") }
+            if !crew {
+                let wasWithdrawn = withdrawn
+                peer = data.object("peer")
+                if withdrawn && !wasWithdrawn {
+                    messages = []; pending = nil; text = ""; readSequence = -1
+                    ChatCache.remove(owner: owner, path: path)
+                    if cursor != nil { return }
+                }
+            }
             messages = ChatHistory.merge(messages, incoming: data.objects("messages"), minimum: nextBoundary)
             if earlier || cursor == nil { more = data.flag("has_more") }
             // Private history is restored only by authenticated server reads, never
@@ -140,7 +149,7 @@ enum ChatHistory {
         }
     }
     func send() async {
-        guard active, !busy else { return }
+        guard active, loaded, !withdrawn, !busy else { return }
         if pending == nil {
             let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !body.isEmpty else { return }
@@ -159,7 +168,7 @@ enum ChatHistory {
         if valid(version), self.pending == nil { await load() }
     }
     func sendPhoto(_ bytes: Data) async {
-        guard active, !busy, pending == nil else { return }
+        guard active, loaded, !withdrawn, !busy, pending == nil else { return }
         let version = revision; busy = true
         do {
             let webp = try await Task.detached(priority: .userInitiated) { try ChatImageEncoder.encode(bytes) }.value
@@ -324,12 +333,15 @@ private struct ChatRoomView: View {
                 .onChange(of: room.text) { _, _ in if (composing || stickerFocused) && scrollPolicy.followsLatest { proxy.scrollTo("bottom", anchor: .bottom) } }
           }
         }.background(Brand.background)
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if room.withdrawn { Text("탈퇴한 회원과의 대화는 읽기만 가능합니다.").font(.caption).padding() }
+            else if room.loaded { composer }
+        }
         .onAppear { model.visibleChats.insert(chatToken) }
         .onDisappear { model.visibleChats.remove(chatToken) }
         .navigationTitle(displayTitle).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !room.crew {
+            if !room.crew && room.loaded && !room.withdrawn {
                 ToolbarItem(placement: .principal) {
                     NavigationLink { ProfilePage(id: peerID).streamingPage() } label: {
                         HStack(spacing: 8) {
@@ -340,15 +352,15 @@ private struct ChatRoomView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if !room.crew {
+                if !room.crew && room.loaded && !room.withdrawn {
                     Button(model.followedProducers.contains(peerID) ? "팔로잉" : "팔로우") { Task { await model.toggleFollow(peerID) } }.font(.system(size: 12)).accessibilityIdentifier("dm-peer-follow")
                 }
                 Menu {
                     Button(room.muted ? "대화 알림 켜기" : "대화 알림 끄기", systemImage: room.muted ? "bell" : "bell.slash") { Task { await room.toggleMute(); await model.refreshInbox() } }
                     if !room.crew {
-                        NavigationLink { GiftWalletView(person: GiftRecipient(id: peerID, name: displayTitle)) } label: { Label("개인 선물 보내기", systemImage: "gift") }
+                        if room.loaded && !room.withdrawn { NavigationLink { GiftWalletView(person: GiftRecipient(id: peerID, name: displayTitle)) } label: { Label("개인 선물 보내기", systemImage: "gift") } }
                         Button("이 대화방 내용 전체 삭제", systemImage: "trash", role: .destructive) { clearConfirmation = true }
-                        if !room.peer.string("user_id").isEmpty { Button("이 이용자 차단", role: .destructive) { blocking = room.peer.string("user_id") } }
+                        if !room.withdrawn && !room.peer.string("user_id").isEmpty { Button("이 이용자 차단", role: .destructive) { blocking = room.peer.string("user_id") } }
                     }
                 } label: { Image(systemName: room.muted ? "bell.slash" : "ellipsis.circle") }.disabled(room.busy).accessibilityLabel("대화 설정")
             }
@@ -420,7 +432,7 @@ private struct ChatRoomView: View {
                 if !mine {
                     if showName {
                         let person = chatPerson(item)
-                        if !person.string("id").isEmpty {
+                        if !room.withdrawn && !person.flag("withdrawn") && !person.string("id").isEmpty {
                             NavigationLink { ProfilePage(id: person.string("id")) } label: { ProfilePhoto(person: person, size: 32, showsLevel: false).padding(4) }.buttonStyle(.plain)
                         } else { ProfilePhoto(person: person, size: 32, showsLevel: false).padding(4) }
                     } else { Color.clear.frame(width: 40, height: 1) }

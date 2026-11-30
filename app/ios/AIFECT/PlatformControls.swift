@@ -63,7 +63,13 @@ struct SiteWorkspace: Identifiable, Hashable {
     let area: String
     let key: String
     let title: String
-    var id: String { area + "/" + key }
+    private(set) var artistAction: String?
+    var id: String { area + "/" + key + (artistAction.map { "?edit=" + $0 } ?? "") }
+    init?(artistAction action: String, id: String) {
+        guard Self.validKey(id), ["new", "profile", "background"].contains(action) else { return nil }
+        area = action == "new" ? "profile-artists" : "artist"; key = id; artistAction = action
+        title = action == "new" ? "아티스트 등록" : action == "background" ? "배경 이미지 변경" : "프로필 수정"
+    }
     var path: String {
         if area == "product-review" { return "/api/product-review/" + key + "/room" }
         if area == "crew-notices" { return "/#crew/" + key + "?tab=notice" }
@@ -99,7 +105,7 @@ struct SiteWorkspace: Identifiable, Hashable {
         }
     }
     init?(area: String, key: String, title: String) {
-        guard ["voice", "live", "dubbing"].contains(area),
+        guard ["voice", "live", "dubbing", "member", "profile-artists"].contains(area),
               Self.validKey(key) else { return nil }
         self.area = area; self.key = key; self.title = title
     }
@@ -145,12 +151,17 @@ struct WebWorkspacePage: View {
     @State private var progress = 0.0
     @State private var attempt = 0
     @State private var roomOverlay: RoomOverlay?
+    var artistClosed: ((String?) -> Void)? = nil
     @State private var talkLocation = TalkRoomLocation.outside
     var body: some View {
         ZStack(alignment: .top) {
             if let error { RetryCard(message: error) { self.error = nil; progress = 0; attempt += 1 }.padding() }
             else {
-                WorkspaceBrowser(space: space, error: $error, progress: $progress, talkLocation: $talkLocation, openRoomOverlay: { roomOverlay = RoomOverlay(id: $0) }).id("\(model.userID ?? "guest")-\(space.id)-\(attempt)")
+                WorkspaceBrowser(space: space, error: $error, progress: $progress, talkLocation: $talkLocation, openRoomOverlay: { roomOverlay = RoomOverlay(id: $0) }, artistClosed: { id in
+                    guard space.artistAction != nil else { return }
+                    API.shared.invalidateReads(); model.profileRevision += 1
+                    artistClosed?(id); dismiss()
+                }).id("\(model.userID ?? "guest")-\(space.id)-\(attempt)")
                 if progress < 1 {
                     VStack(spacing: 8) {
                         ProgressView(value: progress).tint(Brand.pink)
@@ -178,12 +189,25 @@ struct WebWorkspacePage: View {
     }
 }
 
+struct ArtistWorkspaceSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let space: SiteWorkspace
+    var closed: ((String?) -> Void)? = nil
+    var body: some View {
+        NavigationStack {
+            WebWorkspacePage(space: space, artistClosed: closed)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
+        }.preferredColorScheme(.dark)
+    }
+}
+
 struct WorkspaceBrowser: UIViewRepresentable {
     let space: SiteWorkspace
     @Binding var error: String?
     @Binding var progress: Double
     @Binding var talkLocation: TalkRoomLocation
     var openRoomOverlay: (String) -> Void = { _ in }
+    var artistClosed: (String?) -> Void = { _ in }
     private var target: URL {
         #if DEBUG
         // Real game source runs on a local fixture server in UI tests. Never enabled in Release.
@@ -195,7 +219,7 @@ struct WorkspaceBrowser: UIViewRepresentable {
         #endif
         return URL(string: Endpoint.origin.absoluteString + space.path)!
     }
-    func makeCoordinator() -> Coordinator { Coordinator(error: $error, progress: $progress, origin: target, talkLocation: $talkLocation, openRoomOverlay: openRoomOverlay) }
+    func makeCoordinator() -> Coordinator { Coordinator(error: $error, progress: $progress, origin: target, talkLocation: $talkLocation, openRoomOverlay: openRoomOverlay, artistClosed: artistClosed) }
     // Room controls own navigation here; the site's logo/search header is redundant.
     // Scope to room routes so the normal header returns after leaving the room.
     static let roomChromeScript = """
@@ -342,6 +366,11 @@ struct WorkspaceBrowser: UIViewRepresentable {
             config.userContentController.add(context.coordinator, name: "talkRoomState")
             config.userContentController.addUserScript(WKUserScript(source: Self.talkRoomScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
+        if space.artistAction != nil {
+            config.userContentController.add(context.coordinator, name: "artistClosed")
+            let script = "window.addEventListener('aifect:artist-editor-closed', e => window.webkit.messageHandlers.artistClosed.postMessage(e.detail?.saved === true ? e.detail.artist_id : ''));"
+            config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         config.userContentController.add(context.coordinator, name: "roomOverlay")
         config.userContentController.addUserScript(WKUserScript(source: Self.roomOverlayScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if space.area == "live" || space.area == "voice" {
@@ -411,6 +440,7 @@ struct WorkspaceBrowser: UIViewRepresentable {
         coordinator.stopObservingRoomCalls()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "talkRoomState")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "roomOverlay")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "artistClosed")
         view.navigationDelegate = nil; view.uiDelegate = nil
         view.stopLoading()
     }
@@ -424,8 +454,9 @@ struct WorkspaceBrowser: UIViewRepresentable {
         private var callObserver: CXCallObserver?
         private weak var roomWebView: WKWebView?
         private var callActive = false
+        let artistClosed: (String?) -> Void
         let openRoomOverlay: (String) -> Void
-        init(error: Binding<String?>, progress: Binding<Double>, origin: URL, talkLocation: Binding<TalkRoomLocation>, openRoomOverlay: @escaping (String) -> Void) { _error = error; _progress = progress; _talkLocation = talkLocation; self.origin = origin; self.openRoomOverlay = openRoomOverlay }
+        init(error: Binding<String?>, progress: Binding<Double>, origin: URL, talkLocation: Binding<TalkRoomLocation>, openRoomOverlay: @escaping (String) -> Void, artistClosed: @escaping (String?) -> Void) { self.artistClosed = artistClosed; _error = error; _progress = progress; _talkLocation = talkLocation; self.origin = origin; self.openRoomOverlay = openRoomOverlay }
         func observeRoomCalls(in view: WKWebView) {
             roomWebView = view
             let observer = CXCallObserver()
@@ -478,6 +509,10 @@ struct WorkspaceBrowser: UIViewRepresentable {
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, permits(url) else { return }
+            if message.name == "artistClosed", let id = message.body as? String {
+                guard id.isEmpty || SiteWorkspace.validKey(id) else { return }
+                artistClosed(id.isEmpty ? nil : id); return
+            }
             if message.name == "talkRoomState", let value = message.body as? String, let location = TalkRoomLocation(rawValue: value) {
                 talkLocation = location
                 return

@@ -29,6 +29,10 @@ struct ProfilePage: View {
     @State private var showChat = false
     @State private var confirmBlock = false
     @State private var artistTab = 0
+    @State private var artistForm: SiteWorkspace?
+    @State private var fullBio = false
+    private var artistSettings: [String: Any] { data.object("fanpage").object("settings") }
+    private var artistAbout: String { artistSettings.string("introduction", fallback: person.string("bio")) }
     @Environment(\.dismiss) private var dismiss
     private var person: [String: Any] { data.object("profile") }
     var body: some View {
@@ -45,11 +49,19 @@ struct ProfilePage: View {
                         stat("팔로워", data.int("followers"))
                         stat("커버", data.songs("covers").count)
                     }
-                    if !person.string("bio").isEmpty { Text(person.string("bio")).font(.system(size: 14)).foregroundStyle(AifectDesign.muted) }
+                    if kind == "artist", !artistAbout.isEmpty {
+                        Text(artistAbout).font(.system(size: 14)).foregroundStyle(AifectDesign.muted).lineLimit(fullBio ? nil : 2)
+                        if artistAbout.count > 55 || artistAbout.contains("\n") { Button(fullBio ? "접기" : "더보기") { fullBio.toggle() }.font(.caption) }
+                    } else if !person.string("bio").isEmpty { Text(person.string("bio")).font(.system(size: 14)).foregroundStyle(AifectDesign.muted) }
                     HStack(spacing: 8) {
                         if kind == "producer", let owner = model.userID, person.string("user_id") == owner {
                             NavigationLink { ProfileEditorView().streamingPage() } label: { Label("프로필 수정", systemImage: "pencil").frame(maxWidth: .infinity) }.buttonStyle(ParityPill())
-                        } else {
+                        } else if kind == "artist", data.flag("can_manage") {
+                            Menu("설정") {
+                                Button("프로필 수정") { artistForm = SiteWorkspace(artistAction: "profile", id: id) }
+                                Button("배경 이미지 변경") { artistForm = SiteWorkspace(artistAction: "background", id: id) }
+                            }.buttonStyle(ParityPill())
+                        } else if !person.isEmpty, !person.flag("withdrawn") {
                             Button(following ? "팔로잉" : "팔로우") { Task { await follow() } }.buttonStyle(ParityPill(color: Brand.pink, filled: true)).disabled(busy)
                             if kind == "producer" {
                                 Button("메시지") { if model.requireLogin() { showChat = true } }.buttonStyle(ParityPill(color: AifectDesign.secondaryText))
@@ -59,9 +71,14 @@ struct ProfilePage: View {
                     }
                 }.padding(20).background(MusicSurface()).clipShape(RoundedRectangle(cornerRadius: 24))
                 if kind == "artist" {
-                    HStack { Button("음악") { artistTab = 0 }.buttonStyle(ParityPill(color: artistTab == 0 ? Brand.aqua : AifectDesign.muted)); Button("갤러리") { artistTab = 1 }.buttonStyle(ParityPill(color: artistTab == 1 ? Brand.aqua : AifectDesign.muted)) }
+                    HStack { Button("음악") { artistTab = 0 }.buttonStyle(ParityPill(color: artistTab == 0 ? Brand.aqua : AifectDesign.muted)); Button("갤러리") { artistTab = 1 }.buttonStyle(ParityPill(color: artistTab == 1 ? Brand.aqua : AifectDesign.muted)); Button("프로필") { artistTab = 2 }.buttonStyle(ParityPill(color: artistTab == 2 ? Brand.aqua : AifectDesign.muted)) }
                 }
-                if kind == "artist" && artistTab == 1 { ArtistGallerySection(artistID: id, profile: data, reload: load) }
+                if kind == "artist" && artistTab == 2 {
+                    ForEach([("상세 소개",artistAbout),("음악 스타일과 콘셉트",artistSettings.string("concept")),("세계관",artistSettings.string("world")),("소속 제작자",data.object("fanpage").object("producer").string("name"))], id: \.0) { row in
+                        if !row.1.isEmpty { VStack(alignment: .leading) { Text(row.0).font(.headline); Text(row.1) } }
+                    }
+                    if data.flag("can_manage") { Button("프로필 수정") { artistForm = SiteWorkspace(artistAction: "profile", id: id) } }
+                } else if kind == "artist" && artistTab == 1 { ArtistGallerySection(artistID: id, profile: data, reload: load) }
                 else {
                     if !data.songs().isEmpty { MusicSectionHeading(title: "음악"); MusicGrid(songs: data.songs()) }
                     if !data.songs("covers").isEmpty { MusicSectionHeading(title: "커버곡"); MusicGrid(songs: data.songs("covers")) }
@@ -72,6 +89,7 @@ struct ProfilePage: View {
                 }
             }.padding(20)
         }.background(AifectDesign.background)
+        .sheet(item: $artistForm, onDismiss: { Task { await load() } }) { ArtistWorkspaceSheet(space: $0) }
         .navigationDestination(isPresented: $showChat) { ChatPage(path: "/api/dm/\(Endpoint.pathID(id))", title: person.displayName(), crew: false) }
         .confirmationDialog("이 이용자를 차단할까요? 음악과 댓글이 숨겨지고 서로 메시지를 보낼 수 없게 됩니다.", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("차단", role: .destructive) { Task { await block() } }
@@ -639,6 +657,7 @@ struct MyMusicView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var data: [String: Any] = [:]
     @State private var music: [String: Any] = [:]
+    @State private var artistForm: SiteWorkspace?
     @State private var error: String?
     @State private var confirmLogout = false
     @State private var loggingOut = false
@@ -712,19 +731,23 @@ struct MyMusicView: View {
                             }
                         }
                         NavigationLink {
-                            ScrollView { LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) { ForEach(music.objects("artists"), id: \.selfID) { item in
-                                NavigationLink { ProfilePage(id: item.selfID, kind: "artist").streamingPage() } label: { VStack { ArtistArtwork(artist: item).aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12)); Text(item.displayName()).font(.subheadline) } }
-                            } }.padding(20) }.navigationTitle("소속 아티스트").streamingPage()
+                            if let space = SiteWorkspace(area: "profile-artists", key: pid, title: "소속 아티스트") {
+                                WebWorkspacePage(space: space).onDisappear { API.shared.invalidateReads(); model.profileRevision += 1 }
+                            }
                         } label: { sectionHeading("소속 아티스트", count: music.objects("artists").count) }.disabled(pid.isEmpty)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(alignment: .top, spacing: 12) {
                                 ForEach(music.objects("artists"), id: \.selfID) { item in
+                                    VStack(alignment: .leading, spacing: 0) {
                                     NavigationLink { ProfilePage(id: item.selfID, kind: "artist").streamingPage() } label: {
                                         VStack(alignment: .leading, spacing: 5) { ArtistArtwork(artist: item).frame(width: min(150, max(76, (viewport.size.width - 60) / 2.35)), height: min(150, max(76, (viewport.size.width - 60) / 2.35))).clipShape(RoundedRectangle(cornerRadius: 12)); Text(item.string("name")).font(.system(size: 13, weight: .semibold)).lineLimit(2) }.frame(width: min(150, max(76, (viewport.size.width - 60) / 2.35)))
                                     }.buttonStyle(.plain)
+                                    Button("편집") { artistForm = SiteWorkspace(artistAction: "profile", id: item.selfID) }.font(.caption).frame(minHeight: 44)
+                                    }
                                 }
                             }
                         }
+                        Button("신규 등록") { artistForm = SiteWorkspace(artistAction: "new", id: pid) }.font(.caption).disabled(pid.isEmpty)
                         if music.objects("artists").isEmpty { Text("등록된 아티스트가 없어요.").font(.system(size: 13)).foregroundStyle(AifectDesign.muted) }
                     } else if section == "내 보관함" {
                         VStack(spacing: 12) {
@@ -742,6 +765,7 @@ struct MyMusicView: View {
             }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
         }.task(id: "\(model.userID ?? "guest"):\(model.profileRevision):\(model.selectedTab)") { if model.selectedTab == 4 && (loadedRevision != model.profileRevision || loadedAt == nil || Date().timeIntervalSince(loadedAt!) > 30) { await load() } }.refreshable { await load(); await model.loadLibrary(); model.walletRevision += 1 }
             .navigationDestination(isPresented: $account) { AccountView() }
+            .sheet(item: $artistForm, onDismiss: { Task { await load() } }) { ArtistWorkspaceSheet(space: $0) }
         }
     }
     private func libraryEntry(_ title: String, icon: String, selection: Int, count: String) -> some View {
@@ -1586,6 +1610,12 @@ private func officialTextColor(_ value: String) -> Color? {
 }
 
 struct OwnedWork: Identifiable {
+    var collaboration: WorkCollaboration? { song?.collaboration ?? dubbing.flatMap { WorkCollaboration($0.object("collaboration")) } }
+    var unavailable: Bool { song?.collaborationUnavailable == true || dubbing?.flag("collaboration_unavailable") == true }
+    func canManage(_ account: String?) -> Bool {
+        guard !unavailable else { return false }
+        return collaboration == nil || (account != nil && (song?.ownerID ?? dubbing?.string("owner_id")) == account) || dubbing?.flag("owned") == true
+    }
     let song: Song?
     let dubbing: [String: Any]?
     var id: String { song.map { "song-" + $0.id } ?? "dubbing-" + (dubbing?.selfID ?? "") }
@@ -1670,7 +1700,7 @@ struct OwnedWorksGrid: View {
                             else if let row = work.dubbing { DubbingCover(row: row).frame(width: geo.size.width, height: geo.size.height).clipped() }
                         } }.clipShape(RoundedRectangle(cornerRadius: 12)).overlay(alignment: .topTrailing) { if !selected.isEmpty { Image(systemName: selected.contains(work.id) ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(Brand.aqua).padding(8) } }
                         .overlay(alignment: .bottomTrailing) {
-                            if selected.isEmpty {
+                            if selected.isEmpty && !work.unavailable {
                                 ArtworkPlayButton(diameter: 32, label: work.title + " 듣기") {
                                     if let song = work.song { model.player.play(song, queue: works.compactMap(\.song)) }
                                     else if let row = work.dubbing { dubbingDestination = SiteWorkspace(area: "dubbing", key: row.selfID, title: work.title) }
@@ -1685,16 +1715,20 @@ struct OwnedWorksGrid: View {
                             if work.label != "제작곡" { Text(work.label).font(.system(size: 9)).foregroundStyle(Brand.pink).padding(.horizontal, 6).padding(.vertical, 3).background(Brand.pink.opacity(0.1), in: RoundedRectangle(cornerRadius: 5)) }
                             Text(work.song?.credit ?? work.dubbing?.string("ownerName", fallback: work.dubbing?.string("owner_name") ?? "") ?? "").foregroundStyle(AifectDesign.muted)
                         }.font(.system(size: 10)).lineLimit(1)
-                    }.contentShape(Rectangle()).onTapGesture { if !selected.isEmpty { toggle(work.id) } else if let song = work.song { songDestination = song } else if let row = work.dubbing { dubbingDestination = SiteWorkspace(area: "dubbing", key: row.selfID, title: work.title) } }
-                        .onLongPressGesture { if !deleting { toggle(work.id) } }.accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityIdentifier("owned-work-" + work.id)
-                        .accessibilityAction(named: "선택") { toggle(work.id) }.disabled(deleting)
+                        if let c = work.collaboration, let uid = model.userID, let mine = c.participants.first(where: { $0.userID == uid }) {
+                            Text(["내 참여", c.recruiter.name + "의 작품", mine.roles.joined(separator: " · "), "참여자 \(c.participants.count)명"].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption2).foregroundStyle(AifectDesign.muted)
+                        }
+                        if work.unavailable { Text("공개 중단").font(.caption2).foregroundStyle(AifectDesign.muted) }
+                    }.contentShape(Rectangle()).onTapGesture { if work.unavailable { return }; if !selected.isEmpty { if work.canManage(model.userID) { toggle(work.id) } } else if let song = work.song { songDestination = song } else if let row = work.dubbing { dubbingDestination = SiteWorkspace(area: "dubbing", key: row.selfID, title: work.title) } }
+                        .onLongPressGesture { if !deleting && work.canManage(model.userID) { toggle(work.id) } }.accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityIdentifier("owned-work-" + work.id)
+                        .accessibilityAction(named: "선택") { if work.canManage(model.userID) { toggle(work.id) } }.disabled(deleting)
     }
     private func toggle(_ id: String) { if selected.contains(id) { selected.remove(id) } else { selected.insert(id) } }
     private func remove() async {
         let owner = model.userID; guard owner != nil, !deleting else { return }
         deleting = true; error = nil; defer { deleting = false }
         do {
-            let failed = try await OwnedWorkDeletion.remove(works.filter { selected.contains($0.id) }, api: .shared) { id in removed.insert(id); selected.remove(id) }
+            let failed = try await OwnedWorkDeletion.remove(works.filter { selected.contains($0.id) && $0.canManage(owner) }, api: .shared) { id in removed.insert(id); selected.remove(id) }
             guard owner == model.userID else { return }
             selected = failed
             if !failed.isEmpty { error = "\(failed.count)개 작품을 삭제하지 못했어요. 다시 시도해주세요." }

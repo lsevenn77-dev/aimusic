@@ -97,6 +97,9 @@ enum StreamingUIFixture {
                 studioTrack = studioTrack.merging(body) { _, value in value }
             }
             result = ["profile": studioTrack, "karaoke": ["mr_ready": true], "alignment": ["state": "ready"]]
+        case "/api/studio/tracks/artists" where request.httpMethod == "PUT":
+            guard body["track_ids"] as? [String] == ["fixture-original"], body.string("artist_id") == "none" else { return (400, "application/json", Data()) }
+            result = ["ok": true]
         case "/api/studio/artists/fixture-artist" where request.httpMethod == "PUT":
             guard body.string("name") == "검증 아티스트 수정" else { return (400, "application/json", Data()) }
             studioArtist = studioArtist.merging(body) { _, value in value }; result = ["ok": true]

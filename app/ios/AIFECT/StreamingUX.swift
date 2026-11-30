@@ -296,7 +296,10 @@ struct CreatorWorkView: View {
     @State private var operation: String?
     @State private var target: Song?
     @State private var working = false
-    @State private var editingArtist: CatalogItemSelection?
+    @State private var editingArtist: SiteWorkspace?
+    @State private var bulkSelecting = false
+    @State private var bulkIDs: Set<String> = []
+    @State private var bulkChoice = false
     private var tracks: [[String: Any]] { data.objects("tracks") }
     private var visible: [[String: Any]] { tracks.filter { filter == "전체" || ($0.string("kind") == "cover") == (filter == "커버") } }
     var body: some View {
@@ -323,13 +326,26 @@ struct CreatorWorkView: View {
                     ParityChips(items: ["전체", "제작곡", "커버"], selection: $filter)
                     if loading { ProgressView().frame(maxWidth: .infinity) }
                     if let error { RetryCard(message: error) { Task { await load() } } }
-                    ForEach(visible, id: \.selfID) { row in studioTrack(row) }
+                    if tracks.contains(where: { $0.string("kind") != "cover" }) {
+                        HStack {
+                            Button(bulkSelecting ? "선택 취소" : "아티스트 일괄 변경") { bulkSelecting.toggle(); bulkIDs.removeAll() }
+                            if bulkSelecting { Button("\(bulkIDs.count)곡 변경") { bulkChoice = true }.disabled(bulkIDs.isEmpty) }
+                        }.font(.subheadline)
+                    }
+                    ForEach(visible, id: \.selfID) { row in
+                        if bulkSelecting, row.string("kind") != "cover" {
+                            Toggle(row.string("title") + " 선택", isOn: Binding(get: { bulkIDs.contains(row.selfID) }, set: { checked in
+                                if checked { bulkIDs.insert(row.selfID) } else { bulkIDs.remove(row.selfID) }
+                            }))
+                        }
+                        studioTrack(row)
+                    }
                     if !loading && error == nil && visible.isEmpty { ContentUnavailableView("아직 올린 음악이 없어요", systemImage: "music.note", description: Text("음원 업로드 또는 부르기에서 첫 음악을 남겨보세요.")) }
                     NavigationLink { ProfileEditorView().streamingPage() } label: { StreamingEntry(title: "내 프로필", caption: "프로필 사진 · 소개 수정", icon: "person.crop.circle") }.buttonStyle(.plain)
                     if !data.objects("artists").isEmpty {
                         Text("AI 가수 · 아티스트 프로필").font(.headline)
                         ForEach(data.objects("artists"), id: \.selfID) { artist in
-                            Button { editingArtist = CatalogItemSelection(payload: artist) } label: {
+                            Button { editingArtist = SiteWorkspace(artistAction: "profile", id: artist.selfID) } label: {
                                 HStack { ProfilePhoto(person: artist.merging(["profile_kind": "artist"]) { _, v in v }, size: 48); Text(artist.string("name")); Spacer(); Text("수정").font(.subheadline).foregroundStyle(AifectDesign.violet) }.padding(16).background(Brand.card, in: RoundedRectangle(cornerRadius: 18))
                             }.buttonStyle(.plain)
                         }
@@ -340,7 +356,12 @@ struct CreatorWorkView: View {
             }.padding(18).padding(.bottom, 28)
         }.navigationTitle("스튜디오").navigationBarTitleDisplayMode(.inline).accessibilityIdentifier("creator-studio")
             .task(id: model.userID) { data = [:]; await load() }.refreshable { await load() }
-            .sheet(item: $editingArtist, onDismiss: { Task { await load() } }) { selection in NavigationStack { StudioArtistEditor(artist: selection.payload) } }
+            .onChange(of: model.userID) { _, _ in bulkIDs = []; bulkSelecting = false; bulkChoice = false }
+            .confirmationDialog("아티스트 일괄 변경", isPresented: $bulkChoice, titleVisibility: .visible) {
+                Button("제작자 명의") { Task { await reassign("none") } }
+                ForEach(data.objects("artists"), id: \.selfID) { artist in Button(artist.displayName()) { Task { await reassign(artist.selfID) } } }
+            }
+            .sheet(item: $editingArtist, onDismiss: { Task { await load() } }) { ArtistWorkspaceSheet(space: $0) }
             .confirmationDialog(operation == "delete" ? "음원을 삭제할까요?" : operation == "unpublish" ? "비공개로 바꿀까요?" : "다시 처리할까요?", isPresented: Binding(get: { operation != nil }, set: { if !$0 && !working { operation = nil } }), titleVisibility: .visible) {
                 Button("확인", role: operation == "delete" ? .destructive : nil) { let action = operation; Task { await perform(action) } }.disabled(working)
                 Button("취소", role: .cancel) { operation = nil }
@@ -394,6 +415,15 @@ struct CreatorWorkView: View {
         loading = true; defer { loading = false }
         do { let response = try await API.shared.call("/api/studio"); guard model.userID == owner, !Task.isCancelled else { return }; data = response; error = nil }
         catch { if model.userID == owner, !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+    private func reassign(_ artistID: String) async {
+        guard !working, let owner = model.userID, !bulkIDs.isEmpty else { return }
+        working = true; defer { working = false }
+        do {
+            _ = try await API.shared.call("/api/studio/tracks/artists", method: "PUT", body: ["track_ids": Array(bulkIDs), "artist_id": artistID])
+            guard owner == model.userID else { return }
+            bulkIDs = []; bulkSelecting = false; model.profileRevision += 1; await load()
+        } catch { if owner == model.userID { self.error = error.localizedDescription } }
     }
     private func perform(_ action: String?) async {
         guard let owner = model.userID, let song = target, let action, ["delete", "retry", "unpublish"].contains(action), !working else { return }
@@ -567,6 +597,8 @@ private struct StudioTrackMetadataView: View {
     @State private var moods: [String] = []
     @State private var mode = "solo"
     @State private var artistID = "none"
+    @State private var studioProducer = ""
+    @State private var registering: SiteWorkspace?
     @State private var artists: [[String: Any]] = []
     @State private var karaoke: [String: Any] = [:]
     @State private var alignment: [String: Any] = [:]
@@ -602,6 +634,14 @@ private struct StudioTrackMetadataView: View {
                             PhotosPicker("앨범 커버 변경", selection: $pickedImage, matching: .images).buttonStyle(CatalogButtonStyle(fullWidth: true))
                         }.frame(maxWidth: .infinity).padding(16).background(Brand.card, in: RoundedRectangle(cornerRadius: 18))
                         StudioSingleChoice(title: "AI 아티스트", choices: [("none", "선택 안 함 (내 활동명)")] + artists.map { ($0.selfID, $0.string("name")) }, selection: $artistID)
+                        Button("신규 아티스트 등록 후 연결") { registering = SiteWorkspace(artistAction: "new", id: studioProducer) }.disabled(studioProducer.isEmpty)
+                            .sheet(item: $registering) { space in ArtistWorkspaceSheet(space: space) { id in
+                                guard let id, let owner = model.userID else { return }
+                                Task { do {
+                                    let studio = try await API.shared.call("/api/studio"); guard owner == model.userID else { return }
+                                    artists = studio.objects("artists"); if artists.contains(where: { $0.selfID == id }) { artistID = id }
+                                } catch { self.error = error.localizedDescription } }
+                            } }
                         StudioTextField(title: "AI 제작 도구", text: $tool, limit: 100)
                         Text("노래 구성").font(.caption).foregroundStyle(AifectDesign.muted)
                         ParityChips(items: ["솔로", "듀엣"], selection: Binding(get: { mode == "duet" ? "듀엣" : "솔로" }, set: { mode = $0 == "듀엣" ? "duet" : "solo" }))
@@ -679,7 +719,7 @@ private struct StudioTrackMetadataView: View {
             genres = original["genres"] as? [String] ?? [original.string("genre", fallback: "K-POP")]
             moods = original["moods"] as? [String] ?? []; mode = original.string("performance_mode", fallback: "solo"); artistID = original.string("artist_id", fallback: "none")
             karaoke = data.object("karaoke"); alignment = data.object("alignment")
-            let studio = try await API.shared.call("/api/studio"); guard owner == model.userID else { return }; artists = studio.objects("artists")
+            let studio = try await API.shared.call("/api/studio"); guard owner == model.userID else { return }; artists = studio.objects("artists"); studioProducer = studio.object("producer").selfID
         } catch { if owner == model.userID { self.error = error.localizedDescription } }
     }
     private func save() async {
@@ -780,57 +820,6 @@ struct StudioMultiChoice: View {
                         }
                 }.presentationDetents([.medium, .large])
             }
-    }
-}
-
-struct StudioArtistEditor: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let artist: [String: Any]
-    @State private var name: String
-    @State private var genre: String
-    @State private var bio: String
-    @State private var photo: PhotosPickerItem?
-    @State private var bytes: Data?
-    @State private var busy = false
-    @State private var error: String?
-    init(artist: [String: Any]) {
-        self.artist = artist; _name = State(initialValue: artist.string("name")); _genre = State(initialValue: artist.string("genre", fallback: "K-POP")); _bio = State(initialValue: artist.string("bio"))
-    }
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("AI 아티스트 수정").font(.title2)
-                StudioTextField(title: "이름", text: $name, limit: 60).accessibilityIdentifier("studio-artist-name")
-                StudioTextField(title: "장르", text: $genre, limit: 80)
-                StudioTextField(title: "소개", text: $bio, limit: 1000, multiline: true)
-                if let bytes, let image = ArtworkRepository.decode(bytes) { Image(uiImage: image).resizable().scaledToFit().frame(height: 100) }
-                PhotosPicker("프로필 사진 변경", selection: $photo, matching: .images).buttonStyle(CatalogButtonStyle())
-                if let error { Text(error).font(.caption).foregroundStyle(Brand.pink) }
-                if busy { ProgressView() }
-                Button("저장") { Task { await save() } }.buttonStyle(CatalogButtonStyle(filled: true)).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("studio-artist-save")
-            }.padding(20).disabled(busy)
-        }.accessibilityIdentifier("studio-artist-scroll").background(Brand.background).navigationTitle("아티스트 수정").navigationBarTitleDisplayMode(.inline).scrollDismissesKeyboard(.interactively)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() }.disabled(busy) }
-                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("완료") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) } }
-            }
-            .interactiveDismissDisabled(busy)
-            .task(id: photo) {
-                guard let photo else { return }
-                do { if let data = try await photo.loadTransferable(type: Data.self) { bytes = try await Task.detached { try ChatImageEncoder.encode(data) }.value } }
-                catch { self.error = error.localizedDescription }
-            }
-    }
-    private func save() async {
-        guard let owner = model.userID, !busy else { return }; busy = true; error = nil; defer { busy = false }
-        let path = "/api/studio/artists/" + Endpoint.pathID(artist.selfID)
-        do {
-            _ = try await API.shared.call(path, method: "PUT", body: ["name": name, "bio": bio, "genre": genre])
-            guard model.userID == owner else { return }
-            if let bytes { _ = try await API.shared.request(path + "/image", method: "PUT", bytes: bytes, type: "image/webp") }
-            guard model.userID == owner else { return }; model.notice = "아티스트를 저장했어요."; dismiss()
-        } catch { if model.userID == owner { self.error = error.localizedDescription } }
     }
 }
 

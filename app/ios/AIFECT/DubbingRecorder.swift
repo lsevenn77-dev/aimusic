@@ -353,7 +353,7 @@ extension DubbingAudio: AVAudioPlayerDelegate {
         if let existing = active[key], existing.busy || existing.saveRequested { return existing }
         return DubbingRecordingSession(owner: owner, project: project, role: role)
     }
-    func startSave(submit: Bool, appearance: DubbingAppearance? = nil, casting: Bool = false) {
+    func startSave(submit: Bool, appearance: DubbingAppearance? = nil, casting: Bool = false, afterWithdrawal: Bool = false) {
         guard !busy && !saveRequested else { return }
         let key = "\(sessionRevision)|\(owner)|\(projectID)|\(roleID)"
         do { if let drafts { try Data().write(to: drafts.directory.appendingPathComponent("pending-upload"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) } }
@@ -364,7 +364,7 @@ extension DubbingAudio: AVAudioPlayerDelegate {
             defer { saveRequested = false }
             var lease = UIBackgroundTaskIdentifier.invalid
             lease = UIApplication.shared.beginBackgroundTask(withName: "더빙 저장") { if lease != .invalid { UIApplication.shared.endBackgroundTask(lease); lease = .invalid } }
-            await save(submit: submit, appearance: appearance, casting: casting)
+            await save(submit: submit, appearance: appearance, casting: casting, afterWithdrawal: afterWithdrawal)
             if lease != .invalid { UIApplication.shared.endBackgroundTask(lease) }
             if error == nil, let drafts { try? FileManager.default.removeItem(at: drafts.directory.appendingPathComponent("pending-upload")) }
             if Self.active[key] === self { Self.active[key] = nil }
@@ -394,7 +394,8 @@ extension DubbingAudio: AVAudioPlayerDelegate {
         }
         message = "모든 녹음을 임시 저장했어요"
     }
-    func save(submit: Bool, appearance: DubbingAppearance? = nil, casting: Bool = false) async {
+    func save(submit: Bool, appearance: DubbingAppearance? = nil, casting: Bool = false, afterWithdrawal: Bool = false) async {
+        if submit && !afterWithdrawal { error = "탈퇴 후 공동작품의 녹음 이용에 동의해 주세요."; return }
         guard !busy else { return }; busy = true; error = nil; defer { busy = false; progress = nil }
         do {
             try await saveAll()
@@ -406,6 +407,7 @@ extension DubbingAudio: AVAudioPlayerDelegate {
                 try await appearance?.publish(path, using: api)
                 try check()
                 var body: [String: Any] = ["revision": own.int("revision"), "rightsAccepted": true]
+                if afterWithdrawal { body["collaboration_voice_consent"] = WorkCollaboration.consentVersion }
                 if casting { body["visibility"] = "public"; body["licenseVersion"] = "casting-2026-11-01" }
                 view = try await api.call(path + "/recording/" + Endpoint.pathID(roleID) + "/submit", method: "POST", body: body)
                 message = "제출했어요. 모든 배역이 완료되면 더빙이 합성돼요."
@@ -426,6 +428,7 @@ struct NativeDubbingRecorder: View {
     @State private var selected = 0
     @State private var expanded = false
     @State private var confirmSubmit = false
+    @State private var afterWithdrawal = false
     @State private var confirmLeave = false
     @State private var leaving = false
     @State private var continuous = false
@@ -512,13 +515,14 @@ struct NativeDubbingRecorder: View {
                         VStack(alignment: .leading, spacing: 14) {
                             if project.flag("isOwner") { DubbingAppearanceFields(appearance: appearance, project: project).disabled(session.busy) }
                             Text("내 음성을 함께 만든 더빙 작품으로 공개하는 데 동의합니다. 제출한 녹음은 수정할 수 없어요.")
+                            Toggle(WorkCollaboration.consentText, isOn: $afterWithdrawal).disabled(session.busy)
                                 .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
                             if usesCasting { Text("공개한 녹음은 AIFECT에서 다른 배역과 조합해 공개할 수 있습니다.").font(.caption) }
                             if session.busy { ProgressView(session.message) }
                             if let error = session.error { Text(error).font(.caption).foregroundStyle(Brand.pink) }
                             DubbingControlButton(title: "동의하고 제출", filled: true) {
-                                session.startSave(submit: true, appearance: project.flag("isOwner") ? appearance : nil, casting: usesCasting)
-                            }.disabled(session.busy || appearance.validating)
+                                session.startSave(submit: true, appearance: project.flag("isOwner") ? appearance : nil, casting: usesCasting, afterWithdrawal: afterWithdrawal)
+                            }.disabled(!afterWithdrawal || session.busy || appearance.validating)
                             if project.flag("isOwner") {
                                 DubbingControlButton(title: "초안 저장", filled: false) { session.startSave(submit: false, appearance: appearance) }
                                     .disabled(session.busy || appearance.validating)

@@ -520,6 +520,51 @@ struct TrackDetailView: View {
     }
 }
 
+struct CollaborationProfiles: View {
+    let credit: WorkCollaboration
+    let kind: String
+    let id: String
+    @State private var consenting = false
+    @State private var recorded = false
+    @State private var saving = false
+    @State private var error: String?
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: min(3, credit.participants.count)), alignment: .leading, spacing: 8) {
+                ForEach(Array(credit.participants.enumerated()), id: \.offset) { _, person in
+                    if let pid = person.profileID, SiteWorkspace.validKey(pid) {
+                        NavigationLink { ProfilePage(id: pid).streamingPage() } label: { creditLabel(person) }.buttonStyle(.plain)
+                    } else if let publicID = person.publicID, let space = SiteWorkspace(area: "member", key: publicID, title: "회원 프로필") {
+                        NavigationLink { WebWorkspacePage(space: space) } label: { creditLabel(person) }.buttonStyle(.plain)
+                    } else { creditLabel(person) }
+                }
+            }
+            if credit.canConsent, !recorded {
+                Button("내 녹음 이용허락") { consenting = true }.font(.caption).disabled(saving)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(Brand.pink) }
+        }.confirmationDialog(WorkCollaboration.consentText, isPresented: $consenting, titleVisibility: .visible) {
+            Button("동의") { Task {
+                guard let owner = model.userID, !saving else { return }
+                saving = true; defer { saving = false }
+                do {
+                    _ = try await API.shared.call("/api/collaborations/" + kind + "/" + Endpoint.pathID(id) + "/voice-consent", method: "PUT", body: ["version": WorkCollaboration.consentVersion])
+                    if model.userID == owner { recorded = true; error = nil }
+                } catch { if model.userID == owner { self.error = error.localizedDescription } }
+            } }
+            Button("취소", role: .cancel) {}
+        }.onChange(of: model.userID) { _, _ in recorded = false; consenting = false }
+    }
+    private func creditLabel(_ p: WorkCredit) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ProfilePhoto(person: ["id":p.profileID ?? "", "name":p.name, "image_version":p.imageVersion], size: 26, showsLevel: false)
+            Text(p.name).font(.caption.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(((p.recruiter ? ["모집자"] : []) + p.roles).joined(separator: " · ")).font(.caption2).foregroundStyle(AifectDesign.muted).fixedSize(horizontal: false, vertical: true)
+        }.frame(minHeight: 44, alignment: .leading)
+    }
+}
+
 private struct CoverWorkPage: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -546,7 +591,8 @@ private struct CoverWorkPage: View {
                         CoverPickTitle(song: work).font(.title2.bold()).lineLimit(3)
                         Text(work.coverMode == "duet" ? "듀엣" : "커버").font(.caption.weight(.semibold)).foregroundStyle(Brand.pink)
                     }
-                    if let id = work.producerID {
+                    if let collaboration = work.collaboration { CollaborationProfiles(credit: collaboration, kind: "duet", id: work.id) }
+                    else if let id = work.producerID, SiteWorkspace.validKey(id) {
                         NavigationLink { ProfilePage(id: id) } label: {
                             HStack(spacing: 8) {
                                 RemoteArtwork(url: work.producerImageVersion.flatMap { try? Endpoint.url("/media/producer/" + Endpoint.pathID(id) + "?v=" + Endpoint.query($0)) }, maxPixelSize: 96) {
@@ -557,7 +603,6 @@ private struct CoverWorkPage: View {
                             }
                         }
                     } else { Text(work.credit).foregroundStyle(AifectDesign.secondaryText) }
-                    if let original = work.originalID { NavigationLink("원곡 듣기") { OriginalSongPage(id: original) } }
                     if let note = work.descriptionText, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text(note).foregroundStyle(AifectDesign.secondaryText) }
                     if work.duetJoinable ?? (work.duetOpen == true && work.ownerID != model.userID) {
                         Button { Task { await join(work) } } label: {

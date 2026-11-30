@@ -274,10 +274,10 @@ final class NativeDubbingTests: XCTestCase {
         await session.save(submit: false)
         XCTAssertNotNil(session.error); XCTAssertEqual(uploads, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: try drafts.file(take).path))
-        await session.save(submit: true)
+        await session.save(submit: true, afterWithdrawal: true)
         XCTAssertNil(session.error); XCTAssertTrue(session.submitted)
         XCTAssertEqual(uploads, 1); XCTAssertEqual(submits, 1)
-        await session.save(submit: true)
+        await session.save(submit: true, afterWithdrawal: true)
         XCTAssertEqual(uploads, 1); XCTAssertEqual(submits, 1)
     }
     @MainActor func testGenerationRecoveryRetainsRequestAndOriginalOptionsAcrossReopen() async throws {

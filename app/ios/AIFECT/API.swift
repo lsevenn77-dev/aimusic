@@ -214,6 +214,38 @@ struct CoverPickState {
     }
 }
 
+struct WorkCredit: Codable, Hashable {
+    let name: String
+    let userID: String?
+    let profileID: String?
+    let publicID: String?
+    let imageVersion: String
+    let withdrawn: Bool
+    let roles: [String]
+    let recruiter: Bool
+    init(_ row: [String: Any]) {
+        withdrawn = row.flag("withdrawn")
+        name = withdrawn ? "탈퇴한 회원" : row.string("name")
+        userID = withdrawn ? nil : row["user_id"] as? String
+        profileID = withdrawn ? nil : row["profile_id"] as? String
+        publicID = withdrawn ? nil : row["public_id"] as? String
+        imageVersion = withdrawn ? "" : row.string("image_version")
+        roles = row["roles"] as? [String] ?? []; recruiter = row.flag("recruiter")
+    }
+}
+struct WorkCollaboration: Codable, Hashable {
+    static let consentVersion = "collaboration-voice-v1"
+    static let consentText = "내 녹음이 포함된 완성 공동작품을 회원 탈퇴 후에도 AIFECT 웹·앱에서 계속 재생하도록 허용합니다."
+    let recruiter: WorkCredit
+    let participants: [WorkCredit]
+    let canConsent: Bool
+    init?(_ row: [String: Any]) {
+        participants = row.objects("participants").map(WorkCredit.init)
+        guard !participants.isEmpty else { return nil }
+        recruiter = WorkCredit(row.object("recruiter")); canConsent = row.flag("can_consent")
+    }
+}
+
 struct Song: Identifiable, Codable, Hashable {
     let id: String
     var title: String
@@ -246,6 +278,8 @@ struct Song: Identifiable, Codable, Hashable {
     var listeningArtworkPath: String?
     var giftBlockReason: String?
     var duetJoinable: Bool?
+    var collaboration: WorkCollaboration?
+    var collaborationUnavailable: Bool?
     var duetParentID: String?
     var isCoverPicked: Bool?
     var coverPickRevision: Int?
@@ -281,6 +315,7 @@ struct Song: Identifiable, Codable, Hashable {
         plays = data.int("plays"); covers = data.int("covers")
         ownerID = data["user_id"] as? String; duetOpen = data.flag("duet_open"); karaokeReady = data.flag("karaoke_ready")
         duetParentID = data["duet_parent_id"] as? String
+        collaboration = WorkCollaboration(data.object("collaboration")); collaborationUnavailable = data.flag("collaboration_unavailable")
         isCoverPicked = isCover && data.flag("is_composer_pick")
         coverPickRevision = data.int("cover_pick_revision")
         canManageCoverPick = data.flag("can_manage_cover_pick")

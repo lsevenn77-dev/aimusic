@@ -7,10 +7,13 @@ struct CoverReceipt: Codable {
 
 @MainActor
 enum CoverPublisher {
-    static func submit(draft: RecordingDraft, audio: URL, description: String, ownVoice: Bool, rights: Bool, duetConsent: Bool = false, api: API? = nil, progress: (@MainActor (Double) -> Void)? = nil) async throws -> String {
+    static func submit(draft: RecordingDraft, audio: URL, description: String, ownVoice: Bool, rights: Bool, duetConsent: Bool = false, afterWithdrawal: Bool = false, api: API? = nil, progress: (@MainActor (Double) -> Void)? = nil) async throws -> String {
         let api = api ?? API.shared
         guard ownVoice && rights else { throw APIError(status: 0, message: "직접 부른 녹음이며 공개할 권리가 있는지 확인해주세요.") }
         if draft.duetFirst == true && !duetConsent { throw APIError(status: 0, message: "듀엣 참여 허용에 동의해주세요.") }
+        if draft.duetFirst == true || draft.duetParentID != nil {
+            guard afterWithdrawal else { throw APIError(status: 0, message: "탈퇴 후 공동작품의 녹음 이용에 동의해 주세요.") }
+        }
         let me = try await api.call("/api/me")
         guard (me["user"] as? [String: Any])?.string("id") == draft.owner else { throw APIError(status: 401, message: "녹음한 계정으로 다시 로그인해주세요.") }
         let receiptURL = draft.directory.appendingPathComponent("submission.json")
@@ -45,6 +48,7 @@ enum CoverPublisher {
                     let mode = draft.duetMode ?? (lines.isEmpty ? "free" : "lyrics")
                     body["duet_guide"] = ["version": 1, "mode": mode, "lines": mode == "lyrics" ? lines : []]
                 }
+                if body["cover_mode"] as? String == "duet", afterWithdrawal { body["collaboration_voice_consent"] = WorkCollaboration.consentVersion }
                 let created = try await api.call("/api/covers", method: "POST", body: body)
                 guard !created.string("id").isEmpty else { throw URLError(.badServerResponse) }
                 receipt = CoverReceipt(id: created.string("id"), phase: "uploading")

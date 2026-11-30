@@ -138,6 +138,7 @@ struct StudioView: View {
     @State private var ownVoice = false
     @State private var rights = false
     @State private var duetConsent = false
+    @State private var afterWithdrawal = false
     @State private var listeningPhotoItem: PhotosPickerItem?
     @State private var preparingListeningPhoto = false
     @State private var listeningPhotoMessage: String?
@@ -250,7 +251,7 @@ struct StudioView: View {
                             }.padding(22).background(Brand.card, in: RoundedRectangle(cornerRadius: 24)).disabled(studio.processing || publishing)
                             }
                             if !publishingExpanded {
-                                Button("다시 부르기") { Task { published = false; ownVoice = false; rights = false; duetConsent = false; await studio.newTake() } }.buttonStyle(.bordered).disabled(studio.processing || publishing)
+                                Button("다시 부르기") { Task { published = false; ownVoice = false; rights = false; duetConsent = false; afterWithdrawal = false; await studio.newTake() } }.buttonStyle(.bordered).disabled(studio.processing || publishing)
                             }
                             DisclosureGroup("게시 설정", isExpanded: $publishingExpanded) {
                             VStack(alignment: .leading, spacing: 16) {
@@ -289,6 +290,9 @@ struct StudioView: View {
                                             if studio.draft?.duetFirst == true { duetConsent = checked }
                                         })).fixedSize()
                                     }
+                                    if studio.draft?.duetFirst == true || studio.draft?.duetParentID != nil {
+                                        Toggle(WorkCollaboration.consentText, isOn: $afterWithdrawal)
+                                    }
                                     Toggle("내가 직접 부른 녹음입니다", isOn: $ownVoice)
                                     Toggle("공개할 권리가 있으며 게시에 동의합니다", isOn: $rights)
                                     if studio.draft?.duetFirst == true { Toggle("다른 사람이 이 녹음에 목소리를 더하는 데 동의합니다", isOn: $duetConsent) }
@@ -304,7 +308,7 @@ struct StudioView: View {
                                             do { try studio.preserveDraftSettings(); draftSaved = true } catch { studio.error = error.localizedDescription }
                                         }.buttonStyle(CatalogButtonStyle())
                                         Button(publishing ? "제출 중…" : "게시하기") { confirmPublish = true }
-                                            .buttonStyle(CatalogButtonStyle(filled: true)).disabled(!ownVoice || !rights || (studio.draft?.duetFirst == true && !duetConsent) || preparingListeningPhoto || studio.listeningPhotoIssue != nil)
+                                            .buttonStyle(CatalogButtonStyle(filled: true)).disabled(!ownVoice || !rights || ((studio.draft?.duetFirst == true || studio.draft?.duetParentID != nil) && !afterWithdrawal) || (studio.draft?.duetFirst == true && !duetConsent) || preparingListeningPhoto || studio.listeningPhotoIssue != nil)
                                     }.disabled(publishing || studio.processing)
                                 }
                             }
@@ -404,7 +408,7 @@ struct StudioView: View {
         }
     }
     private var restartButton: some View {
-        Button { focusLyrics += 1; Task { published = false; ownVoice = false; rights = false; duetConsent = false; await studio.restartRecording() } } label: { Label("다시 시작", systemImage: "arrow.counterclockwise") }
+        Button { focusLyrics += 1; Task { published = false; ownVoice = false; rights = false; duetConsent = false; afterWithdrawal = false; await studio.restartRecording() } } label: { Label("다시 시작", systemImage: "arrow.counterclockwise") }
             .buttonStyle(.borderedProminent).tint(Brand.pink).accessibilityIdentifier("restart-recording")
             .disabled(studio.guideIssue != nil)
     }
@@ -415,7 +419,7 @@ struct StudioView: View {
         await studio.mix(preview: false)
         guard !Task.isCancelled, let draft = studio.draft, let audio = studio.exportURL, studio.error == nil else { return }
         do {
-            let id = try await CoverPublisher.submit(draft: draft, audio: audio, description: studio.listeningNote, ownVoice: ownVoice, rights: rights, duetConsent: duetConsent, progress: { value in uploadProgress = value })
+            let id = try await CoverPublisher.submit(draft: draft, audio: audio, description: studio.listeningNote, ownVoice: ownVoice, rights: rights, duetConsent: duetConsent, afterWithdrawal: afterWithdrawal, progress: { value in uploadProgress = value })
             published = true; studio.shutdown(); model.player.pause()
             ListeningAds.shared.studioOpen = false
             await ListeningAds.shared.uploadCompleted(id: id)
