@@ -403,8 +403,8 @@ final class AIFECTUITests: XCTestCase {
         geometry.name = "microphone-geometry"
         geometry.lifetime = .keepAlways
         add(geometry)
-        wheel.swipeUp()
-        XCTAssertTrue(start.isHittable)
+        app.buttons["review-recording"].tap()
+        XCTAssertTrue(app.buttons["recording-preview"].waitForExistence(timeout: 8))
     }
 
     @MainActor func testSongSingingEntryPreflightEffectsLyricScrollAndStoppedControls() throws {
