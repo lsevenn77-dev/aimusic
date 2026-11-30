@@ -58,7 +58,7 @@ test('mobile image conversion failure never completes a partial upload and the s
  assert.deepEqual(ui.events,['/api/uploads/mobile-draft/audio','encode']);assert.equal(ui.location.hash,'#upload');
  assert.equal(ui.form._draft,draft);assert.equal(ui.form.title,'입력한 곡 제목');assert.equal(ui.requests.length,1);assert.equal(ui.stats().closed,1);
  await ui.submit();
- assert.equal(ui.requests[0].file,ui.audio);assert.equal(ui.requests[1].file,ui.audio);
- assert.equal(ui.requests[2].file.type,'image/webp');assert.equal(ui.form._draft,draft);
+ assert.equal(ui.requests[0].file,ui.audio);assert.equal(ui.requests.length,2,'the successful source file is reused on retry');
+ assert.equal(ui.requests[1].file.type,'image/webp');assert.equal(ui.form._draft,draft);
  assert.equal(ui.events.filter(path=>path.endsWith('/complete')).length,1);assert.equal(ui.location.hash,'studio');assert.deepEqual(ui.stats(),{encodes:2,closed:2});
 });

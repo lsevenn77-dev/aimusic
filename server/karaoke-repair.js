@@ -1,13 +1,15 @@
 import {fail,id,json,now,query,rows} from './db.js';
 import {KARAOKE_MAX_SECONDS,karaokeLineTimings} from '../shared/karaoke.js';
 
+import {mediaKey} from './karaoke-media.js';
+
 const alignmentAuditPrefix='karaoke-align-measured-v3:';
 
 // Maintenance uses the existing authenticated media-worker channel. Return only
 // inventory metadata. Creator text, audio, object URLs and leases stay private.
 const inventory=`SELECT t.id,t.title,t.status,t.duration,t.rights_accepted,t.karaoke_at,t.karaoke_terms,t.lyrics_mode,t.lyrics,
  j.id lyric_job,j.state lyric_state,j.error lyric_error,j.attempts lyric_attempts,length(j.source_text) source_chars,j.updated lyric_updated,
- k.id job,k.state job_state,k.mr_source,k.mr_ext,k.mr_ready,k.words_state,k.words,k.lyrics_text,k.error job_error,k.attempts job_attempts,k.updated job_updated,
+ k.active_media,k.pending_media,k.playback_error,k.id job,k.state job_state,k.mr_source,k.mr_ext,k.mr_ready,k.words_state,k.words,k.lyrics_text,k.error job_error,k.attempts job_attempts,k.updated job_updated,
  EXISTS(SELECT 1 FROM admin_audit WHERE id='${alignmentAuditPrefix}'||j.id) retried_alignment
  FROM tracks t LEFT JOIN lyric_jobs j ON j.track_id=t.id LEFT JOIN karaoke_jobs k ON k.track_id=t.id
  WHERE t.kind='original'`;
@@ -16,15 +18,18 @@ function wordLines(value){
 }
 async function inspect(env,t){
  const publicConsent=t.status==='published'&&t.karaoke_at>0&&t.rights_accepted>0;
- const mr=publicConsent?await env.BUCKET.head('karaoke/'+t.id+'/mr.m4a'):null;
+ const active=t.active_media?JSON.parse(t.active_media):null;
+ const mr=publicConsent?await env.BUCKET.head(mediaKey(t.id,active?.v||'legacy')):null;
  const timings=karaokeLineTimings(t),text=timings.map(line=>line.w[0].t).join('\n');
- const words=wordLines(t.words),listed=t.status==='published'&&t.karaoke_at>0&&t.job_state==='ready'&&!!t.mr_ready&&['ready','attention'].includes(t.words_state);
+ const words=wordLines(t.words),listed=t.status==='published'&&t.karaoke_at>0&&!!t.mr_ready&&!!(active||t.job_state==='ready')&&!t.playback_error;
  let action='ready';
  if(!publicConsent)action='not_offered';
  else if(t.duration<=0||t.duration>KARAOKE_MAX_SECONDS)action='unsupported_duration';
+ else if(t.playback_error)action='playback_review';
  else if(['queued','processing'].includes(t.job_state)||['queued','processing'].includes(t.lyric_state))action='in_progress';
  else if(!text){
-  action=t.lyrics_mode==='none'&&t.lyric_state==='failed'&&t.source_chars>0?(t.retried_alignment?'alignment_review':'retry_alignment'):'no_synced_lyrics';
+  if(listed&&mr?.size)return {action:'ready',listed,mr,timings,text,words};
+  action=t.lyrics_mode==='none'&&t.lyric_state==='failed'&&t.source_chars>0?(t.retried_alignment?'alignment_review':'retry_alignment'):mr?.size?'link_existing_mr':'no_synced_lyrics';
  }else if(t.mr_source==='upload'&&!t.mr_ready&&t.job_state==='failed')action='uploaded_mr_review';
  else if(!mr?.size)action='build_missing_mr';
  else if(!listed||!words.length||t.lyrics_text!==text)action='link_existing_mr';
@@ -47,11 +52,14 @@ async function repair(env,t,s){
    WHERE track_id=? AND id=? AND state='failed' AND updated=? AND source_text!='' AND ${trackGuard}
    AND NOT EXISTS(SELECT 1 FROM admin_audit WHERE id=?)`,at,t.id,t.lyric_job,t.lyric_updated,...guard,auditId);
  }else if(['link_existing_mr','build_missing_mr'].includes(s.action)){
-  const reuse=s.action==='link_existing_mr',key=t.mr_source==='upload'?'karaoke/'+t.id+'/mr-source.'+t.mr_ext:'stream/'+t.id+'.m4a';
+  const reuse=s.action==='link_existing_mr';
+  if(!reuse&&t.active_media&&JSON.parse(t.active_media).source==='upload')return 'uploaded_mr_review';
+  const key=t.mr_source==='upload'?'karaoke/'+t.id+'/mr-source.'+t.mr_ext:'stream/'+t.id+'.m4a';
   if(!reuse&&!(await env.BUCKET.head(key))?.size)return 'missing_source';
-  const vocals=!!(await env.BUCKET.head('karaoke/'+t.id+'/vocals.m4a'))?.size;
+  const active=t.active_media?JSON.parse(t.active_media):null;
+  const vocals=!!(await env.BUCKET.head(mediaKey(t.id,active?.vocals||'legacy','vocals')))?.size;
   const keepWords=t.lyrics_text===s.text&&s.words.length>0&&['attention','ready'].includes(t.words_state);
-  const words=keepWords?t.words:JSON.stringify(s.timings),wordState=keepWords?t.words_state:'attention';
+  const words=keepWords?t.words:JSON.stringify(s.timings),wordState=keepWords?t.words_state:s.timings.length?'attention':'none';
   // A conflict may be a creator replacement, a completed worker, or a second
   // operator. Only update the exact inactive generation inspected above.
   write=query(env,`INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,vocals_ready,lyrics_text,words,words_state,created,updated,language)

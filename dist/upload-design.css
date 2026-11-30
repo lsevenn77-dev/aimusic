@@ -172,3 +172,60 @@
   #upload-form .upload-files > .image-field {align-items:flex-start}
   #upload-form .upload-genre-search input::placeholder {font-size:12px}
 }
+
+/* The song editor shares the upload controls and keeps independent MR work in-place. */
+#main:has(#track-edit-form) h1 {font-size:var(--pc-font-page-title,24px)}
+#main:has(#track-edit-form) :is(.track-editor,.track-cover-editor) {
+  width:100%;max-width:850px;min-width:0;box-sizing:border-box;margin:16px 0;
+  padding:clamp(16px,3vw,32px);border:1px solid var(--ds-line);border-radius:12px;
+  background:var(--ds-panel,var(--ds-bg));color:var(--ds-text);box-shadow:none;
+}
+#track-edit-form :is(.edit-section,.lyrics-editor) {min-width:0;padding:24px 0;border:0;border-top:1px solid var(--ds-line)}
+#track-edit-form .edit-section:first-child {padding-top:0;border:0}
+#track-edit-form h2 {margin:0 0 14px;font-size:var(--pc-font-section-title,19px);line-height:1.4;color:var(--ds-text)}
+#track-edit-form .form-section-heading {padding:0;margin:0 0 12px;border:0}
+#track-edit-form .form-field {min-width:0;gap:6px;margin:0 0 14px}
+#track-edit-form :is(input:not([type=checkbox]):not([type=range]):not([type=file]),select,textarea) {
+  box-sizing:border-box;min-width:0;max-width:100%;min-height:40px;color:var(--ds-text);
+  background:var(--ds-bg);border:1px solid var(--ds-line);border-radius:var(--ds-radius-sm,8px);padding:9px 12px;font:inherit;
+}
+#track-edit-form :is(input,select,textarea,button) {scroll-margin-block:96px;font-size:var(--pc-font-body,14px)}
+#track-edit-form .field-help {margin:6px 0;color:var(--ds-muted);font-size:var(--pc-font-meta,13px);line-height:1.6;overflow-wrap:anywhere}
+#track-edit-form .karaoke-panel {background:none;color:var(--ds-text);padding:0;margin:0;border:0;box-shadow:none}
+.karaoke-panel header,.track-edit-actions {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#track-edit-form .karaoke-panel h2 {margin:0}
+#track-edit-form .mr-status {font-size:13px;color:var(--ds-accent-mint,#8eddd2)}
+#track-edit-form .inline-actions {flex-wrap:wrap;margin:10px 0}
+#track-edit-form :is(.small-button,.primary-button,.mr-file) {display:inline-flex;align-items:center;justify-content:center;min-height:40px;box-sizing:border-box;padding:7px 14px;color:var(--ds-text);font-size:14px;line-height:1.4;box-shadow:none}
+.mr-file {position:relative;overflow:hidden;cursor:pointer}
+.mr-file input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.mr-file:focus-within {outline:2px solid var(--ds-lavender);outline-offset:2px}
+.studio-mr-player {display:grid;grid-template-columns:auto minmax(48px,1fr) auto minmax(65px,100px);align-items:center;gap:8px 12px;margin:14px 0}
+.studio-mr-player .mr-toggle {display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#3d435b;color:white;box-shadow:none}
+.studio-mr-player .mr-toggle svg {width:18px;height:18px}
+.studio-mr-player output {font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}
+.studio-mr-player input[type=range] {width:100%;min-width:0;height:4px;margin:0;accent-color:var(--ds-lavender)}
+.studio-mr-player .mr-volume {display:flex;align-items:center;gap:6px}
+.studio-mr-player .mr-volume svg {width:18px;height:18px;flex:none}
+.studio-mr-player [data-mr-feedback] {grid-column:1/-1;font-size:13px;color:var(--ds-muted)}
+.studio-mr-player [data-mr-feedback]:empty {display:none}
+#track-edit-form .lyric-method-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#track-edit-form .lyric-method-fields select {width:100%}
+#track-edit-form :is(#auto-lyrics-source,#lyrics-source) {display:block;width:100%;height:320px;line-height:1.65;resize:vertical}
+#track-edit-form .alignment-status,#track-edit-form .lyric-edit-row.is-preview-current {background:var(--ds-soft);border:0;color:var(--ds-text)}
+#track-edit-form .lyric-preview {margin:12px 0;color:var(--ds-text)}
+#track-edit-form .lyric-preview summary {padding:10px 0;color:var(--ds-lavender);cursor:pointer}
+#track-edit-form .track-edit-actions {justify-content:flex-end;border-top:1px solid var(--ds-line);padding:16px 0 max(6px,env(safe-area-inset-bottom))}
+#track-edit-form .track-edit-actions .primary-button {background-image:linear-gradient(#22283bb8,#22283bb8),var(--ds-gradient,linear-gradient(105deg,#d6baff,#b7b6ff 48%,#aeebdf));color:white}
+#track-edit-form button:disabled {opacity:.55}
+#track-edit-form [hidden] {display:none!important}
+@media (max-width:600px) {
+  #track-edit-form .lyric-method-fields {grid-template-columns:1fr;gap:0}
+  #track-edit-form :is(#auto-lyrics-source,#lyrics-source) {height:260px;font-size:16px}
+  #track-edit-form .studio-mr-player {grid-template-columns:44px minmax(46px,1fr) auto;gap:10px}
+  #track-edit-form .mr-volume {grid-column:2/-1;max-width:110px;justify-self:end;width:100%}
+  #track-edit-form :is(.mr-toggle,.small-button,.primary-button) {min-height:44px}
+  #track-edit-form .mr-toggle {width:44px}
+  #track-edit-form .lyric-edit-row {grid-template-columns:auto minmax(62px,82px) minmax(0,1fr);gap:5px}
+  #track-edit-form .lyric-edit-row .text-link {grid-column:2/-1;justify-self:start}
+}

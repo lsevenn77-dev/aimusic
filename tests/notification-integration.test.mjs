@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {hash} from '../server/auth.js';
 import {fixture} from './fixture.mjs';
 import {queueArtistDigests,digestWindow,artistDigestBody} from '../server/notification-digest.js';
+import {queueStudioIssueDigests} from '../server/studio-issue-digest.js';
 import {dispatchPush,notificationData} from '../server/push.js';
 import {generateKeyPair,exportPKCS8} from 'jose';
 
@@ -90,10 +91,14 @@ test('dubbing completion only on public final completion, excludes last submitti
  f.sql.exec("UPDATE dubbing_projects SET visibility='private' WHERE id='dub';UPDATE dubbing_projects SET visibility='public' WHERE id='dub'");assert.equal(count(f,'push_outbox'),1);
 });
 
-test('actual work failure/rejection/restriction creates owner-only immediate notice; result reason survives',async t=>{
+test('music registration failures open the Studio digest; rejection and restriction still create immediate owner notices',async t=>{
  const f=await fixture(t);f.sql.exec("UPDATE tracks SET status='failed',error='파일을 다시 업로드해주세요' WHERE id='one';UPDATE tracks SET status='failed' WHERE id='one';UPDATE tracks SET status='removed' WHERE id='two';UPDATE tracks SET status='rejected' WHERE id='three'");
- assert.equal(count(f,'activity_notifications',"kind='work_status'"),3);assert.equal(count(f,'push_outbox'),3);
- const data=(await f.call('/api/notifications?filter=works')).body;assert.ok(data.items.every(n=>n.available&&n.href.startsWith('#studio?track=')));assert.match(data.items.find(n=>n.target==='one').detail,/다시 업로드/);
+ assert.equal(count(f,'activity_notifications',"kind='work_status'"),2);assert.equal(count(f,'push_outbox'),2);
+ const at=f.sql.prepare("SELECT cutoff FROM notification_digests WHERE recipient='owner' AND day='studio/one/registration'").get().cutoff;
+ await queueStudioIssueDigests({DB:f.DB},at);
+ const data=(await f.call('/api/notifications?filter=works')).body;
+ assert.ok(data.items.filter(n=>n.target_kind==='work').every(n=>n.available&&n.href.startsWith('#studio?track=')));
+ assert.equal(data.items.find(n=>n.target_kind==='studio').href,'#studio');assert.match(data.items.find(n=>n.target_kind==='studio').detail,/음원 등록 실패/);
  assert.equal((await f.call('/api/notifications','GET',null,'other')).body.items.length,0);
 });
 

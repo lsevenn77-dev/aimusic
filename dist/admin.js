@@ -89,7 +89,7 @@
     $('#period-select').hidden=['people','notice-chat','products','gift-dispatch'].includes(view);
     $$('.view-page').forEach(page=>page.classList.toggle('hidden',page.dataset.page!==view));
     $$('.admin-nav-item').forEach(btn=>btn.classList.toggle('active',btn.dataset.view===view));
-    if(view==='tracks')loadTrackReview();
+    if(view==='tracks')loadTrackReview();else stopTrackPreview();
     if(view==='people')loadMembers();
     if(view==='moderation'){loadCommentReports();loadDubbingReports();}
     if(view==='dubbing')loadDubbing();
@@ -504,7 +504,51 @@
     }
   }
 
+  const mrSources={auto:'자동 생성',upload:'직접 등록',none:'미등록'};
+  const mrStates={ready:'사용 가능',queued:'생성 대기',processing:'생성 중',failed:'생성 실패',playback_error:'재생 오류',none:'미등록'};
+  let trackPreview;
+  function stopTrackPreview(){
+    if(!trackPreview)return;
+    trackPreview.media.pause();trackPreview.media.removeAttribute('src');trackPreview.media.load();
+    trackPreview.button.textContent='▷';trackPreview.button.setAttribute('aria-label','반주 재생');trackPreview=null;
+  }
+  function trackRow(x){
+    const reasons=(x.reasons||[]).map(r=>r==='inactive'?'장기 비활성':'음질 신고');
+    const action=x.status==='removed'?'restore':'remove',reports=$('#track-review-filter').value==='candidates'?(x.pending_report_count??x.report_count):x.report_count;
+    const mr=x.mr_status||'none';
+    return `<article class="mr-review" data-review-track-id="${esc(x.id)}"><div class="mr-review-line">
+      <strong title="${esc(x.title)} · ${esc(x.artist||x.producer)}">${esc(x.title)} · ${esc(x.artist||x.producer)}</strong>
+      <span>${esc(statusName(x.status))} · 신고 ${num(reports)}</span><span>${mrSources[x.mr_source]||'미등록'}</span>
+      <span class="mr-state" data-state="${esc(mr)}">${mrStates[mr]||'미등록'}</span>
+      ${mr==='ready'?'<button type="button" class="mr-listen" aria-label="반주 재생" data-mr-listen>▷</button>':'<span></span>'}
+      <button type="button" class="small-button" data-mr-more aria-expanded="false">더보기</button></div>
+      <div class="mr-review-details" hidden><p>${esc(x.producer)} · ${esc(statusName(x.status))} · 신고 ${num(reports)} · ${mrSources[x.mr_source]||'미등록'} · 최근 재생 ${x.last_played?kstDate(x.last_played):'없음'}${reasons.length?' · '+reasons.join(' · '):''}</p>
+      ${x.mr_job_state?'작업 상태 '+esc(mrStates[x.mr_job_state]||x.mr_job_state):''} ${esc(x.playback_error||x.mr_error||'')}
+      <p data-mr-history></p>
+      ${x.mr_retry?`<button type="button" class="small-button" data-mr-job="${esc(x.mr_job_id)}">실패 작업 재시도</button>`:''}
+      <button class="small-button ${action==='remove'?'danger':'good'}" data-track-action="${action}" data-id="${esc(x.id)}">${action==='remove'?'공개에서 제거':'공개 복구'}</button></div></article>`;
+  }
+  async function refreshReviewRow(row){
+    const {track}=await api('/api/admin/track-review/'+encodeURIComponent(row.dataset.reviewTrackId));
+    if(!row.isConnected)return;
+    const view=$('#track-review-filter').value,source=$('#track-mr-source').value,state=$('#track-mr-status').value;
+    if(trackPreview&&row.contains(trackPreview.button))stopTrackPreview();
+    if((view==='removed'&&track.status!=='removed')||(view!=='removed'&&track.status!=='published')||(view==='candidates'&&!track.reasons.length)||(source&&track.mr_source!==source)||(state&&track.mr_status!==state))row.remove();
+    else row.outerHTML=trackRow(track);
+    const list=$('#track-review-content');if(!list.children.length)list.innerHTML='<div class="empty-state">조건에 맞는 음원이 없습니다.</div>';
+  }
+  async function retryReviewRows(buttons){
+    const rows=buttons.map(b=>b.closest('[data-review-track-id]'));
+    if(!rows.length){toast('재시도할 실패 작업이 없습니다.');return;}
+    for(const b of buttons)b.disabled=true;
+    try{const jobs=buttons.map((b,i)=>({track_id:rows[i].dataset.reviewTrackId,job_id:b.dataset.mrJob}));
+      let count=0;for(let i=0;i<jobs.length;i+=100){const r=await api('/api/admin/track-review/mr-retry',{method:'POST',body:JSON.stringify({jobs:jobs.slice(i,i+100)})});count+=r.retried.length;}
+      for(const row of rows)await refreshReviewRow(row);
+      toast(count+'건을 기존 작업 대기열에 등록했습니다.');
+    }catch(error){toast(error.message);}finally{for(const b of buttons)b.disabled=false;}
+  }
   async function loadTrackReview(){
+    stopTrackPreview();
     const box=$('#track-review-content');
     if(!$('#cover-purge-tools')){
       const tools=document.createElement('section');tools.id='cover-purge-tools';tools.className='admin-card';
@@ -513,14 +557,9 @@
     }
     const view=$('#track-review-filter').value,q=$('#track-review-search').value.trim();
     return loadReviewPage({
-      box,url:'/api/admin/track-review?view='+encodeURIComponent(view)+'&q='+encodeURIComponent(q),field:'tracks',
+      box,url:'/api/admin/track-review?view='+encodeURIComponent(view)+'&q='+encodeURIComponent(q)+'&mr_source='+encodeURIComponent($('#track-mr-source').value)+'&mr_status='+encodeURIComponent($('#track-mr-status').value),field:'tracks',
       loading:'음원 검토 목록을 불러오는 중입니다.',empty:'조건에 맞는 음원이 없습니다.',
-      render:x=>{
-        const reasons=(x.reasons||[]).map(r=>'<span class="soft-badge">'+(r==='inactive'?'장기 비활성':'음질 신고')+'</span>').join('');
-        const action=x.status==='removed'?'restore':'remove';
-        const reportCount=view==='candidates'?(x.pending_report_count??x.report_count):x.report_count;
-        return '<article class="management-card"><div class="management-card-head"><div><h3>'+esc(x.title)+'</h3><p>'+esc(x.producer)+' · '+esc(statusName(x.status))+'</p></div><span class="soft-badge">신고 '+num(reportCount)+'</span></div><div class="management-meta">'+reasons+'<span class="soft-badge">최근 재생 '+(x.last_played?kstDate(x.last_played):'없음')+'</span></div><div class="management-actions"><button class="small-button '+(action==='remove'?'danger':'good')+'" data-track-action="'+action+'" data-id="'+esc(x.id)+'">'+(action==='remove'?'공개에서 제거':'공개 복구')+'</button></div></article>';
-      }
+      render:trackRow
     });
   }
 
@@ -542,13 +581,13 @@
     }catch(error){box.textContent=error.message;}
   }
 
-  async function changeTrackVisibility(id,action){
+  async function changeTrackVisibility(id,action,row){
     const note=prompt(action==='remove'?'제거 사유 메모를 입력하세요. (선택)':'복구 메모를 입력하세요. (선택)','');
     if(note===null)return;
     try{
       await api('/api/admin/track-review/'+encodeURIComponent(id)+'/visibility',{method:'POST',body:JSON.stringify({action,note})});
       toast(action==='remove'?'음원을 공개 목록에서 제거했습니다.':'음원을 다시 공개했습니다.');
-      await Promise.all([loadTrackReview(),loadReviewCounts()]);
+      await Promise.all([row?refreshReviewRow(row):loadTrackReview(),loadReviewCounts()]);
     }catch(error){toast(error.message);}
   }
 
@@ -785,7 +824,28 @@
   $('#track-review-filter').addEventListener('change',loadTrackReview);
   $('#track-review-search-button').addEventListener('click',loadTrackReview);
   $('#track-review-search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();loadTrackReview();}});
-  $('#track-review-content').addEventListener('click',e=>{const btn=e.target.closest('[data-track-action]');if(btn)changeTrackVisibility(btn.dataset.id,btn.dataset.trackAction);});
+  for(const id of ['#track-mr-source','#track-mr-status'])$(id).addEventListener('change',loadTrackReview);
+  $('#mr-bulk-retry').onclick=()=>retryReviewRows([...$('#track-review-content').querySelectorAll('[data-mr-job]:not(:disabled)')]);
+  $('#track-review-content').addEventListener('click',async e=>{
+    const row=e.target.closest('[data-review-track-id]'),btn=e.target.closest('button');if(!row||!btn)return;
+    try{
+      if(btn.hasAttribute('data-track-action'))return changeTrackVisibility(btn.dataset.id,btn.dataset.trackAction,row);
+      if(btn.hasAttribute('data-mr-job'))return retryReviewRows([btn]);
+      if(btn.hasAttribute('data-mr-listen')){
+        const toggle=trackPreview?.button===btn;stopTrackPreview();if(toggle)return;
+        const media=new Audio('/api/admin/track-review/'+encodeURIComponent(row.dataset.reviewTrackId)+'/mr');
+        trackPreview={media,button:btn};btn.textContent='Ⅱ';btn.setAttribute('aria-label','반주 일시정지');
+        media.onended=()=>{if(trackPreview?.media===media)stopTrackPreview();};
+        media.onerror=()=>{if(trackPreview?.media===media){stopTrackPreview();toast('반주를 재생하지 못했습니다. 다시 시도해 주세요.');}};
+        await media.play();
+      }
+      if(btn.hasAttribute('data-mr-more')){
+        const details=row.querySelector('.mr-review-details');details.hidden=!details.hidden;btn.setAttribute('aria-expanded',String(!details.hidden));
+        if(!details.hidden){const d=await api('/api/admin/track-review/'+encodeURIComponent(row.dataset.reviewTrackId));
+          row.querySelector('[data-mr-history]').textContent=d.mr_history.map(h=>{const v=JSON.parse(h.target);return kstDateTime(h.created)+' · '+(v.error||(h.action==='karaoke:retry'?'재시도':'MR 오류'));}).join('\n');}
+      }
+    }catch(error){toast(error.message);}
+  });
   $('#comment-report-filter').addEventListener('change',loadCommentReports);
   $('#comment-report-refresh').addEventListener('click',()=>Promise.all([loadCommentReports(),loadReviewCounts()]));
   $('#comment-report-content').addEventListener('click',e=>{const btn=e.target.closest('[data-report-action]');if(btn)resolveCommentReport(btn.dataset.id,btn.dataset.reportAction);});

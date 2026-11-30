@@ -125,8 +125,12 @@ export async function resolveNotification(env,n,{opening=false}={}){
  }else if(n.target_kind==='artist'){
   const a=await one(env,"SELECT p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id JOIN users u ON u.id=p.user_id WHERE a.id=? AND u.provider!='deleted'",n.target);
   ok=!!a&&!await blocked(a.user_id);href='#artist/'+enc(n.target);
+ }else if(n.target_kind==='studio'&&n.kind==='work_status'){
+  ok=true;href='#studio';
  }else if(n.target_kind==='work'){
-  ok=!!await one(env,"SELECT 1 FROM tracks WHERE id=? AND user_id=? AND status!='deleted'",n.target,n.recipient);href='#studio?track='+enc(n.target);
+  const track=await one(env,'SELECT kind,status FROM tracks WHERE id=? AND user_id=?',n.target,n.recipient);
+  const failedSong=track?.kind==='original'&&n.entity_id==='failed';
+  ok=!!track&&(failedSong||track.status!=='deleted');href=failedSong?'#studio':'#studio?track='+enc(n.target);
  }else if(n.target_kind==='dubbing_manage'){
   ok=!!await one(env,'SELECT 1 FROM dubbing_projects WHERE id=? AND owner_id=? AND deleted_at=0',n.target,n.recipient);href='#dubbing/'+enc(n.target);
  }else if(n.target_kind==='dubbing'){

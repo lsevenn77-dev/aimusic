@@ -366,3 +366,5 @@
     &:hover:not(:disabled) { background-color: var(--ds-raised); }
   }
 }
+
+.studio-work-meta .studio-processing-issues {color:var(--ds-accent-pink,#efb3d2)}

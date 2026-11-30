@@ -14,28 +14,81 @@ import {coverEditWords,readCoverEdit} from './cover-edit.js';
 import {duetSource} from './duets.js';
 import {validRecordingWindow,MIN_COVER_SECONDS} from '../shared/recording-window.js';
 
+import {activeMedia,queueMedia,mediaKey,inputKey,sourceStampSQL,sameKaraokeSourceSQL,eligibleTrack,karaokeErrorAudit,probeKaraokeObject,karaokeStatus,currentKaraokeResponse,checkKaraokeMedia,queuedCleanup} from './karaoke-media.js';
+export {karaokeStatus,currentKaraokeResponse} from './karaoke-media.js';
+
 const MR_TYPES=['wav','flac','mp3'];
-const key=(trackId,name)=>`karaoke/${trackId}/${name}`;
 
-export function karaokeStatus(env,trackId){return one(env,"SELECT state,mr_source,mr_ready,vocals_ready,words_state,lyrics_text!='' has_lyrics,error,updated FROM karaoke_jobs WHERE track_id=?",trackId);}
-
-// Writes that (re)queue a track's karaoke build. mr: 'keep' re-aligns words only when the lyrics changed,
-// 'auto' separates the published audio again, 'upload' converts the creator's own MR file.
-export async function karaokeQueue(env,track,{mr='keep',ext='',bytes=0,publishing=false}={}){
- if(track.kind!=='original'||!track.karaoke_at||!['published','hidden'].includes(track.status))return [];
- const existing=await one(env,'SELECT id,state,mr_ready,lyrics_text FROM karaoke_jobs WHERE track_id=?',track.id),lyrics=karaokeLyrics(track);
- if(mr==='keep'&&existing&&(existing.lyrics_text===lyrics||existing.state==='processing'&&!existing.mr_ready))return [];
+export async function karaokeQueue(env,track,{mr='keep',ext='',bytes=0,input='',name='',publishing=false,expectedJobId,timingsChanged=false}={}){
+ const firstUpload=mr==='upload'&&['uploading','queued','processing'].includes(track.status);
+ if(track.kind!=='original'||!track.karaoke_at||!firstUpload&&!['published','hidden'].includes(track.status))return [];
+ const k=await one(env,'SELECT * FROM karaoke_jobs WHERE track_id=?',track.id);
+ if(expectedJobId!==undefined&&(k?.id||'')!==expectedJobId)fail(409,'다른 기기에서 반주를 변경했습니다. 현재 반주를 다시 확인해 주세요.');
+ const a=activeMedia(k),pending=queueMedia(k),lyrics=karaokeLyrics(track);
  const language=(await one(env,'SELECT language FROM lyric_jobs WHERE track_id=?',track.id))?.language||'ko';
- const tooLong=track.duration>KARAOKE_MAX_SECONDS,resetMr=mr!=='keep';
- const guard=publishing?"status='processing' AND lease_token=?":"status IN ('published','hidden') AND lyrics=? AND lyrics_mode=?";
- const replaceAudio=resetMr?`,mr_source=excluded.mr_source,mr_ext=excluded.mr_ext,mr_bytes=excluded.mr_bytes,mr_ready=0,
-  vocals_ready=CASE WHEN excluded.mr_source='auto' THEN 0 ELSE karaoke_jobs.vocals_ready END`:'';
- const guardJob=resetMr?'':" WHERE karaoke_jobs.id=? AND NOT (karaoke_jobs.state='processing' AND karaoke_jobs.mr_ready=0)";
- const onConflict=!resetMr&&!existing?'DO NOTHING':`DO UPDATE SET id=excluded.id,state=excluded.state,lyrics_text=excluded.lyrics_text,
-  language=excluded.language,words='',words_state='none',attempts=0,lease_until=0,lease_token=NULL,error=excluded.error,updated=excluded.updated${replaceAudio}${guardJob}`;
- return [query(env,`INSERT INTO karaoke_jobs(track_id,id,state,mr_source,mr_ext,mr_bytes,lyrics_text,language,error,created,updated)
- SELECT id,?,?,?,?,?,?,?,?,?,? FROM tracks WHERE id=? AND kind='original' AND karaoke_at>0 AND ${guard} ON CONFLICT(track_id) ${onConflict}`,
-  id(),tooLong?'failed':'queued',mr==='keep'?'auto':mr,ext,bytes,lyrics,language,tooLong?`노래방 MR은 ${KARAOKE_MAX_SECONDS/60}분 이하 곡만 만들 수 있습니다.`:null,now(),now(),track.id,...(publishing?[track.lease_token]:[track.lyrics,track.lyrics_mode]),...(mr==='keep'&&existing?[existing.id]:[]))];
+ const lyricChange=!!k&&(timingsChanged||k.lyrics_text!==lyrics||k.language!==language);
+ const guard=firstUpload?"status IN ('uploading','queued','processing') AND lyrics=? AND lyrics_mode=?":publishing?"status='processing' AND lease_token=?":"status IN ('published','hidden') AND lyrics=? AND lyrics_mode=?";
+ const guardArgs=publishing?[track.lease_token]:[track.lyrics,track.lyrics_mode];
+ const ownerGuard=track.user_id?' AND user_id=?':'';
+ if(track.user_id)guardArgs.push(track.user_id);
+ const expected=mr==='upload'?track.expected_source:null;
+ const transferGuard=expected?' AND '+sourceStampSQL('tracks',firstUpload)+'=?':'';
+ const match=`id=? AND kind='original' AND rights_accepted>0 AND karaoke_at=? AND ${guard}${ownerGuard}${transferGuard}`;
+ const args=[track.id,track.karaoke_at,...guardArgs,...(expected?[expected]:[])];
+ if(publishing&&k&&track.duration>KARAOKE_MAX_SECONDS){
+  const error='노래방 MR은 10분 이하 곡만 만들 수 있습니다.';
+  return [query(env,`UPDATE karaoke_jobs SET state='failed',lease_until=0,lease_token=NULL,error=?,updated=? WHERE track_id=? AND id=? AND EXISTS(SELECT 1 FROM tracks WHERE ${match})`,error,now(),track.id,k.id,...args)];
+ }
+ if(mr==='auto'&&k&&(a||['queued','processing','failed'].includes(k.state)))return [];
+ if(mr==='keep'&&k&&!lyricChange&&k.state!=='cancelled')return [];
+ const lines=JSON.stringify(karaokeLineTimings(track));
+ if(mr==='keep'&&k&&pending&&k.state==='failed'){
+  return [query(env,`UPDATE karaoke_jobs SET words=?,words_state=?,lyrics_text=?,language=?,updated=?
+   WHERE track_id=? AND id=? AND state='failed' AND EXISTS(SELECT 1 FROM tracks WHERE ${match})`,lines,lyrics?'attention':'none',lyrics,language,now(),track.id,k.id,...args)];
+ }
+ if(mr==='keep'&&k&&pending&&['queued','processing'].includes(k.state)){
+  // The existing separation remains authoritative. Publish only the new line fallback while it runs.
+  const stillRunning=k.state==='processing';
+  const changed={...pending,keepWords:false,changedDuringBuild:stillRunning};
+  return [query(env,`UPDATE karaoke_jobs SET words=?,words_state=?,pending_media=?,lyrics_text=?,language=?,updated=?
+   WHERE track_id=? AND id=? AND state=? AND EXISTS(SELECT 1 FROM tracks WHERE ${match})`,
+   lines,lyrics?'attention':'none',JSON.stringify(changed),stillRunning?k.lyrics_text:lyrics,language,now(),track.id,k.id,k.state,...args)];
+ }
+ if(mr==='keep'&&k&&a&&!lyrics){
+  // A no-lyrics edit needs no worker; the current backing track is already playable.
+  return [query(env,`UPDATE karaoke_jobs SET id=?,state='ready',words='[]',words_state='none',lyrics_text='',language=?,pending_media='',lease_token=NULL,lease_until=0,active_media=?,updated=?
+   WHERE track_id=? AND id=? AND EXISTS(SELECT 1 FROM tracks WHERE ${match})`,id(),language,JSON.stringify(a),now(),track.id,k.id,...args)];
+ }
+ const needsBuild=mr!=='keep'||!a;
+ const request=mr==='upload'?{source:'upload',input,name,ext,bytes,keepWords:!!a&&!lyricChange}:needsBuild?{source:'auto'}:null;
+ const tooLong=track.duration>KARAOKE_MAX_SECONDS;
+ const safeWords=!k||lyricChange?lines:k.words;
+ const safeState=!k||lyricChange?(lyrics?'attention':'none'):k.words_state;
+ const conflict=k?`DO UPDATE SET id=excluded.id,state=excluded.state,mr_source=excluded.mr_source,mr_ext=excluded.mr_ext,mr_bytes=excluded.mr_bytes,
+  mr_ready=excluded.mr_ready,active_media=excluded.active_media,pending_media=excluded.pending_media,build_version='',source_stamp=excluded.source_stamp,
+  lyrics_text=excluded.lyrics_text,language=excluded.language,words=excluded.words,words_state=excluded.words_state,attempts=0,lease_until=0,lease_token=NULL,error=excluded.error,updated=excluded.updated
+  WHERE karaoke_jobs.id=? AND karaoke_jobs.state=? AND karaoke_jobs.active_media=?`:'DO NOTHING';
+ return [query(env,`INSERT INTO karaoke_jobs(track_id,id,state,mr_source,mr_ext,mr_bytes,mr_ready,active_media,pending_media,lyrics_text,language,words,words_state,error,created,updated,source_stamp)
+ SELECT id,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${sourceStampSQL('tracks',firstUpload||publishing)} FROM tracks WHERE ${match} ON CONFLICT(track_id) ${conflict}`,
+  id(),tooLong?'failed':'queued',request?.source||a?.source||'auto',ext,bytes,a?1:0,a?JSON.stringify(a):'',request?JSON.stringify(request):'',lyrics,language,safeWords,safeState,tooLong?'노래방 MR은 10분 이하 곡만 만들 수 있습니다.':null,now(),now(),...args,...(k?[k.id,k.state,k.active_media]:[]))];
+}
+export async function retryFailedKaraoke(env,trackId,expectedJobId,operator=null){
+ const k=await one(env,'SELECT * FROM karaoke_jobs WHERE track_id=? AND id=?',trackId,expectedJobId);
+ if(!k||k.state!=='failed'&&!k.playback_error)return false;
+ const a=activeMedia(k),p=queueMedia(k);
+ if(p?.permanent||a?.source==='upload'&&k.playback_error&&!p)return false;
+ if(p?.source==='upload'&&!(await env.BUCKET.head(inputKey(trackId,p,k.mr_ext)))?.size)return false;
+ const next=p||(!a||k.playback_error?{source:'auto'}:null);
+ const nextId=id(),at=now();
+ const update=query(env,`UPDATE karaoke_jobs SET id=?,state='queued',pending_media=?,active_media=?,build_version='',attempts=0,lease_until=0,lease_token=NULL,error=NULL,updated=?
+ WHERE track_id=? AND id=? AND state=? AND state NOT IN ('queued','processing') AND EXISTS(SELECT 1 FROM tracks t WHERE t.id=karaoke_jobs.track_id AND ${eligibleTrack('t')} AND ${sameKaraokeSourceSQL('t','karaoke_jobs')} AND t.duration>0 AND t.duration<=?) RETURNING id`,
+ nextId,next?JSON.stringify(next):'',a?JSON.stringify(a):'',at,trackId,expectedJobId,k.state,KARAOKE_MAX_SECONDS);
+ if(!operator)return !!await update.first();
+ const audit=query(env,`INSERT INTO admin_audit(id,admin_id,action,target,created)
+  SELECT ?,?,'karaoke:retry',?,? WHERE EXISTS(SELECT 1 FROM karaoke_jobs WHERE track_id=? AND id=? AND state='queued')`,
+  id(),operator,JSON.stringify({track_id:trackId,job_id:expectedJobId}),at,trackId,nextId);
+ const [result]=await env.DB.batch([update,audit]);
+ return !!result.results?.length;
 }
 
 // Singing: the list of singable songs is public; the words and the MR need a signed-in singer.
@@ -91,99 +144,215 @@ async function singRoute(req,env,path,user){
  if(s&&req.method==='GET'){
   requireUser(user);
   const track=(await trackList(env,`t.id=? AND ${VISIBLE()} AND ${SINGABLE()}`,[s[1]]))[0];if(!track)fail(404,'부를 수 있는 곡을 찾을 수 없습니다.');
-  const job=await one(env,'SELECT words FROM karaoke_jobs WHERE track_id=?',track.id);
-  return json({track,words:JSON.parse(job.words),mr:`/media/${track.id}/mr`});
+  const job=await one(env,'SELECT words,active_media FROM karaoke_jobs WHERE track_id=?',track.id);
+  const version=job.active_media?JSON.parse(job.active_media).v:'legacy';
+  return json({track,words:JSON.parse(job.words||'[]'),mr_version:version,mr:`/media/${track.id}/mr?version=${encodeURIComponent(version)}`});
  }
  s=path.match(/^\/media\/([\w-]+)\/mr$/);
  if(s&&['GET','HEAD'].includes(req.method)){
   requireUser(user);
-  if(!await one(env,`SELECT t.id FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND ${SINGABLE()}`,s[1]))fail(404,'노래방 MR을 찾을 수 없습니다.');
-  return objectResponse(req,env,key(s[1],'mr.m4a'),'audio/mp4');
+  if(!await one(env,`SELECT t.id FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND ${eligibleTrack('t')}`,s[1]))fail(404,'노래방 MR을 찾을 수 없습니다.');
+  return currentKaraokeResponse(req,env,s[1]);
  }
  return null;
 }
 
 export async function karaokeRoute(req,env,path,user){
  const sing=await singRoute(req,env,path,user);if(sing)return sing;
- const m=path.match(/^\/api\/studio\/tracks\/([\w-]+)\/karaoke(\/mr)?$/);if(!m)return null;
- requireUser(user);const track=await one(env,'SELECT * FROM tracks WHERE id=? AND user_id=?',m[1],user.id);if(!track||track.status==='deleted')fail(404,'내 음원을 찾을 수 없습니다.');
+ const m=path.match(/^\/api\/studio\/tracks\/([\w-]+)\/karaoke(\/mr(?:\/check)?)?$/);if(!m)return null;
+ requireUser(user);
+ const stamp=req.method==='PUT'?`,CASE WHEN status IN ('uploading','queued','processing') THEN ${sourceStampSQL('t',true)} ELSE ${sourceStampSQL('t')} END expected_source`:'';
+ const track=await one(env,`SELECT t.*${stamp} FROM tracks t WHERE t.id=? AND t.user_id=? AND t.status!='deleted'`,m[1],user.id);
+ if(!track)fail(404,'내 음원을 찾을 수 없습니다.');
  const method=req.method;
- if(!m[2]){
-  if(method==='GET')return json({karaoke:await karaokeStatus(env,track.id)});
-  if(method!=='POST')fail(405,AifectMessages.unsupportedRequest);
-  if(!track.karaoke_at)fail(409,'노래방 MR 제공에 먼저 동의해 주세요.');
-  if(!['published','hidden'].includes(track.status))fail(409,'음원 변환이 끝난 뒤 노래방 MR을 만들 수 있습니다.');
-  await rate(env,'karaoke:'+user.id,10,86400);
-  await env.DB.batch(await karaokeQueue(env,track,{mr:'auto'}));return json({karaoke:await karaokeStatus(env,track.id)},202);
+ if(!m[2]&&method==='GET')return json({karaoke:await karaokeStatus(env,track.id)});
+ if(m[2]==='/mr'&&['GET','HEAD'].includes(method)){
+  if(!track.karaoke_at||!track.rights_accepted||track.kind!=='original'||!['published','hidden'].includes(track.status))fail(404,'노래방 MR을 찾을 수 없습니다.');
+  return currentKaraokeResponse(req,env,track.id);
  }
- if(['GET','HEAD'].includes(method)){
-  if(!(await karaokeStatus(env,track.id))?.mr_ready)fail(404,'노래방 MR이 아직 없습니다.');
-  return objectResponse(req,env,key(track.id,'mr.m4a'),'audio/mp4');
+ if(!track.karaoke_at||track.kind!=='original'||!track.rights_accepted)fail(409,'노래방 MR 제공에 먼저 동의해 주세요.');
+ const firstUpload=m[2]==='/mr'&&method==='PUT'&&['uploading','queued','processing'].includes(track.status);
+ if(!firstUpload&&!['published','hidden'].includes(track.status))fail(409,'음원 변환이 끝난 뒤 반주를 등록할 수 있습니다.');
+ if(m[2]==='/mr/check'&&method==='POST'){
+  await rate(env,'karaoke-check:'+user.id,15,600);
+  await checkKaraokeMedia(env,track.id,(await req.json()).version);
+  return json({karaoke:await karaokeStatus(env,track.id)});
  }
- if(method!=='PUT')fail(405,AifectMessages.unsupportedRequest);
- if(!track.karaoke_at)fail(409,'노래방 MR 제공에 먼저 동의해 주세요.');
- if(!['published','hidden'].includes(track.status))fail(409,'음원 변환이 끝난 뒤 반주 파일을 올릴 수 있습니다.');
- const ext=new URL(req.url).searchParams.get('ext'),bytes=Number(req.headers.get('content-length'));
+ const k=await karaokeStatus(env,track.id);
+ if(!m[2]&&method==='POST'){
+  const {version}=await req.json().catch(()=>({}));if(version!==undefined&&version!==(k?.job_id||''))fail(409,'반주 작업이 변경됐습니다. 현재 상태를 확인해 주세요.');
+  if(k?.state==='failed'||k?.playback_error){await rate(env,'karaoke:'+user.id,10,86400);await retryFailedKaraoke(env,track.id,k.job_id);}
+  else if(!k||k.state==='cancelled'){await rate(env,'karaoke:'+user.id,10,86400);const writes=await karaokeQueue(env,track,{mr:'auto'});if(writes.length)await env.DB.batch(writes);}
+  return json({karaoke:await karaokeStatus(env,track.id)},202);
+ }
+ if(m[2]!=='/mr'||method!=='PUT')fail(405,AifectMessages.unsupportedRequest);
+ const params=new URL(req.url).searchParams,ext=params.get('ext'),bytes=Number(req.headers.get('content-length'));
  if(!MR_TYPES.includes(ext))fail(400,'반주 파일은 WAV·FLAC·MP3만 올릴 수 있습니다.');
+ if(!Number.isSafeInteger(bytes)||bytes<=0||bytes>MAX_AUDIO)fail(413,'반주 파일은 80MB 이하여야 합니다.');
+ if(!firstUpload&&(track.duration<=0||track.duration>KARAOKE_MAX_SECONDS))fail(409,'노래방 MR은 10분 이하 곡만 등록할 수 있습니다.');
+ const expected=params.get('version')??k?.job_id??'';
+ if(expected!==(k?.job_id||''))fail(409,'다른 기기에서 반주를 변경했습니다. 현재 반주를 다시 확인해 주세요.');
  await rate(env,'karaoke:'+user.id,10,86400);
- await put(env,key(track.id,'mr-source.'+ext),req,MAX_AUDIO,'application/octet-stream');
- await env.DB.batch(await karaokeQueue(env,track,{mr:'upload',ext,bytes}));return json({karaoke:await karaokeStatus(env,track.id)},202);
+ const input=id(),name=(params.get('name')||'').split(/[\\/]/).pop().slice(0,180);
+ const key=inputKey(track.id,{input},ext);
+ await queuedCleanup(env,track.id,key).run();
+ await put(env,key,req,MAX_AUDIO,'application/octet-stream');
+ if(req.signal.aborted)fail(409,'반주 등록을 취소했습니다.');
+ for(let i=0;i<2;i++){
+  const writes=await karaokeQueue(env,track,{mr:'upload',ext,bytes,input,name,expectedJobId:expected});
+  const result=await env.DB.batch(writes);
+  if(result[0]?.meta?.changes)return json({karaoke:await karaokeStatus(env,track.id)},202);
+ }
+ fail(409,'곡이나 반주가 변경되었습니다. 입력을 유지한 채 현재 상태를 다시 확인해 주세요.');
 }
 
 const FAIL_REASONS={
- duration_mismatch:'올린 반주 파일의 길이가 원곡과 다릅니다. 원곡과 같은 길이의 반주를 올려 주세요.',
+ duration_mismatch:'올린 반주 파일의 재생시간이 원곡과 다릅니다. 원곡과 길이가 같은 반주를 올려 주세요.',
  unreadable:'반주 파일을 읽지 못했습니다. WAV·FLAC·MP3 파일인지 확인해 주세요.',
+ silent:'반주 파일에서 소리를 확인하지 못했습니다. 무음이 아닌 파일을 올려 주세요.',
+ invalid_output:'생성된 반주 파일의 형식 또는 재생시간을 확인하지 못했습니다.'
 };
+const leaseGuard=`id=? AND lease_token=? AND state='processing' AND lease_until>? AND EXISTS(
+ SELECT 1 FROM tracks t WHERE t.id=karaoke_jobs.track_id AND ${eligibleTrack('t')} AND karaoke_jobs.source_stamp=${sourceStampSQL('t')})`;
+async function retireFailed(env,job,reason,expired=false){
+ const pending=queueMedia(job),a=activeMedia(job),explicit=Object.hasOwn(FAIL_REASONS,reason||'');
+ const technical=FAIL_REASONS[reason]||'노래방 작업을 완료하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+ const transient=!explicit&&job.attempts<3;
+ const uploadFailure=pending?.source==='upload'&&!transient;
+ const fallback=uploadFailure&&!a;
+ const next=fallback?{source:'auto'}:pending&&explicit&&reason!=='invalid_output'?{...pending,permanent:true}:pending;
+ if(next?.permanent)delete next.input;
+ const state=transient||fallback?'queued':'failed';
+ const failed=uploadFailure?JSON.stringify({id:job.id,error:technical}):job.upload_failure;
+ const guard=expired?`id=? AND lease_token=? AND state='processing' AND lease_until<? AND EXISTS(
+  SELECT 1 FROM tracks t WHERE t.id=karaoke_jobs.track_id AND ${eligibleTrack('t')} AND ${sameKaraokeSourceSQL('t','karaoke_jobs')})`:leaseGuard;
+ const change=query(env,`UPDATE karaoke_jobs SET id=?,state=?,mr_source=?,pending_media=?,build_version='',attempts=?,lease_token=NULL,lease_until=0,error=?,upload_failure=?,updated=?
+ WHERE ${guard} RETURNING id`,fallback?id():job.id,state,next?.source||job.mr_source,next?JSON.stringify(next):'',fallback?0:job.attempts,transient?null:technical,failed,now(),job.id,job.lease_token,now());
+ const writes=[change];
+ if(!transient)writes.push(karaokeErrorAudit(env,job.track_id,job.id,uploadFailure?'upload':pending?'generate':'words',technical));
+ const result=await env.DB.batch(writes);
+ if(!result[0]?.results?.length&&!expired)fail(409,'노래방 작업이 변경되었습니다.');
+}
 export async function karaokeInternalRoute(req,env,path){
  if(!path.startsWith('/internal/karaoke/'))return null;
- // Called only after the shared worker credential was validated by internalRoute.
  const repair=await karaokeRepairRoute(req,env,path);if(repair)return repair;
  if(path==='/internal/karaoke/claim'&&req.method==='POST'){
-  await run(env,"UPDATE karaoke_jobs SET state='failed',error='노래방 MR을 만들지 못했습니다. 다시 만들기를 눌러 주세요.',lease_token=NULL,updated=? WHERE state='processing' AND lease_until<? AND attempts>=3",now(),now());
-  // Separation takes several minutes per song on CPU; the lease covers the whole build.
-  const job=await query(env,`UPDATE karaoke_jobs SET state='processing',lease_until=?,lease_token=?,attempts=attempts+1,updated=? WHERE track_id=(
-   SELECT k.track_id FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE (k.state='queued' OR (k.state='processing' AND k.lease_until<?)) AND k.attempts<3 AND t.status IN ('published','hidden') AND t.karaoke_at>0 AND t.duration<=? ORDER BY k.updated LIMIT 1)
-   RETURNING id,track_id,mr_source,mr_ext,mr_ready,vocals_ready,lyrics_text,language,lease_token,(SELECT duration FROM tracks WHERE tracks.id=karaoke_jobs.track_id) duration`,now()+3600,id(),now(),now(),KARAOKE_MAX_SECONDS).first();
-  return json({job});
+  const at=now();
+  const valid=t=>`${t}.kind='original' AND ${t}.status!='deleted' AND ${t}.karaoke_at>0 AND ${t}.rights_accepted>0`;
+  const matches=k=>`(${valid('t')} AND ${sameKaraokeSourceSQL('t',k)})`;
+  const exceptional=await one(env,`SELECT k.*, ${matches('k')} same_source,${eligibleTrack('t')} eligible
+   FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE k.state IN ('queued','processing') AND
+   (NOT ${matches('k')} OR (k.state='processing' AND k.lease_until<? AND k.attempts>=3)) ORDER BY k.lease_until LIMIT 1`,at);
+  if(exceptional){
+   if(exceptional.same_source)await retireFailed(env,exceptional,null,true);
+   else{
+    // A restart may see a new owner, source or consent. Never attach an earlier creator upload to it.
+    const active=activeMedia(exceptional),generate=!active&&!!exceptional.eligible;
+    await run(env,`UPDATE karaoke_jobs SET id=?,state=?,mr_source=?,pending_media=?,build_version='',source_stamp='',lease_token=NULL,lease_until=0,
+     attempts=0,error=NULL,upload_failure='',updated=? WHERE track_id=? AND id=? AND source_stamp=? AND state=? AND EXISTS(
+     SELECT 1 FROM tracks t WHERE t.id=karaoke_jobs.track_id AND NOT ${matches('karaoke_jobs')})`,
+     id(),active?'ready':generate?'queued':'cancelled',active?.source||'auto',generate?'{"source":"auto"}':'',at,exceptional.track_id,exceptional.id,exceptional.source_stamp,exceptional.state);
+   }
+  }
+  const job=await query(env,`UPDATE karaoke_jobs SET state='processing',lease_until=?,lease_token=?,build_version=?,
+   source_stamp=(SELECT ${sourceStampSQL('t')} FROM tracks t WHERE t.id=karaoke_jobs.track_id),attempts=attempts+1,updated=? WHERE track_id=(
+   SELECT k.track_id FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE (k.state='queued' OR (k.state='processing' AND k.lease_until<?)) AND k.attempts<3 AND ${eligibleTrack('t')} AND ${sameKaraokeSourceSQL('t','k')} AND t.duration<=?
+    AND NOT EXISTS(SELECT 1 FROM karaoke_jobs busy WHERE busy.state='processing' AND busy.lease_until>=?)
+   ORDER BY k.updated,k.track_id LIMIT 1)
+   RETURNING *, (SELECT duration FROM tracks WHERE tracks.id=karaoke_jobs.track_id) duration`,at+3600,id(),id(),at,at,KARAOKE_MAX_SECONDS,at).first();
+  if(!job){
+   const receipt=await one(env,"SELECT id,target FROM admin_audit WHERE id GLOB 'karaoke:enqueue-pending:*' ORDER BY id LIMIT 1");
+   if(receipt){
+    const track=await one(env,"SELECT * FROM tracks WHERE id=? AND status IN ('published','hidden') AND karaoke_at>0",receipt.target);
+    const writes=track?await karaokeQueue(env,track):[];
+    await env.DB.batch([...writes,query(env,"UPDATE admin_audit SET id=?,action='karaoke:enqueue-recovered' WHERE id=? AND (NOT EXISTS(SELECT 1 FROM tracks t WHERE t.id=? AND "+eligibleTrack('t')+") OR EXISTS(SELECT 1 FROM karaoke_jobs WHERE track_id=?))",'karaoke:enqueue-recovered:'+receipt.target,receipt.id,receipt.target,receipt.target)]);
+   }
+   return json({job:null});
+  }
+  const pending=queueMedia(job),a=activeMedia(job);
+  return json({job:{id:job.id,track_id:job.track_id,mr_source:pending?.source||a?.source||job.mr_source,mr_ext:job.mr_ext,
+   mr_ready:pending?0:1,vocals_ready:a?.vocals?1:0,lyrics_text:pending?.keepWords?'':job.lyrics_text,language:job.language,lease_token:job.lease_token,duration:job.duration}});
  }
  const m=path.match(/^\/internal\/karaoke\/([\w-]+)\/(audio|vocals|mr-source|mr|finish|fail)$/);if(!m)fail(404,'작업 경로를 찾을 수 없습니다.');
- const job=await one(env,"SELECT k.*,t.duration,t.lyrics_mode,t.lyrics FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE k.id=? AND k.state='processing' AND k.lease_token=? AND k.lease_until>?",m[1],req.headers.get('x-job-token')||'',now());if(!job)fail(409,'노래방 작업이 변경되었거나 만료됐습니다.');
- const action=m[2],method=req.method;
+ const token=req.headers.get('x-job-token')||'',at=now();
+ // Adopt an already-running worker from the previous release without allowing a write to the live file name.
+ let job=await one(env,`SELECT k.*,t.duration,t.lyrics_mode,t.lyrics,${sourceStampSQL('t')} current_stamp FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE k.id=? AND k.lease_token=? AND k.lease_until>? AND k.state='processing' AND ${eligibleTrack('t')}`,m[1],token,at);
+ if(job&&!job.source_stamp&&!job.build_version){
+  const version=job.mr_ready&&!job.active_media&&!job.pending_media?'legacy':id();
+  await run(env,"UPDATE karaoke_jobs SET source_stamp=?,build_version=? WHERE id=? AND lease_token=? AND source_stamp='' AND build_version=''",job.current_stamp,version,job.id,token);
+  job=await one(env,`SELECT k.*,t.duration,t.lyrics_mode,t.lyrics,${sourceStampSQL('t')} current_stamp FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE k.id=? AND k.lease_token=? AND k.lease_until>? AND k.state='processing' AND ${eligibleTrack('t')}`,m[1],token,at);
+ }
+ if(!job||job.source_stamp!==job.current_stamp)fail(409,'노래방 작업이 변경되었거나 만료됐습니다.');
+ const action=m[2],method=req.method,pending=queueMedia(job);
+ const a=activeMedia(job)||(job.mr_ready&&job.build_version==='legacy'?{v:'legacy',source:job.mr_source,name:'',bytes:job.mr_bytes,vocals:job.vocals_ready?'legacy':''}:null);
  if(method==='GET'){
-  const source={audio:`stream/${job.track_id}.m4a`,vocals:key(job.track_id,'vocals.m4a'),'mr-source':key(job.track_id,'mr-source.'+job.mr_ext)}[action];
+  if(action==='mr-source'&&pending?.source!=='upload')fail(404,'직접 등록한 반주 원본이 없습니다.');
+  if(action==='vocals'&&!a?.vocals)fail(404,'분리한 보컬 파일이 없습니다.');
+  const source={audio:`stream/${job.track_id}.m4a`,vocals:mediaKey(job.track_id,a?.vocals||'legacy','vocals'),'mr-source':inputKey(job.track_id,pending,job.mr_ext)}[action];
   if(!source)fail(405,AifectMessages.unsupportedRequest);
   return objectResponse(req,env,source,'application/octet-stream');
  }
  if(method==='PUT'&&['mr','vocals'].includes(action)){
-  await put(env,key(job.track_id,action+'.m4a'),req,MAX_AUDIO,'audio/mp4');
-  await run(env,`UPDATE karaoke_jobs SET ${action==='mr'?'mr_ready':'vocals_ready'}=1 WHERE id=? AND lease_token=? AND state='processing'`,job.id,job.lease_token);
+  if(!pending)fail(409,'현재 반주를 다시 생성하지 않습니다.');
+  const key=mediaKey(job.track_id,job.build_version,action);
+  await queuedCleanup(env,job.track_id,key).run();
+  await put(env,key,req,MAX_AUDIO,'audio/mp4');
+  if(!await one(env,`SELECT id FROM karaoke_jobs WHERE ${leaseGuard}`,job.id,job.lease_token,now())){
+   await queuedCleanup(env,job.track_id,key).run();
+   fail(409,'노래방 작업이 변경되었습니다.');
+  }
   return json({ok:true});
  }
  if(action==='finish'&&method==='POST'){
   if(Number(req.headers.get('content-length')||0)>262144)fail(413,'결과가 너무 큽니다.');
   const body=await req.json();
-  if(!await env.BUCKET.head(key(job.track_id,'mr.m4a')))fail(409,'노래방 MR 파일이 누락됐습니다.');
-  const vocals=!!await env.BUCKET.head(key(job.track_id,'vocals.m4a'));
-  let words='',wordsState='none';
-  const currentLyrics=karaokeLyrics(job),newLyrics=currentLyrics!==job.lyrics_text;
-  if(currentLyrics){
-   if(!newLyrics&&Array.isArray(body.words)){try{words=karaokeWords(currentLyrics,body.words,job.duration);wordsState=body.needs_attention===true?'attention':'ready';}catch(e){fail(400,e.message);}}
-   else {words=JSON.stringify(karaokeLineTimings(job));wordsState='attention';}
+  const version=pending?job.build_version:a?.v;
+  if(!version)fail(409,'완료한 반주 파일이 없습니다.');
+  const mrKey=mediaKey(job.track_id,version);
+  const mr=pending?await probeKaraokeObject(env,mrKey,job.duration,pending.source):await env.BUCKET.head(mrKey);
+  if(!mr||mr.error==='missing')fail(409,'노래방 MR 파일이 누락됐습니다.');
+  if(mr.error){
+   const reason=pending?.source==='upload'?mr.error:'invalid_output';
+   await retireFailed(env,job,reason);
+   fail(422,FAIL_REASONS[reason]);
   }
-  const changed=await query(env,"UPDATE karaoke_jobs SET state='ready',mr_ready=1,vocals_ready=?,lyrics_text=?,words=?,words_state=?,error=NULL,lease_until=0,lease_token=NULL,updated=? WHERE id=? AND lease_token=? AND state='processing' AND lease_until>? AND EXISTS(SELECT 1 FROM tracks t WHERE t.id=karaoke_jobs.track_id AND t.lyrics=? AND t.lyrics_mode=?) RETURNING id",vocals?1:0,currentLyrics,words,wordsState,now(),job.id,job.lease_token,now(),job.lyrics,job.lyrics_mode).first();
-  if(!changed)fail(409,'노래방 작업이 변경됐습니다.');
+  let vocals=a?.vocals||'';
+  if(pending?.source==='auto'&&(await env.BUCKET.head(mediaKey(job.track_id,version,'vocals')))?.size)vocals=version;
+  const currentLyrics=karaokeLyrics(job),same=currentLyrics===job.lyrics_text&&!pending?.changedDuringBuild;
+  let words=JSON.stringify(karaokeLineTimings(job)),wordsState=currentLyrics?'attention':'none';
+  if(currentLyrics&&same){
+   if(pending?.keepWords){words=job.words||words;wordsState=job.words_state;}
+   else if(Array.isArray(body.words)){try{words=karaokeWords(currentLyrics,body.words,job.duration);wordsState=body.needs_attention===true?'attention':'ready';}catch(e){fail(400,e.message);}}
+  }
+  const active=pending?{v:version,source:pending.source,name:pending.name||'',bytes:pending.bytes||mr.size,vocals}:a;
+  const writes=[query(env,`UPDATE karaoke_jobs SET state='ready',mr_ready=1,vocals_ready=?,active_media=?,pending_media='',build_version='',source_stamp='',playback_error='',
+   upload_failure=CASE WHEN ? THEN '' ELSE upload_failure END,lyrics_text=?,words=?,words_state=?,error=NULL,lease_until=0,lease_token=NULL,updated=?
+   WHERE ${leaseGuard} AND EXISTS(SELECT 1 FROM tracks t WHERE t.id=karaoke_jobs.track_id AND t.lyrics=? AND t.lyrics_mode=?) RETURNING id`,
+   vocals?1:0,JSON.stringify(active),pending?.source==='upload'?1:0,currentLyrics,words,wordsState,now(),job.id,token,now(),job.lyrics,job.lyrics_mode)];
+  // Guard every cleanup write by this exact completed job. Drafts pre-dating immutable versions still refer to the fixed legacy MR.
+  const done="EXISTS(SELECT 1 FROM karaoke_jobs WHERE track_id=? AND id=? AND state='ready' AND active_media=?)";
+  const doneArgs=[job.track_id,job.id,JSON.stringify(active)];
+  if(a&&a.v!==version){
+   writes.push(query(env,`INSERT INTO karaoke_file_cleanup(object_key,track_id,expire_at,retired) SELECT ?,?,?,1 WHERE ${done}
+   ON CONFLICT(object_key) DO UPDATE SET expire_at=MAX(expire_at,excluded.expire_at),retired=1`,mediaKey(job.track_id,a.v),job.track_id,a.v==='legacy'?Number.MAX_SAFE_INTEGER:now()+8*3600,...doneArgs));
+  }
+  if(a?.vocals&&a.vocals!==vocals&&a.vocals!=='legacy'){
+   writes.push(query(env,`INSERT OR IGNORE INTO karaoke_file_cleanup(object_key,track_id,expire_at) SELECT ?,?,? WHERE ${done}`,mediaKey(job.track_id,a.vocals,'vocals'),job.track_id,now(),...doneArgs));
+  }
+  writes.push(query(env,`DELETE FROM karaoke_file_cleanup WHERE object_key IN (?,?) AND ${done}`,mrKey,mediaKey(job.track_id,vocals||'legacy','vocals'),...doneArgs));
+  if(pending?.input)writes.push(query(env,`UPDATE karaoke_file_cleanup SET expire_at=? WHERE object_key=? AND ${done}`,now(),inputKey(job.track_id,pending,job.mr_ext),...doneArgs));
+  const result=await env.DB.batch(writes);
+  if(!result[0]?.results?.length)fail(409,'노래방 작업이 변경됐습니다.');
   if(vocals&&!currentLyrics&&job.lyrics_mode==='none'){
-   // The first alignment may have run on the full mix before separation.
-   // Allow one retry on its saved vocal stem without scheduling another MR.
    await run(env,`UPDATE lyric_jobs SET state='queued',lease_until=0,lease_token=NULL,error=NULL,updated=?
-    WHERE track_id=? AND state='failed' AND attempts=1 AND source_text!='' AND EXISTS(
-     SELECT 1 FROM tracks WHERE id=lyric_jobs.track_id AND kind='original' AND status IN ('published','hidden') AND karaoke_at>0 AND lyrics_mode='none' AND lyrics='')`,now(),job.track_id);
+   WHERE track_id=? AND state='failed' AND attempts=1 AND source_text!='' AND EXISTS(SELECT 1 FROM tracks WHERE id=lyric_jobs.track_id AND kind='original' AND status IN ('published','hidden') AND karaoke_at>0 AND lyrics_mode='none' AND lyrics='')`,now(),job.track_id);
   }
   return json({ok:true});
  }
  if(action==='fail'&&method==='POST'){
   const reason=(await req.json().catch(()=>({}))).reason;
-  await run(env,"UPDATE karaoke_jobs SET state='failed',error=?,lease_until=0,lease_token=NULL,updated=? WHERE id=? AND lease_token=?",FAIL_REASONS[reason]||'노래방 MR을 만들지 못했습니다. 다시 만들기를 눌러 주세요.',now(),job.id,job.lease_token);return json({ok:true});
+  await retireFailed(env,job,reason);
+  return json({ok:true});
  }
  fail(405,AifectMessages.unsupportedRequest);
 }

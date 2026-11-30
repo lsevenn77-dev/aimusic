@@ -11,12 +11,18 @@ async function saveSingDraft(s=sing){
  const revision=s.revision||0;
  if(s.draftWrite&&s.writeRevision===revision)return s.draftWrite;
  const data={key:singDraftKey(s),owner:s.owner,id:s.id,mode:s.mode,part:s.part,parent:s.parent,title:s.data.track.title,artist:s.data.track.artist,samples:s.voice?.getChannelData(0).slice()||new Float32Array(),beforePunch:s.beforePunch?.getChannelData(0),rate:s.voice?.sampleRate||32000,duetGuide:s.duetGuide,keySemitones:singingKey(s),keyEvents:s.keyEvents,mix:{...s.mix},editBaseline:s.editMixBaseline,crop:s.crop??null,punchUndo:s.punchUndo||[],legacyPunch:!!s.legacyPunch,cursor:s.cursor,description:s.description||'',coverFile:s.coverFile||null,
+  backingFile:!s.parent?s.backingFile:null,mrVersion:s.data.mr_version,words:s.data.words,
   listeningTemplate:s.listeningTemplate,inheritedCoverFile:s.inheritedCoverFile||null,consents:s.consents,mobilePublication:s.mobilePublication,
   publishRequest:s.publishRequest??=crypto.randomUUID(),updated:Date.now()};
  const write=(s.draftWrite||Promise.resolve()).catch(()=>{}).then(()=>draftOp('put',data.key,data));s.draftWrite=write;s.writeRevision=revision;paintDraftStatus(s);try{await write;s.savedAt=data.updated;s.draftError=false;if((s.revision||0)===revision)s.dirty=false;}catch(e){s.draftError=true;throw e;}finally{if(s.draftWrite===write)s.draftWrite=null;paintDraftStatus(s);}
 }
 async function restoreSingDraft(s){
  try{const key=singDraftKey(s),d=await draftOp('get',key);if(sing!==s||!d||d.key!==key||d.owner!==s.owner||d.id!==s.id||!(d.samples instanceof Float32Array)||d.samples.length>600*d.rate)return;
+  if(!s.parent&&d.samples.length){
+   if(d.backingFile instanceof Blob)s.backingFile=d.backingFile;
+   s.data.mr_version=d.mrVersion||'legacy';s.data.mr='/media/'+encodeURIComponent(s.id)+'/mr?version='+encodeURIComponent(s.data.mr_version);
+   if(Array.isArray(d.words))s.data.words=d.words;
+  }
   const ctx=s.ctx||(s.ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:K().MIX_RATE}));
   if(d.samples.length){
    s.voice=ctx.createBuffer(1,d.samples.length,d.rate);s.voice.copyToChannel(d.samples,0);

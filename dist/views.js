@@ -109,6 +109,7 @@ function render(event){
  });
 }
 async function renderNavigation(event){
+ if(typeof document!=='undefined'&&document.querySelector?.('#track-edit-form')?._retainEditor?.())return;
  if(window.handleEmbeddedProfile&&await window.handleEmbeddedProfile())return;
  if(typeof handleProfileEditRoute==='function'&&await handleProfileEditRoute())return;
  if(typeof sing!=='undefined'&&sing&&await retainSingRoute(sing))return;

@@ -467,7 +467,7 @@ async function loadDuetStems(s,ctx){
 
 async function loadSingAudio(s){
  const ctx=await prepareVocalContext(s);
- if(!s.mr){s.abort=new AbortController();if(s.data.duet?.stems)await loadDuetStems(s,ctx);else {const r=await fetch(s.data.mr,{credentials:'same-origin',signal:s.abort.signal});if(!r.ok)throw new Error('반주를 불러오지 못했습니다. 다시 로그인하고 시도해 주세요.');s.mr=await ctx.decodeAudioData(await r.arrayBuffer());}}
+ if(!s.mr){s.abort=new AbortController();if(s.data.duet?.stems)await loadDuetStems(s,ctx);else {if(!s.backingFile){const r=await fetch(s.data.mr,{credentials:'same-origin',signal:s.abort.signal});if(!r.ok)throw new Error('반주를 불러오지 못했습니다. 다시 로그인하고 시도해 주세요.');s.backingFile=await r.blob();}s.mr=await ctx.decodeAudioData(await s.backingFile.arrayBuffer());}}
  if(s.mr.duration>600)throw new Error('10분 이하 곡만 녹음할 수 있습니다.');
  return ctx;
 }

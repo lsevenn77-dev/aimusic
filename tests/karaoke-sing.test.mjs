@@ -38,17 +38,19 @@ async function singFixture(t){
  return {...f,raw};
 }
 
-test('only songs with a finished MR and word timings can be sung, by signed-in listeners',async t=>{
+test('a playable MR supports signed-in singers while optional word timing is unavailable',async t=>{
  const f=await singFixture(t);
  assert.deepEqual((await f.call('/api/karaoke','GET',undefined,null)).body.tracks.map(x=>x.id),['one'],'the list is public');
  assert.equal((await f.call('/api/tracks/one')).body.track.karaoke_ready,true);
  assert.equal((await f.call('/api/tracks/two')).body.track.karaoke_ready,false);
  assert.equal((await f.call('/api/karaoke/one','GET',undefined,null)).status,401);
  const sing=(await f.call('/api/karaoke/one','GET',undefined,'other')).body;
- assert.deepEqual([sing.track.id,sing.words.length,sing.mr],['one',2,'/media/one/mr']);
+ assert.deepEqual([sing.track.id,sing.words.length,sing.mr],['one',2,'/media/one/mr?version=legacy']);
  assert.equal((await f.raw('/media/one/mr',null)).status,401);
  assert.equal((await f.raw('/media/one/mr','other')).status,200);
- for(const change of ["UPDATE karaoke_jobs SET state='queued'","UPDATE karaoke_jobs SET state='ready',words_state='failed'","UPDATE karaoke_jobs SET words_state='ready'; UPDATE tracks SET karaoke_at=0 WHERE id='one'"]){
+ f.sql.exec("UPDATE karaoke_jobs SET words_state='failed'");
+ assert.equal((await f.call('/api/karaoke/one','GET',undefined,'other')).status,200);
+ for(const change of ["UPDATE karaoke_jobs SET state='queued'","UPDATE karaoke_jobs SET words_state='ready'; UPDATE tracks SET karaoke_at=0 WHERE id='one'"]){
   f.sql.exec(change);
   assert.equal((await f.call('/api/karaoke/one','GET',undefined,'other')).status,404,change);
   assert.equal((await f.raw('/media/one/mr','other')).status,404,change);

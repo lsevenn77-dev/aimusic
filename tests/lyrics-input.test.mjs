@@ -22,22 +22,22 @@ function editor(initial=''){
 }
 function setValue(el,value){el.value=value;el.selectionStart=value.length;el.selectionEnd=value.length;}
 
-test('actual auto editor clears existing labels, typed/pasted labels and submits only sung words',async()=>{
- const e=editor('[male]\n첫 가사'),source=e.auto;assert.equal(source.value,'\n첫 가사');
- setValue(source,'첫 [female][기타]가사\n[Chorus]다음 가사');source.oninput({isComposing:false});assert.equal(source.value,'첫 가사\n다음 가사');assert.equal(source.selectionStart,source.value.length);
- assert.match(e.elements.get('#lyrics-cleanup-note').textContent,/자동으로 지웠습니다/);
- setValue(source,'[Guitar Solo]\n첫 가사');source.listeners.paste();await new Promise(resolve=>setTimeout(resolve,5));assert.equal(source.value,'\n첫 가사');
- const fd=new FormData();fd.set('lyrics_mode','auto');e.c.applyLyrics(fd);assert.equal(fd.get('lyrics_source'),'첫 가사');
+test('auto editor preserves source annotations and reports the exclusion used for alignment',async()=>{
+ const e=editor('[male]\n첫 가사'),source=e.auto;assert.equal(source.value,'[male]\n첫 가사');
+ setValue(source,'첫 [female][기타]가사\n[Chorus]다음 가사');source.oninput({isComposing:false});
+ assert.match(source.value,/\[female\]/);assert.match(e.elements.get('#lyrics-cleanup-note').textContent,/3개/);
+ setValue(source,'[Guitar Solo]\n첫 가사');source.listeners.paste();await new Promise(resolve=>setTimeout(resolve,5));
+ const fd=new FormData();fd.set('lyrics_mode','auto');e.c.applyLyrics(fd);
+ assert.equal(fd.get('lyrics_source'),source.value);assert.equal(AifectAlignment.plainLyrics(source.value),'첫 가사');
 });
 
-test('both editors wait for Korean composition and preserve directly timed LRC on entry',()=>{
+test('both source editors keep Korean composition and the direct LRC as entered',()=>{
  const e=editor();
  for(const source of [e.auto,e.manual]){
-  setValue(source,'앞 [남성]뒤');source.oninput({isComposing:true});assert.equal(source.value,'앞 [남성]뒤');
-  source.listeners.compositionend();assert.equal(source.value,'앞 뒤');assert.equal(source.selectionStart,3);
-  setValue(source,'[00:12.500][male]안녕 [기타]');source.oninput({isComposing:false});assert.equal(source.value,'[00:12.500]안녕 ');
+  setValue(source,'앞 [남성]뒤');source.oninput({isComposing:true});source.listeners.compositionend();assert.equal(source.value,'앞 [남성]뒤');
+  setValue(source,'[00:12.500][male]안녕 [기타]');source.oninput({isComposing:false});assert.equal(source.value,'[00:12.500][male]안녕 [기타]');
  }
- const fd=new FormData();fd.set('lyrics_mode','auto');assert.throws(()=>e.c.applyLyrics(fd),/LRC/,'time tags must not be silently lost in automatic mode');
+ const fd=new FormData();fd.set('lyrics_mode','auto');assert.throws(()=>e.c.applyLyrics(fd),/LRC/);
 });
 
 test('editing an individual lyric row clears annotations without rebuilding and discarding row edits',()=>{

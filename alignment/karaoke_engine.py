@@ -4,19 +4,16 @@ separate: audio.m4a -> mr.m4a + vocals.m4a (+ vocals.wav for word alignment)
 convert:  creator MR file -> mr.m4a, refusing files whose length does not match the song
 words:    align the creator's lyrics on vocals.wav (or the full mix) and keep word timings
 """
-import json, math, os, pathlib, subprocess, sys
+import json, math, os, pathlib, re, subprocess, sys
 
 RATE=44100
 DURATION_TOLERANCE=3.0
 EXIT_DURATION_MISMATCH=3
 EXIT_UNREADABLE=4
+EXIT_SILENT=5
 
 def ffmpeg(*args,data=None,timeout=600):
     return subprocess.run(['ffmpeg','-nostdin','-v','error','-y',*args],input=data,check=True,capture_output=True,timeout=timeout).stdout
-
-def probe_duration(path):
-    out=subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','json',str(path)],check=True,capture_output=True,timeout=60).stdout
-    return float(json.loads(out)['format']['duration'])
 
 def encode_m4a(pcm,target):
     ffmpeg('-f','f32le','-ar',str(RATE),'-ac','2','-i','pipe:0','-c:a','aac','-b:a','128k','-movflags','+faststart',str(target),data=pcm)
@@ -49,16 +46,40 @@ def separate(root):
 
 def convert(root,job):
     source=next(root.glob('mr-source.*'))
+    expected=float(job['duration'])
     try:
-        length=probe_duration(source)
-    except Exception:
+        ext=source.suffix[1:]
+        if ext not in ('wav','flac','mp3'):
+            sys.exit(EXIT_UNREADABLE)
+        # Measure the samples sent to the AAC encoder. MP3 frame padding is not part of the timeline.
+        result=subprocess.run(['ffmpeg','-nostdin','-hide_banner','-nostats','-loglevel','info','-y','-xerror',
+            '-format_whitelist','wav,flac,mp3','-protocol_whitelist','file,pipe','-threads','1','-i',str(source),'-map','0:a:0','-vn','-sn','-dn',
+            '-map_metadata','-1','-t',str(expected+DURATION_TOLERANCE+1),
+            '-af','aformat=sample_rates=44100:channel_layouts=stereo,astats=measure_perchannel=none:measure_overall=Peak_level+Number_of_samples',
+            '-c:a','aac','-b:a','128k','-movflags','+faststart',str(root/'mr.m4a')],check=True,capture_output=True,timeout=600)
+        detected=re.search(rb'^Input #0, (\w+), from ',result.stderr,re.MULTILINE)
+        _,overall,stats=result.stderr.rpartition(b'] Overall')
+        samples=re.search(rb'\] Number of samples:\s*(\d+)',stats)
+        peak=re.search(rb'\] Peak level dB:\s*([-\w.]+)',stats)
+        if not detected or detected[1]!=ext.encode('ascii') or not overall or not samples or not peak or int(samples[1])==0:
+            sys.exit(EXIT_UNREADABLE)
+        decoded_duration=int(samples[1])/RATE
+        if abs(decoded_duration-expected)>DURATION_TOLERANCE:
+            sys.exit(EXIT_DURATION_MISMATCH)
+        level=float(peak[1])
+        if level==-math.inf:
+            sys.exit(EXIT_SILENT)
+        if not math.isfinite(level):
+            sys.exit(EXIT_UNREADABLE)
+        encoded=subprocess.run(['ffprobe','-v','error','-select_streams','a:0','-show_entries','stream=start_time,duration',
+            '-of','json',str(root/'mr.m4a')],check=True,capture_output=True,timeout=60)
+        stream=json.loads(encoded.stdout)['streams'][0]
+        start,duration=float(stream['start_time']),float(stream['duration'])
+        if not math.isfinite(start) or abs(start)>.35 or not math.isfinite(duration) or abs(duration-decoded_duration)>.35:
+            sys.exit(EXIT_UNREADABLE)
+    except (KeyError,IndexError,ValueError,subprocess.CalledProcessError):
         sys.exit(EXIT_UNREADABLE)
-    if not math.isfinite(length) or abs(length-float(job['duration']))>DURATION_TOLERANCE:
-        sys.exit(EXIT_DURATION_MISMATCH)
-    try:
-        ffmpeg('-i',str(source),'-map','0:a:0','-vn','-sn','-dn','-map_metadata','-1','-ac','2','-ar',str(RATE),'-c:a','aac','-b:a','128k','-movflags','+faststart',str(root/'mr.m4a'))
-    except subprocess.CalledProcessError:
-        sys.exit(EXIT_UNREADABLE)
+
 
 def extract_words(result,lines,duration):
     segments=result.to_dict()['segments']

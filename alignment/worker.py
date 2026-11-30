@@ -3,7 +3,7 @@ import json, os, pathlib, subprocess, sys, tempfile, time, urllib.error, urllib.
 BASE=os.environ['AIFECT_ORIGIN'].rstrip('/')
 TOKEN=os.environ['TRANSCODER_TOKEN']
 # karaoke_engine.py exit codes meaning "the creator's MR file is wrong", reported instead of a generic failure.
-KARAOKE_REASONS={3:'duration_mismatch',4:'unreadable'}
+KARAOKE_REASONS={3:'duration_mismatch',4:'unreadable',5:'silent'}
 HERE=pathlib.Path(__file__).resolve().parent
 
 def request(path,method='GET',data=None,job=None,content_type='application/json'):

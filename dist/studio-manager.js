@@ -33,12 +33,17 @@ function studioRow(t){
  const selected=studioManage.selected.has(t.id);
  const kind=t.kind==='cover'?'커버곡':'제작곡';
  const state=Object.hasOwn(studioStatusText,t.status)?t.status:'unknown';
- const lyrics=studioLyricsLabel(t);
+ const issues=new Set((t.processing_issues||'').split(',').filter(Boolean));
+ const labels={registration:'음원 등록 실패',mr:'MR 생성 실패',direct:'직접 반주 등록 실패',playback:'MR 재생 오류',lyrics:'가사 싱크 실패'};
+ const processing=['processing','queued'].includes(t.mr_job_state)&&!t.mr_ready?'MR 생성 중':'';
+ const notes=[...issues].map(key=>labels[key]).filter(Boolean);
+ if(processing&&!issues.has('registration'))notes.push(processing);
+ const lyrics=issues.has('lyrics')||issues.has('registration')?'':studioLyricsLabel(t);
  const actions=`<a class="studio-action" href="#manage/${esc(t.id)}">수정</a>${t.status==='published'?`<a class="studio-action" href="#song/${esc(t.id)}">보기</a><button type="button" class="studio-action" data-studio-hide="${esc(t.id)}">비공개</button>`:t.status==='hidden'||t.status==='failed'?`<button type="button" class="studio-action" data-studio-retry="${esc(t.id)}">${t.status==='hidden'?'다시 공개':'재시도'}</button>`:''}<button type="button" class="studio-action is-danger" data-studio-delete="${esc(t.id)}" data-track-title="${esc(t.title)}" data-track-kind="${esc(t.kind)}">삭제</button>`;
  return `<article class="studio-work-row ${selected?'is-selected':''}">
   <label class="studio-work-select"><input type="checkbox" data-studio-select="${esc(t.id)}" aria-label="${esc(t.title)} 선택" ${selected?'checked':''}></label>
   <div class="studio-work-info">${cover(t,'mini-cover')}<div class="studio-work-details"><strong title="${esc(t.title)}">${esc(t.title)}</strong>
-   <div class="studio-work-meta"><span>${kind}</span><span class="studio-status is-${state}">${studioStatusText[state]||'상태 확인 필요'}</span>${lyrics?`<span>${lyrics}</span>`:''}</div>
+   <div class="studio-work-meta"><span>${kind}</span><span class="studio-status is-${state}">${studioStatusText[state]||'상태 확인 필요'}</span>${lyrics?`<span>${lyrics}</span>`:''}${notes.length?`<span class="studio-processing-issues">${esc(notes.join(' · '))}</span>`:''}</div>
   </div></div>
   <div class="studio-work-actions">${actions}</div>
  </article>`;
@@ -93,6 +98,28 @@ function studioQuotaCard(value=studioQuota.membership,status=studioQuota.status)
   </aside>`:''}
  </section>`;
 }
+async function refreshStudioProcessing(root,owner){
+ if(typeof studioData==='undefined'||!studioData?.tracks||root._statePending||Date.now()<(root._stateNext||0))return;
+ const watched=studioData.tracks.filter(t=>t.processing_issues||['queued','processing'].includes(t.status)||['queued','processing'].includes(t.mr_job_state)||['queued','processing'].includes(t.alignment_state));
+ if(!watched.length)return;
+ const start=(root._stateCursor||0)%watched.length,limit=Math.min(30,watched.length);
+ const selected=Array.from({length:limit},(_,i)=>watched[(start+i)%watched.length]);
+ root._stateCursor=start+limit;root._stateNext=Date.now()+60000;root._statePending=true;
+ try{
+  const ids=selected.map(t=>t.id).join(','),result=await api('/api/studio/processing?ids='+encodeURIComponent(ids),'GET',undefined,{fresh:true});
+  if(!root.isConnected||me?.id!==owner)return;
+  let filterChanged=false;
+  for(const fresh of result.tracks){
+   const track=selected.find(t=>t.id===fresh.id);if(!track||Object.keys(fresh).every(key=>track[key]===fresh[key]))continue;
+   const oldStatus=track.status;Object.assign(track,fresh);
+   if(oldStatus!==fresh.status&&studioManage.status!=='all'){filterChanged=true;continue;}
+   const checkbox=root.querySelector('[data-studio-select="'+CSS.escape(track.id)+'"]'),row=checkbox?.closest('.studio-work-row');
+   if(row){const focus=row.contains(document.activeElement)?document.activeElement:null;row.outerHTML=studioRow(track);
+    if(focus)root.querySelector('[data-studio-select="'+CSS.escape(track.id)+'"]')?.focus({preventScroll:true});}
+  }
+  if(filterChanged)studioPaintResults();
+ }catch{}finally{root._statePending=false;}
+}
 function bindStudioQuota(root){
  studioQuotaCleanup?.();
  const owner=typeof me==='undefined'?null:me?.id;if(!owner)return;
@@ -122,7 +149,7 @@ function bindStudioQuota(root){
     const result=await api('/api/me','GET',undefined,{fresh:true,signal:controller.signal});
     if(!current())return;
     if(result.user?.id!==owner||!studioQuotaValid(result.membership))throw new Error('Unverified studio quota');
-    studioQuota.membership=result.membership;studioQuota.status='ready';
+    studioQuota.membership=result.membership;studioQuota.status='ready';void refreshStudioProcessing(root,owner);
    }catch{
     if(!current())return;
     studioQuota.membership=null;studioQuota.status='error';

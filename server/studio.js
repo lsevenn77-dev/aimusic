@@ -10,9 +10,11 @@ import {validGenre} from '../shared/genres.js';
 import {one,run,query,str,fail,json,rate} from './db.js';
 import {requireUser} from './auth.js';
 import {GENRES} from './catalog.js';
+import {originalKey} from './storage.js';
 import {storeImage} from './images.js';
+import {karaokeLineTimings} from '../shared/karaoke.js';
 import {lyricsFields} from './lyrics.js';
-import {alignmentStatus,alignmentWrite} from './alignment.js';
+import {alignmentStatus,alignmentWrite,studioEditBatch} from './alignment.js';
 import {karaokeQueue,karaokeStatus} from './karaoke.js';
 
 export async function studioRoute(req,env,path,user){
@@ -49,7 +51,12 @@ export async function studioRoute(req,env,path,user){
   else await run(env,`UPDATE ${table} SET image_version=?,image_type=? WHERE id=?`,image.version,image.type,entityId);
   return json({ok:true,version:image.version});
  }
- if(req.method==='GET')return json({profile:table==='tracks'?trackClassification({...entity,...await one(env,`SELECT ${trackArtworkSQL()},o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
+ let uploaded;
+ if(req.method==='GET'&&table==='tracks'&&entity.status==='uploading'&&new URL(req.url).searchParams.has('uploaded')){
+  const [audio,cover]=await Promise.all([env.BUCKET.head(originalKey(entity)),entity.cover_version?env.BUCKET.head('images/track/'+entity.id+'/'+entity.cover_version):null]);
+  uploaded={audio:audio?.size===entity.original_bytes,cover:!!cover?.size};
+ }
+ if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,...await one(env,`SELECT ${trackArtworkSQL()},o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
  if(req.method==='DELETE'&&table==='artists'){
   const b=await req.json();
   if(b.confirmation!==entityId||b.name!==entity.name)fail(409,'아티스트 정보를 다시 확인한 뒤 삭제해 주세요.');
@@ -90,14 +97,18 @@ export async function studioRoute(req,env,path,user){
   const classification=classificationFields(b,entity);b.genre=classification.genres[0];
   if(!validGenre(b.genre))fail(400,'장르를 선택해 주세요.');
   const artist=await chooseArtist(env,entity.producer_id,{artist_id:b.artist_id||'none'},b.genre);
-  const jobWrites=lyricData?await alignmentWrite(env,entityId,user.id,lyricData,b):[];
+  const jobWrites=lyricData?await alignmentWrite(env,entityId,user.id,lyricData,b,true):[];
   const lyricArgs=lyricData&&!lyricData.auto?[lyricData.lyrics,lyricData.mode]:[];
   const lyricUpdate=lyricArgs.length?',lyrics=?,lyrics_mode=?':'';
   const guard=b.lyrics_job_id?" AND EXISTS(SELECT 1 FROM lyric_jobs WHERE track_id=tracks.id AND id=? AND state='ready')":'';
-  await env.DB.batch([query(env,'UPDATE tracks SET title=?,genre=?,genres_json=?,moods_json=?,classification_source=?,classification_revision=classification_revision+1,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,artist_id=?,performance_mode=?,release_date=?'+lyricUpdate+' WHERE id=?'+guard,str(b.title,120),b.genre,JSON.stringify(classification.genres),JSON.stringify(classification.moods),(JSON.stringify(classification.genres)===entity.genres_json&&JSON.stringify(classification.moods)===entity.moods_json)?entity.classification_source:'manual',str(b.tags||'',300,false),str(b.description||'',4000,false),credit.ai_tool,credit.is_ai,str(b.participation||'',100,false),artist.id,performance,release,...lyricArgs,entityId,...(b.lyrics_job_id?[b.lyrics_job_id]:[])),...jobWrites,...coverClassificationWrites(env,{originalId:entityId})]);
+  const nextLyrics=lyricData&&!lyricData.auto?{...entity,lyrics:lyricData.lyrics,lyrics_mode:lyricData.mode}:null;
+  const syncChanged=nextLyrics&&JSON.stringify(karaokeLineTimings(entity))!==JSON.stringify(karaokeLineTimings(nextLyrics));
+  const karaoke=syncChanged?await karaokeQueue(env,nextLyrics,{timingsChanged:true}):[];
+  const classificationChanged=JSON.stringify(classification.genres)!==entity.genres_json||JSON.stringify(classification.moods)!==entity.moods_json;
+  const revision=b.expected_revision??entity.classification_revision;
+  await studioEditBatch(env,entity,user.id,revision,[query(env,'UPDATE tracks SET title=?,genre=?,genres_json=?,moods_json=?,classification_source=?,classification_revision=classification_revision+1,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,artist_id=?,performance_mode=?,release_date=?,lyrics_input=?'+lyricUpdate+' WHERE id=?'+guard,str(b.title,120),b.genre,JSON.stringify(classification.genres),JSON.stringify(classification.moods),(JSON.stringify(classification.genres)===entity.genres_json&&JSON.stringify(classification.moods)===entity.moods_json)?entity.classification_source:'manual',str(b.tags||'',300,false),str(b.description||'',4000,false),credit.ai_tool,credit.is_ai,str(b.participation||'',100,false),artist.id,performance,release,lyricData?(lyricData.input||''):entity.lyrics_input,...lyricArgs,entityId,...(b.lyrics_job_id?[b.lyrics_job_id]:[])),...jobWrites,...karaoke,...(classificationChanged?coverClassificationWrites(env,{originalId:entityId}):[])]);
   if(b.lyrics_job_id&&!await one(env,"SELECT id FROM lyric_jobs WHERE track_id=? AND id=? AND state='applied'",entityId,b.lyrics_job_id))fail(409,'자동 싱크 결과가 변경됐습니다. 최신 결과를 다시 불러와 주세요.');
-  // Changed lyrics need new word timings; the MR itself is kept.
-  const karaoke=await karaokeQueue(env,await one(env,'SELECT * FROM tracks WHERE id=?',entityId));if(karaoke.length)await env.DB.batch(karaoke);
+  return json({ok:true,id:entityId,revision:revision+1});
  }else{
   const name=str(b.name,60),bio=str(b.bio||'',1000,false);
   if(table==='artists'){

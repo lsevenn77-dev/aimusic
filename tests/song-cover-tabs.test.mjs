@@ -23,7 +23,7 @@ test('an open duet appears in all/duet/ranking and solo has an accurate zero cou
 });
 test('stored automatic vocalist labels no longer affect karaoke lyrics or studio responses',async t=>{
  const f=await fixture(t);f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,words,created,updated) VALUES('one','job','ready',1,'ready','[]',0,0); INSERT INTO karaoke_vocal_parts(track_id,job_id,version,state,result_json,updated) VALUES('one','job',1,'done','{\"version\":1,\"arrangement\":\"mixed_duet\",\"lines\":[\"male\",\"female\"]}',0)");
- const song=await f.call('/api/karaoke/one');assert.equal(song.status,200);assert.deepEqual(song.body.words,[]);assert.equal(song.body.mr,'/media/one/mr');assert(!('vocal_parts' in song.body));
+ const song=await f.call('/api/karaoke/one');assert.equal(song.status,200);assert.deepEqual(song.body.words,[]);assert.equal(song.body.mr,'/media/one/mr?version=legacy');assert(!('vocal_parts' in song.body));
  assert(!('vocal_parts_status' in (await f.call('/api/karaoke')).body.tracks[0]));
  assert(!('vocal_parts_status' in (await f.call('/api/studio/tracks/one/karaoke')).body.karaoke));
 });

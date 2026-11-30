@@ -5,6 +5,7 @@ import {requireUser,hash,cookies} from './auth.js';
 import {VISIBLE} from './catalog.js';
 import {resolveNotification} from './notifications.js';
 import {queueArtistDigests,artistDigestBody} from './notification-digest.js';
+import {queueStudioIssueDigests,refreshStudioIssueDigest} from './studio-issue-digest.js';
 import {noticeVisible} from './notice-visibility.js';
 
 const kinds=['dm','comment','gift','fan_comment','participation','artist_follower','artist_release','crew_important','work_status'];
@@ -12,9 +13,9 @@ const eventKinds=[...kinds,'crew','person_gift','crew_invite','crew_approved','c
 let credentialCache;
 let retryAfter=0;
 export function retryPush(env,ctx){
- if(!env.FCM_SERVICE_ACCOUNT||now()<retryAfter)return;
+ if(!ctx?.waitUntil||!env.DB||now()<retryAfter)return;
  retryAfter=now()+30;
- ctx.waitUntil(dispatchPush(env).catch(()=>console.error('Push retry failed')));
+ ctx.waitUntil(dispatchScheduledPush(env).catch(()=>console.error('Push retry failed')));
 }
 export async function pushRoute(req,env,path,user){
  if(!path.startsWith('/api/push/'))return null;
@@ -71,11 +72,16 @@ export function notificationData(event){
  }
  // Existing native apps already open song targets for comment notifications.
  if(event.kind==='artist_digest')return {notification_id:'',kind:'notifications',activity:'artist_digest',target:event.target,recipient:event.recipient,route:'#notifications?filter=artists',title:'오늘의 아티스트 소식',body:event.body||'새 팔로워와 신곡 소식을 알림함에서 확인해 보세요.'};
- if(['fan_comment','crew_invite','crew_approved','crew_request','dubbing_complete','dubbing_participation','work_status'].includes(event.kind)){const titles={fan_comment:'팬라운지에 댓글·답글이 달렸습니다',crew_invite:'크루 초대를 받았습니다',crew_approved:'크루 가입이 승인되었습니다',crew_request:'작품 참여 요청이 도착했습니다',dubbing_complete:'참여한 더빙이 완성되었습니다',dubbing_participation:'내 작품에 더빙 참여가 공개되었습니다',work_status:'작품 공개 상태를 확인해 주세요'};return {notification_id:event.id||'',kind:'notifications',activity:event.kind,target:event.target,recipient:event.recipient,route:event.route||'#notifications',title:titles[event.kind],body:event.body||'알림함에서 자세한 내용을 확인해 보세요.'};}
+ if(['fan_comment','crew_invite','crew_approved','crew_request','dubbing_complete','dubbing_participation','work_status'].includes(event.kind)){const titles={fan_comment:'팬라운지에 댓글·답글이 달렸습니다',crew_invite:'크루 초대를 받았습니다',crew_approved:'크루 가입이 승인되었습니다',crew_request:'작품 참여 요청이 도착했습니다',dubbing_complete:'참여한 더빙이 완성되었습니다',dubbing_participation:'내 작품에 더빙 참여가 공개되었습니다',work_status:'작품 공개 상태를 확인해 주세요'};return {notification_id:event.id||'',kind:'notifications',activity:event.kind,target:event.target,recipient:event.recipient,route:event.route||'#notifications',title:event.title||titles[event.kind],body:event.body||'알림함에서 자세한 내용을 확인해 보세요.'};}
  if(event.kind==='participation')return {kind:'comment',activity:'participation',target:event.target,recipient:event.recipient,title:'내 음악에 새로운 참여가 있습니다',body:'새 커버·듀엣이 공개되었습니다. 알림 기록에서 확인해 보세요.'};
  const title=event.kind==='crew'?'크루 새 메시지':event.kind==='dm'?'새 메시지':event.kind==='comment'?'새 댓글':'선물이 도착했습니다';
  const body=event.kind==='crew'?'크루에 새 메시지가 도착했습니다.':event.kind==='person_gift'?'나에게 선물이 도착했습니다.':event.kind==='dm'?'새 메시지가 도착했습니다.':event.kind==='comment'?'내 음악에 새로운 댓글이 달렸습니다.':'내 음악에 선물이 도착했습니다.';
  return {kind:event.kind,target:event.target,recipient:event.recipient,title,body};
+}
+
+export async function dispatchScheduledPush(env){
+ await queueStudioIssueDigests(env).catch(()=>console.error('Studio notification digest pending'));
+ return dispatchPush(env);
 }
 
 export async function dispatchPush(env){
@@ -99,7 +105,10 @@ export async function dispatchPush(env){
   }
   if(event.kind==='crew'&&!await one(env,'SELECT 1 FROM crew_members WHERE user_id=? AND crew_id=? AND muted=0',event.recipient,event.target)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
   if(event.kind==='person_gift'&&!await one(env,'SELECT 1 FROM producers WHERE id=? AND user_id=?',event.target,event.recipient)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
+  const studio=event.kind==='work_status'&&event.id.startsWith('studio-issues:');
+  if(studio)await refreshStudioIssueDigest(env,event.recipient,at);
   let activity=await one(env,'SELECT * FROM activity_notifications WHERE id=?',event.id);
+  if(studio&&activity?.entity_id!=='open'){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
   if(!activity&&event.kind==='comment'){const cid=event.id.slice(8).split(':')[0],c=await one(env,'SELECT user_id,deleted_at FROM comments WHERE id=?',cid);if(!c||c.deleted_at){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}activity={kind:'comment',target:event.target,recipient:event.recipient,actor_id:c.user_id,entity_id:cid};}
   if(event.kind==='dm'){const m=await one(env,"SELECT m.sender_id FROM direct_messages m JOIN users u ON u.id=m.sender_id WHERE m.id=? AND m.recipient_id=? AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=m.sender_id AND blocked_id=m.recipient_id) OR (user_id=m.recipient_id AND blocked_id=m.sender_id))",event.id.slice(3),event.recipient);if(!m){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}}
   if(!await one(env,"SELECT 1 FROM users WHERE id=? AND provider!='deleted'",event.recipient)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
@@ -108,7 +117,9 @@ export async function dispatchPush(env){
    const gift=['gift','person_gift'].includes(event.kind);
    if((!resolved.available&&!(gift&&resolved.unavailable_reason==='source'))||activity.actor_id&&!await one(env,"SELECT 1 FROM users WHERE id=? AND provider!='deleted'",activity.actor_id)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
    if(gift)event.source=resolved;
-   event.route=resolved.href;event.body=[activity.source_title,activity.detail].filter(Boolean).join(' · ').slice(0,180);
+   event.route=resolved.href;
+   if(studio){event.title=activity.source_title;event.body=activity.detail.slice(0,180);}
+   else event.body=[activity.source_title,activity.detail].filter(Boolean).join(' · ').slice(0,180);
   }
   if(event.kind==='artist_digest'){event.body=await artistDigestBody(env,event.recipient,event.target);if(!event.body){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}}
   if(activity?.actor_id&&await one(env,'SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)',event.recipient,activity.actor_id,activity.actor_id,event.recipient)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
@@ -131,7 +142,7 @@ export async function dispatchPush(env){
     const deviceKey=await hash(device.token);if(deliveredDevices.has(deviceKey))return;
     const response=await fetch(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`,{
      method:'POST',headers:{authorization:`Bearer ${auth.token}`,'content-type':'application/json'},signal:AbortSignal.timeout(8000),
-     body:JSON.stringify({message:{token:device.token,data:notificationData(event),android:{priority:'high',ttl:'86400s',collapse_key:event.kind==='artist_digest'?event.id:undefined},apns:{headers:{'apns-priority':'10','apns-push-type':'alert','apns-expiration':String(at+86400),...(event.kind==='artist_digest'?{'apns-collapse-id':event.id}:{})},payload:{aps:{alert:{title:notificationData(event).title,body:notificationData(event).body},sound:'default'}}}}})});
+     body:JSON.stringify({message:{token:device.token,data:notificationData(event),android:{priority:'high',ttl:'86400s',collapse_key:event.kind==='artist_digest'||studio?event.id:undefined},apns:{headers:{'apns-priority':'10','apns-push-type':'alert','apns-expiration':String(at+86400),...(event.kind==='artist_digest'||studio?{'apns-collapse-id':event.id}:{})},payload:{aps:{alert:{title:notificationData(event).title,body:notificationData(event).body},sound:'default'}}}}})});
     if(!response.ok){
      const error=await response.json();
      if(error.error?.details?.some(d=>d.errorCode==='UNREGISTERED'))await run(env,'DELETE FROM push_devices WHERE token=? AND user_id=?',device.token,event.recipient);

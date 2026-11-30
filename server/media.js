@@ -14,6 +14,7 @@ import {requireUser,hash} from './auth.js';
 import {published,GENRES,VISIBLE} from './catalog.js';
 import {storeImage} from './images.js';
 import {replaceStoredPNG} from './image-maintenance.js';
+import {libraryTransaction} from './library-transactions.js';
 import {studioRoute} from './studio.js';
 import {lyricsFields} from './lyrics.js';
 import {alignmentInternalRoute,alignmentWrite} from './alignment.js';
@@ -33,6 +34,9 @@ import {coverCompressionInternal} from './cover-compression.js';
 const AI_ONLY_UPLOAD_TERMS_VERSION = '2026-11-02.1';
 export {parseRange};
 export async function listener(req,user){return user?.id||await hash((req.headers.get('cf-connecting-ip')||'local')+'|'+(req.headers.get('user-agent')||'')+'|'+new Date().toISOString().slice(0,10));}
+const studioStateFields=`j.state alignment_state,k.state mr_job_state,k.mr_ready,
+ COALESCE((SELECT group_concat(v.issue) FROM studio_processing_issues v WHERE v.track_id=t.id AND v.waiting=0),'') processing_issues`;
+const studioStateJoins="LEFT JOIN lyric_jobs j ON j.track_id=t.id AND j.state!='cancelled' LEFT JOIN karaoke_jobs k ON k.track_id=t.id";
 export async function mediaRoute(req,env,path,user){
  const method=req.method;
  const download=path.match(/^\/api\/covers\/([\w-]+)\/download$/);
@@ -47,6 +51,12 @@ export async function mediaRoute(req,env,path,user){
   return new Response(r.body,{status:r.status,headers:h});
  }
  const studio=await studioRoute(req,env,path,user);if(studio)return studio;
+ if(path==='/api/studio/processing'&&method==='GET'){
+  requireUser(user);const ids=(new URL(req.url).searchParams.get('ids')||'').split(',');
+  if(ids.length>30||ids.some(key=>!/^[-\w]{1,128}$/.test(key)))fail(400,'확인할 작품을 선택해 주세요.');
+  return json({tracks:await rows(env,`SELECT t.id,t.status,t.lyrics_mode,${studioStateFields} FROM tracks t ${studioStateJoins}
+   WHERE t.user_id=? AND t.status!='deleted' AND t.id IN (SELECT value FROM json_each(?))`,user.id,JSON.stringify(ids))});
+ }
  if(path==='/api/studio'&&method==='GET'){
   requireUser(user);
   const offset=Number(new URL(req.url).searchParams.get('offset')||0);
@@ -56,7 +66,7 @@ export async function mediaRoute(req,env,path,user){
    query(env,`SELECT a.* FROM artists a JOIN producers p ON a.producer_id=p.id WHERE p.user_id=? AND ${namedArtistSQL()}`,user.id),
    uploadQuotaQuery(env,user,at),
    query(env,"SELECT COUNT(*) AS total FROM tracks WHERE user_id=? AND status!='deleted'",user.id),
-   query(env,`SELECT t.id,t.title,t.status,t.error,t.created,t.duration,t.genre,t.genres_json,t.moods_json,t.lyrics_mode,t.classification_source,(SELECT state FROM music_classification_jobs WHERE track_id=t.id) classification_state,${trackArtworkSQL()},t.producer_id,p.image_version producer_image_version,t.artist_id,t.kind,t.original_id,t.performance_mode,t.cover_mode,t.duet_parent_id,t.duet_part,t.duet_open,o.title original_title,o.has_cover original_has_cover,o.cover_version original_cover_version,j.state alignment_state FROM tracks t LEFT JOIN producers p ON p.id=t.producer_id LEFT JOIN tracks o ON o.id=t.original_id LEFT JOIN lyric_jobs j ON j.track_id=t.id AND j.state!='cancelled' WHERE t.user_id=? AND t.status!='deleted' ORDER BY t.created DESC,t.id DESC LIMIT 100 OFFSET ?`,user.id,offset)
+   query(env,`SELECT t.id,t.title,t.status,t.error,t.created,t.duration,t.genre,t.genres_json,t.moods_json,t.lyrics_mode,t.classification_source,(SELECT state FROM music_classification_jobs WHERE track_id=t.id) classification_state,${trackArtworkSQL()},t.producer_id,p.image_version producer_image_version,t.artist_id,t.kind,t.original_id,t.performance_mode,t.cover_mode,t.duet_parent_id,t.duet_part,t.duet_open,o.title original_title,o.has_cover original_has_cover,o.cover_version original_cover_version,k.playback_error,k.upload_failure,${studioStateFields} FROM tracks t LEFT JOIN producers p ON p.id=t.producer_id LEFT JOIN tracks o ON o.id=t.original_id ${studioStateJoins} WHERE t.user_id=? AND t.status!='deleted' ORDER BY t.created DESC,t.id DESC LIMIT 100 OFFSET ?`,user.id,offset)
   ]);
   return json({producer:producer.results[0]||null,artists:artists.results,upload_quota:uploadQuotaResult(user,quota.results[0].used,at),track_total:Number(count.results[0]?.total||0),tracks:tracks.results});
  }
@@ -75,8 +85,8 @@ export async function mediaRoute(req,env,path,user){
   }
   const existing=async()=>b.request_id&&await one(env,`SELECT t.id,t.status,t.producer_id,CASE WHEN ${namedArtistSQL()} THEN t.artist_id END artist_id FROM tracks t JOIN artists a ON a.id=t.artist_id WHERE t.id=? AND t.user_id=? AND t.kind='original'`,tid,user.id);
   const prior=await existing();
-  if(prior){if(prior.status==='deleted')fail(409,'이미 삭제한 등록 요청입니다.');return json(prior);}
-  await rate(env,'upload-original:'+user.id,30,60);await requireUploadQuota(env,user);
+  if(prior){if(prior.status==='deleted')fail(409,'이미 삭제한 등록 요청입니다.');if(!b.resume||prior.status!=='uploading')return json(prior);}
+  await rate(env,'upload-original:'+user.id,30,60);if(!prior)await requireUploadQuota(env,user);
   const title=str(b.title,120),producerName=str(b.producer,60),credit=productionCreditFields(b),tool=credit.ai_tool,lyricData=lyricsFields(b);
   const performance=b.performance_mode??'solo';if(!['solo','duet'].includes(performance))fail(400,'솔로 또는 듀엣을 선택해 주세요.');
   if(b.rights!==true)fail(400,'음원 권리 보유 확인이 필요합니다.');
@@ -99,9 +109,18 @@ export async function mediaRoute(req,env,path,user){
   let producer=await one(env,'SELECT * FROM producers WHERE user_id=?',user.id);
   if(!producer){producer={id:id()};await nicknameBatch(env,user.id,producerName,[query(env,'INSERT INTO producers(id,user_id,name,bio,created,nickname_confirmed) VALUES(?,?,?,?,?,1)',producer.id,user.id,producerName,str(b.producer_bio||'',1000,false),now())]);}
   const artist=await chooseArtist(env,producer.id,b,b.genre);
-  const jobWrites=lyricData.auto?await alignmentWrite(env,tid,user.id,lyricData):[];
+  const jobWrites=(lyricData.auto||prior)?await alignmentWrite(env,tid,user.id,lyricData,{},true):[];
+ if(prior){
+  const revision=b.expected_revision;
+  if(!Number.isSafeInteger(revision))fail(409,'등록 정보가 변경되었습니다. 스튜디오에서 확인해 주세요.');
+  const guard="EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND kind='original' AND status='uploading' AND classification_revision=? AND original_ext=? AND original_bytes=?)";
+  await libraryTransaction(env,[[guard,[tid,user.id,revision,b.extension,b.bytes]]],[
+   query(env,`UPDATE tracks SET artist_id=?,title=?,genre=?,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,lyrics=?,lyrics_mode=?,lyrics_input=?,performance_mode=?,genres_json=?,moods_json=?,classification_source=?,classification_revision=classification_revision+1 WHERE id=?`,
+    artist.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),lyricData.lyrics,lyricData.mode,lyricData.input||'',performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',tid),...jobWrites]);
+  return json({id:tid,artist_id:artist.selected?artist.id:null,producer_id:producer.id,revision:revision+1});
+ }
   try{
-   await env.DB.batch([query(env,'INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,tags,description,ai_tool,is_ai,participation,rights_accepted,original_ext,original_bytes,created,lyrics,lyrics_mode,karaoke_terms,karaoke_at,performance_mode,genres_json,moods_json,classification_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',tid,user.id,artist.id,producer.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),now(),b.extension,b.bytes,now(),lyricData.lyrics,lyricData.mode,termsVersion,now(),performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy'),...jobWrites]);
+   await env.DB.batch([query(env,'INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,tags,description,ai_tool,is_ai,participation,rights_accepted,original_ext,original_bytes,created,lyrics,lyrics_mode,karaoke_terms,karaoke_at,performance_mode,genres_json,moods_json,classification_source,lyrics_input) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',tid,user.id,artist.id,producer.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),now(),b.extension,b.bytes,now(),lyricData.lyrics,lyricData.mode,termsVersion,now(),performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',lyricData.input||''),...jobWrites]);
   }catch(error){const duplicate=await existing();if(!duplicate||duplicate.status==='deleted')throw error;return json(duplicate);}
   return json({id:tid,artist_id:artist.selected?artist.id:null,producer_id:producer.id},201);
  }
@@ -238,12 +257,21 @@ export async function internalRoute(req,env,path){
   const window=readCoverEdit(t.recording_edit)?.window;
   if(window&&Math.abs(duration-(window.end-window.start))>.18)fail(400,'변환한 음원의 길이가 게시 범위와 일치하지 않습니다.');
   for(const kind of ['stream','preview',...(t.has_cover&&!t.cover_version?['cover']:[])])if(!await env.BUCKET.head(`${kind}/${t.id}.${kind==='cover'?'jpg':'m4a'}`))fail(409,'변환 파일이 누락됐습니다.');
-  const karaokeWrites=await karaokeQueue(env,{...t,status:'published',duration},{publishing:true});
-  await env.DB.batch([
-   ...karaokeWrites,
-   query(env,'DELETE FROM premium_audio_jobs WHERE track_id=?',t.id),
-   query(env,"UPDATE tracks SET status='published',duration=?,error=NULL,lease_until=0,lease_token=NULL WHERE id=? AND lease_token=?",duration,t.id,t.lease_token)
-  ]);
+  const publish=()=>[
+   query(env,'DELETE FROM premium_audio_jobs WHERE track_id=? AND EXISTS(SELECT 1 FROM tracks WHERE id=? AND lease_token=?)',t.id,t.id,t.lease_token),
+   query(env,"UPDATE tracks SET status='published',duration=?,error=NULL,lease_until=0,lease_token=NULL WHERE id=? AND status='processing' AND lease_token=? RETURNING id",duration,t.id,t.lease_token)
+  ];
+  let result;
+  try{
+   const writes=await karaokeQueue(env,{...t,status:'published',duration},{publishing:true});
+   result=await env.DB.batch([...writes,...publish()]);
+  }catch(error){
+   if(t.kind!=='original'||!t.karaoke_at)throw error;
+   // Keep a durable, indexed retry only when MR admission failed. Publication and its receipt commit together.
+   result=await env.DB.batch([query(env,`INSERT OR IGNORE INTO admin_audit(id,admin_id,action,target,created)
+    SELECT ?,'media-worker','karaoke:enqueue-pending',?,? FROM tracks WHERE id=? AND status='processing' AND lease_token=?`,'karaoke:enqueue-pending:'+t.id,t.id,now(),t.id,t.lease_token),...publish()]);
+  }
+  if(!result.at(-1).results?.length)fail(409,'음원 변환 작업이 변경되었습니다.');
   if(t.kind==='cover'||t.classification_source==='legacy')await queueClassification(env,t.id);
   return json({ok:true});
  }

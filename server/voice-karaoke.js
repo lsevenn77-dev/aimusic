@@ -15,9 +15,10 @@ const readable=t=>({id:t.id,title:t.title,artist:t.artist||t.producer,artist_id:
 const eligible=()=>`${VISIBLE()} AND ${SINGABLE()} AND t.rights_accepted>0 AND t.duration>0 AND t.duration<=600`;
 // The room needs catalogue labels, not the full public card's engagement totals.
 // Keep consent, readiness and the caller's block list authoritative on every request.
-async function liveTracks(env,where,args,limit,offset=0){
+async function liveTracks(env,where,args,limit,offset=0,pin=false){
  const blocked=env.AIFECT_BLOCKED||[];
- return rows(env,`SELECT t.id,t.title,t.duration,t.artist_id,t.producer_id,t.user_id,${namedArtistSQL()} has_ai_artist,${producerNameSQL()} producer,t.cover_version,CASE WHEN (t.has_cover=1 OR t.cover_version!='') AND t.cover_version NOT LIKE 'profile-%' THEN t.id END artwork_id,
+ const version=pin?"(SELECT json_extract(NULLIF(k.active_media,''),'$.v') FROM karaoke_jobs k WHERE k.track_id=t.id) mr_version,":'';
+ return rows(env,`SELECT t.id,t.title,t.duration,${version}t.artist_id,t.producer_id,t.user_id,${namedArtistSQL()} has_ai_artist,${producerNameSQL()} producer,t.cover_version,CASE WHEN (t.has_cover=1 OR t.cover_version!='') AND t.cover_version NOT LIKE 'profile-%' THEN t.id END artwork_id,
   CASE WHEN ${namedArtistSQL()} THEN a.name ELSE ${producerNameSQL()} END artist
   FROM tracks t JOIN artists a ON a.id=t.artist_id JOIN producers p ON p.id=t.producer_id
   WHERE ${eligible()} AND ${where}${blocked.length?' AND t.user_id NOT IN ('+blocked.map(()=>'?').join(',')+')':''}
@@ -52,9 +53,9 @@ export async function voiceKaraokeRoute(req,env,room,action,body,call){
  let track;
  if(body.operation==='request'){
   const id=identifier(body.track_id);
-  const result=await liveTracks(env,'t.id=?',[id],1);
+  const result=await liveTracks(env,'t.id=?',[id],1,0,true);
   if(!result.length)fail(404,'부를 수 있는 곡이 아니거나 MR·가사가 준비되지 않았습니다.');
-  track=readable(result[0]);
+  track={...readable(result[0]),mr_version:result[0].mr_version||'legacy'};
  }
  if(body.operation==='start'&&state.karaoke?.active?.track){
   const id=state.karaoke.active.track.id;

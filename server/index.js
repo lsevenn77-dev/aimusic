@@ -12,6 +12,7 @@ import {noticeJsonLimit} from '../shared/official-notice-content.js';
 import {cspReport} from './csp-report.js';
 import {imageOriginRequest,imageExportRequest} from './image-mirror.js';
 import {recordVisit,pruneVisits} from './visitors.js';
+import {cleanKaraokeFiles} from './karaoke-media.js';
 import {publicPath,tryPublicOrigin} from './cafe24-origin.js';
 import {brandAliases,brandPublicDocument} from '../shared/web-brand.js';
 import {publicDiscoveryRoute} from './public-discovery.js';
@@ -55,7 +56,7 @@ import {applePaymentRoute,appleNotification} from './apple-payments.js';
 import {playerRoute,playerBackfillRoute} from './player.js';
 import {profileRoute} from './profiles.js';
 import {playBillingRoute,playWebhook} from './play-billing.js';
-import {pushRoute,dispatchPush,retryPush} from './push.js';
+import {pushRoute,dispatchPush,dispatchScheduledPush,retryPush} from './push.js';
 import {notificationsRoute} from './notifications.js';
 import {chatFeaturesRoute,queueChatImageCleanup,cleanupChatImages} from './chat-features.js';
 import {socialRoute} from './social.js';
@@ -371,8 +372,8 @@ function recheckProductDeletions(env,ctx,item){
  ctx.waitUntil(task.catch(error=>console.error('Product deletion check delayed',error.message)));
 }
 export default {fetch:serve,async scheduled(event,env,ctx){
- ctx.waitUntil(pruneVisits(env));ctx.waitUntil(runLyricBatch(env));ctx.waitUntil(dispatchPush(env));ctx.waitUntil(runBotEngine(env));
- ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
+ ctx.waitUntil(pruneVisits(env));ctx.waitUntil(runLyricBatch(env));ctx.waitUntil(dispatchScheduledPush(env));ctx.waitUntil(runBotEngine(env));
+ ctx.waitUntil(cleanKaraokeFiles(env));ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
  ctx.waitUntil(runNoticeJobs(env));ctx.waitUntil(retrySignupWelcomes(env));
  ctx.waitUntil(checkPendingDeletions(env));ctx.waitUntil(runProductPurgeJobs(env));
 }};

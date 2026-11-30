@@ -1,34 +1,55 @@
 import * as AifectMessages from '../shared/system-messages.js';
+import {mediaKey} from './karaoke-media.js';
 import {karaokeQueue} from './karaoke.js';
 import {one,run,query,now,id,fail,json,rate} from './db.js';
 import {requireUser} from './auth.js';
 import {lyricsFields} from './lyrics.js';
+import {libraryTransaction} from './library-transactions.js';
+import {objectResponse} from './storage.js';
 import {alignedLrc} from '../shared/alignment.js';
 
-export async function alignmentStatus(env,trackId){return one(env,"SELECT id,track_id,source_text,language,state,result_lrc,needs_attention,error,created,updated FROM lyric_jobs WHERE track_id=? AND state!='cancelled'",trackId);}
-export async function alignmentWrite(env,trackId,userId,data,body={}){
+export async function studioEditBatch(env,track,userId,revision,writes){
+ if(!Number.isSafeInteger(revision)||revision!==track.classification_revision)fail(409,'다른 화면에서 곡 정보가 변경되었습니다. 입력을 복사한 뒤 최신 내용을 확인해 주세요.');
+ try{
+  return await libraryTransaction(env,[["EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND status!='deleted' AND classification_revision=?)",[track.id,userId,revision]]],writes);
+ }catch(error){
+  if(error.status===409)fail(409,'곡 정보나 수정 권한이 변경되었습니다. 현재 입력을 보관한 뒤 최신 내용을 확인해 주세요.');
+  throw error;
+ }
+}
+
+export async function alignmentStatus(env,trackId){return one(env,"SELECT id,track_id,source_text,(SELECT lyrics_input FROM tracks WHERE id=lyric_jobs.track_id) source_raw,language,state,result_lrc,needs_attention,error,created,updated FROM lyric_jobs WHERE track_id=? AND state!='cancelled'",trackId);}
+export async function alignmentWrite(env,trackId,userId,data,body={},keepDraft=false){
  if(!data.auto){
   if(body.lyrics_job_id){const job=await one(env,"SELECT id FROM lyric_jobs WHERE track_id=? AND id=? AND state='ready'",trackId,body.lyrics_job_id);if(!job)fail(409,'자동 싱크 결과가 변경됐습니다. 최신 결과를 다시 불러와 주세요.');}
   return [query(env,`UPDATE lyric_jobs SET state=?,lease_token=NULL,lease_until=0,updated=? WHERE track_id=?${body.lyrics_job_id?" AND id=? AND state='ready'":''}`,body.lyrics_job_id?'applied':'cancelled',now(),trackId,...(body.lyrics_job_id?[body.lyrics_job_id]:[]))];
  }
  const existing=await one(env,'SELECT * FROM lyric_jobs WHERE track_id=?',trackId);
- if(existing&&existing.source_text===data.source&&existing.language===data.language&&['queued','processing','ready','applied'].includes(existing.state))return [];
- await rate(env,'lyrics-align:'+userId,10,86400);
- return [query(env,`INSERT INTO lyric_jobs(track_id,id,source_text,language,state,created,updated) VALUES(?,?,?,?,'queued',?,?)
- ON CONFLICT(track_id) DO UPDATE SET id=excluded.id,source_text=excluded.source_text,language=excluded.language,state='queued',result_lrc='',needs_attention=0,attempts=0,lease_until=0,lease_token=NULL,error=NULL,created=excluded.created,updated=excluded.updated`,trackId,id(),data.source,data.language,now(),now())];
+ if(existing&&existing.source_text===data.source&&existing.language===data.language&&(['queued','processing'].includes(existing.state)||!body.regenerate&&['ready','applied'].includes(existing.state)))return [];
+ let error=null;
+ try{await rate(env,'lyrics-align:'+userId,10,86400);}catch(e){
+  if(!keepDraft||e.status!==429)throw e;
+  error='자동 싱크 요청 한도에 도달했습니다. 입력한 가사를 보관했습니다. 나중에 다시 시도해 주세요.';
+ }
+ return [query(env,`INSERT INTO lyric_jobs(track_id,id,source_text,language,state,error,created,updated) VALUES(?,?,?,?,?,?,?,?)
+ ON CONFLICT(track_id) DO UPDATE SET id=excluded.id,source_text=excluded.source_text,language=excluded.language,state=excluded.state,result_lrc='',needs_attention=0,attempts=0,lease_until=0,lease_token=NULL,error=excluded.error,created=excluded.created,updated=excluded.updated`,trackId,id(),data.source,data.language,error?'failed':'queued',error,now(),now())];
 }
 export async function alignmentRoute(req,env,path,user){
  const m=path.match(/^\/api\/studio\/tracks\/([\w-]+)\/lyrics\/(align|audio)$/);if(!m)return null;
  requireUser(user);const track=await one(env,'SELECT * FROM tracks WHERE id=? AND user_id=?',m[1],user.id);if(!track||track.status==='deleted')fail(404,'내 음원을 찾을 수 없습니다.');
  if(m[2]==='audio'){
   if(!['GET','HEAD'].includes(req.method))fail(405,AifectMessages.unsupportedRequest);
-  const obj=await env.BUCKET.get(`stream/${track.id}.m4a`);if(!obj)fail(409,'음원 변환이 끝난 뒤 미리 들을 수 있습니다.');
-  return new Response(req.method==='HEAD'?null:obj.body,{headers:{'content-type':'audio/mp4','content-length':String(obj.size),'cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+  return objectResponse(req,env,`stream/${track.id}.m4a`,'audio/mp4');
  }
  if(req.method==='GET')return json({alignment:await alignmentStatus(env,track.id)});
  if(req.method==='POST'){
-  const body=await req.json(),data=lyricsFields({...body,lyrics_mode:'auto'},track),writes=await alignmentWrite(env,track.id,user.id,data);
-  if(writes.length)await env.DB.batch(writes);return json({alignment:await alignmentStatus(env,track.id)},202);
+  const body=await req.json(),data=lyricsFields({...body,lyrics_mode:'auto'},track),writes=await alignmentWrite(env,track.id,user.id,data,body);
+  const revision=body.expected_revision??track.classification_revision;
+  const changed=writes.length>0||track.lyrics_input!==data.input;
+  await studioEditBatch(env,track,user.id,revision,changed?[
+   query(env,'UPDATE tracks SET lyrics_input=?,classification_revision=classification_revision+1 WHERE id=?',data.input,track.id),...writes
+  ]:[]);
+  return json({alignment:await alignmentStatus(env,track.id),revision:revision+(changed?1:0)},202);
  }
  fail(405,AifectMessages.unsupportedRequest);
 }
@@ -46,13 +67,15 @@ export async function alignmentInternalRoute(req,env,path){
  const job=await one(env,"SELECT j.*,t.duration,t.kind,t.status,t.karaoke_at FROM lyric_jobs j JOIN tracks t ON t.id=j.track_id WHERE j.id=? AND j.state='processing' AND j.lease_token=? AND j.lease_until>?",m[1],req.headers.get('x-job-token')||'',now());if(!job)fail(409,'가사 작업이 변경되었거나 만료됐습니다.');
  if(m[2]==='audio'&&req.method==='GET'){
   // Separated vocals align far better than the full mix; fall back to the mix before the karaoke build exists.
-  const obj=await env.BUCKET.get(`karaoke/${job.track_id}/vocals.m4a`)||await env.BUCKET.get(`stream/${job.track_id}.m4a`);if(!obj)fail(404,'감상용 음원을 찾을 수 없습니다.');
+  const media=await one(env,'SELECT active_media FROM karaoke_jobs WHERE track_id=?',job.track_id);
+  const version=media?.active_media?JSON.parse(media.active_media).vocals:'legacy';
+  const obj=version&&await env.BUCKET.get(mediaKey(job.track_id,version,'vocals'))||await env.BUCKET.get(`stream/${job.track_id}.m4a`);if(!obj)fail(404,'감상용 음원을 찾을 수 없습니다.');
   return new Response(obj.body,{headers:{'content-type':'audio/mp4','content-length':String(obj.size),'cache-control':'private, no-store'}});
  }
  if(m[2]==='finish'&&req.method==='POST'){
   if(Number(req.headers.get('content-length')||0)>32768)fail(413,'결과가 너무 큽니다.');
   const body=await req.json();let result;try{result=alignedLrc(job.source_text,body.timings,job.duration);}catch(e){fail(400,e.message);}
-  const karaoke=await karaokeQueue(env,{...job,id:job.track_id,lyrics:result,lyrics_mode:'synced'});
+  const karaoke=await karaokeQueue(env,{...job,id:job.track_id,lyrics:result,lyrics_mode:'synced'},{timingsChanged:true});
   const at=now();
   await env.DB.batch([
    query(env,"UPDATE tracks SET lyrics=?,lyrics_mode='synced' WHERE id=? AND status!='deleted' AND EXISTS(SELECT 1 FROM lyric_jobs WHERE track_id=tracks.id AND id=? AND lease_token=? AND state='processing' AND lease_until>?)",result,job.track_id,job.id,job.lease_token,at),

@@ -141,8 +141,9 @@ function livePrepareTrack(c,active){
   .then(d=>{
    if(c.closed||c.liveToken!==token||c.liveTrack!==active.track.id)return;
    c.liveWords=Array.isArray(d.words)?d.words:[];
-   if(!d.mr||!c.liveWords.length)throw Error('반주와 시간 가사가 준비되지 않았습니다.');
-   const a=new Audio(d.mr);a.muted=!!c.roomAudio?.blocked;a.preload='auto';a.volume=c.liveVolume??.75;
+   if(!d.mr)throw Error('반주가 준비되지 않았습니다.');
+   const mr=new URL(d.mr,location.origin);mr.searchParams.set('version',active.track.mr_version||'legacy');
+   const a=new Audio(mr.href);a.muted=!!c.roomAudio?.blocked;a.preload='auto';a.volume=c.liveVolume??.75;
    a.onended=()=>{const turn=c.state?.karaoke?.active?.invitation_id;clearTimeout(c.liveEndTimer);c.liveEndTimer=setTimeout(()=>{const k=c.state?.karaoke;if(c.liveAudio===a&&k?.active?.invitation_id===turn&&k?.active?.user_id===c.state.self&&k.phase==='singing')c.safe(()=>liveKaraokeAction(c,'karaoke-finish'));},Math.ceil((c.livePitchLatency||0)*1000));};
    a.onerror=()=>{if(c.liveAudio===a){c.liveError='반주를 재생할 수 없습니다. 네트워크와 곡 상태를 확인해 주세요.';paintLiveKaraoke(c);}};
    a.oncanplay=()=>{if(c.liveAudio===a)paintLiveKaraoke(c);};
@@ -177,7 +178,7 @@ function liveSetVolume(c,value){
  else c.liveAudio.volume=value;
 }
 function liveTrackReady(c){
- const a=c.liveAudio;if(!a||a.readyState<2||!c.liveWords?.length||c.liveError)return false;
+ const a=c.liveAudio;if(!a||a.readyState<2||!Array.isArray(c.liveWords)||c.liveError)return false;
  if(!a.buffered)return true;
  for(let i=0;i<a.buffered.length;i++)if(a.buffered.start(i)<=.1&&a.buffered.end(i)>=Math.min(3,a.duration||3))return true;
  return a.readyState===4;
@@ -436,7 +437,7 @@ function paintLiveKaraoke(c){
 }
 function liveRenderLyrics(c,seconds){
  const node=c.host?.querySelector('#live-lyrics'),lines=c.liveWords;if(!node)return;
- if(!lines?.length){const msg=c.liveError||'반주와 가사를 준비하고 있습니다.';if(node.textContent!==msg)node.textContent=msg;return;}
+ if(!lines?.length){const msg=c.liveError||(Array.isArray(lines)?'등록된 싱크 가사가 없습니다.':'반주와 가사를 준비하고 있습니다.');if(node.textContent!==msg)node.textContent=msg;return;}
  const next=lines.findIndex(line=>(line.s??line.w?.[0]?.s??0)>seconds);
  const idx=next<0?lines.length-1:Math.max(0,next-1);
  const shown=liveDesktopPresentation(c)?[idx-1,idx,idx+1,idx+2,idx+3,idx+4]:[idx-1,idx,idx+1,idx+2];
