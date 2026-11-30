@@ -104,14 +104,13 @@ import coil.compose.AsyncImage
    val heading:@Composable ()->Unit={
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
      Text("가사",fontSize=17.sp,lineHeight=24.sp,fontWeight=FontWeight.Bold)
-     Text("PREMIUM",fontSize=8.sp,lineHeight=12.sp,fontWeight=FontWeight.SemiBold,color=Pink,modifier=Modifier.clip(RoundedCornerShape(4.dp)).background(Pink.copy(alpha=.13f)).padding(horizontal=5.dp,vertical=3.dp))
     }
    }
    val access:@Composable RowScope.()->Unit={
     OutlinedButton({frozen=index;follow=!follow},shape=RoundedCornerShape(10.dp),border=BorderStroke(.7.dp,SoftText.copy(alpha=.4f)),contentPadding=PaddingValues(horizontal=7.dp,vertical=0.dp),modifier=Modifier.heightIn(min=30.dp)){
      Icon(Icons.Rounded.GraphicEq,null,Modifier.size(12.dp),tint=if(follow)Aqua else Muted);Text("자동 따라가기",fontSize=9.sp,lineHeight=13.sp,color=if(follow)SoftText else Muted,modifier=Modifier.padding(start=3.dp))
     }
-    TextButton({if(!active){m.play(song)}else if(m.lyricsAccess=="full")full=true else m.showBilling=true},contentPadding=PaddingValues(start=9.dp,end=0.dp)){Text("전체 가사",fontSize=10.sp,lineHeight=14.sp);Icon(Icons.Rounded.ChevronRight,null,Modifier.size(14.dp))}
+    TextButton({full=true},contentPadding=PaddingValues(start=9.dp,end=0.dp)){Text("전체 가사",fontSize=10.sp,lineHeight=14.sp);Icon(Icons.Rounded.ChevronRight,null,Modifier.size(14.dp))}
    }
    if(stacked)Column{heading();Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically,content=access)}
    else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){heading()};access()}
@@ -120,11 +119,15 @@ import coil.compose.AsyncImage
   else Text(if(active)m.lyric.ifBlank{"가사를 불러오고 있어요."}else "노래를 재생하면 현재 가사가 표시돼요.",fontSize=13.sp,lineHeight=20.sp,color=Muted,modifier=Modifier.padding(top=6.dp))
  }
  HorizontalDivider(color=Stroke)
- if(full&&active&&m.lyricsAccess=="full")AppPage("전체 가사",{full=false}){
+ if(full)AppPage("전체 가사",{full=false}){
+  val read=currentRead(m,"/api/tracks/${song.id}/lyrics/text")
+  val lines=read.data?.optJSONArray("lines")
   LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("full-song-lyrics"),contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)){
-   items(rows){Text(it.second,fontSize=17.sp,lineHeight=27.sp)}
+   item{ReadStatus(read)}
+   if(lines!=null&&lines.length()==0)item{Text("등록된 가사가 없습니다.",color=Muted)}
+   if(lines!=null)items(lines.length()){index->Text(lines.optString(index),fontSize=17.sp,lineHeight=27.sp)}
   }
-  MiniPlayer(m,song)
+  m.current?.let{MiniPlayer(m,it)}
  }
 }
 

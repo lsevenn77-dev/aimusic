@@ -621,8 +621,8 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
      if(own){TextButton(onClick={edit=true}){Text("편집")};IconButton(onClick={deleting=true}){Icon(Icons.Rounded.DeleteOutline,"플레이리스트 삭제",tint=Muted)}}
      else OutlinedButton(onClick=m::saveList,enabled=!m.busy){Text(if(p.optInt("saved")==1)"보관함에서 빼기" else "보관함 저장",fontSize=13.sp)}
     }
-    if(p.optBoolean("locked"))Text("현재 요금제의 플레이리스트 한도를 넘었어요. 보관함을 정리해주세요.",color=Violet,fontSize=13.sp,modifier=Modifier.padding(vertical=12.dp))
     if(own)TextButton(onClick={add=!add}){Icon(Icons.Rounded.Add,null);Text(if(add)"곡 선택 닫기" else "곡 추가")}
+    if(own||p.optInt("saved")==1)TextButton(onClick={m.openListWorkspace(p.optString("id"))}){Text(if(own)"제작곡·커버곡·더빙 관리" else "내 플레이리스트로 편집 열기")}
    }
    if(add){
     val candidates=(m.likes+m.home).distinctBy{it.id}.filterNot{t->m.listSongs.any{it.id==t.id}}

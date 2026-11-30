@@ -7,6 +7,11 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+import org.json.JSONArray
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -22,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** The same catalogue and period boundaries as the mobile web chart. */
 @Composable internal fun ChartScreen(m:MusicModel){
@@ -78,6 +84,7 @@ import kotlinx.coroutines.CancellationException
     color=Muted,fontSize=12.sp,modifier=Modifier.padding(vertical=10.dp))
    RankingFilters(kind,genre,query,true,{kind=it},{genre=it},{query=it})
    Text("공개된 커버곡만 표시해요. 가수는 커버곡의 좋아요 합계로 집계해요.",color=Muted,fontSize=12.sp,modifier=Modifier.padding(vertical=12.dp))
+   if(kind=="tracks")key(path,account){ChartSaveButton(m,tracks,"커버차트",activePeriod,!busy&&error==null)}
   } else item{
    Text(if(category=="top")"${periods.first{it.first==period}.second} · 한국 시간 기준 · 어제 집계 대비" else if(category=="rising")"최근 7일 청취자 수 기준" else if(category=="newcomers")"새로운 창작자의 음악을 만나보세요" else categories.first{it.first==category}.second,fontSize=12.sp,color=Muted,modifier=Modifier.padding(top=18.dp,bottom=8.dp))
    if(category=="top"&&!busy&&!comparison)Text("전날 순위 기록이 준비되면 변동을 표시해요.",fontSize=11.sp,color=Muted)
@@ -88,8 +95,9 @@ import kotlinx.coroutines.CancellationException
     OutlinedButton(onClick={m.playAll(tracks,true)},enabled=tracks.isNotEmpty(),contentPadding=PaddingValues(horizontal=12.dp)){
      Icon(Icons.Rounded.Shuffle,null,Modifier.size(18.dp));Text("섞어 듣기",fontSize=13.sp)
     }
-    Text("${tracks.size}곡",color=Muted,fontSize=12.sp)
    }
+   val chartName=when(category){"top"->"인기차트";"latest"->"신곡차트";else->categories.first{it.first==category}.second+"차트"}
+   key(path,account){ChartSaveButton(m,tracks,chartName,period.takeIf{category=="top"},!busy&&error==null)}
   }
   item{
    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth().testTag("chart-loading"),color=Aqua,trackColor=Stroke)
@@ -111,6 +119,46 @@ import kotlinx.coroutines.CancellationException
   if(!busy&&error==null&&tracks.isEmpty()&&singers.isEmpty())item{Empty("아직 집계할 음악이 없어요","다른 기간의 차트도 둘러보세요.")}
  }
 }
+}
+
+@Composable private fun ChartSaveButton(m:MusicModel,tracks:List<Song>,chart:String,period:String?,ready:Boolean){
+ val scope=rememberCoroutineScope()
+ var items by remember{mutableStateOf<JSONArray?>(null)}
+ var name by remember{mutableStateOf("")}
+ var requestId by remember{mutableStateOf("")}
+ var saving by remember{mutableStateOf(false)}
+ var submitted by remember{mutableStateOf(false)}
+ var error by remember{mutableStateOf<String?>(null)}
+ TextButton(enabled=ready&&tracks.isNotEmpty(),onClick={
+  if(m.authenticated()){
+   items=JSONArray(tracks.distinctBy{it.id}.map{payload("kind" to if(it.cover)"cover" else "original","content_id" to it.id)})
+   val date=LocalDate.now(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.ofPattern("yy.MM.dd",java.util.Locale.ROOT))
+   name=listOfNotNull(chart,mapOf("today" to "일간","week" to "주간","month" to "월간","all" to "전체")[period],date).joinToString(" · ")
+   requestId=UUID.randomUUID().toString();submitted=false;error=null
+  }
+ }){Icon(Icons.Rounded.Add,null);Text("차트 담기")}
+ val snapshot=items?:return
+ AlertDialog(onDismissRequest={if(!saving)items=null},title={Text("차트 담기")},text={
+  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+   OutlinedTextField(name,{name=it.take(80)},label={Text("플레이리스트 이름")},singleLine=true,readOnly=submitted)
+   Text("전체 ${snapshot.length()}곡을 차트 순서대로 비공개 저장합니다. 내 플레이리스트에서 편집할 수 있습니다.")
+   if(snapshot.length()>500)Text("플레이리스트에는 최대 500곡까지 담을 수 있습니다.")
+   error?.let{Text(it,color=Pink)}
+  }
+ },confirmButton={TextButton(enabled=!saving&&name.isNotBlank()&&snapshot.length() in 1..500,onClick={
+  if(saving)return@TextButton
+  saving=true;submitted=true;error=null
+  val owner=m.user?.optString("id")
+  scope.launch{
+   try{
+    m.api.call("/api/playlists/from-chart","POST",payload("items" to snapshot,"name" to name.trim(),"request_id" to requestId))
+    if(owner==m.user?.optString("id")){items=null;m.notice="내 플레이리스트에 저장했습니다.";m.refreshLibrary(true)}
+   }catch(e:CancellationException){throw e}catch(e:Exception){
+    error=e.message?:"저장 결과를 확인하지 못했습니다. 다시 시도해 주세요."
+    if(e is ApiException&&e.status in 400..499){submitted=false;requestId=UUID.randomUUID().toString()}
+   }finally{saving=false}
+  }
+ }){Text("담기")}},dismissButton={TextButton(enabled=!saving,onClick={items=null}){Text("취소")}})
 }
 
 @Composable private fun ChartTabs(options:List<Pair<String,String>>,selected:String,tag:String,onSelect:(String)->Unit){

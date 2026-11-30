@@ -1021,10 +1021,22 @@ class MusicModel(app:Application):AndroidViewModel(app) {
   else if(selectedList?.optString("id")!=id){selectedList=(playlists+publicLists+searchLists).find{it.optString("id")==id}?.let{JSONObject(it.toString())};listSongs=emptyList()}
   val shown=selectedList!=null;listLoading=true
   listJob=viewModelScope.launch{
-   try{val data=api.call(path,fresh=true);ensureRead(scope);if(request==listRequest&&(selectedList?.optString("id")==id||!shown&&selectedList==null)){selectedList=data.getJSONObject("playlist");listSongs=data.tracks()}}
+   try{
+    val data=api.call(path,fresh=true);ensureRead(scope)
+    if(request==listRequest&&(selectedList?.optString("id")==id||!shown&&selectedList==null)){
+     if(data.optJSONArray("items").objects().any{it.optString("kind")=="dubbing"}){
+      openListWorkspace(id)
+     }else{selectedList=data.getJSONObject("playlist");listSongs=data.tracks()}
+    }
+   }
    catch(e:Exception){if(e is CancellationException)throw e;if(sameAccount(scope)&&request==listRequest){if(e is ApiException&&e.status in listOf(403,404)){selectedList=null;listSongs=emptyList()};failure(e)}}
    finally{if(sameAccount(scope)&&request==listRequest)listLoading=false}
   }
+ }
+ internal fun openListWorkspace(id:String){
+  if(!CurrentNavigation.safeID(id))return
+  selectedList=null;listSongs=emptyList()
+  openCurrentWorkspace("playlist/$id","플레이리스트")
  }
  fun addToList(id:String,song:Song)=action {
   api.call("/api/playlists/$id/tracks/${song.id}","PUT");loadLibrary(fresh=true)

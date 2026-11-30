@@ -41,7 +41,11 @@ import org.json.JSONObject
  var currentRoute by remember{mutableStateOf(destination.route)}
  var fileReply by remember{mutableStateOf<ValueCallback<Array<Uri>>?>(null)}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){r->fileReply?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode,r.data));fileReply=null}
- fun close(){m.api.invalidateReads();m.workspace=null;if(destination.route.startsWith("profile-gallery/"))m.refreshMyDashboard(fresh=true)}
+ fun close(){
+  m.api.invalidateReads();m.workspace=null
+  if(destination.route.startsWith("profile-gallery/"))m.refreshMyDashboard(fresh=true)
+  if(destination.route.startsWith("playlist/")&&m.user!=null)m.refreshLibrary(true)
+ }
  fun requestClose(){close()}
  fun nativeDestination(raw:String):Boolean{
   val root=raw.substringBefore('?')

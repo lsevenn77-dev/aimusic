@@ -523,6 +523,35 @@ class DesignCaptureTest {
   ui.onNodeWithTag("shop-category-themes").performClick();ready("shop-decoration-theme-test");capture("polish-268-theme-shop")
   assertFalse(requestBodies.containsKey("/api/decorations/buy"));ui.onNodeWithTag("shop-category-gifts").performClick();ready("shop-item-silver-letter")
  }
+ @Test fun policyPassAndHeldWalletUseServerData(){
+  responses["/api/account/summary"]=payload("account" to me,"plan" to "premium","can_start_subscription" to false,"passes" to arr(payload("source" to "event","until" to now+600)))
+  act{it.showBilling=true}
+  text("내 이용권 · Premium");text("연말 무료 이벤트로 12월 31일까지 Premium을 이용합니다. 이 이벤트는 유료 구독으로 자동 전환되지 않습니다.")
+  capture("policy-event-pass")
+  responses["/api/diamonds"]=payload("available" to 0,"held" to 24000,"balance" to 24000,"history" to arr())
+  act{it.showBilling=false;it.showDiamonds=true}
+  ready("diamond-balance-card");text("환불 검토로 24,000다이아의 전환·정산이 보류 중입니다.")
+  assertFalse(requestBodies.containsKey("/api/diamonds/exchange"));assertFalse(requestBodies.containsKey("/api/diamonds/payout"))
+ }
+ @Test fun chartSavesAllTracksInOrderAsAPrivatePlaylist(){
+  responses["/api/catalog?section=tracks&chart=top&period=week"]=payload("tracks" to arr(song,cover))
+  responses["/api/playlists/from-chart"]=payload("id" to "design-private-chart")
+  act{it.selectTab(0);it.listenPage="차트"}
+  ready("chart-popular")
+  val open=hasText("차트 담기") and isEnabled()
+  ui.waitUntil(10000){ui.onAllNodes(open).fetchSemanticsNodes().isNotEmpty()}
+  ui.onNode(open).performClick()
+  text("전체 2곡을 차트 순서대로 비공개 저장합니다. 내 플레이리스트에서 편집할 수 있습니다.")
+  capture("policy-chart-private")
+  ui.onNodeWithText("담기").performClick()
+  ui.waitUntil(10000){requestBodies.containsKey("/api/playlists/from-chart")}
+  val body=JSONObject(requestBodies.getValue("/api/playlists/from-chart"))
+  val items=body.getJSONArray("items").objects()
+  assertEquals(listOf(song.getString("id"),cover.getString("id")),items.map{it.getString("content_id")})
+  assertEquals(listOf("original","cover"),items.map{it.getString("kind")})
+  assertTrue(body.getString("name").startsWith("인기차트 · 주간 · "))
+  assertNotNull(java.util.UUID.fromString(body.getString("request_id")));assertFalse(body.has("is_public"))
+ }
  @Test fun chartSwipeAndArrowNavigateTheSameTenSongPages(){
   act{it.selectTab(3)}
   ready("community-main")
@@ -1522,11 +1551,12 @@ class DesignCaptureTest {
   }
  }
  @Test fun compactLyricsPreserveOpenAndClosedReaderDuringPlayback(){
-  val lyrics="[00:00.000]첫 번째 가사\n[01:10.000]두 번째 가사\n[02:20.000]전체 가사 마지막 줄"
-  val track=JSONObject(song.toString()).put("lyrics_access","full").put("lyrics",lyrics)
+  val track=JSONObject(song.toString()).put("lyrics_access","line").put("lyrics_mode","synced")
   responses["/api/tracks/design-song"]=payload("track" to track)
+  responses["/api/tracks/design-song/lyrics/line"]=payload("line" to payload("text" to "첫 번째 가사","from" to 0,"until" to 70),"lines" to arr(payload("time" to 0,"text" to "첫 번째 가사")))
+  responses["/api/tracks/design-song/lyrics/text"]=payload("lines" to JSONArray(listOf("첫 번째 가사","두 번째 가사","전체 가사 마지막 줄")))
   act{it.play(Song(track));it.openSong(Song(track))}
-  ui.waitUntil(20000){model.playing && model.position>500 && model.lyricRows.size==3}
+  ui.waitUntil(20000){model.playing && model.position>500 && model.lyricRows.isNotEmpty()}
   ui.onNodeWithTag("song-detail-scroll").performScrollToNode(hasText("전체 가사"))
   val openReader=ui.onNodeWithText("전체 가사")
   openReader.performScrollTo()
@@ -1543,7 +1573,7 @@ class DesignCaptureTest {
   ui.runOnIdle{controller.addListener(listener)}
   try {
    for(showReader in listOf(false,true,false)){
-    if(showReader)openReader.performClick() else if(ui.onAllNodesWithTag("full-song-lyrics").fetchSemanticsNodes().isNotEmpty())ui.onNodeWithTag("page-back").performClick()
+    if(showReader){openReader.performClick();text("전체 가사 마지막 줄")} else if(ui.onAllNodesWithTag("full-song-lyrics").fetchSemanticsNodes().isNotEmpty())ui.onNodeWithTag("page-back").performClick()
     fun assertReader(){if(showReader)reader.assertIsDisplayed() else{reader.assertDoesNotExist();openReader.assertExists()}}
     assertReader()
     val position=ui.runOnIdle{controller.currentPosition}

@@ -28,6 +28,7 @@ finish() {
   local status=$?
   if [[ "$(timeout 4s adb get-state 2>/dev/null || true)" == device ]]; then
     timeout 8s adb logcat -d -s LyricsDeviceTest:I AndroidRuntime:E TestRunner:I >"$out/device.log" 2>&1 || true
+    timeout 10s adb pull /sdcard/Android/data/kr.co.aifect.app.test/files/design-2549/ "$out/screens" >/dev/null 2>&1 || true
     timeout 4s adb emu kill >/dev/null 2>&1 || true
   fi
   kill "$emu_pid" 2>/dev/null || true

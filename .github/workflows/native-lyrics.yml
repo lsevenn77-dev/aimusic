@@ -1,8 +1,8 @@
-name: Native lyrics playback
+name: Android policy simulator QA
 
 on:
   push:
-    branches: [codex/verify-native-lyrics-toggle]
+    branches: [codex/policy-audit-android-qa-20261130]
 
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
         working-directory: app/android
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          bash gradlew --console=plain --max-workers=3 -PaifectTest :app:assembleDebug :app:assembleDebugAndroidTest
+          bash gradlew --console=plain --max-workers=3 -PaifectTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
           mkdir -p "$RUNNER_TEMP/lyrics-apks"
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/lyrics-apks/"
           cd "$RUNNER_TEMP/lyrics-apks"
@@ -65,33 +65,13 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "$AVD_IMAGE"
-      - name: Run the two playback tests on the emulator
+      - name: Run music, event and wallet policy tests on the emulator
         timeout-minutes: 14
-        run: bash .github/scripts/lyrics-android.sh
+        run: bash .github/scripts/lyrics-android.sh compactLyricsPreserveOpenAndClosedReaderDuringPlayback chartSavesAllTracksInOrderAsAPrivatePlaylist policyPassAndHeldWalletUseServerData
       - name: Save instrumentation output
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Android-lyrics-results
           path: ${{ runner.temp }}/lyrics-android/
-          retention-days: 7
-
-  ios:
-    name: iPhone simulator
-    runs-on: macos-26
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: ${{ runner.temp }}/LyricsPackages
-          key: native-lyrics-spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/ios/AIFECT.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - name: Run the compact player and full lyrics tests
-        run: bash .github/scripts/lyrics-ios.sh
-      - name: Save XCTest output
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: iPhone-lyrics-results
-          path: ${{ runner.temp }}/lyrics-ios/
           retention-days: 7

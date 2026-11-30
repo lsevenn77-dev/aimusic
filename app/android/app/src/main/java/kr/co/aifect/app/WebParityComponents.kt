@@ -93,7 +93,7 @@ import org.json.JSONObject
    catch(e:Exception){if(e is CancellationException)throw e;if(m.user?.optString("id")==account)m.notice=e.message}finally{working=false}
   }
  }
- TextButton(onClick={picker.launch("image/*")},enabled=!working&&!p.optBoolean("locked"),modifier=Modifier.testTag("playlist-cover-edit")){Icon(Icons.Rounded.AddPhotoAlternate,null,Modifier.size(19.dp));Text(if(working)"사진 저장 중…" else "플레이리스트 사진 변경",Modifier.padding(start=6.dp))}
+ TextButton(onClick={picker.launch("image/*")},enabled=!working,modifier=Modifier.testTag("playlist-cover-edit")){Icon(Icons.Rounded.AddPhotoAlternate,null,Modifier.size(19.dp));Text(if(working)"사진 저장 중…" else "플레이리스트 사진 변경",Modifier.padding(start=6.dp))}
 }
 
 @Composable internal fun AlbumImageEditor(m:MusicModel,song:Song){

@@ -98,7 +98,10 @@ private fun diamondFormat(n:Double)=DecimalFormat("#,##0.#####").format(n)
       Surface(color=Ink.copy(alpha=.45f),shape=RoundedCornerShape(10.dp)){
        Text("1다이아 = 세전 100원 = 10골드",fontSize=13.sp,lineHeight=20.sp,color=SoftText,modifier=Modifier.padding(horizontal=12.dp,vertical=9.dp).testTag("diamond-rate"))
       }
-      Text(if(available==0.0)"월 마감 후 수익이 확정되면 사용할 수 있어요."else "월 마감 후 확정된 수익이에요. 소수점도 누적돼요.",fontSize=13.sp,lineHeight=20.sp,color=Muted)
+      val held=w.optDouble("held",0.0)
+      Text(when{held>0->"환불 검토로 ${diamondFormat(held)}다이아의 전환·정산이 보류 중입니다."
+       available==0.0->"월 마감 후 수익이 확정되면 사용할 수 있어요."
+       else->"월 마감 후 확정된 수익이에요. 소수점도 누적돼요."},fontSize=13.sp,lineHeight=20.sp,color=Muted)
      }
     }}
     item{DiamondPanel(Modifier.testTag("diamond-use-card")){
