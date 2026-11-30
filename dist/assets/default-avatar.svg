@@ -1,7 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
-  <circle cx="50" cy="50" r="50" fill="#252e3a"/>
-  <g stroke="#b7c8d2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="50" cy="36" r="13"/>
-    <path d="M27 77v-5c0-12 10-20 23-20s23 8 23 20v5H27Z"/>
-  </g>
+  <defs>
+    <linearGradient id="headphone-gradient" gradientUnits="userSpaceOnUse" x1="18.5" y1="0" x2="81.5" y2="0">
+      <stop offset="0" stop-color="#D5BAFF"/>
+      <stop offset="0.5" stop-color="#B7B6FF"/>
+      <stop offset="1" stop-color="#AFE5E3"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="#252e3a"/>
+  <path d="M12 100C12 82 26.5 70 39.5 70C44 70 46 72 50 72C54 72 56 70 60.5 70C73.5 70 88 82 88 100Z" fill="#EDEAE5"/>
+  <ellipse cx="50" cy="47" rx="18" ry="21" fill="#EDEAE5"/>
+  <path d="M25.5 43V41a24.5 24.5 0 0 1 49 0v2" fill="none" stroke="url(#headphone-gradient)" stroke-width="4.4" stroke-linecap="round"/>
+  <rect x="18.5" y="38.5" width="11.5" height="22" rx="5.75" fill="url(#headphone-gradient)"/>
+  <rect x="70" y="38.5" width="11.5" height="22" rx="5.75" fill="url(#headphone-gradient)"/>
 </svg>

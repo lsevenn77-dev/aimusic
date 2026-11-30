@@ -218,7 +218,7 @@ async function toggleFollow(button){
  catch(error){if(me?.id===uid){updateFollowLocal(kind,id,!!prior,prior);paintFollowState(key,!!prior,false,oldCount);}throw error;}
  finally{if(pendingFollows.get(key)===uid)pendingFollows.delete(key);if(me?.id===uid)paintFollowState(key,followed(kind,id),false);}
 }
-const DEFAULT_AVATAR='/assets/default-avatar.svg';
+const DEFAULT_AVATAR='/assets/default-avatar.svg?v=20261130-headphones-square';
 function avatarImage(p={},kind='producer',allowPreview=true,decorate=true){
  const id=p.profile_id||p.id,src=id&&p.image_version?'/media/'+kind+'/'+encodeURIComponent(id)+'?v='+encodeURIComponent(p.image_version):DEFAULT_AVATAR;
  const self=typeof me!=='undefined'&&p===me;
