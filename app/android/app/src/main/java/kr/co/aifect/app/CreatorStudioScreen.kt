@@ -316,7 +316,7 @@ private fun StudioPremiumBanner(limit: Int) {
  val uploadDay=remember(initial){initial.optLong("created").takeIf{it>0}?.let{
   java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT).apply{timeZone=java.util.TimeZone.getTimeZone("Asia/Seoul")}.format(java.util.Date(it*1000))
  }.orEmpty()}
- val appearance=remember(trackId){WorkAppearance(initial.optString("listening_template"),initial.optString("description"))}
+ val appearance=remember(trackId){WorkAppearance(initial.optString("listening_template"),initial.optString("description"),initial.optJSONArray("scene_photos"))}
  DisposableEffect(appearance){onDispose{appearance.close()}}
  val scope=rememberCoroutineScope()
  val creating=trackId==null
@@ -461,11 +461,11 @@ private fun StudioPremiumBanner(limit: Int) {
      error("스튜디오에서 곡 상태를 확인해 주세요.")
     }
    }else{
-    stage="음원 정보 저장 중…";m.api.call("/api/studio/tracks/$trackId","PUT",body)
-    if(cover)appearance.imageFile?.let{
-     stage="커버사진 저장 중…"
-     try{m.api.uploadListeningPhoto("/api/studio/tracks/$trackId/image",it)}catch(e:Exception){if(e !is CancellationException)appearance.close();throw e}
+    if(cover){
+     appearance.prepare(context,body)
+     appearance.imageFile?.let{body.put("work_photo_version",m.api.uploadListeningPhoto("/api/studio/tracks/$trackId/image?stage=1",it).getString("version"))}
     }
+    stage="음원 정보 저장 중…";m.api.call("/api/studio/tracks/$trackId","PUT",body)
     if(!cover)image?.let{stage="앨범 커버 저장 중…";m.api.uploadWebp("/api/studio/tracks/$trackId/image",it)}
    }
    m.api.invalidateReads()
@@ -543,7 +543,7 @@ private fun StudioPremiumBanner(limit: Int) {
    }else {
     val work=remember(initial){Song(initial)}
     WorkAppearanceFields(appearance,work.workArtwork(),!working,noteLimit=1000,
-     preview={CoverWorkPlayback(m,work,appearance.template,appearance.image,initial.optString("status")=="published")},
+     preview={CoverWorkPlayback(m,work,appearance.template,appearance.image,initial.optString("status")=="published",appearance.photos,appearance.selectedScene)},
      afterPreview={if(work.originalId!=null)TextButton({m.openOriginal(work)}){Text("원곡 보기")}},
      beforeNote={
       OutlinedTextField(releaseDate,{releaseDate=it.take(10)},label={Text("발매일")},placeholder={Text(uploadDay.ifEmpty{"YYYY-MM-DD"})},

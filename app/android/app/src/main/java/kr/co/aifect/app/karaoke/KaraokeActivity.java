@@ -50,6 +50,11 @@ public class KaraokeActivity extends AppCompatActivity {
     private File listeningCover;
     private Bitmap listeningPhoto;
     private String listeningTemplate=WorkListeningArtwork.BASIC;
+    private JSONArray scenePhotos=new JSONArray();
+    private int selectedScene=-1,replaceScene=-1;
+    private ScenePhotoStage sceneStage;
+    private ScenePhotoEditor sceneEditor;
+    private ActivityResultLauncher<String[]> scenePicker;
     private String listeningPhotoIssue="";
     private boolean checkingListeningPhoto;
     private WorkListeningArtwork listeningArtwork;
@@ -128,6 +133,15 @@ public class KaraokeActivity extends AppCompatActivity {
         api=new KaraokeApi(origin,NativeSession.cookie(this));
         String account=getIntent().getStringExtra("ownerId");
         String owner=draftOwner(origin,account==null?NativeSession.cookie(this):"user:"+account);
+        scenePicker=registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(),uris->{
+            if(uris.isEmpty()||checkingListeningPhoto||state==State.UPLOADING)return;
+            int replace=replaceScene;checkingListeningPhoto=true;
+            files.execute(()->{try{
+                ScenePhotoFiles.Selection result=ScenePhotoFiles.pick(this,directory,scenePhotos,uris,replace);
+                ui.post(()->{if(destroyed)return;checkingListeningPhoto=false;scenePhotos=result.photos;selectedScene=result.selectedIndex;
+                    refreshListeningArtwork();saveSession();if(!result.errors.isEmpty())message(android.text.TextUtils.join("\n",result.errors));});
+            }catch(Exception error){ui.post(()->{if(!destroyed){checkingListeningPhoto=false;message(friendly(error));}});}});
+        });
         listeningPhotoPicker=registerForActivityResult(new ActivityResultContracts.OpenDocument(),uri->{
             if(uri==null||checkingListeningPhoto||state==State.UPLOADING)return;
             checkingListeningPhoto=true;message("커버사진을 확인하고 있습니다.");
@@ -196,6 +210,7 @@ public class KaraokeActivity extends AppCompatActivity {
                     if(destroyed)return;
                     words=data.optJSONArray("words");if(words==null)words=new JSONArray();if(!duetParent.isEmpty())duetGuide=duet==null?null:duet.optJSONObject("guide");
                     listeningTemplate=sourceTemplate;
+                    scenePhotos=partner!=null&&partner.optJSONArray("scene_photos")!=null?partner.optJSONArray("scene_photos"):new JSONArray();
                     if(snapshot!=null)listeningPhoto=snapshot;
                     setSongTitle(song.optString("title")+"\n"+song.optString("artist"));loadArtwork(song);
                     engine=new KaraokeEngine(this,mr,dry,this::audioFinished);engine.fullLengthMix=coverMode.equals("duet");if(restoreDraft)restoreSession();else cursor=0;applySettings();updateRoute();hasTake=dry.length()>PcmFiles.RATE/5;setState(hasTake?State.PAUSED:State.READY);
@@ -521,6 +536,7 @@ public class KaraokeActivity extends AppCompatActivity {
         FrameLayout stage=new FrameLayout(this);
         listeningArtwork=new WorkListeningArtwork(this);listeningArtwork.setTag("recording-listening-preview");
         stage.addView(listeningArtwork,new FrameLayout.LayoutParams(-1,-1));
+        sceneStage=new ScenePhotoStage(this);stage.addView(sceneStage,new FrameLayout.LayoutParams(-1,-1));
         listeningControls=new WorkListeningControls(this);
         listeningControls.bind(()->{if(state==State.PLAYING)previewPause.performClick();else preview.performClick();},
                 new WorkListeningControls.SeekListener(){
@@ -545,9 +561,9 @@ public class KaraokeActivity extends AppCompatActivity {
         photoRow.addView(photoActions);section.addView(photoRow);section.addView(text("감상 화면 템플릿",15,Color.WHITE));
         HorizontalScrollView scroller=new HorizontalScrollView(this);scroller.setHorizontalScrollBarEnabled(false);
         LinearLayout choices=new LinearLayout(this);
-        String[] keys={WorkListeningArtwork.BASIC,WorkListeningArtwork.TURNTABLE,WorkListeningArtwork.PROJECTOR};
-        String[] labels={"기본","턴테이블","영사기"};
-        int[] thumbnails={R.drawable.listening_cover_thumb,R.drawable.listening_turntable_thumb,R.drawable.listening_projector_thumb};
+        String[] keys={WorkListeningArtwork.BASIC,WorkListeningArtwork.TURNTABLE,WorkListeningArtwork.PROJECTOR,ScenePhotoStage.TEMPLATE};
+        String[] labels={"기본","턴테이블","영사기","장면전환"};
+        int[] thumbnails={R.drawable.listening_cover_thumb,R.drawable.listening_turntable_thumb,R.drawable.listening_projector_thumb,R.drawable.listening_scene_thumb};
         for(int i=0;i<keys.length;i++){
             final String key=keys[i];Button choice=compactButton(labels[i],false);choice.setTag(key);
             android.graphics.drawable.Drawable thumb=ContextCompat.getDrawable(this,thumbnails[i]);if(thumb!=null)thumb.setBounds(0,0,dp(66),dp(66));
@@ -563,11 +579,22 @@ public class KaraokeActivity extends AppCompatActivity {
             listeningChoices.add(choice);
         }
         scroller.addView(choices);section.addView(scroller);
+        sceneEditor=new ScenePhotoEditor(this);section.addView(sceneEditor);
         refreshListeningArtwork();return section;
     }
     private void refreshListeningArtwork(){
         if(listeningArtwork==null)return;
-        listeningArtwork.show(listeningTemplate,listeningPhoto);
+        boolean scenes=ScenePhotoStage.TEMPLATE.equals(listeningTemplate);
+        listeningArtwork.setVisibility(scenes?View.GONE:View.VISIBLE);sceneStage.setVisibility(scenes?View.VISIBLE:View.GONE);
+        sceneEditor.setVisibility(scenes?View.VISIBLE:View.GONE);
+        if(scenes){
+            sceneStage.show(scenePhotos,listeningPhoto,selectedScene);
+            sceneEditor.show(scenePhotos,selectedScene,state!=State.UPLOADING&&!checkingListeningPhoto,new ScenePhotoEditor.Listener(){
+                public void pick(int index){replaceScene=index;scenePicker.launch(new String[]{"image/jpeg","image/png","image/webp"});}
+                public void change(JSONArray photos,int index){scenePhotos=photos;selectedScene=index;refreshListeningArtwork();saveSession();}
+                public void preview(int index){selectedScene=index;refreshListeningArtwork();}
+            });
+        }else listeningArtwork.show(listeningTemplate,listeningPhoto);
         if(listeningPhoto==null)listeningThumb.setImageResource(R.drawable.listening_cover);else listeningThumb.setImageBitmap(listeningPhoto);
         if(listeningPhoto==null)publicationThumb.setImageResource(R.drawable.listening_cover);else publicationThumb.setImageBitmap(listeningPhoto);
         String selected=WorkListeningArtwork.isTemplate(listeningTemplate)?listeningTemplate:WorkListeningArtwork.BASIC;
@@ -585,7 +612,8 @@ public class KaraokeActivity extends AppCompatActivity {
         String lengthLabel=time(length);
         if(!lengthLabel.contentEquals(publicationLength.getText()))publicationLength.setText(lengthLabel);
         boolean playing=state==State.PLAYING;
-        listeningArtwork.playback((long)(seconds*1000),playing);
+        if(ScenePhotoStage.TEMPLATE.equals(listeningTemplate))sceneStage.playback((long)(seconds*1000),playing);
+        else listeningArtwork.playback((long)(seconds*1000),playing);
         String caption="";
         if(words!=null&&engine!=null)for(int i=0;i<words.length();i++){
             JSONObject line=words.optJSONObject(i);
@@ -723,7 +751,7 @@ public class KaraokeActivity extends AppCompatActivity {
     private void saveSession(Runnable onSaved){
         persistEffects();
         if(sessionFile==null||engine==null)return;if(presetId.equals("custom"))rememberCustom();
-        try{JSONObject data=new JSONObject().put("trackId",trackId).put("coverMode",coverMode).put("duetPart",duetPart).put("duetParent",duetParent).put("cursor",cursor).put("offset",offset.getProgress()+syncMinimum+300).put("echo",echo.getProgress()).put("room",room.getProgress()).put("roomScaleVersion",2).put("customSettings",customSettings).put("preset",presetId).put("strength",effectStrength.getProgress()).put("tone",toneAmount).put("size",size.getProgress()).put("voice",voice.getProgress()).put("backing",backing.getProgress()).put("automatic",autoSync.isChecked()).put("noise",noise.getProgress()).put("description",description.getText().toString()).put("listeningTemplate",listeningTemplate).put("title",title.getText().toString()).put("words",words).put("duetGuide",duetGuide);
+        try{JSONObject data=new JSONObject().put("trackId",trackId).put("coverMode",coverMode).put("duetPart",duetPart).put("duetParent",duetParent).put("cursor",cursor).put("offset",offset.getProgress()+syncMinimum+300).put("echo",echo.getProgress()).put("room",room.getProgress()).put("roomScaleVersion",2).put("customSettings",customSettings).put("preset",presetId).put("strength",effectStrength.getProgress()).put("tone",toneAmount).put("size",size.getProgress()).put("voice",voice.getProgress()).put("backing",backing.getProgress()).put("automatic",autoSync.isChecked()).put("noise",noise.getProgress()).put("description",description.getText().toString()).put("listeningTemplate",listeningTemplate).put("scenePhotos",scenePhotos).put("title",title.getText().toString()).put("words",words).put("duetGuide",duetGuide);
             data.put("inputGain",inputGain==null?100:inputGain.getProgress()).put("keySemitones",appliedKey).put("hear",hear.getProgress()).put("lyricTextSize",lyricTextSize).put("submissionId",draftId==null?JSONObject.NULL:draftId).put("publicationKind",publicationKind);
             String snapshot=data.toString();
             draftWrites.execute(()->{
@@ -741,7 +769,7 @@ public class KaraokeActivity extends AppCompatActivity {
         }catch(Exception e){message("초안 정보를 저장하지 못했어요. 다시 시도해주세요.");}
     }
     private void restoreSession(){
-        updatingPreset=true;try{JSONObject data=new JSONObject(new String(java.nio.file.Files.readAllBytes(sessionFile.toPath()),java.nio.charset.StandardCharsets.UTF_8));String submission=data.optString("submissionId","");draftId=submission.matches("[\\w-]{1,80}")?submission:null;publicationKind=data.optString("publicationKind","");chooseLyricTextSize(data.optString("lyricTextSize",lyricTextSize),false);if(duetParent.isEmpty()&&data.optJSONObject("duetGuide")!=null)duetGuide=data.optJSONObject("duetGuide");presetId=VocalPreset.index(data.optString("preset"))>=0?data.optString("preset"):"custom";if(customSettings==null)customSettings=data.optJSONObject("customSettings");toneAmount=(float)data.optDouble("tone",0);toneControl.setProgress(Math.round(toneAmount*100)+100);effectStrength.setProgress(data.optInt("strength",50));cursor=Math.min(engine.duration(),data.optDouble("cursor",dry.length()/2.0/PcmFiles.RATE));if(inputGain!=null)inputGain.setProgress(data.optInt("inputGain",100));int savedSync=data.optInt("offset",300)-300;syncMinimum=Math.min(-200,savedSync);offset.setMax(Math.max(200,savedSync)-syncMinimum);offset.setProgress(savedSync-syncMinimum);if(syncLeft!=null){syncLeft.setText(syncMinimum+"ms");syncRight.setText("+"+(offset.getMax()+syncMinimum)+"ms");}echo.setProgress(data.optInt("echo",18));room.setProgress(RoomReverb.restorePercent(data.optInt("room",16),data.optInt("roomScaleVersion",1)));size.setProgress(data.optInt("size",50));hear.setProgress(data.optInt("hear",100));voice.setProgress(data.optInt("voice",100));backing.setProgress(data.optInt("backing",80));autoSync.setChecked(data.optBoolean("automatic",true));noise.setProgress(data.optInt("noise",0));description.setText(data.optString("description"));listeningTemplate=data.optString("listeningTemplate",listeningTemplate);refreshListeningArtwork();}catch(Exception ignored){cursor=dry.length()/2.0/PcmFiles.RATE;}finally{updatingPreset=false;refreshPresets();applySettings();}
+        updatingPreset=true;try{JSONObject data=new JSONObject(new String(java.nio.file.Files.readAllBytes(sessionFile.toPath()),java.nio.charset.StandardCharsets.UTF_8));String submission=data.optString("submissionId","");draftId=submission.matches("[\\w-]{1,80}")?submission:null;publicationKind=data.optString("publicationKind","");chooseLyricTextSize(data.optString("lyricTextSize",lyricTextSize),false);if(duetParent.isEmpty()&&data.optJSONObject("duetGuide")!=null)duetGuide=data.optJSONObject("duetGuide");presetId=VocalPreset.index(data.optString("preset"))>=0?data.optString("preset"):"custom";if(customSettings==null)customSettings=data.optJSONObject("customSettings");toneAmount=(float)data.optDouble("tone",0);toneControl.setProgress(Math.round(toneAmount*100)+100);effectStrength.setProgress(data.optInt("strength",50));cursor=Math.min(engine.duration(),data.optDouble("cursor",dry.length()/2.0/PcmFiles.RATE));if(inputGain!=null)inputGain.setProgress(data.optInt("inputGain",100));int savedSync=data.optInt("offset",300)-300;syncMinimum=Math.min(-200,savedSync);offset.setMax(Math.max(200,savedSync)-syncMinimum);offset.setProgress(savedSync-syncMinimum);if(syncLeft!=null){syncLeft.setText(syncMinimum+"ms");syncRight.setText("+"+(offset.getMax()+syncMinimum)+"ms");}echo.setProgress(data.optInt("echo",18));room.setProgress(RoomReverb.restorePercent(data.optInt("room",16),data.optInt("roomScaleVersion",1)));size.setProgress(data.optInt("size",50));hear.setProgress(data.optInt("hear",100));voice.setProgress(data.optInt("voice",100));backing.setProgress(data.optInt("backing",80));autoSync.setChecked(data.optBoolean("automatic",true));noise.setProgress(data.optInt("noise",0));description.setText(data.optString("description"));listeningTemplate=data.optString("listeningTemplate",listeningTemplate);if(data.has("scenePhotos"))scenePhotos=data.getJSONArray("scenePhotos");refreshListeningArtwork();}catch(Exception ignored){cursor=dry.length()/2.0/PcmFiles.RATE;}finally{updatingPreset=false;refreshPresets();applySettings();}
     }
     private void selectPreset(String id,int amount){
         if(presetId.equals("custom"))rememberCustom();
@@ -824,7 +852,7 @@ public class KaraokeActivity extends AppCompatActivity {
             try{
                 boolean retry=draftId!=null;JSONObject previous=retry?api.json("/api/studio/tracks/"+draftId,"GET",null).getJSONObject("profile"):null;if(previous!=null)verifyPublication(publication,previous);String extension=previous==null?"mp3":previous.optString("original_ext","wav");if(!extension.equals("mp3")&&!extension.equals("wav"))throw new IOException("이전 업로드 파일 형식을 확인해주세요.");
                 File encoded=finalCover("cover",settings,publication.mode.equals("duet"),extension);JSONObject publishGuide=publication.invitation()?(coverMode.equals("duet")&&chosenGuide!=null?chosenGuide:DuetGuide.empty()):null;if(publishGuide!=null&&publishGuide.optString("mode").equals("free"))publishGuide.put("activity",activityJson(VocalActivity.detect(dry,settings.offsetMs,engine.duration())));
-                if(draftId==null){JSONObject body=new JSONObject().put("original_id",trackId).put("publish_as",publication.kind).put("cover_mode",publication.mode).put("duet_slot",publication.slot).put("duet_parent_id",publication.parent.isEmpty()?JSONObject.NULL:publication.parent).put("duet_consent",publication.invitation()).put("duet_guide",publishGuide==null?JSONObject.NULL:publishGuide).put("description",note).put("own_voice",true).put("rights",true).put("extension",extension).put("bytes",encoded.length());if(WorkListeningArtwork.isTemplate(sceneTemplate))body.put("listening_template",sceneTemplate);draftId=api.json("/api/covers","POST",body).getString("id");ui.post(()->{if(!destroyed)saveSession();});}
+                if(draftId==null){JSONObject body=new JSONObject().put("original_id",trackId).put("publish_as",publication.kind).put("cover_mode",publication.mode).put("duet_slot",publication.slot).put("duet_parent_id",publication.parent.isEmpty()?JSONObject.NULL:publication.parent).put("duet_consent",publication.invitation()).put("duet_guide",publishGuide==null?JSONObject.NULL:publishGuide).put("description",note).put("own_voice",true).put("rights",true).put("extension",extension).put("bytes",encoded.length());body.put("scene_photos",ScenePhotoFiles.prepare(this,scenePhotos,api));if(WorkListeningArtwork.isTemplate(sceneTemplate))body.put("listening_template",sceneTemplate);draftId=api.json("/api/covers","POST",body).getString("id");ui.post(()->{if(!destroyed)saveSession();});}
                 final String submittedId=draftId;
                 JSONObject savedProfile=api.json("/api/studio/tracks/"+submittedId,"GET",null).getJSONObject("profile");verifyPublication(publication,savedProfile);
                 ui.post(()->{if(!destroyed)message("커버곡을 업로드하고 있어요…");});
@@ -832,7 +860,7 @@ public class KaraokeActivity extends AppCompatActivity {
                     public String status()throws Exception{JSONObject profile=api.json("/api/studio/tracks/"+submittedId,"GET",null).getJSONObject("profile");verifyPublication(publication,profile);return profile.getString("status");}
                     public void upload()throws Exception{
                         if(retry){
-                            JSONObject change=new JSONObject().put("description",note);
+                            JSONObject change=new JSONObject().put("description",note).put("scene_photos",ScenePhotoFiles.prepare(KaraokeActivity.this,scenePhotos,api));
                             if(WorkListeningArtwork.isTemplate(sceneTemplate))change.put("listening_template",sceneTemplate);
                             api.json("/api/studio/tracks/"+submittedId,"PUT",change);
                         }

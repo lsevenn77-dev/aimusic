@@ -356,6 +356,20 @@ public class KaraokeDeviceTest {
         screen.onActivity(a->{try{assertNoAudioCapture(a);}catch(Exception e){throw new RuntimeException(e);}});
         assertEquals(PackageManager.PERMISSION_DENIED,ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO));
     }
+    @Test public void scenePublicationKeepsTheSelectedTemplateAcrossRecreation()throws Exception{
+        seedTake();
+        onView(withTagValue(org.hamcrest.Matchers.is("recording-publication"))).perform(scrollTo(),click());
+        onView(withTagValue(org.hamcrest.Matchers.is(ScenePhotoStage.TEMPLATE))).perform(scrollTo(),click());
+        onView(withContentDescription("장면 사진 추가")).perform(scrollTo()).check(matches(isEnabled()));
+        onView(withText("0/10")).check(matches(isDisplayed()));
+        capture("scene-publish.png");
+        screen.recreate();
+        onView(withTagValue(org.hamcrest.Matchers.is("recording-publication"))).perform(scrollTo(),click());
+        onView(withTagValue(org.hamcrest.Matchers.is(ScenePhotoStage.TEMPLATE))).check(matches(isSelected()));
+        onView(withContentDescription("장면 사진 추가")).perform(scrollTo()).check(matches(isEnabled()));
+        onView(withTagValue(org.hamcrest.Matchers.is(WorkListeningArtwork.BASIC))).perform(scrollTo(),click());
+        onView(withContentDescription("장면 사진 추가")).check(matches(org.hamcrest.Matchers.not(isDisplayed())));
+    }
     @Test public void studioSettingsCancelApplyAndAgainPreserveTake()throws Exception{
         File dry=seedTake();byte[] original=java.nio.file.Files.readAllBytes(dry.toPath());
         onView(withTagValue(org.hamcrest.Matchers.is("post-settings"))).perform(scrollTo(),click());capture("studio-sound.png");

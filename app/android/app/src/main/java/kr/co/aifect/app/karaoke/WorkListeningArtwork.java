@@ -31,7 +31,7 @@ public final class WorkListeningArtwork extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     public static boolean isTemplate(String value){
-        return BASIC.equals(value)||TURNTABLE.equals(value)||PROJECTOR.equals(value);
+        return BASIC.equals(value)||TURNTABLE.equals(value)||PROJECTOR.equals(value)||ScenePhotoStage.TEMPLATE.equals(value);
     }
     public void show(String template,Bitmap cover){
         String next=isTemplate(template)?template:BASIC;

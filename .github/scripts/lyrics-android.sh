@@ -56,7 +56,7 @@ for prop in ro.build.version.release ro.build.version.sdk ro.product.cpu.abi; do
 done | tee "$out/device-properties.txt"
 timeout 90s adb install -r -t app-debug.apk
 timeout 90s adb install -r -t app-debug-androidTest.apk
-suite=kr.co.aifect.app.DesignCaptureTest
+suite=${AIFECT_TEST_SUITE:-kr.co.aifect.app.DesignCaptureTest}
 if (( $# == 0 )); then
   set -- compactLyricsTogglePreservesTheScreenAndPlayback compactLyricsPreserveOpenAndClosedReaderDuringPlayback
 fi
@@ -65,4 +65,7 @@ for method in "$@"; do classes+=("$suite#$method"); done
 selection=$(IFS=,; echo "${classes[*]}")
 timeout 5m adb shell am instrument -w -r -e timeout_msec 120000 -e class "$selection" kr.co.aifect.app.devicecheck/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' | tee "$out/instrumentation.txt"
 grep -Eq "^OK \\($# tests?\\)$" "$out/instrumentation.txt"
+if [[ "$suite" == "kr.co.aifect.app.karaoke.KaraokeDeviceTest" ]]; then
+  adb pull /sdcard/Android/data/kr.co.aifect.app.test/files/scene-publish.png "$out/scene-publish.png"
+fi
 adb logcat -d -s LyricsDeviceTest:I | tee "$out/lyrics-playback.txt"

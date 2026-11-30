@@ -222,7 +222,7 @@ internal fun manualDubbingScript(title:String,text:String,options:JSONObject):JS
  fun task(block:suspend ()->Unit){if(busy)return;busy=true;error=null;scope.launch{try{block()}catch(e:Exception){if(e is CancellationException)throw e;error=e.message}finally{busy=false}}}
  var appearance by remember{mutableStateOf<WorkAppearance?>(null)}
  DisposableEffect(appearance){val selection=appearance;onDispose{selection?.close()}}
- fun editAppearance(p:JSONObject){appearance=WorkAppearance(p.optString("listening_template"),p.optString("listening_description"))}
+ fun editAppearance(p:JSONObject){appearance=WorkAppearance(p.optString("listening_template"),p.optString("listening_description"),p.optJSONArray("scene_photos"))}
  LaunchedEffect(id){try{
   val early=prefetched?.await();if(early!=null&&early.optString("id")==id)project=early else reload()
   recording=project?.optJSONObject("casting")?.optJSONObject("draft")?.isNull("committedId")==true
@@ -450,7 +450,7 @@ internal fun manualDubbingScript(title:String,text:String,options:JSONObject):JS
      error?.let{Text(it,color=Pink)}
     }
    },confirmButton={TextButton({task{
-    reload();selection.saveDubbing(api,"/api/dubbing/projects/$id",project!!.getInt("revision"))
+    reload();selection.saveDubbing(context,api,"/api/dubbing/projects/$id",project!!.getInt("revision"))
     reload();appearance=null
    }},enabled=!busy&&!selection.choosing){Text("저장")}},dismissButton={TextButton({appearance=null},enabled=!busy){Text("취소")}})
   }
@@ -479,7 +479,7 @@ internal class DubbingSaveJobs:ViewModel(){
 
 @Composable private fun NativeDubbingRecorder(api:NativeApi,account:String,project:JSONObject,role:JSONObject,back:()->Unit,navigate:(String)->Unit){
  val context=LocalContext.current;val scope=rememberCoroutineScope();val owner=LocalLifecycleOwner.current;val id=project.getString("id");val roleId=role.getString("id");val path="/api/dubbing/projects/$id"
- val appearance=remember(id){WorkAppearance(project.optString("listening_template"),project.optString("listening_description"))}
+ val appearance=remember(id){WorkAppearance(project.optString("listening_template"),project.optString("listening_description"),project.optJSONArray("scene_photos"))}
  DisposableEffect(appearance){onDispose{appearance.close()}}
  val audio=remember{NativeDubbingAudio(context,api)};val running by audio.running.collectAsState();val status by audio.status.collectAsState();val count by audio.countdown.collectAsState();val level by audio.level.collectAsState();val elapsed by audio.elapsed.collectAsState()
  var view by remember{mutableStateOf(JSONObject())};var sound by remember{mutableStateOf(project.optJSONObject("sound")?:JSONObject())};var error by remember{mutableStateOf<String?>(null)};var busy by remember{mutableStateOf(false)};var drafts by remember{mutableStateOf<DubbingDrafts?>(null)};var changed by remember{mutableIntStateOf(0)};var selected by rememberSaveable{mutableIntStateOf(0)};var submit by remember{mutableStateOf(false)};var recordLine by remember{mutableStateOf<JSONObject?>(null)}
@@ -684,7 +684,7 @@ internal class DubbingSaveJobs:ViewModel(){
 
  if(submit)AlertDialog(onDismissRequest={if(!busy)submit=false},title={Text("게시 설정")},text={
   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-   if(project.optBoolean("isOwner"))WorkAppearanceFields(appearance,currentDubbingImage(project),!busy)
+   if(project.optBoolean("isOwner"))WorkAppearanceFields(appearance,currentDubbingImage(project),!busy,sceneFolder=drafts?.directory)
    Text("내 음성을 함께 만든 더빙 작품으로 공개하는 데 동의합니다. 제출한 녹음은 수정할 수 없어요.")
    if(project.optJSONObject("casting")?.optJSONObject("draft")!=null)Text("공개한 녹음은 AIFECT에서 다른 배역과 조합해 공개할 수 있습니다.",fontSize=12.sp)
    if(project.optBoolean("isOwner"))TextButton(::saveDraft,enabled=!busy&&!appearance.choosing){Text("초안 저장")}
@@ -694,7 +694,7 @@ internal class DubbingSaveJobs:ViewModel(){
   saveAll()
   if(project.optBoolean("isOwner")){
    val fresh=api.call(path,fresh=true).getJSONObject("project")
-   appearance.saveDubbing(api,path,fresh.getInt("revision"))
+   appearance.saveDubbing(context,api,path,fresh.getInt("revision"))
   }
   val rev=view.getJSONObject("recording").getJSONArray("roles").objects().first{it.getString("roleId")==roleId}.getInt("revision")
   val body=payload("revision" to rev,"rightsAccepted" to true)

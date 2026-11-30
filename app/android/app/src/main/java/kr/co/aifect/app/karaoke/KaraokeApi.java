@@ -66,14 +66,18 @@ final class KaraokeApi {
         if(!id.matches("[\\w-]{1,80}")||photo.length()<1||photo.length()>WorkListeningPhoto.MAX_BYTES)throw new IOException("커버사진을 다시 선택해 주세요.");
         uploadFile("/api/uploads/"+id+"/cover",photo,"image/webp");
     }
-    private void uploadFile(String path,File file,String type)throws Exception{
+    synchronized JSONObject stagePhoto(File photo)throws Exception{
+        if(!photo.isFile()||photo.length()<1||photo.length()>WorkListeningPhoto.MAX_BYTES)throw new IOException("장면 사진을 다시 선택해 주세요.");
+        return uploadFile("/api/listening/photos",photo,"image/webp");
+    }
+    private JSONObject uploadFile(String path,File file,String type)throws Exception{
         HttpURLConnection c=connect(path,"PUT");
         try{
             c.setDoOutput(true);c.setRequestProperty("Content-Type",type);c.setFixedLengthStreamingMode(file.length());
             try(InputStream in=new BufferedInputStream(new FileInputStream(file));OutputStream out=c.getOutputStream()){
                 byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();out.write(b,0,n);}
             }
-            response(c);
+            return response(c);
         }finally{c.disconnect();active=null;}
     }
     synchronized byte[] coverBytes(String path)throws Exception{

@@ -46,6 +46,10 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import kr.co.aifect.app.karaoke.WorkListeningPhoto
 import org.json.JSONObject
+import org.json.JSONArray
+import kr.co.aifect.app.karaoke.ScenePhotoEditor
+import kr.co.aifect.app.karaoke.ScenePhotoStage
+import kr.co.aifect.app.karaoke.ScenePhotoFiles
 import java.io.File
 import java.util.UUID
 
@@ -55,7 +59,7 @@ internal fun Song.workArtwork():String? {
  return key?.let{Endpoint.url("/media/"+it+"/cover?artwork=track&v="+Uri.encode(raw.optString("cover_version","original")))}
 }
 
-@Composable internal fun WorkListeningScene(template:String,photo:String?,position:Long,duration:Long,playing:Boolean,caption:String,enabled:Boolean,play:()->Unit,seek:(Long)->Unit,selectedPhoto:Bitmap?=null){
+@Composable internal fun WorkListeningScene(template:String,photo:String?,position:Long,duration:Long,playing:Boolean,caption:String,enabled:Boolean,play:()->Unit,seek:(Long)->Unit,selectedPhoto:Bitmap?=null,photos:JSONArray?=null,selectedScene:Int = -1){
  val context=LocalContext.current
  var failed by remember(photo){mutableStateOf(false)}
  val bitmap by produceState<Bitmap?>(null,photo){
@@ -67,7 +71,10 @@ internal fun Song.workArtwork():String? {
   }
  }
  Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Panel).testTag("work-listening-scene")){
-  AndroidView(factory={WorkListeningArtwork(it)},update={
+  if(template==ScenePhotoStage.TEMPLATE)AndroidView(factory={ScenePhotoStage(it)},update={
+   it.show(photos,selectedPhoto?:bitmap,selectedScene);it.playback(position,playing)
+  },modifier=Modifier.fillMaxSize())
+  else AndroidView(factory={WorkListeningArtwork(it)},update={
    it.show(if(failed&&selectedPhoto==null)WorkListeningArtwork.BASIC else template,selectedPhoto?:bitmap)
    it.playback(position,playing)
   },modifier=Modifier.fillMaxSize())
@@ -82,8 +89,12 @@ internal fun Song.workArtwork():String? {
  }
 }
 
-internal class WorkAppearance(template:String,description:String) {
- private val styles=setOf("cover","turntable-v1","projector-v1")
+internal class WorkAppearance(template:String,description:String,initialPhotos:JSONArray?) {
+ var photos by mutableStateOf(initialPhotos?:JSONArray())
+ var selectedScene by mutableIntStateOf(-1)
+ private val originalPhotos=ScenePhotoFiles.metadata(photos).toString()
+ val photosChanged get()=ScenePhotoFiles.metadata(photos).toString()!=originalPhotos
+ private val styles=setOf("cover","turntable-v1","projector-v1",ScenePhotoStage.TEMPLATE)
  val originalTemplate=template.takeIf{it in styles}
  val originalNote=description
  var template by mutableStateOf(originalTemplate)
@@ -98,13 +109,14 @@ internal class WorkAppearance(template:String,description:String) {
  fun changes(noteKey:String="listening_description"):JSONObject=JSONObject().apply{
   if(template!=null&&template!=originalTemplate)put("listening_template",template)
   if(note!=originalNote)put(noteKey,note)
+  if(photosChanged)put("scene_photos",ScenePhotoFiles.metadata(photos))
  }
  suspend fun saveDraft(folder:File){
   val file=imageFile
   val selected=template
   val description=note
   withContext(Dispatchers.IO){
-   val record=payload("template" to selected,"note" to description)
+   val record=payload("template" to selected,"note" to description,"scenePhotos" to photos)
    if(file!=null)record.put("photo",Base64.encodeToString(file.readBytes(),Base64.NO_WRAP))
    val output=AtomicFile(File(folder,"listening.json"))
    val stream=output.startWrite()
@@ -131,23 +143,38 @@ internal class WorkAppearance(template:String,description:String) {
    }
    if(!edited){
     template=(record.opt("template") as? String)?.takeIf{it in styles}
+    photos=record.optJSONArray("scenePhotos")?:photos
     note=record.optString("note")
     image=bitmap;imageFile=temp;temp=null
    }
   }finally{temp?.delete()}
  }
- suspend fun saveDubbing(api:NativeApi,path:String,revision:Int){
+ suspend fun prepare(context:Context,body:JSONObject){
+  if(photosChanged)body.put("scene_photos",withContext(Dispatchers.IO){ScenePhotoFiles.prepare(context,photos)})
+ }
+ suspend fun saveDubbing(context:Context,api:NativeApi,path:String,revision:Int){
   val metadata=changes()
+  prepare(context,metadata)
+  imageFile?.let{metadata.put("work_photo_version",api.uploadListeningPhoto("$path/poster?stage=1",it).getString("version"))}
   if(metadata.length()>0)api.call("$path/listening","PUT",metadata.put("revision",revision))
-  imageFile?.let{api.uploadListeningPhoto("$path/poster",it)}
  }
 }
 
-@Composable internal fun WorkAppearanceFields(state:WorkAppearance, photo:String?, enabled:Boolean=true,noteLimit:Int=500,
+@Composable internal fun WorkAppearanceFields(state:WorkAppearance, photo:String?, enabled:Boolean=true,noteLimit:Int=500,sceneFolder:File?=null,
  preview:(@Composable ()->Unit)?=null,afterPreview:@Composable ()->Unit={},beforeNote:@Composable ()->Unit={}){
 
  val context=LocalContext.current
  val scope=rememberCoroutineScope()
+ var replaceScene by remember { mutableIntStateOf(-1) }
+ val scenePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
+  if(uris.isNotEmpty()&&!state.choosing)scope.launch{
+   state.choosing=true
+   try{
+    val result=withContext(Dispatchers.IO){ScenePhotoFiles.pick(context,sceneFolder?:context.cacheDir,state.photos,uris,replaceScene)}
+    state.photos=result.photos;state.selectedScene=result.selectedIndex;state.error=result.errors.joinToString("\n").ifEmpty{null}
+   }catch(e:CancellationException){throw e}catch(e:Exception){state.error=e.message}finally{state.choosing=false}
+  }
+ }
  val select=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
   if(uri!=null&&!state.choosing)scope.launch{
    state.choosing=true;state.error=null
@@ -167,7 +194,7 @@ internal class WorkAppearance(template:String,description:String) {
  }
  Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)){
   Text("미리보기",fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-  if(preview==null)WorkListeningScene(state.template.orEmpty(),photo,0,0,false,"",false,{},{},selectedPhoto=state.image) else preview()
+  if(preview==null)WorkListeningScene(state.template.orEmpty(),photo,0,0,false,"",false,{},{},selectedPhoto=state.image,photos=state.photos,selectedScene=state.selectedScene) else preview()
   afterPreview()
   Text("작품 커버사진",fontSize=14.sp,fontWeight=FontWeight.SemiBold)
   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
@@ -183,7 +210,7 @@ internal class WorkAppearance(template:String,description:String) {
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
    listOf(Triple("cover","기본",R.drawable.listening_cover_thumb),
     Triple("turntable-v1","턴테이블",R.drawable.listening_turntable_thumb),
-    Triple("projector-v1","영사기",R.drawable.listening_projector_thumb)).forEach{(key,label,asset)->
+    Triple("projector-v1","영사기",R.drawable.listening_projector_thumb),Triple(ScenePhotoStage.TEMPLATE,"장면전환",R.drawable.listening_scene_thumb)).forEach{(key,label,asset)->
     val selected=(state.template?:"cover")==key
     OutlinedButton({state.template=key},enabled=enabled,contentPadding=PaddingValues(5.dp),
      border=BorderStroke(1.dp,if(selected)Aqua else Stroke),shape=RoundedCornerShape(8.dp)){
@@ -198,6 +225,13 @@ internal class WorkAppearance(template:String,description:String) {
     }
    }
   }
+  if(state.template==ScenePhotoStage.TEMPLATE)AndroidView(factory={ScenePhotoEditor(it)},update={view->
+   view.show(state.photos,state.selectedScene,enabled&&!state.choosing,object:ScenePhotoEditor.Listener{
+    override fun pick(replaceIndex:Int){replaceScene=replaceIndex;scenePicker.launch(arrayOf("image/jpeg","image/png","image/webp"))}
+    override fun preview(index:Int){state.selectedScene=index}
+    override fun change(photos:JSONArray,selectedIndex:Int){state.photos=photos;state.selectedScene=selectedIndex}
+   })
+  },modifier=Modifier.fillMaxWidth())
   beforeNote()
   OutlinedTextField(state.note,{state.note=it.take(noteLimit)},enabled=enabled,label={Text("작품에 남기는 한마디")},
    modifier=Modifier.fillMaxWidth(),maxLines=4)
@@ -263,13 +297,13 @@ internal class WorkAppearance(template:String,description:String) {
   confirmButton={TextButton({confirmation=null;save(list,true)}){Text("비공개로 변경 후 담기")}})}
 }
 
-@Composable internal fun CoverWorkPlayback(m:MusicModel,song:Song,template:String?,photo:Bitmap?=null,enabled:Boolean=true){
+@Composable internal fun CoverWorkPlayback(m:MusicModel,song:Song,template:String?,photo:Bitmap?=null,enabled:Boolean=true,photos:JSONArray?=song.raw.optJSONArray("scene_photos"),selectedScene:Int = -1){
  val active=m.current?.id==song.id
  WorkListeningScene(template.orEmpty(),song.workArtwork(),if(active)m.position else 0L,
   if(active&&m.duration>0)m.duration else (song.duration*1000).toLong(),active&&m.playing,
   if(active)m.workCaption(song.id) else "",enabled,
   play={if(active)m.toggle() else m.play(song)},
-  seek={if(active)m.controller?.seekTo(it) else m.play(song,startPosition=it)},selectedPhoto=photo)
+  seek={if(active)m.controller?.seekTo(it) else m.play(song,startPosition=it)},selectedPhoto=photo,photos=photos,selectedScene=selectedScene)
 }
 
 @Composable internal fun CoverWorkHero(m:MusicModel,song:Song,save:()->Unit,join:()->Unit,comment:()->Unit,share:()->Unit){
@@ -352,7 +386,7 @@ internal class WorkAppearance(template:String,description:String) {
     else{m.controller?.pause();preview.listen(background,target/1000.0)}
     backgroundPosition=target
    }
-  }
+  },photos=project.optJSONArray("scene_photos")
  )
 }
 
