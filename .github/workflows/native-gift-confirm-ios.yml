@@ -1,0 +1,51 @@
+name: iOS gift confirmation verification
+on:
+  push:
+    branches: [codex/verify-gift-confirm-ios-20261130]
+permissions:
+  contents: read
+jobs:
+  gift:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ${{ runner.temp }}/LyricsPackages
+          key: native-lyrics-spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/ios/AIFECT.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Test original gift frames, confirmation layout, cancellation and retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcodebuild test -project app/ios/AIFECT.xcodeproj -scheme AIFECT -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' -parallel-testing-enabled NO \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/LyricsPackages" -derivedDataPath "$RUNNER_TEMP/GiftBuild" \
+            -resultBundlePath "$RUNNER_TEMP/Gift.xcresult" \
+            -only-testing:AIFECTTests/OctoberParityTests/testGiftConfirmationKeepsOriginalAnimatedFramesAndStaticCoins \
+            -only-testing:AIFECTTests/FeedbackTests/testGiftBatchRetriesOnlyAmbiguousRequestAndUpdatesBalanceImmediately \
+            -only-testing:AIFECTUITests/StreamingUITests/testAndroidOwnedGiftInventoryRetryUsesSameRequest \
+            -only-testing:AIFECTUITests/AIFECTUITests/testGiftSheetAndEditorKeyboardDismissal \
+            > "$RUNNER_TEMP/gift.log" 2>&1 || { grep -E 'error:|failed|Assertion Failure' "$RUNNER_TEMP/gift.log" | tail -60; tail -40 "$RUNNER_TEMP/gift.log"; exit 1; }
+          grep -E 'Test Case|Executed [0-9]+ tests' "$RUNNER_TEMP/gift.log"
+      - name: Preserve simulator evidence
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gift-evidence"
+          if [[ -d "$RUNNER_TEMP/Gift.xcresult" ]]; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Gift.xcresult" > "$RUNNER_TEMP/gift-evidence/result.json" || true
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Gift.xcresult" --output-path "$RUNNER_TEMP/gift-evidence/attachments" || true
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: iPhone-gift-confirmation
+          path: |
+            ${{ runner.temp }}/gift-evidence
+            ${{ runner.temp }}/gift.log
+          retention-days: 2
