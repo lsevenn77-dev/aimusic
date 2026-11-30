@@ -94,15 +94,24 @@ export function requireBackupSite(req){
 }
 export async function ownerBackupPage(req,env){
  requireBackupSite(req);
+ if(req.method==='GET'&&!req.headers.get('oai-authenticated-user-id')){
+  return new Response(null,{status:302,headers:{location:'/signin-with-chatgpt?return_to=%2Fadmin%2Foneoff-backup','cache-control':'private, no-store'}});
+ }
  const owner=authenticateMcp(req,env);
  if(Date.now()>=expires)fail(410,'일회성 백업 기간이 종료되었습니다.');
  if(req.method==='GET'){
-  const headers={'content-type':'text/html; charset=utf-8','cache-control':'private, no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
-  return new Response('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIFECT 운영 DB 백업</title><main><h1>운영 DB 일회성 백업</h1><p>현재 운영 DB의 암호화된 사본을 AIFECT 비공개 저장소에 저장합니다. 완료되면 검증 결과를 확인할 수 있습니다.</p><form method="post"><button type="submit">백업 생성 및 검증</button></form></main></html>',{headers});
+  const nonce=crypto.randomUUID();
+  const headers={'set-cookie':'__Host-aifect-backup-csrf='+nonce+'; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=600','content-type':'text/html; charset=utf-8','cache-control':'private, no-store','referrer-policy':'same-origin','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+  return new Response('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIFECT 운영 DB 백업</title><main><h1>운영 DB 일회성 백업</h1><p>현재 운영 DB의 암호화된 사본을 AIFECT 비공개 저장소에 저장합니다. 완료되면 검증 결과를 확인할 수 있습니다.</p><form method="post"><input type="hidden" name="csrf" value="'+nonce+'"><button type="submit">백업 생성 및 검증</button></form></main></html>',{headers});
  }
  if(req.method!=='POST')fail(405,'지원하지 않는 요청입니다.');
- if(req.headers.get('origin')!==ownerOrigin)fail(403,'AIFECT 소유자 화면에서 실행해 주세요.');
- return json(await captureOwnerBackup(env,owner));
+ const origin=req.headers.get('origin');
+ const cookie=req.headers.get('cookie')?.match(/(?:^|;\s*)__Host-aifect-backup-csrf=([a-f0-9-]{36})(?:;|$)/)?.[1];
+ if((origin&&origin!=='null'&&origin!==ownerOrigin)||!cookie||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))fail(403,'AIFECT 소유자 화면에서 실행해 주세요.');
+ if(Number(req.headers.get('content-length')||0)>150)fail(400,'백업 화면을 다시 열어 주세요.');
+ const input=new URLSearchParams(await req.text());
+ if(input.size!==1||input.get('csrf')!==cookie)fail(403,'백업 화면을 다시 열어 주세요.');
+ return json(await captureOwnerBackup(env,owner),200,{'set-cookie':'__Host-aifect-backup-csrf=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'});
 }
 async function fixedSnapshot(env){
  if(Date.now()>=expires)fail(410,'일회성 백업 기간이 종료되었습니다.');
