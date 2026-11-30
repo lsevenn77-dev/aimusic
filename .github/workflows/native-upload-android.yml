@@ -1,8 +1,8 @@
-name: Android original upload verification
+name: Android policy screen capture
 
 on:
   push:
-    branches: [codex/verify-upload-android-20261130]
+    branches: [codex/policy-audit-android-screens-20261130]
 
 permissions:
   contents: read
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   upload:
-    name: Studio upload on the Google AVD
+    name: Policy screens on the Google AVD
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -23,7 +23,7 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: Android-lyrics-apks
-          run-id: 46036643248
+          run-id: 46391242890
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/lyrics-apks
       - name: Verify both APKs and install the Android 11 image
@@ -31,10 +31,17 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/lyrics-apks"
           sha256sum --check <<'SUMS'
-          83cc5c824479b91d0dd4d39a0f763f82d26f725afd6fc0ae574df35b4f5f1da5  app-debug-androidTest.apk
-          5f2e0015536b4761dcd71cb0a7d892000d85b409d766ce2a17a07dd0f782848f  app-debug.apk
+          ddf85187fb449aba241f0b4e189f212e4fc574c462c137c254cfca2b8ad1de28  app-debug-androidTest.apk
+          7c095023d94d06bed5522135093875924208c6f7fd9c643b1215345e2f95c3f0  app-debug.apk
           SUMS
           export JAVA_HOME="$JAVA_HOME_17_X64"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "$AVD_IMAGE"
-      - name: Register the original with the local Studio fixture
-        run: bash .github/scripts/lyrics-android.sh studioUploadUsesPickerBytesAndSingleDraft
+      - name: Capture the policy screens from the verified binary
+        run: bash .github/scripts/lyrics-android.sh chartSavesAllTracksInOrderAsAPrivatePlaylist policyPassAndHeldWalletUseServerData
+      - name: Save the instrumented policy screen captures
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Android-policy-screens
+          path: ${{ runner.temp }}/lyrics-android/screens/*.png
+          if-no-files-found: error
+          retention-days: 7

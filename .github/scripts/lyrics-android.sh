@@ -71,3 +71,11 @@ if [[ "$suite" == "kr.co.aifect.app.karaoke.KaraokeDeviceTest" ]]; then
   test -s "$out/scene-publish.png"
 fi
 adb logcat -d -s LyricsDeviceTest:I | tee "$out/lyrics-playback.txt"
+mkdir -p "$out/screens"
+for screen in policy-chart-private policy-event-pass; do
+  for dir in /sdcard/Android/data/kr.co.aifect.app.test/files/design-2549 /storage/emulated/0/Android/data/kr.co.aifect.app.test/files/design-2549 /data/user/0/kr.co.aifect.app.test/files/design-2549; do
+    adb exec-out run-as kr.co.aifect.app.test cat "$dir/$screen.png" >"$out/screens/$screen.png" 2>/dev/null || true
+    if file "$out/screens/$screen.png" | grep -q 'PNG image data'; then break; fi
+  done
+  file "$out/screens/$screen.png" | grep 'PNG image data'
+done
