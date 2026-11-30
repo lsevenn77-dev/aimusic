@@ -1,9 +1,9 @@
 import {rows,now} from './db.js';
-import {dubbingVisibleSQL} from './dubbing-access.js';
+import {dubbingVisibleSQL,dubbingPartSQL} from './dubbing-access.js';
 import {rankingPeriod} from './ranking-period.js';
 import {CASTING_TTL} from './dubbing-casting.js';
 
-export const eligibleDubFinal=(alias)=>`(${alias}.state='complete' AND (
+export const eligibleDubFinal=(alias)=>`(${alias}.state='complete' AND ${dubbingPartSQL(alias,'final')} AND (
  EXISTS(SELECT 1 FROM dubbing_combinations dc WHERE dc.project_id=${alias}.id AND dc.expired_at=0)
  OR EXISTS(SELECT 1 FROM dubbing_final_jobs j WHERE j.project_id=${alias}.id AND j.script_key=${alias}.script_key AND j.state='ready' AND j.output_key!='')
 ))`;

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {hash} from '../server/auth.js';
+import {options,sampleScript,memoryBucket} from './dubbing-fixtures.mjs';
+import worker from '../server/index.js';
 import {VoiceRoom} from '../realtime/room.js';
 
 const memberAPI='/api/support/reports';
@@ -142,13 +144,15 @@ test('private messages and independent targets require existing access and suppo
   assert.equal((await f.call(memberAPI,'POST',{...report,reason:'low_quality'},'other')).status,400);
   const id=await submit(f,report);
   const group=(await read(f,adminAPI+'/group?kind=dm&target=message')).body;
-  assert.equal(group.can_restrict,false);
+  assert.equal(group.can_restrict,true);
   assert.equal(JSON.parse(group.reports[0].snapshot).excerpt,'해당 메시지의 원문');
-  assert.equal((await decide(f,decision([selected(id)],'removed',{confirm:true}))).status,409);
-  assert.equal((await read(f,memberAPI+'/'+id,'other')).body.report.status,'pending');
-  assert.equal(f.sql.prepare('SELECT count(*) n FROM support_report_events').get().n,0);
-  assert.equal((await decide(f,decision([selected(id)],'advice'))).status,200);
+  const history=async()=>{const r=await read(f,'/api/dm/producer','other');assert.equal(r.status,200,JSON.stringify(r.body));return r.body.messages.map(m=>m.body);};
+  assert.deepEqual(await history(),['해당 메시지의 원문']);
+  assert.equal((await decide(f,decision([selected(id)],'removed',{confirm:true}))).status,200);
+  assert.deepEqual(await history(),[]);
   assert.equal(f.sql.prepare("SELECT body FROM direct_messages WHERE id='message'").get().body,'해당 메시지의 원문');
+  assert.equal((await decide(f,decision([selected(id,2)],'restored'))).status,200);
+  assert.deepEqual(await history(),['해당 메시지의 원문']);
   f.sql.exec("INSERT INTO dm_settings(user_id,peer_id,cleared_sequence) SELECT 'other','owner',rowid FROM direct_messages WHERE id='message'");
   assert.equal((await f.call(memberAPI,'POST',request('abuse',{type:'dm',target_id:'message'}),'other')).status,404);
 });
@@ -304,12 +308,15 @@ test('public playlists, gallery images, fan posts and crew notices can be hidden
  INSERT INTO profile_photos VALUES('pp','producer','v','image/webp',1);
  INSERT INTO artist_fan_posts(id,artist_id,user_id,kind,body,request_id,created) VALUES('fp','artist','owner','lounge','원래 본문','original-request',1);
  INSERT INTO crews(id,owner_id,name,created) VALUES('c','owner','검수 크루',1);
+ INSERT INTO crew_members(crew_id,user_id,role,joined) VALUES('c','owner','owner',1),('c','other','member',1);
+ INSERT INTO crew_messages(id,crew_id,user_id,body,request_id,created) VALUES('cm','c','owner','원래 채팅','old-crew-message',2);
  INSERT INTO crew_notices(id,crew_id,author_id,editor_id,title,body,created,updated) VALUES('cn','c','owner','owner','공지 제목','보존될 내용',1,1);`);
  const cases=[
   ['playlist','selected','/api/playlists/selected',v=>v.status===200],
   ['artist_photo','ap','/api/artists/artist/gallery',v=>v.body.photos.some(x=>x.id==='ap')],
   ['profile_photo','pp','/api/producers/producer/gallery',v=>v.body.photos.some(x=>x.id==='pp')],
   ['fan_post','fp','/api/artists/artist/fanpage/posts/fp',v=>v.body.post?.body==='원래 본문'],
+  ['crew_message','cm','/api/crews/c/messages',v=>v.body.messages.some(x=>x.id==='cm')],
   ['crew_notice','cn','/api/crews/c/notices',v=>v.body.items.some(x=>x.id==='cn')]
  ];
  for(const [kind,target,url,visible] of cases){
@@ -335,4 +342,59 @@ test('old and shared forms honor one open reason and create exactly one inbox re
  assert.equal(receipts(f,'other').filter(n=>n[0]==='report_received').length,2);
  const feed=await read(f,'/api/notifications','other');
  assert.ok(feed.body.items.filter(n=>n.target_kind==='report').every(n=>n.actor_name==='AIFECT'));
+});
+
+test('dubbing script and final restrictions preserve the other work and its audio',async t=>{
+ const bucket=memoryBucket(),env={DUBBING_ENABLED:'true',ADMIN_USER_IDS:'owner',BUCKET:bucket};
+ const f=await fixture(t,env),script=sampleScript(),root=crypto.randomUUID(),final=crypto.randomUUID();
+ for(const id of [root,final]){
+  const created=await f.call('/api/dubbing/projects','POST',{id,options,script});
+  assert.equal(created.status,201,JSON.stringify(created.body));
+ }
+ f.sql.prepare("UPDATE dubbing_projects SET visibility='public',state='recruiting' WHERE id=?").run(root);
+ f.sql.prepare("UPDATE dubbing_projects SET root_id=?,visibility='public',state='complete' WHERE id=?").run(root,final);
+ const key=f.sql.prepare('SELECT script_key FROM dubbing_projects WHERE id=?').get(final).script_key;
+ for(const [role,user] of [['role_1','owner'],['role_2','other']])
+  f.sql.prepare("INSERT INTO dubbing_recordings(id,project_id,role_id,user_id,script_key,state,write_token,created,updated) VALUES(?,?,?,?,?,'submitted','test',1,1)").run(crypto.randomUUID(),final,role,user,key);
+ f.sql.prepare("INSERT INTO dubbing_final_jobs(id,project_id,script_key,state,manifest_json,output_key,created,updated) VALUES(?,?,?,'ready','{}','verified-final.aac',1,1)").run(crypto.randomUUID(),final,key);
+ await bucket.put('verified-final.aac',new Uint8Array([1,2,3]));
+ const path='/api/dubbing/projects/',post=type=>submit(f,request('copyright',{type,target_id:final}));
+ const scriptCase=await post('dub_script'),finalCase=await post('dub_final');
+ const decideAsOwner=(id,action,v)=>decide(f,decision([selected(id,v)],action,{confirm:true}),'owner');
+ const audio=()=>worker.fetch(new Request('https://aifect.test'+path+final+'/final',{method:'HEAD'}),{...env,DB:f.DB});
+ const open=async id=>read(f,path+id,'other');
+ assert.equal((await read(f,memberAPI+'/'+scriptCase,'other')).body.report.target_id,root);
+ assert.equal((await audio()).status,200);
+ assert.equal((await decideAsOwner(scriptCase,'removed',1)).status,200);
+ assert.equal((await open(root)).status,404);
+ const published=(await open(final)).body.project;
+ assert.equal(published.scriptAvailable,false);
+ assert.deepEqual(published.script.lines,[]);
+ assert.equal((await audio()).status,200);
+ assert.ok((await read(f,'/api/dubbing/projects?tab=complete','other')).body.projects.some(p=>p.id===final));
+ assert.equal((await read(f,'/api/dubbing/casting/'+final+'/lines','other')).status,404);
+ assert.equal((await decideAsOwner(scriptCase,'restored',2)).status,200);
+ assert.equal((await open(root)).body.project.script.lines[0].text,script.lines[0].text);
+ assert.equal((await decideAsOwner(finalCase,'removed',1)).status,200);
+ assert.equal((await audio()).status,404);
+ assert.equal((await open(final)).status,404);
+ assert.equal((await open(root)).status,200);
+ assert.ok(!(await read(f,'/api/dubbing/projects?tab=complete','other')).body.projects.some(p=>p.id===final));
+ assert.equal((await decideAsOwner(finalCase,'restored',2)).status,200);
+ assert.equal((await audio()).status,200);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM dubbing_recordings WHERE project_id=?').get(final).n,2);
+});
+
+test('account removal keeps pre-integration comment reports when the original comment is deleted',async t=>{
+ const f=await setup(t);
+ f.sql.exec(`INSERT INTO comments(id,track_id,user_id,body,created) VALUES('archived-comment','one','owner','이전 댓글',1);
+  INSERT INTO comment_reports(id,comment_id,user_id,reason,body_snapshot,created) VALUES('historical','archived-comment','other','abuse','접수 당시 댓글',2)`);
+ const removed=await f.call('/api/account/delete','POST',{confirmation:'DELETE'},'owner');
+ assert.equal(removed.status,200,JSON.stringify(removed.body));
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM comment_reports WHERE id='historical'").get().n,0);
+ const g=await read(f,adminAPI+'/group?kind=comment&target=archived-comment');
+ assert.equal(g.body.reports[0].id,'comment:historical');
+ assert.equal(g.body.reports[0].status,'pending');
+ assert.equal(JSON.parse(g.body.reports[0].snapshot).excerpt,'접수 당시 댓글');
+ assert.equal((await decide(f,decision([selected('comment:historical')],'dismissed'))).status,200);
 });

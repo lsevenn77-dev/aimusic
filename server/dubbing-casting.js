@@ -4,7 +4,7 @@ import {prepareListening,sameListening} from './scene-photos.js';
 import {one,rows,query,run,now,id,json,fail,rate} from './db.js';
 import {requireUser} from './auth.js';
 import {publicNameSQL} from './identity.js';
-import {dubbingVisibleSQL,assertDubbingCreator} from './dubbing-access.js';
+import {dubbingVisibleSQL,dubbingPartSQL} from './dubbing-access.js';
 import {dubbingRecordingWindows} from '../shared/dubbing-recording.js';
 import revisedOriginals from './dubbing-original-editions.json' with {type:'json'};
 import {closeDeletedContentReports} from './deleted-content-reports.js';
@@ -17,7 +17,7 @@ export const castingUnblockedSQL=(alias='p',viewer='?')=>`NOT EXISTS(SELECT 1 FR
 const blockSQL=/* @__PURE__ */ castingUnblockedSQL();
 async function accessible(env,pid,user){
  const uid=user?.id||'';
- const p=await one(env,`SELECT p.*,${publicNameSQL('u')} owner_name FROM dubbing_projects p JOIN users u ON u.id=p.owner_id WHERE p.id=? AND u.provider!='deleted' AND ${dubbingVisibleSQL()}
+ const p=await one(env,`SELECT p.*,${publicNameSQL('u')} owner_name FROM dubbing_projects p JOIN users u ON u.id=p.owner_id WHERE p.id=? AND u.provider!='deleted' AND ${dubbingVisibleSQL('p','script')} AND (p.state!='complete' OR ${dubbingPartSQL('p','final')})
  AND (p.visibility='public' OR p.owner_id=?) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=p.owner_id) OR (b.blocked_id=? AND b.user_id=p.owner_id)) AND ${blockSQL}`,pid,uid,uid,uid,uid,uid);
  if(!p)fail(404,'더빙 작품을 찾을 수 없습니다.');return p;
 }
@@ -67,7 +67,7 @@ function cloneBackground(env,bg,pid,token){
  return query(env,`INSERT INTO dubbing_sound_jobs(id,project_id,script_key,mode,timeline_json,state,output_key,created,updated) SELECT ?,?,script_key,mode,timeline_json,'ready',output_key,?,? FROM dubbing_sound_jobs WHERE id=? AND EXISTS(SELECT 1 FROM dubbing_projects WHERE id=? AND write_token=?) ON CONFLICT(project_id,script_key) DO NOTHING`,id(),pid,now(),now(),bg.id,pid,token);
 }
 async function startDraft(env,root,user,body){
- requireUser(user);await assertDubbingCreator(env,user.id);
+ requireUser(user);
  if(root.root_id||root.visibility!=='public')fail(409,'공개 모집 중인 원작에서 참여해 주세요.');
  if(!validId(body.id)||!validId(body.roleId))fail(400,'녹음 요청을 확인해 주세요.');
  const old=await one(env,'SELECT p.owner_id,d.* FROM dubbing_casting_drafts d JOIN dubbing_projects p ON p.id=d.project_id WHERE d.project_id=?',body.id);

@@ -1,3 +1,4 @@
+import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {SignJWT,importPKCS8} from 'jose';
 import {one,rows,run,now,fail,json,rate} from './db.js';
@@ -110,7 +111,7 @@ export async function dispatchPush(env){
   let activity=await one(env,'SELECT * FROM activity_notifications WHERE id=?',event.id);
   if(studio&&activity?.entity_id!=='open'){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
   if(!activity&&event.kind==='comment'){const cid=event.id.slice(8).split(':')[0],c=await one(env,'SELECT user_id,deleted_at FROM comments WHERE id=?',cid);if(!c||c.deleted_at){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}activity={kind:'comment',target:event.target,recipient:event.recipient,actor_id:c.user_id,entity_id:cid};}
-  if(event.kind==='dm'){const m=await one(env,"SELECT m.sender_id FROM direct_messages m JOIN users u ON u.id=m.sender_id WHERE m.id=? AND m.recipient_id=? AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=m.sender_id AND blocked_id=m.recipient_id) OR (user_id=m.recipient_id AND blocked_id=m.sender_id))",event.id.slice(3),event.recipient);if(!m){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}}
+  if(event.kind==='dm'){const m=await one(env,`SELECT m.sender_id FROM direct_messages m JOIN users u ON u.id=m.sender_id WHERE ${reportVisibleSQL('dm','m.id')} AND m.id=? AND m.recipient_id=? AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=m.sender_id AND blocked_id=m.recipient_id) OR (user_id=m.recipient_id AND blocked_id=m.sender_id))`,event.id.slice(3),event.recipient);if(!m){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}}
   if(!await one(env,"SELECT 1 FROM users WHERE id=? AND provider!='deleted'",event.recipient)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
   if(activity){
    const resolved=await resolveNotification(env,activity);

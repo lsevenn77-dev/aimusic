@@ -1,3 +1,4 @@
+import {reportRows} from './support-report-queue.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {one,rows,query,run,now,id,fail,json,rate} from './db.js';
 import {requireUser,appleClientSecret,viewerBlockedIds,viewerBlockedArtists} from './auth.js';
@@ -102,6 +103,13 @@ export async function deleteAccount(env,user){
  const hasDubbing=!!await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='dubbing_projects'");
  const targets=await storageTargets(env,user.id,hasDubbing),q=(sql,...args)=>query(env,sql,...args),uid=user.id;
  const writes=[];
+ // Preserve legacy cases before account removal cascades through comments and fan posts.
+ writes.push(q(`INSERT INTO support_reports(id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,status,decision,version,created,resolved,request_hash)
+  SELECT id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,status,decision,version,created,resolved,'legacy'
+  FROM (${reportRows}) c WHERE instr(c.id,':')>0 AND NOT EXISTS(SELECT 1 FROM support_reports s WHERE s.id=c.id)
+   AND (owner_id=?1 OR reporter_id=?1 OR (target_kind='comment' AND target_id IN
+    (SELECT c.id FROM comments c JOIN tracks t ON t.id=c.track_id WHERE t.user_id=?1)))`,uid));
+
  if(await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='crew_participation_requests'"))writes.push(q('DELETE FROM crew_participation_requests WHERE sender=? OR recipient=?',uid,uid),q('DELETE FROM notification_digests WHERE recipient=?',uid));
  if(hasDubbing)writes.push(q('DELETE FROM dubbing_role_claims WHERE user_id=?',uid),q('DELETE FROM dubbing_generations WHERE user_id=?',uid),q('DELETE FROM dubbing_projects WHERE owner_id=?',uid));
  if(await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='dubbing_script_rewards'"))writes.push(q('DELETE FROM dubbing_script_rewards WHERE user_id=?',uid));

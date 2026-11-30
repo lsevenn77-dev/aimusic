@@ -3,7 +3,7 @@ import {one,rows,query,now} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {artistCardCountsSQL,VISIBLE} from './catalog.js';
 import {namedArtistSQL} from './artist-identity.js';
-import {dubbingVisibleSQL,assertDubbingCreator} from './dubbing-access.js';
+import {dubbingVisibleSQL} from './dubbing-access.js';
 import {relationList} from './relations.js';
 import {CASTING_LICENSE,CASTING_TTL} from './dubbing-casting.js';
 import {dubAudioReadySQL,dubRecruitingSQL,finished,profileDubbingParticipation,dubbingParticipantCountSQL,dubbingSubmittedCountSQL,dubbingEditableSQL} from './profile-works.js';
@@ -85,11 +85,7 @@ export async function profileDashboard(env,profile,user,profileWorks=false,feedS
   crew={...summary,badge_url:crewBadgeUrl(crewLevel(xp,highest_level,growth_started).level)};
  }
  await profileDubbingParticipation(env,dubbings,user);
- let canParticipate=!!user;
- if(profileWorks&&user&&dubbings.length){
-  try{await assertDubbingCreator(env,user.id);}catch(error){if(error.status!==403)throw error;canParticipate=false;}
- }
- for(const p of dubbings)p.can_join=!!user&&!!p.can_join&&(!profileWorks||(canParticipate&&!!p.work_open&&p.owner_id!==user.id&&!p.viewer_claimed));
+ for(const p of dubbings)p.can_join=!!user&&!!p.can_join&&(!profileWorks||(!!p.work_open&&p.owner_id!==user.id&&!p.viewer_claimed));
  const pin=pinResult.results[0],pinned=JSON.parse(pin?.ids_json||'[]');artists.sort((a,b)=>(pinned.includes(a.id)?pinned.indexOf(a.id):99)-(pinned.includes(b.id)?pinned.indexOf(b.id):99));
  const publicDubbings=feedShell?(dubbingsResult.results[0]?.total||0):dubbings.filter(p=>p.state==='complete'&&p.visibility==='public').length;
  return {...identity,profile_work_count:(identity.public_track_count||0)+publicDubbings,crew,artists,pinned,relations,dubbings:dubbings.map(({options_json,...p})=>({...p,kind:'dubbing',genres:JSON.parse(options_json).genres||[]}))};

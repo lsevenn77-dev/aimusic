@@ -32,9 +32,9 @@ export async function resolveReportTarget(env,user,type,rawId,roomId){
   row={id:t.id,owner:t.user_id,title:t.title,original:t.original_id||null,parent:t.duet_parent_id||null};
   if(t.kind==='original')await assertArtistInteraction(env,t.artist_id,user.id);
  }else if(type==='dub_script'||type==='dub_final'){
-  const p=await assertDubbingPublic(env,id,user.id);
+  const p=await assertDubbingPublic(env,id,user.id,type==='dub_script'?'script':'final');
   if(type==='dub_final'&&!await one(env,`SELECT 1 FROM dubbing_projects p WHERE p.id=? AND ${eligibleDubFinal('p')}`,id))fail(404,'공개된 완성작을 찾을 수 없습니다.');
-  const source=type==='dub_script'&&p.root_id?await assertDubbingPublic(env,p.root_id,user.id):p;
+  const source=type==='dub_script'&&p.root_id?await assertDubbingPublic(env,p.root_id,user.id,'script'):p;
   row={id:source.id,owner:source.owner_id,title:source.title,parent:source.root_id||null};
  }else if(type==='comment'){
   row=await one(env,"SELECT id,user_id owner,'댓글' title,substr(body,1,800) excerpt,parent_id parent,track_id,dubbing_id FROM comments WHERE id=? AND deleted_at=0",id);
@@ -55,7 +55,7 @@ export async function resolveReportTarget(env,user,type,rawId,roomId){
   const sql=queries[type];row=await one(env,sql,...(sql.includes('?2')?[id,user.id]:[id]));
   if(row?.artist)await assertArtistInteraction(env,row.artist,user.id);
  }else fail(400,'신고 대상을 선택해 주세요.');
- if(row&&['artist_photo','profile_photo','fan_post','crew_notice'].includes(type)&&!await one(env,`SELECT 1 WHERE ${reportVisibleSQL(type,'?1')} AND ${reportVisibleSQL(type,'?2')}`,row.id,type==='fan_post'?row.parent||'':''))fail(404,'신고할 수 있는 대상을 찾을 수 없습니다.');
+ if(row&&['artist_photo','profile_photo','fan_post','crew_notice','crew_message','dm'].includes(type)&&!await one(env,`SELECT 1 WHERE ${reportVisibleSQL(type,'?1')} AND ${reportVisibleSQL(type,'?2')}`,row.id,type==='fan_post'?row.parent||'':''))fail(404,'신고할 수 있는 대상을 찾을 수 없습니다.');
  if(!row?.owner)fail(404,'신고할 수 있는 대상을 찾을 수 없습니다.');
  if(row.owner===user.id)fail(400,'본인 콘텐츠의 기술적 문제는 고객센터에 문의해 주세요.');
  if(!await one(env,"SELECT 1 FROM users u WHERE u.id=?1 AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=?2 AND b.blocked_id=?1) OR (b.blocked_id=?2 AND b.user_id=?1))",row.owner,user.id))fail(404,'대상을 확인할 수 없습니다.');

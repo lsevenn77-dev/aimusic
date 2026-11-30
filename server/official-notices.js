@@ -1,3 +1,4 @@
+import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {WELCOME_CAMPAIGN_ID,WELCOME_PEER_ID,WELCOME_PREVIEW} from '../shared/welcome-guide.js';
 import {PREMIUM_OPEN_NOTICE,PREMIUM_OPEN_NOTICE_ID} from '../shared/premium-open-notice.js';
@@ -31,7 +32,7 @@ const history=`WITH official_history AS (
  FROM direct_messages d JOIN producers p ON p.user_id=CASE WHEN d.sender_id=? THEN d.recipient_id ELSE d.sender_id END
  LEFT JOIN dm_settings s ON s.user_id=? AND s.peer_id=p.user_id
  LEFT JOIN chat_images i ON i.id=d.image_id
- WHERE (d.recipient_id=? OR d.sender_id=?) AND p.user_id<>? AND p.user_id IN (SELECT value FROM json_each(?))
+ WHERE ${reportVisibleSQL('dm','d.id')} AND (d.recipient_id=? OR d.sender_id=?) AND p.user_id<>? AND p.user_id IN (SELECT value FROM json_each(?))
    AND d.rowid>COALESCE(s.cleared_sequence,0)
    AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=d.sender_id AND b.blocked_id=d.recipient_id)
      OR (b.user_id=d.recipient_id AND b.blocked_id=d.sender_id))

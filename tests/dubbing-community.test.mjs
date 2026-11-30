@@ -103,9 +103,9 @@ test('report evidence validation and concurrent admin decisions prevent overwrit
  const f=await setup(t),p=await f.create();for(const evidence of [['javascript:alert(1)'],['https://name:password@example.test'],[]])assert.equal((await f.call('/api/dubbing/projects/'+p.id+'/report','POST',{...reporting,evidence},'other')).status,400);
  const r=await f.report(p),results=await Promise.all([f.review(r),f.review(r,'dismissed')]);assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM admin_audit').get().n,1);
 });
-test('confirmed repeat violations restrict new work but restoration removes restriction',async t=>{
+test('manually restricted projects do not automatically restrict other work by their creator',async t=>{
  const f=await setup(t),reports=[];for(let n=0;n<3;n++){const p=await f.create(),r=await f.report(p);await f.review(r);reports.push(r);}
- assert.equal((await f.call('/api/dubbing/projects','POST',{id:crypto.randomUUID(),options,script:sampleScript()})).status,403);
+ assert.equal((await f.call('/api/dubbing/projects','POST',{id:crypto.randomUUID(),options,script:sampleScript()})).status,201);
  const r=f.sql.prepare('SELECT * FROM track_reports WHERE id=?').get(reports[0].id);await f.review(r,'restored');assert.equal((await f.call('/api/dubbing/projects','POST',{id:crypto.randomUUID(),options,script:sampleScript()})).status,201);
 });
 test('versioned prices require a fresh quote and preserve old orders, including a price change during checkout',async t=>{

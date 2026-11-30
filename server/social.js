@@ -1,3 +1,4 @@
+import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {storedCrewTags, includesCrewTags, crewTagsForWrite, findCrews} from './crew-directory.js';
 import {dubbingPosterSQL} from './dubbing-poster.js';
@@ -8,7 +9,7 @@ import {crewGameCatalog} from './crew-game-catalog.js';
 import {profileCoverParticipation,dubRecruitingSQL,finished as dubFinishedSQL,dubAudioReadySQL,dubbingParticipantCountSQL,dubbingSubmittedCountSQL} from './profile-works.js';
 import {syncCrewGrowth,crewGrowthSnapshot,crewMissionQuery,crewCapacitySQL} from './crew-growth.js';
 import {CREW_ROLE_LIMITS,CREW_ROLE_ALIAS,crewSettings,assertCrewLevel,auditCrew} from './crew-v3.js';
-import {dubbingCreatorRestrictedSQL,dubbingVisibleSQL} from './dubbing-access.js';
+import {dubbingVisibleSQL} from './dubbing-access.js';
 import {CASTING_TTL,castingUnblockedSQL} from './dubbing-casting.js';
 import {dubbingPlayCountSQL} from './dubbing-plays.js';
 import {recordingEnabled} from './dubbing-recording.js';
@@ -67,7 +68,7 @@ const dmRecipientSuggestionsSQL=`WITH recent AS (
  SELECT CASE WHEN d.sender_id=?1 THEN d.recipient_id ELSE d.sender_id END peer_id,
   max(d.rowid) recent_sequence
  FROM direct_messages d
- WHERE (d.sender_id=?1 OR d.recipient_id=?1) AND d.rowid>COALESCE(
+ WHERE ${reportVisibleSQL('dm','d.id')} AND (d.sender_id=?1 OR d.recipient_id=?1) AND d.rowid>COALESCE(
   (SELECT s.cleared_sequence FROM dm_settings s WHERE s.user_id=?1
    AND s.peer_id=CASE WHEN d.sender_id=?1 THEN d.recipient_id ELSE d.sender_id END),0)
  GROUP BY peer_id ORDER BY recent_sequence DESC LIMIT 24
@@ -90,7 +91,7 @@ async function crewHistory(env,cid,url,membership){
  if((before&&after)||[before,after].some(v=>v!==null&&!/^[1-9]\d{0,14}$/.test(v)))fail(400,'대화 위치를 확인해 주세요.');
  const direction=after?'ASC':'DESC',cursor=before||after;
  const [messages,member_roles]=await Promise.all([
- rows(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,${legacyCrewNoticeDisplaySQL('m')} display_body,m.created,m.user_id,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname,COALESCE(cm.role,m.author_role) role FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id LEFT JOIN crew_members cm ON cm.crew_id=m.crew_id AND cm.user_id=m.user_id WHERE m.crew_id=? AND m.rowid>=viewer.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=viewer.user_id AND b.blocked_id=m.user_id) OR (b.blocked_id=viewer.user_id AND b.user_id=m.user_id))${cursor?` AND m.rowid${before?'<':'>'}?`:''} ORDER BY m.rowid ${direction} LIMIT 101`,membership.user_id,cid,...(cursor?[Number(cursor)]:[])),
+ rows(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,${legacyCrewNoticeDisplaySQL('m')} display_body,m.created,m.user_id,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname,COALESCE(cm.role,m.author_role) role FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id LEFT JOIN crew_members cm ON cm.crew_id=m.crew_id AND cm.user_id=m.user_id WHERE m.crew_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=viewer.user_id AND b.blocked_id=m.user_id) OR (b.blocked_id=viewer.user_id AND b.user_id=m.user_id))${cursor?` AND m.rowid${before?'<':'>'}?`:''} ORDER BY m.rowid ${direction} LIMIT 101`,membership.user_id,cid,...(cursor?[Number(cursor)]:[])),
  rows(env,'SELECT p.id profile_id,m.role FROM crew_members m JOIN producers p ON p.user_id=m.user_id WHERE m.crew_id=?',cid)]);
  const has_more=messages.length>100;messages.length=Math.min(messages.length,100);if(!after)messages.reverse();
  return json({messages,has_more,membership,member_roles,roles:CREW_ROLES,crew:{id:cid,name:membership.crew_name,image_version:membership.crew_image_version}});
@@ -105,7 +106,7 @@ function crewDubbingQuery(env,cid,uid,webWorks){
   (SELECT id FROM producers WHERE user_id=p.owner_id) owner_profile_id,${dubbingLikesSQL} likes,${dubbingPlayCountSQL()} plays,
   CASE WHEN (${dubFinishedSQL}) THEN ${dubbingPublishedAtSQL} ELSE p.created END published_at,
   (${dubFinishedSQL}) work_finished,p.role_count,${dubbingParticipantCountSQL} participants,(${hasCombo}) casting_combo,
-  (${castingUnblockedSQL('p','?1')} AND NOT ${dubbingCreatorRestrictedSQL('?1')}
+  (${castingUnblockedSQL('p','?1')}
    AND (p.root_id IS NULL OR (NOT ${hasCombo} OR ${activeCasting}) AND
     EXISTS(SELECT 1 FROM dubbing_projects root WHERE root.id=p.root_id AND root.visibility='public' AND ${dubbingVisibleSQL('root')}
      AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=?1 AND b.blocked_id=root.owner_id) OR (b.blocked_id=?1 AND b.user_id=root.owner_id))
@@ -292,7 +293,7 @@ export async function socialRoute(req,env,path,user){
     const sent=await env.DB.batch([
      query(env,'INSERT OR IGNORE INTO crew_messages(id,crew_id,user_id,body,request_id,created,author_role,image_id) SELECT ?,?,?,?,?,?,role,? FROM crew_members WHERE crew_id=? AND user_id=?',id(),cid,user.id,body,rid,now(),imageId,cid,user.id),
      query(env,'SELECT 1'),
-     query(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,m.created,m.user_id,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,m.author_role role,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id WHERE m.user_id=? AND m.request_id=? AND m.rowid>=viewer.joined_sequence`,user.id,user.id,rid)
+     query(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,m.created,m.user_id,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,m.author_role role,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id WHERE m.user_id=? AND m.request_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence`,user.id,user.id,rid)
     ]);
     const message=sent[2].results[0];
     if(!message)fail(403,'크루에 가입한 멤버만 전송할 수 있습니다.');
@@ -341,7 +342,7 @@ export async function socialRoute(req,env,path,user){
  }
  if(path==='/api/dm'&&method==='GET'){
   const summary=await chatSummary(env,user);
-  const conversations=(await rows(env,`WITH mine AS (SELECT rowid sequence,d.*,CASE WHEN sender_id=? THEN recipient_id ELSE sender_id END peer_id FROM direct_messages d WHERE (sender_id=? OR recipient_id=?) AND d.rowid>COALESCE((SELECT cleared_sequence FROM dm_settings WHERE user_id=? AND peer_id=CASE WHEN d.sender_id=? THEN d.recipient_id ELSE d.sender_id END),0)),latest AS (SELECT *,row_number() OVER(PARTITION BY peer_id ORDER BY sequence DESC) position,sum(CASE WHEN recipient_id=? AND read_at=0 THEN 1 ELSE 0 END) OVER(PARTITION BY peer_id) unread FROM mine) SELECT p.id,p.user_id,${playerColumnsSQL('p.user_id')},${producerNameSQL()} name,${producerNameSQL()} chat_nickname,p.image_version,COALESCE(s.muted,0) muted,d.body last_message,d.created updated,d.unread FROM latest d JOIN producers p ON p.user_id=d.peer_id LEFT JOIN dm_settings s ON s.user_id=? AND s.peer_id=d.peer_id WHERE d.position=1 ORDER BY d.sequence DESC LIMIT 100`,user.id,user.id,user.id,user.id,user.id,user.id,user.id)).map(p=>({...p,is_notice:isAdmin(env,{id:p.user_id})}));
+  const conversations=(await rows(env,`WITH mine AS (SELECT rowid sequence,d.*,CASE WHEN sender_id=? THEN recipient_id ELSE sender_id END peer_id FROM direct_messages d WHERE ${reportVisibleSQL('dm','d.id')} AND (sender_id=? OR recipient_id=?) AND d.rowid>COALESCE((SELECT cleared_sequence FROM dm_settings WHERE user_id=? AND peer_id=CASE WHEN d.sender_id=? THEN d.recipient_id ELSE d.sender_id END),0)),latest AS (SELECT *,row_number() OVER(PARTITION BY peer_id ORDER BY sequence DESC) position,sum(CASE WHEN recipient_id=? AND read_at=0 THEN 1 ELSE 0 END) OVER(PARTITION BY peer_id) unread FROM mine) SELECT p.id,p.user_id,${playerColumnsSQL('p.user_id')},${producerNameSQL()} name,${producerNameSQL()} chat_nickname,p.image_version,COALESCE(s.muted,0) muted,d.body last_message,d.created updated,d.unread FROM latest d JOIN producers p ON p.user_id=d.peer_id LEFT JOIN dm_settings s ON s.user_id=? AND s.peer_id=d.peer_id WHERE d.position=1 ORDER BY d.sequence DESC LIMIT 100`,user.id,user.id,user.id,user.id,user.id,user.id,user.id)).map(p=>({...p,is_notice:isAdmin(env,{id:p.user_id})}));
   if(url.searchParams.get('notices')==='unified'){
    const notice=await officialNoticeChannel(env,user.id);
    return json({...summary,conversations:[notice,...conversations.filter(p=>!p.is_notice)]});
@@ -365,7 +366,7 @@ export async function socialRoute(req,env,path,user){
   if(method==='GET'){
    const before=url.searchParams.get('before'),after=url.searchParams.get('after'),cursor=before||after;
    if((before&&after)||[before,after].some(v=>v!==null&&!/^[1-9]\d{0,14}$/.test(v)))fail(400,'대화 위치를 확인해 주세요.');
-   const historyQuery=query(env,`SELECT rowid sequence,id,request_id,sender_id,recipient_id,body,created,read_at,crew_invite_id,image_id,(SELECT expires FROM chat_images WHERE id=direct_messages.image_id) image_expires FROM direct_messages WHERE ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?)) AND rowid>?${cursor?` AND rowid${before?'<':'>'}?`:''} ORDER BY rowid ${after?'ASC':'DESC'} LIMIT 101`,user.id,p.user_id,p.user_id,user.id,settings.cleared_sequence,...(cursor?[Number(cursor)]:[]));
+   const historyQuery=query(env,`SELECT rowid sequence,id,request_id,sender_id,recipient_id,body,created,read_at,crew_invite_id,image_id,(SELECT expires FROM chat_images WHERE id=direct_messages.image_id) image_expires FROM direct_messages WHERE ${reportVisibleSQL('dm','direct_messages.id')} AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?)) AND rowid>?${cursor?` AND rowid${before?'<':'>'}?`:''} ORDER BY rowid ${after?'ASC':'DESC'} LIMIT 101`,user.id,p.user_id,p.user_id,user.id,settings.cleared_sequence,...(cursor?[Number(cursor)]:[]));
    const [history,receipt]=await env.DB.batch([historyQuery,query(env,'SELECT rowid sequence,read_at FROM direct_messages WHERE sender_id=? AND recipient_id=? AND read_at>0 ORDER BY rowid DESC LIMIT 1',user.id,p.user_id)]);
    const messages=history.results,read_receipt=receipt.results[0]||{sequence:0,read_at:0};
    const has_more=messages.length>100;messages.length=Math.min(messages.length,100);if(!after)messages.reverse();
@@ -423,7 +424,7 @@ export async function socialRoute(req,env,path,user){
    const result=await env.DB.batch([
     query(env,`INSERT OR IGNORE INTO direct_messages(id,sender_id,recipient_id,body,request_id,created,image_id)
      SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?))${shareGuard}`,messageId,user.id,p.user_id,body,rid,now(),imageId,user.id,p.user_id,p.user_id,user.id,...shareArgs),
-    query(env,'SELECT rowid sequence,id,request_id,sender_id,recipient_id,body,created,read_at,crew_invite_id,image_id,(SELECT expires FROM chat_images WHERE id=direct_messages.image_id) image_expires FROM direct_messages WHERE sender_id=? AND request_id=?',user.id,rid)
+    query(env,`SELECT rowid sequence,id,request_id,sender_id,recipient_id,body,created,read_at,crew_invite_id,image_id,(SELECT expires FROM chat_images WHERE id=direct_messages.image_id) image_expires FROM direct_messages WHERE ${reportVisibleSQL('dm','direct_messages.id')} AND sender_id=? AND request_id=?`,user.id,rid)
    ]);
    const message=result[1].results[0];
    if(!message)fail(403,trackId?'곡 또는 메시지 수신 상태가 변경되었습니다.':'차단된 이용자와는 소통할 수 없습니다.');

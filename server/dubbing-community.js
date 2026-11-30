@@ -5,7 +5,6 @@ import {requireUser} from './auth.js';
 import {publicNameSQL} from './identity.js';
 import {appearanceDeadlineSQL} from './premium-appearance.js';
 import {removeComment,REPORT_REASONS} from './comment-moderation.js';
-import {assertDubbingCreator} from './dubbing-access.js';
 export const dubbingCommentCountSQL=(project,viewer)=>`(SELECT COUNT(*) FROM comments c
  WHERE c.dubbing_id=${project} AND c.deleted_at=0
  AND EXISTS(SELECT 1 FROM users commenter WHERE commenter.id=c.user_id AND commenter.account_type='human')
@@ -38,7 +37,7 @@ export async function dubbingCommunityRoute(req,env,p,user,action,tail){
  }
  requireUser(user);
  if(!tail&&method==='POST'){
-  await assertDubbingCreator(env,uid);const body=await req.json(),text=str(body.body,2000),cid=body.id;
+  const body=await req.json(),text=str(body.body,2000),cid=body.id;
   if(!/^[0-9a-f-]{36}$/.test(cid||''))fail(400,'댓글 요청 식별자를 확인해 주세요.');
   const prior=await one(env,'SELECT * FROM comments WHERE id=?',cid);
   if(prior){if(prior.user_id!==uid||prior.dubbing_id!==p.id||prior.body!==text)fail(409,'댓글 요청이 변경되었습니다.');return json({id:cid});}

@@ -1,3 +1,4 @@
+import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {legacyCrewNoticeDisplaySQL} from './crew-notice-display.js';
 import {imageGrant,wantsImageGrant} from './image-mirror.js';
@@ -16,8 +17,8 @@ export async function chatSettings(env,uid,peer){return await one(env,'SELECT mu
 export async function chatSummary(env,user){
  requireUser(user);
  const [directResult,crewResult,welcomeResult]=await env.DB.batch([
-  query(env,`SELECT count(*) count FROM direct_messages d LEFT JOIN dm_settings s ON s.user_id=d.recipient_id AND s.peer_id=d.sender_id WHERE d.recipient_id=? AND d.read_at=0 AND d.rowid>COALESCE(s.cleared_sequence,0) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=d.recipient_id AND b.blocked_id=d.sender_id) OR (b.user_id=d.sender_id AND b.blocked_id=d.recipient_id))`,user.id),
-  query(env,`SELECT c.id,c.name,c.image_version,m.joined_sequence,m.read_sequence,m.muted,(SELECT json_object('body',x.body,'display',${legacyCrewNoticeDisplaySQL('x')}) FROM crew_messages x WHERE x.crew_id=c.id AND x.rowid>=m.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=m.user_id AND b.blocked_id=x.user_id) OR (b.blocked_id=m.user_id AND b.user_id=x.user_id)) ORDER BY x.rowid DESC LIMIT 1) last_entry,(SELECT x.created FROM crew_messages x WHERE x.crew_id=c.id AND x.rowid>=m.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=m.user_id AND b.blocked_id=x.user_id) OR (b.blocked_id=m.user_id AND b.user_id=x.user_id)) ORDER BY x.rowid DESC LIMIT 1) updated,(SELECT count(*) FROM crew_messages x WHERE x.crew_id=c.id AND x.rowid>=m.joined_sequence AND x.rowid>m.read_sequence AND x.user_id!=m.user_id AND x.kind!='system' AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=m.user_id AND b.blocked_id=x.user_id) OR (b.blocked_id=m.user_id AND b.user_id=x.user_id))) unread FROM crew_members m JOIN crews c ON c.id=m.crew_id WHERE m.user_id=?`,user.id),
+  query(env,`SELECT count(*) count FROM direct_messages d LEFT JOIN dm_settings s ON s.user_id=d.recipient_id AND s.peer_id=d.sender_id WHERE ${reportVisibleSQL('dm','d.id')} AND d.recipient_id=? AND d.read_at=0 AND d.rowid>COALESCE(s.cleared_sequence,0) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=d.recipient_id AND b.blocked_id=d.sender_id) OR (b.user_id=d.sender_id AND b.blocked_id=d.recipient_id))`,user.id),
+  query(env,`SELECT c.id,c.name,c.image_version,m.joined_sequence,m.read_sequence,m.muted,(SELECT json_object('body',x.body,'display',${legacyCrewNoticeDisplaySQL('x')}) FROM crew_messages x WHERE x.crew_id=c.id AND ${reportVisibleSQL('crew_message','x.id')} AND x.rowid>=m.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=m.user_id AND b.blocked_id=x.user_id) OR (b.blocked_id=m.user_id AND b.user_id=x.user_id)) ORDER BY x.rowid DESC LIMIT 1) last_entry,(SELECT x.created FROM crew_messages x WHERE x.crew_id=c.id AND ${reportVisibleSQL('crew_message','x.id')} AND x.rowid>=m.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=m.user_id AND b.blocked_id=x.user_id) OR (b.blocked_id=m.user_id AND b.user_id=x.user_id)) ORDER BY x.rowid DESC LIMIT 1) updated,(SELECT count(*) FROM crew_messages x WHERE x.crew_id=c.id AND ${reportVisibleSQL('crew_message','x.id')} AND x.rowid>=m.joined_sequence AND x.rowid>m.read_sequence AND x.user_id!=m.user_id AND x.kind!='system' AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=m.user_id AND b.blocked_id=x.user_id) OR (b.blocked_id=m.user_id AND b.user_id=x.user_id))) unread FROM crew_members m JOIN crews c ON c.id=m.crew_id WHERE m.user_id=?`,user.id),
   query(env,`SELECT count(*) count FROM welcome_receipts r JOIN welcome_campaigns c ON c.id=r.campaign_id
    WHERE r.user_id=? AND r.read_at=0 AND ${noticeVisible}`,user.id)
  ]),direct=directResult.results[0]||null,crew=crewResult.results[0]||null,noticeUnread=welcomeResult.results[0]?.count||0;
@@ -45,7 +46,7 @@ export async function chatFeaturesRoute(req,env,path,user){
  if(crewMedia){
   requireUser(user);if(!['GET','HEAD'].includes(method))fail(405,AifectMessages.unsupportedRequest);
   // Media obeys the same current-membership, join and block boundaries as history.
-  const item=await one(env,`SELECT i.* FROM crew_chat_images i JOIN crew_members v ON v.crew_id=i.crew_id AND v.user_id=? WHERE i.id=? AND EXISTS(SELECT 1 FROM crew_messages m WHERE m.image_id=i.id AND m.crew_id=i.crew_id AND m.rowid>=v.joined_sequence) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=v.user_id AND b.blocked_id=i.sender_id) OR (b.blocked_id=v.user_id AND b.user_id=i.sender_id))`,user.id,crewMedia[1]);
+  const item=await one(env,`SELECT i.* FROM crew_chat_images i JOIN crew_members v ON v.crew_id=i.crew_id AND v.user_id=? WHERE i.id=? AND EXISTS(SELECT 1 FROM crew_messages m WHERE m.image_id=i.id AND ${reportVisibleSQL('crew_message','m.id')} AND m.crew_id=i.crew_id AND m.rowid>=v.joined_sequence) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=v.user_id AND b.blocked_id=i.sender_id) OR (b.blocked_id=v.user_id AND b.user_id=i.sender_id))`,user.id,crewMedia[1]);
   if(!item)fail(404,'이미지를 찾을 수 없습니다.');
   if(item.deleted||item.expires<=now())fail(410,'보관 기간 14일이 지난 이미지입니다.');
   if(wantsImageGrant(req,env)){const grant=await imageGrant(req,env,await env.BUCKET.head(item.object_key),'image/webp');if(grant)return grant;}
@@ -55,7 +56,7 @@ export async function chatFeaturesRoute(req,env,path,user){
  const image=path.match(/^\/media\/dm\/([\w-]+)$/);
  if(image){
   requireUser(user);if(!['GET','HEAD'].includes(method))fail(405,AifectMessages.unsupportedRequest);
-  const item=await one(env,'SELECT * FROM chat_images WHERE id=? AND (sender_id=? OR recipient_id=?)',image[1],user.id,user.id);
+  const item=await one(env,`SELECT * FROM chat_images i WHERE id=? AND (sender_id=? OR recipient_id=?) AND (NOT EXISTS(SELECT 1 FROM direct_messages d WHERE d.image_id=i.id) OR EXISTS(SELECT 1 FROM direct_messages d WHERE d.image_id=i.id AND ${reportVisibleSQL('dm','d.id')} AND (d.sender_id=? OR d.recipient_id=?)))`,image[1],user.id,user.id,user.id,user.id);
   if(!item)fail(404,'이미지를 찾을 수 없습니다.');
   if(item.recipient_id===user.id&&!await one(env,'SELECT 1 FROM direct_messages WHERE image_id=? AND recipient_id=?',item.id,user.id))fail(404,'이미지를 찾을 수 없습니다.');assertUnblocked(env,item.sender_id===user.id?item.recipient_id:item.sender_id);
   if(item.deleted||item.expires<=now())fail(410,'보관 기간 14일이 지난 이미지입니다.');

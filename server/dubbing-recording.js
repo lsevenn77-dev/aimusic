@@ -19,12 +19,12 @@ async function audioResponse(req,env,key,type='audio/wav'){
 }
 export async function dubbingRecordingStatus(env,p,user){
  const recordings=await rows(env,`SELECT r.id,r.role_id,r.user_id,r.state,r.revision,(SELECT visibility FROM dubbing_recording_permissions v WHERE v.recording_id=r.id) casting_visibility,(SELECT COUNT(*) FROM dubbing_recording_lines l WHERE l.recording_id=r.id) saved FROM dubbing_recordings r JOIN users u ON u.id=r.user_id WHERE r.project_id=? AND u.provider!='deleted'`,p.id);
- const final=await one(env,'SELECT state,error,manifest_json FROM dubbing_final_jobs WHERE project_id=? AND script_key=?',p.id,p.script_key);
+ const final=p.final_visible===0?null:await one(env,'SELECT state,error,manifest_json FROM dubbing_final_jobs WHERE project_id=? AND script_key=?',p.id,p.script_key);
  const allSubmitted=recordings.length===p.role_count&&recordings.every(r=>r.state==='submitted');
  const blocked=recordings.some(r=>env.AIFECT_BLOCKED?.includes(r.user_id));
  const ready=allSubmitted&&!blocked&&final?.state==='ready';
  const captions=[];
- if(ready){
+ if(ready&&p.script_visible!==0){
   const lines=JSON.parse(p.script_json).lines;
   const takes=await rows(env,`SELECT l.line_id,l.take_id,l.audio_key,l.duration FROM dubbing_recordings r
    JOIN dubbing_recording_lines l ON l.recording_id=r.id WHERE r.project_id=? AND r.state='submitted'`,p.id);

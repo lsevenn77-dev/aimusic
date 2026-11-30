@@ -1,6 +1,5 @@
 import * as AifectMessages from '../shared/system-messages.js';
 import {requireUser} from './auth.js';
-import {assertDubbingCreator} from './dubbing-access.js';
 import {fail,json,rate} from './db.js';
 
 const prefix='/api/dubbing/editor-drafts';
@@ -24,7 +23,6 @@ export async function dubbingEditorDraftRoute(req,env,path,user){
   return json({draft:await item.json(),etag:item.etag});
  }
  if(req.method!=='PUT')fail(405,AifectMessages.unsupportedRequest);
- await assertDubbingCreator(env,user.id);
  const data=await req.json(),draft=data.draft;
  if(data.etag!==null&&(typeof data.etag!=='string'||!(/^[a-f0-9-]{1,80}$/i.test(data.etag))))fail(400,'자동 저장 버전을 확인해 주세요.');
  const closed=data.closed===true;
