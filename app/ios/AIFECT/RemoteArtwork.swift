@@ -33,10 +33,14 @@ enum CatalogArtwork {
     }
 
     struct GiftPreview {
+        enum Coin: Equatable {
+            case image(URL)
+            case medal(String)
+        }
         let poster: URL?
         let original: URL?
         let effect: URL?
-        let coin: String?
+        let coin: Coin?
 
         init(_ gift: [String: Any]) {
             let groups = [gift.object("assetPaths"), gift.object("assets"), gift]
@@ -50,19 +54,20 @@ enum CatalogArtwork {
             }
             let id = gift.string("gift_type", fallback: gift.string("id"))
             let thumbnail = CatalogArtwork.giftURL(gift)
-            switch id {
-            case "star", "silver": coin = "silver-coin"
-            case "gold": coin = "gold-coin"
-            default:
-                switch thumbnail?.lastPathComponent {
-                case "silver-coin.svg", "silver-coin-v1.webp", "silver-coin-v1.png": coin = "silver-coin"
-                case "gold-coin.svg": coin = "gold-coin"
-                default: coin = nil
-                }
-            }
             poster = first(["artwork"]) ?? thumbnail
             original = first(["animation", "overlay", "roomMobile", "roomCard"]) ?? poster
             effect = first(["mobileEffect", "effect"])
+            if let url = original, url.scheme == Endpoint.origin.scheme, url.host == Endpoint.origin.host,
+               url.port == nil || url.port == 443, effect == nil {
+                switch url.path {
+                case "/assets/gifts/silver-coin-v1.webp", "/assets/gifts/silver-coin-v1.png": coin = .image(url)
+                case "/assets/currency/silver-coin.svg": coin = .medal("silver-coin")
+                case "/assets/currency/gold-coin.svg": coin = .medal("gold-coin")
+                default: coin = nil
+                }
+            } else if original == nil && effect == nil && id == "star" && gift.string("name") == "실버" {
+                coin = .medal("silver-coin")
+            } else { coin = nil }
         }
     }
 
