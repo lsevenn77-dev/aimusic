@@ -56,8 +56,9 @@ enum StreamingUIFixture {
         case "/api/tracks/lyrics-test-track" where FeedbackUIFixture.lyricsPlaybackTest:
             result = ["track": ["id": "lyrics-test-track", "lyrics_access": "line", "lyrics_mode": "synced", "lyrics": ""]]
         case "/api/tracks/lyrics-test-track/lyrics/line" where FeedbackUIFixture.lyricsPlaybackTest:
-            result = ["line": ["text": "검증 첫 줄", "from": 0, "until": 90],
-                      "lines": [["time": 0, "text": "검증 첫 줄"], ["time": 90, "text": "검증 둘째 줄"]]]
+            let nextLine = FeedbackUIFixture.lyricsSong.duration
+            result = ["line": ["text": "검증 첫 줄", "from": 0, "until": nextLine],
+                      "lines": [["time": 0, "text": "검증 첫 줄"], ["time": nextLine, "text": "검증 둘째 줄"]]]
         case "/api/tracks/lyrics-test-track/lyrics/text" where FeedbackUIFixture.lyricsPlaybackTest:
             result = ["lines": ["검증 첫 줄", "검증 둘째 줄", "전체 화면 마지막 줄"], "synced": true]
         case "/api/gold" where args.contains("-shop-parity"):
