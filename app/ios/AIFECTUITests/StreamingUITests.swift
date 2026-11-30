@@ -799,7 +799,7 @@ final class StreamingUITests: XCTestCase {
     @MainActor func testAndroidStudioMetadataAndReturnRefresh() {
         let app = launch()
         app.buttons["main-tab-4"].tap()
-        app.buttons["스튜디오 바로가기"].tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "스튜디오")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["이번 달 제작곡 1 / 3곡 · 2곡 남음"].waitForExistence(timeout: 10))
         capture(app, "android-parity-studio")
         let edit = app.buttons["studio-edit-fixture-original"]
@@ -1284,15 +1284,17 @@ final class StreamingUITests: XCTestCase {
 
     @MainActor func testSharedArtistSheetReturnsToStudioAndBulkSelectsOriginal() {
         let app = launch(["-studio-parity", "-workspace-test-url", "http://127.0.0.1:4188/"])
-        app.buttons["main-tab-4"].tap(); app.buttons["스튜디오 바로가기"].tap()
+        app.buttons["main-tab-4"].tap()
+        let studio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "스튜디오")).firstMatch
+        XCTAssertTrue(studio.waitForExistence(timeout: 10)); studio.tap()
         let select = app.buttons["아티스트 일괄 변경"]
-        XCTAssertTrue(select.waitForExistence(timeout: 12)); select.tap()
+        reveal(select, in: app.scrollViews["creator-studio"], app: app); XCTAssertTrue(select.isHittable); select.tap()
         let enabled = app.switches.firstMatch
-        XCTAssertTrue(enabled.waitForExistence(timeout: 5)); enabled.tap()
+        reveal(enabled, in: app.scrollViews["creator-studio"], app: app); XCTAssertTrue(enabled.isHittable); enabled.tap()
         app.buttons["1곡 변경"].tap()
         XCTAssertTrue(app.buttons["제작자 명의"].waitForExistence(timeout: 5))
         app.buttons["제작자 명의"].tap()
-        let artist = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "검증 아티스트")).firstMatch
+        let artist = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "검증 아티스트")).firstMatch
         reveal(artist, in: app.scrollViews["creator-studio"], app: app); artist.tap()
         let done = app.webViews.buttons["검증 저장"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 12)); done.tap()
@@ -1300,7 +1302,9 @@ final class StreamingUITests: XCTestCase {
     }
     @MainActor func testAndroidStudioChoicesArtistAndMR() {
         let app = launch(["-studio-parity"])
-        app.buttons["main-tab-4"].tap(); app.buttons["스튜디오 바로가기"].tap()
+        app.buttons["main-tab-4"].tap()
+        let studio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "스튜디오")).firstMatch
+        XCTAssertTrue(studio.waitForExistence(timeout: 10)); studio.tap()
         let edit = app.buttons["studio-edit-fixture-original"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10)); reveal(edit, in: app.scrollViews.firstMatch, app: app); edit.tap()
         XCTAssertTrue(app.textFields["studio-title"].waitForExistence(timeout: 10))
@@ -1319,7 +1323,7 @@ final class StreamingUITests: XCTestCase {
         capture(app, "parity-studio-mr")
         app.buttons["studio-track-save"].tap()
         XCTAssertTrue(app.navigationBars["스튜디오"].waitForExistence(timeout: 8))
-        let artist = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "검증 아티스트")).firstMatch
+        let artist = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "검증 아티스트")).firstMatch
         reveal(artist, in: app.scrollViews["creator-studio"], app: app); artist.tap()
         XCTAssertTrue(app.navigationBars["프로필 수정"].waitForExistence(timeout: 8))
         app.buttons["닫기"].tap()

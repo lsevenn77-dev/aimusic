@@ -32,7 +32,10 @@ struct ProfilePage: View {
     @State private var artistForm: SiteWorkspace?
     @State private var fullBio = false
     private var artistSettings: [String: Any] { data.object("fanpage").object("settings") }
-    private var artistAbout: String { artistSettings.string("introduction", fallback: person.string("bio")) }
+    private var artistAbout: String {
+        [artistSettings.string("full_introduction"), artistSettings.string("introduction"), person.string("bio")]
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+    }
     @Environment(\.dismiss) private var dismiss
     private var person: [String: Any] { data.object("profile") }
     var body: some View {
@@ -110,7 +113,10 @@ struct ProfilePage: View {
                 following = library.objects("follows").contains { $0.string("target_id") == id && $0.string("kind") == kind }
             }
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            if let status = (error as? APIError)?.status, [403,404,410].contains(status) { data = [:]; following = false }
+            self.error = error.localizedDescription
+        }
     }
     private func block() async {
         guard let uid = person["user_id"] as? String, !uid.isEmpty else { return }
@@ -211,7 +217,8 @@ struct MessagesView: View {
                                 }.buttonStyle(.plain).padding(.vertical, 4).accessibilityIdentifier("inbox-official-notice")
                               } else {
                                 HStack(spacing: 12) {
-                                    NavigationLink { ProfilePage(id: person.string("id")).streamingPage() } label: { ProfilePhoto(person: person, size: 48, showsLevel: false) }.buttonStyle(.plain).accessibilityLabel("\(person.displayName()) 프로필")
+                                    if person.flag("withdrawn") { ProfilePhoto(person: person, size: 48, showsLevel: false) }
+                                    else { NavigationLink { ProfilePage(id: person.string("id")).streamingPage() } label: { ProfilePhoto(person: person, size: 48, showsLevel: false) }.buttonStyle(.plain).accessibilityLabel("\(person.displayName()) 프로필") }
                                     NavigationLink(value: MessageRoute(id: person.string("id"), title: person.displayName(), crew: false)) {
                                         HStack {
                                             VStack(alignment: .leading, spacing: 7) { HStack(spacing: 5) { Text(person.displayName()).font(.system(size: 16, weight: .semibold)); OfficialAIBadge(person: person) }; Text(ChatSticker.preview(person.string("last_message"))).font(.system(size: 13)).foregroundStyle(AifectDesign.muted).lineLimit(1) }.frame(maxWidth: .infinity, alignment: .leading)

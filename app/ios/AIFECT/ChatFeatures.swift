@@ -62,6 +62,7 @@ enum ChatHistory {
     @Published private(set) var muted = false
     @Published var error: String?
     private var boundary: Int?
+    private var crewRevision: Int?
     private var revision = 0
     private var active = false
     private var loading = false
@@ -91,6 +92,16 @@ enum ChatHistory {
             guard valid(version) else { return }
             let settings = data.object(crew ? "membership" : "settings")
             let nextBoundary = crew ? settings.int("joined_sequence") : settings.int("cleared_sequence") + 1
+            if crew {
+                let next = settings.int("crew_revision")
+                let previous = crewRevision
+                crewRevision = next
+                if let previous, previous != next {
+                    messages = []; readSequence = -1; more = false
+                    ChatCache.remove(owner: owner, path: path)
+                    if cursor != nil { return }
+                }
+            }
             if crew, let boundary, boundary != nextBoundary {
                 messages = []; self.boundary = nextBoundary
                 ChatCache.remove(owner: owner, path: path)
@@ -274,7 +285,7 @@ private struct ChatRoomView: View {
     init(owner: String, path: String, title: String, crew: Bool) {
         self.title = title; _room = StateObject(wrappedValue: ChatRoom(owner: owner, path: path, crew: crew))
     }
-    private var displayTitle: String { room.crew ? title : room.peer.displayName(fallback: title) }
+    private var displayTitle: String { room.crew ? title : room.loaded ? room.peer.displayName(fallback: "메시지") : "메시지" }
     private var peerID: String { String(room.path.split(separator: "/").last ?? "") }
     var body: some View {
         ScrollViewReader { proxy in

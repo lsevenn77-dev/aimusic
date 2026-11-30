@@ -160,6 +160,7 @@ struct WebWorkspacePage: View {
                 WorkspaceBrowser(space: space, error: $error, progress: $progress, talkLocation: $talkLocation, openRoomOverlay: { roomOverlay = RoomOverlay(id: $0) }, artistClosed: { id in
                     guard space.artistAction != nil else { return }
                     API.shared.invalidateReads(); model.profileRevision += 1
+                    if id != nil { Task { await model.refresh() } }
                     artistClosed?(id); dismiss()
                 }).id("\(model.userID ?? "guest")-\(space.id)-\(attempt)")
                 if progress < 1 {

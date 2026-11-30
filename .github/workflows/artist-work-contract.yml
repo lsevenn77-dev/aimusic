@@ -21,7 +21,7 @@ jobs:
           python3 -m http.server 4188 --bind 127.0.0.1 --directory "$RUNNER_TEMP/artist-bridge" > "$RUNNER_TEMP/artist-http.log" 2>&1 &
           xcodebuild test -project app/ios/AIFECT.xcodeproj -scheme AIFECT -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO \
             -only-testing:AIFECTTests/AIFECTTests/testArtistWorkspaceAndCollaborationIdentity \
-            -only-testing:AIFECTTests/StreamingUXTests/testBulkDeletionKeepsFailuresAndChecksDubbingOwnership \
+            -only-testing:AIFECTTests/Android143ParityTests/testBulkDeletionKeepsFailuresAndChecksDubbingOwnership \
             -only-testing:AIFECTUITests/StreamingUITests/testSharedArtistSheetReturnsToStudioAndBulkSelectsOriginal \
             -resultBundlePath "$RUNNER_TEMP/ArtistWork.xcresult" | tee "$RUNNER_TEMP/artist-build.log" | tail -120
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
