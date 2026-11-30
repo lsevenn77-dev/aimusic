@@ -156,6 +156,7 @@ struct StudioView: View {
     @State private var uploadProgress: Double? = nil
     @State private var publishTask: Task<Void, Never>?
     @FocusState private var editingDescription: Bool
+    private static let microphonePhoto = NSDataAsset(name: "RecordingMicrophone").flatMap { UIImage(data: $0.data) }
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
@@ -205,11 +206,22 @@ struct StudioView: View {
                             VStack(spacing: 16) {
                                 Text(timeLabel(studio.elapsed)).font(.system(size: 48, weight: .light, design: .monospaced)).foregroundStyle(Brand.aqua)
                                 ProgressView(value: Double(studio.level), total: 1).tint(Brand.aqua).accessibilityLabel("마이크 입력 레벨")
-                                if studio.words.isEmpty { Text("음악에 맞춰 자유롭게 불러보세요").foregroundStyle(.secondary).padding(24) }
-                                else { StudioLyricWheel(studio: studio) }
-                                Button("가사 / 구간 선택해서 부르기") { if studio.recording { studio.finish() }; showLyrics = true }.font(.subheadline).disabled(studio.processing || studio.countdown > 0)
-                                if studio.draft != nil {
-                                    Text("녹음을 보관했어요. 아래에서 바로 다시 시작하거나 확인할 수 있어요.").font(.caption).foregroundStyle(Brand.aqua)
+                                VStack(spacing: 16) {
+                                    if studio.words.isEmpty { Text("음악에 맞춰 자유롭게 불러보세요").foregroundStyle(.secondary).padding(24) }
+                                    else { StudioLyricWheel(studio: studio) }
+                                    Button("가사 / 구간 선택해서 부르기") { if studio.recording { studio.finish() }; showLyrics = true }.font(.subheadline).disabled(studio.processing || studio.countdown > 0)
+                                    if studio.draft != nil {
+                                        Text("녹음을 보관했어요. 아래에서 바로 다시 시작하거나 확인할 수 있어요.").font(.caption).foregroundStyle(Brand.aqua)
+                                    }
+                                }.frame(maxWidth: .infinity).background {
+                                    if let photo = Self.microphonePhoto {
+                                        GeometryReader { area in
+                                            Image(uiImage: photo).resizable().scaledToFill()
+                                                .frame(width: area.size.width, height: area.size.height, alignment: .bottomLeading)
+                                        }
+                                        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18))
+                                        .opacity(0.18).padding(-16).allowsHitTesting(false).accessibilityHidden(true)
+                                    }
                                 }
                             }.padding(16).background(Brand.card, in: RoundedRectangle(cornerRadius: 18)).id("recording-lyrics")
                             microphoneControls
