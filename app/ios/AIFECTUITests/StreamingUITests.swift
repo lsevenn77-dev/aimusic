@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class StreamingUITests: XCTestCase {
     @MainActor private func onboardingApp(reset: Bool = true, largeText: Bool = false) -> XCUIApplication {
@@ -825,7 +826,30 @@ final class StreamingUITests: XCTestCase {
         app.buttons["owned-gift-fixture-gift"].tap()
         let recipient = app.buttons["owned-gift-recipient-fixture-peer"]
         XCTAssertTrue(recipient.waitForExistence(timeout: 10)); recipient.tap()
-        app.buttons["1개 보내기"].tap()
+        let confirm = app.buttons["1개 보내기"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "취소할 수 없")).firstMatch.exists)
+        let title = app.staticTexts["선물을 보낼까요?"]
+        Thread.sleep(forTimeInterval: 1)
+        let originalTitle = title.frame, originalButton = confirm.frame
+        let point = CGPoint(x: originalTitle.midX, y: originalTitle.minY - 32)
+        var frames = Set<Data>()
+        for _ in 0..<10 {
+            let screenshot = app.screenshot().image
+            guard let pixels = screenshot.cgImage else { XCTFail("Missing screenshot"); return }
+            let scale = CGFloat(pixels.width) / app.frame.width
+            let patch = CGRect(x: point.x * scale, y: point.y * scale, width: 8, height: 8)
+            if let crop = pixels.cropping(to: patch), let data = UIImage(cgImage: crop).pngData() { frames.insert(data) }
+            if frames.count > 1 { break }
+            Thread.sleep(forTimeInterval: 0.09)
+        }
+        XCTAssertGreaterThan(frames.count, 1, "The original gift must continue animating after its entrance")
+        XCTAssertEqual(title.frame, originalTitle)
+        XCTAssertEqual(confirm.frame, originalButton)
+        capture(app, "gift-confirmation-inventory")
+        app.buttons["취소"].tap()
+        XCTAssertTrue(recipient.waitForExistence(timeout: 8)); recipient.tap()
+        confirm.tap()
         let retry = app.buttons["전송 결과 확인 · 재시도"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8)); retry.tap()
         app.buttons["1개 보내기"].tap()

@@ -32,6 +32,40 @@ enum CatalogArtwork {
         return nil
     }
 
+    struct GiftPreview {
+        let poster: URL?
+        let original: URL?
+        let effect: URL?
+        let coin: String?
+
+        init(_ gift: [String: Any]) {
+            let groups = [gift.object("assetPaths"), gift.object("assets"), gift]
+            func first(_ keys: [String]) -> URL? {
+                for key in keys {
+                    for group in groups {
+                        if let url = CatalogArtwork.url(group[key] as? String) { return url }
+                    }
+                }
+                return nil
+            }
+            let id = gift.string("gift_type", fallback: gift.string("id"))
+            let thumbnail = CatalogArtwork.giftURL(gift)
+            switch id {
+            case "star", "silver": coin = "silver-coin"
+            case "gold": coin = "gold-coin"
+            default:
+                switch thumbnail?.lastPathComponent {
+                case "silver-coin.svg", "silver-coin-v1.webp", "silver-coin-v1.png": coin = "silver-coin"
+                case "gold-coin.svg": coin = "gold-coin"
+                default: coin = nil
+                }
+            }
+            poster = first(["artwork"]) ?? thumbnail
+            original = first(["animation", "overlay", "roomMobile", "roomCard"]) ?? poster
+            effect = first(["mobileEffect", "effect"])
+        }
+    }
+
     static func decorationURL(_ product: [String: Any]) -> URL? {
         if let image = url(product["catalog_thumbnail"] as? String) { return image }
         let keys = product.string("kind") == "TALKING_ROOM_THEME"
@@ -287,21 +321,24 @@ final class PublicArtworkCache: @unchecked Sendable {
     }
 }
 
-struct CatalogMotionArtwork: View {
+struct CatalogMotionArtwork<Placeholder: View>: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let url: URL
+    var didResolve: (() -> Void)? = nil
+    @ViewBuilder var placeholder: () -> Placeholder
     @State private var image: SDAnimatedImage?
     var body: some View {
         let enabled = phase == .active && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
         Group {
-            if enabled, let image { CatalogMotionView(image: image) } else { Color.clear }
+            if enabled, let image { CatalogMotionView(image: image) } else { placeholder() }
         }.task(id: enabled ? url : nil) {
             image = nil
-            guard enabled else { return }
+            guard enabled else { didResolve?(); return }
             let loaded = try? await ArtworkRepository.shared.animation(at: url)
             guard !Task.isCancelled else { return }
             image = loaded
+            didResolve?()
         }
     }
 }

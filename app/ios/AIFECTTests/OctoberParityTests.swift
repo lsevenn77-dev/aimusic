@@ -86,6 +86,32 @@ final class OctoberParityTests: XCTestCase {
         XCTAssertEqual(legacy.overlay?.path, "/assets/old.png")
         XCTAssertEqual(legacy.scale, 1.26, accuracy: 0.001)
     }
+    @MainActor func testGiftConfirmationKeepsOriginalAnimatedFramesAndStaticCoins() async throws {
+        let gift = CatalogArtwork.GiftPreview(["image": "/thumb.png", "artwork": "/still.png",
+                                              "animation": "/media/gift/original?v=2", "effect": "/overlay.webp"])
+        XCTAssertEqual(gift.original?.query, "v=2")
+        XCTAssertEqual(gift.poster?.path, "/still.png")
+        XCTAssertEqual(gift.effect?.path, "/overlay.webp")
+        XCTAssertNil(CatalogArtwork.GiftPreview(["gift_type": "silver-letter"]).coin)
+        XCTAssertEqual(CatalogArtwork.GiftPreview(["id": "star"]).coin, "silver-coin")
+        XCTAssertEqual(CatalogArtwork.GiftPreview(["image": "/assets/currency/gold-coin.svg"]).coin, "gold-coin")
+        XCTAssertEqual(CatalogArtwork.GiftPreview(["image": "/legacy.gif"]).original?.path, "/legacy.gif")
+
+        let fixtures = [
+            ("gif", StreamingUIFixture.twoFrameGiftGIF),
+            ("apng", "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAEAAAABAAAAAAAAAAAAAkAMgAATXr8CAAAABNJREFUeJxj/CKnwQADTHAWXg4APyQBQqDhtf0AAAAaZmNUTAAAAAEAAAAEAAAABAAAAAAAAAAAAAkAMgAA1gkW3AAAABdmZEFUAAAAAnicYxQxes8AA0xwFl4OADyDAT2zgbCqAAAAAElFTkSuQmCC"),
+            ("webp", "UklGRogAAABXRUJQVlA4WAoAAAACAAAAAwAAAwAAQU5JTQYAAAAAAAAAAABBTk1GKgAAAAAAAAAAAAMAAAMAALQAAAJWUDhMEQAAAC8DwAAAB1CP0hel/4GI6H8AAEFOTUYqAAAAAAAAAAAAAwAAAwAAtAAAAFZQOEwRAAAALwPAAAAHUJlS9L3/gYjofwAA")
+        ]
+        let repository = ArtworkRepository(api: api())
+        for (format, encoded) in fixtures {
+            let bytes = try XCTUnwrap(Data(base64Encoded: encoded))
+            MockURLProtocol.handler = { _ in (200, bytes) }
+            let url = try XCTUnwrap(CatalogArtwork.url("/media/gift/original?format=" + format))
+            let decoded = try await repository.animation(at: url)
+            XCTAssertEqual(decoded?.animatedImageFrameCount, 2, format)
+            XCTAssertEqual(decoded?.animatedImageData, bytes, format)
+        }
+    }
     func testHistoryCannotResurrectClearedOrPreMembershipMessages() {
         let old: [[String: Any]] = [["id": "cleared", "sequence": 4], ["id": "keep", "sequence": 9, "body": "old"]]
         let incoming: [[String: Any]] = [["id": "cleared", "sequence": 4], ["id": "keep", "sequence": 9, "body": "updated"], ["id": "new", "sequence": 11]]

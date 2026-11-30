@@ -4,6 +4,7 @@ import UIKit
 /// Simulator-only responses, reached only through FeedbackUIFixture's transport.
 /// No production account, chat, payment or microphone is used by these checks.
 enum StreamingUIFixture {
+    static let twoFrameGiftGIF = "R0lGODlhBAAEAIEAAPQeKAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAEgAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBEgABACwAAAAABAAEAIEUMu8AAAAAAAAAAAAICQABCBxIsCCAgAA7"
     static var liked = false
     static var artistFollowed = false
     static var dmRead = false
@@ -46,6 +47,9 @@ enum StreamingUIFixture {
         }
         if path.hasSuffix("/poster") || path.hasPrefix("/assets/dubbing-genres/") || path.hasPrefix("/assets/genres/") || path.hasPrefix("/assets/chat-stickers/") {
             return (200, "image/png", UIImage(named: "CommunityStudio")?.pngData() ?? Data())
+        }
+        if path == "/media/gift/rose-motion", let bytes = Data(base64Encoded: twoFrameGiftGIF) {
+            return (200, "image/gif", bytes)
         }
         if path.hasPrefix("/media/"), !path.hasSuffix("/mr") && !path.hasSuffix("/stream") {
             return (200, "image/png", UIImage(named: "CommunityStudio")?.pngData() ?? Data())
@@ -101,7 +105,7 @@ enum StreamingUIFixture {
             guard body.string("name") == "검증 아티스트 수정" else { return (400, "application/json", Data()) }
             studioArtist = studioArtist.merging(body) { _, value in value }; result = ["ok": true]
         case "/api/studio/tracks/fixture-original/karaoke" where request.httpMethod == "POST": result = ["ok": true]
-        case "/api/me/gift-inventory": result = ["items": ownedGiftRequest == nil ? [["id": "fixture-gift", "gift_type": "rose", "gift_name": "장미", "available": true, "image": "/media/gift/rose"]] : []]
+        case "/api/me/gift-inventory": result = ["items": ownedGiftRequest == nil ? [["id": "fixture-gift", "gift_type": "rose", "gift_name": "장미", "available": true, "image": "/media/gift/rose", "animation": "/media/gift/rose-motion"]] : []]
         case "/api/me/gift-inventory/fixture-gift/send":
             guard request.httpMethod == "POST", body.string("profile_id") == "fixture-peer", !body.string("request_id").isEmpty else { return (400, "application/json", Data()) }
             if let previous = ownedGiftRequest, previous != body.string("request_id") { return (409, "application/json", Data()) }

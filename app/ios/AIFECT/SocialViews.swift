@@ -612,7 +612,7 @@ struct ProfilePhoto: View {
                     if let url = frame.overlay {
                         RemoteArtwork(url: url, catalog: true) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
                         if let effect = frame.effect {
-                            CatalogMotionArtwork(url: effect)
+                            CatalogMotionArtwork(url: effect) { Color.clear }
                         }
                     } else if person.string("profile_frame") == "crew-outline" {
                         Image("ClanAetherFrame").resizable().scaledToFit()

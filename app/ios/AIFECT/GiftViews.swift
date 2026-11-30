@@ -241,16 +241,77 @@ struct GiftWalletView: View {
         .navigationDestination(isPresented: $store) { PaymentStoreView() }.onChange(of: store) { _, value in if !value { Task { await wallet.load() } } }
         .interactiveDismissDisabled(wallet.busy)
         .toolbar { if compact { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() }.disabled(wallet.busy) } } }
-        .confirmationDialog("\(selected?.string("name") ?? "선물") \(wallet.remaining.count)개를 보낼까요?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("선물 보내기") { Task { await wallet.send(owner: model.userID, path: giftPath); if wallet.remaining.isEmpty { model.walletRevision += 1 } } }
-            Button("취소", role: .cancel) { wallet.cancelSelection() }
-        } message: { Text("\(recipientName ?? "")에게 보냅니다. 전송한 선물은 취소할 수 없습니다.") }
+        .sheet(isPresented: $confirm, onDismiss: wallet.cancelSelection) {
+            GiftConfirmationContent(gift: selected ?? [:], title: "\(selected?.string("name") ?? "선물") \(wallet.remaining.count)개를 보낼까요?",
+                                    message: "\(recipientName ?? "")에게 보냅니다.", action: "선물 보내기", busy: wallet.busy) {
+                Task { await wallet.send(owner: model.userID, path: giftPath); if wallet.remaining.isEmpty { model.walletRevision += 1 } }
+            }
+        }
     }
     private func choose(_ gift: [String: Any]) {
         guard let owner = model.userID, let path = giftPath else { _ = model.requireLogin(); return }
-        selected = wallet.remaining.first.map { pending in wallet.data.objects("gifts").first(where: { $0.string("id") == pending.giftType }) ?? ["name": "실버"] } ?? gift
+        selected = wallet.remaining.first.map { pending in wallet.data.objects("gifts").first(where: { $0.string("id") == pending.giftType }) ?? ["id": pending.giftType, "name": "실버"] } ?? gift
         wallet.prepare(owner: owner, path: path, gift: gift.string("id"), quantity: quantity, dubbingID: person?.dubbingID)
         confirm = true
+    }
+}
+
+private struct GiftConfirmationContent: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let gift: [String: Any]
+    let title: String
+    let message: String
+    let action: String
+    let busy: Bool
+    let send: () -> Void
+    @State private var arrived = false
+    @State private var height: CGFloat = 232
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                let art = CatalogArtwork.GiftPreview(gift)
+                Group {
+                    if let coin = art.coin {
+                        Image(coin).renderingMode(.original).resizable().scaledToFit()
+                    } else {
+                        ZStack {
+                            if let original = art.original {
+                                CatalogMotionArtwork(url: original, didResolve: reveal) {
+                                    RemoteArtwork(url: art.poster ?? original, catalog: true) { $0.resizable().scaledToFit().onAppear(perform: reveal) }
+                                        placeholder: { Image(systemName: "gift").font(.title).foregroundStyle(Brand.pink) }
+                                }
+                            } else { Image(systemName: "gift").font(.title).foregroundStyle(Brand.pink).onAppear(perform: reveal) }
+                            if let effect = art.effect, effect != art.original {
+                                CatalogMotionArtwork(url: effect) { Color.clear }
+                            }
+                        }
+                        .scaleEffect(arrived || reduceMotion ? 1 : 0.6)
+                        .rotationEffect(.degrees(arrived || reduceMotion ? 0 : -15))
+                        .offset(y: arrived || reduceMotion ? 0 : 15)
+                        .opacity(arrived || reduceMotion ? 1 : 0)
+                    }
+                }
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
+                Text(title).font(.headline).padding(.top, 6)
+                Text(message).font(.subheadline).foregroundStyle(.secondary).padding(.top, 2)
+                Divider().padding(.top, 10)
+                Button { dismiss(); send() } label: { Text(action).frame(maxWidth: .infinity, minHeight: 46) }.disabled(busy)
+                Divider()
+                Button(role: .cancel) { dismiss() } label: { Text("취소").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 46) }
+            }
+            .padding(.horizontal, 16).padding(.top, 14).multilineTextAlignment(.center)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.height(height)])
+        .presentationDragIndicator(.hidden)
+    }
+    private func reveal() {
+        guard !arrived else { return }
+        withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0.7, 0.2, 1, duration: 0.7)) { arrived = true }
     }
 }
 
@@ -824,10 +885,11 @@ private struct OwnedGiftSendView: View {
                 if let error { Text(error).font(.caption).foregroundStyle(Brand.pink) }
             }.padding(20)
         }.navigationTitle("선물 보내기").task(id: "\(model.userID ?? ""):\(query)") { await search() }
-            .confirmationDialog("선물을 보낼까요?", isPresented: $confirm, titleVisibility: .visible) {
-                Button("1개 보내기") { Task { await send() } }.disabled(busy)
-                Button("취소", role: .cancel) {}
-            } message: { Text("\(person?.displayName() ?? "")님에게 \(item.string("gift_name")) 1개를 보냅니다. 보낸 선물은 취소할 수 없습니다.") }
+            .sheet(isPresented: $confirm) {
+                GiftConfirmationContent(gift: item, title: "선물을 보낼까요?",
+                                        message: "\(person?.displayName() ?? "")님에게 \(item.string("gift_name")) 1개를 보냅니다.",
+                                        action: "1개 보내기", busy: busy) { Task { await send() } }
+            }
     }
     private func search() async {
         guard let owner = model.userID else { people = []; person = nil; pending = false; boundOwner = nil; return }
