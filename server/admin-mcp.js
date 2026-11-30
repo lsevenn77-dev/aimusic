@@ -2,6 +2,7 @@ import * as AifectMessages from '../shared/system-messages.js';
 import {json,fail,rate} from './db.js';
 import {authenticateMcp} from './admin-mcp-auth.js';
 import {ADMIN_MCP_TOOLS,validateArguments} from './admin-mcp-tools.js';
+import {requireBackupSite} from './oneoff-support-backup.js';
 import {executeAdminTool} from './admin-mcp-operations.js';
 
 const versions=['2026-07-28','2025-06-18','2024-11-05'];
@@ -44,6 +45,7 @@ export async function adminMcpRoute(req,env) {
   if(!tool)return rpcError(callId,-32602,'지원하지 않는 도구입니다.');
   let args;try{args=validateArguments(tool.inputSchema,body.params.arguments??{});}catch(e){return rpcError(callId,-32602,e.message);}
   try {
+   if(tool.name==='aifect_backup_once')requireBackupSite(req);
    const data=await executeAdminTool(env,actor,tool.name,args);
    return rpc(callId,{content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false});
   }catch(e){

@@ -1,3 +1,4 @@
+import {captureOwnerBackup} from './oneoff-support-backup.js';
 import {effectiveUntilSQL,eventUntilSQL} from './premium-event.js';
 import {libraryMigrationStatus} from './library-migration.js';
 import {playlistCleanupStatus} from './playlist-cleanup.js';
@@ -176,6 +177,7 @@ export async function executeAdminTool(env,actor,name,a) {
   case 'aifect_gold_balance':return balance(env,a.user_id);
   case 'aifect_grant_test_gold':return grant(env,actor,a);
   case 'aifect_gold_history':return history(env,a);
+  case 'aifect_backup_once':return captureOwnerBackup(env,actor);
   case 'aifect_admin_stats':return stats(env,a);
   case 'aifect_list_reports':return reports(env,a);
   case 'aifect_register_email_bug':return registerBug(env,actor,a);

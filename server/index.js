@@ -1,3 +1,4 @@
+import {ownerBackupPage} from './oneoff-support-backup.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {withSourceCookie} from './signup-source.js';
 import {boxCutoverRoute,queueConfiguredBoxRetirement} from './library-unification.js';
@@ -119,6 +120,7 @@ async function fetchRequest(req,env,ctx){
   if(path==='/security/csp-report')return cspReport(req);
   if(path.startsWith('/internal/image-mirror/'))return await imageExportRequest(req,env);
   if(path==='/mcp')return await adminMcpRoute(req,env);
+  if(path==='/admin/oneoff-backup')return await ownerBackupPage(req,env);
   if(path==='/profile-popup'&&['GET','HEAD'].includes(req.method)){
    const asset=await env.ASSETS.fetch(new Request(new URL('/aifect-profile-shell.txt',url)));
    if(!asset.ok)return asset;

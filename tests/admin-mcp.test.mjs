@@ -90,7 +90,7 @@ test('MCP protocols, catalog, schema enforcement, notifications and bounded body
  assert.equal((await f.rpc('initialize',{protocolVersion:'2025-06-18'})).body.result.protocolVersion,'2025-06-18');
  assert.equal((await f.rpc('initialize')).body.result.serverInfo.title,'AIFECT 관리자');
  const list=(await f.rpc('tools/list')).body.result.tools;
- assert.equal(list.length,9);assert.ok(list.every(t=>t.inputSchema.additionalProperties===false));
+ assert.equal(list.length,10);assert.ok(list.some(t=>t.name==='aifect_backup_once'&&!t.annotations.readOnlyHint));assert.ok(list.every(t=>t.inputSchema.additionalProperties===false));
  assert.equal(list.find(t=>t.name==='aifect_grant_test_gold').annotations.readOnlyHint,false);
  assert.equal((await f.rpc('unknown')).body.error.code,-32601);
  assert.equal((await f.tool('run_sql',{sql:'DROP TABLE users'})).body.error.code,-32602);
