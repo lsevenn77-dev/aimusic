@@ -17,7 +17,11 @@ class ArtistIdentityDeviceTest {
   val owner=payload("name" to "모집자","user_id" to "host","profile_id" to "host-profile","recruiter" to true,"roles" to JSONArray(listOf("서술")))
   val past=payload("name" to "탈퇴한 회원","withdrawn" to 1,"roles" to JSONArray(listOf("기관사")))
   val c=payload("recruiter" to owner,"participants" to JSONArray(listOf(owner,past)))
-  val m=MusicModel(ApplicationProvider.getApplicationContext())
+  lateinit var m:MusicModel
+  ui.runOnIdle {
+   Endpoint.configureTest("http://127.0.0.1:99")
+   m=MusicModel(ApplicationProvider.getApplicationContext())
+  }
   ui.setContent{MaterialTheme{CollaborationCredits(m,c,"dubbing","work")}}
   ui.onNodeWithText("기관사",useUnmergedTree=true).assertIsDisplayed()
   ui.onNodeWithText("탈퇴한 회원",useUnmergedTree=true).assertIsDisplayed()

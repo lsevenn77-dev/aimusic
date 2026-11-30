@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: scene-android-${{ github.ref }}
+  group: artist-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,8 +48,18 @@ jobs:
           retention-days: 7
 
   android:
-    name: Android emulator
+    name: Android emulator — ${{ matrix.case }}
     needs: android-build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: Participants
+            suite: ArtistIdentityDeviceTest
+            tests: rosterKeepsRolesAndSuppressesWithdrawnProfile
+          - case: Studio and messages
+            suite: DesignCaptureTest
+            tests: artistStudioBulkSelectionAndSharedProfile withdrawnPeerShowsHistoryWithoutComposerOrProfile
     runs-on: ubuntu-24.04
     timeout-minutes: 28
     env:
@@ -67,12 +77,12 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "$AVD_IMAGE"
       - name: Check the work roster and protected profile on the emulator
         timeout-minutes: 14
-        run: AIFECT_TEST_SUITE=kr.co.aifect.app.ArtistIdentityDeviceTest bash .github/scripts/lyrics-android.sh rosterKeepsRolesAndSuppressesWithdrawnProfile
+        run: AIFECT_TEST_SUITE="kr.co.aifect.app.${{ matrix.suite }}" bash .github/scripts/lyrics-android.sh ${{ matrix.tests }}
       - name: Save instrumentation output
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: Android-lyrics-results
+          name: Android-artist-results-${{ matrix.suite }}
           path: ${{ runner.temp }}/lyrics-android/
           retention-days: 7
 

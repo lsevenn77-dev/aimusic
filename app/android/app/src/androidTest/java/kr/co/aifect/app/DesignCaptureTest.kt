@@ -794,6 +794,38 @@ class DesignCaptureTest {
 
  }
 
+ @Test fun artistStudioBulkSelectionAndSharedProfile(){
+  val endpoint="/api/studio/tracks/artists"
+  act{it.openStudio()}
+  ready("creator-studio")
+  ui.waitUntil(15000){!model.studioBusy && model.myTracks.isNotEmpty()}
+  val studio=ui.onNodeWithTag("creator-studio")
+  studio.performScrollToNode(hasText("아티스트 일괄 변경"));ui.onNodeWithText("아티스트 일괄 변경").performClick()
+  studio.performScrollToNode(hasTestTag("studio-track-design-song"))
+  ui.onNode(isToggleable() and hasAnyAncestor(hasTestTag("studio-track-design-song"))).performClick()
+  studio.performScrollToNode(hasText("1곡 변경"));ui.onNodeWithText("1곡 변경").performClick()
+  ui.onNodeWithText("제작자 명의").performClick()
+  ui.waitUntil(15000){requestBodies.containsKey(endpoint) && !model.busy}
+  val body=JSONObject(requestBodies.getValue(endpoint))
+  assertEquals("none",body.getString("artist_id"))
+  assertEquals(listOf("design-song"),body.getJSONArray("track_ids").let{ids->(0 until ids.length()).map{ids.getString(it)}})
+  studio.performScrollToNode(hasText("수정"));ui.onNodeWithText("수정").performClick()
+  ready("current-workspace");assertEquals("artist/design-artist?edit=profile",model.workspace?.route)
+ }
+
+ @Test fun withdrawnPeerShowsHistoryWithoutComposerOrProfile(){
+  val gone=payload("id" to "design-peer","name" to "탈퇴한 회원","withdrawn" to true)
+  responses.getValue("/api/dm").getJSONArray("conversations").objects().first{it.optString("id")=="design-peer"}
+   .put("name","탈퇴한 회원").put("withdrawn",true)
+  responses.getValue("/api/dm/design-peer").put("peer",gone)
+  act{it.selectTab(5)}
+  ready("dm-conversation-design-peer");ui.onNodeWithTag("dm-list-profile-design-peer").assertDoesNotExist()
+  ui.onNodeWithTag("dm-conversation-design-peer").performClick()
+  text("탈퇴한 회원과의 대화는 읽기만 가능합니다.")
+  ready("dm-message-sample-dm-3");ui.onNodeWithTag("dm-composer").assertDoesNotExist()
+  ui.onNodeWithTag("dm-peer-follow").assertDoesNotExist()
+ }
+
  @Test fun polish265LevelInventoryNavigationAndStudio(){
   responses["/api/me/profile?section=activity"]=payload("recent" to arr(payload("kind" to "like","created" to now,"title" to "푸른 순간","target" to "design-ocean","route" to "song")),"received" to JSONArray())
   responses["/api/me/player"]=payload("player" to payload("level" to 3,"xp" to 420,"level_xp" to 120,"next_xp" to 600,"remaining" to 180,"progress" to .4),"inventory" to JSONArray(),"rules" to arr(payload("kind" to "listen","label" to "음악 감상","xp" to 10,"limit" to "하루 한 번")),"recent" to arr(payload("kind" to "listen","amount" to 10,"created" to now)))
