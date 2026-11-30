@@ -16,13 +16,28 @@ function editor(initial=''){
  elements.get('#lyrics-editor').dataset.duration='1200';
  elements.get('#auto-lyrics-editor').dataset.job='null';elements.get('#auto-lyrics-editor').dataset.track='';
  elements.set('#auto-lyrics-source',input(initial));elements.get('#auto-lyrics-language').value='ko';
- elements.set('#lyrics-edit-body',input());elements.set('#auto-lyrics-filename',input());elements.get('#lyrics-audio').pause=()=>{};
+ elements.set('#lyrics-edit-body',input());elements.set('#auto-lyrics-filename',input());elements.set('#auto-lyric-count',input());elements.get('#lyrics-audio').pause=()=>{};
  for(const selector of ['[data-lyrics-note="no_lyrics"]','[data-lyrics-note="later"]','[data-lyrics-manual-help]'])elements.set(selector,input());
  const c=vm.createContext({AifectLyrics,AifectAlignment,audio:{addEventListener(){}},$:selector=>elements.get(selector)||null,esc:s=>s,setTimeout,clearTimeout,FormData,TextDecoder,Event});
  for(const file of ['alignment.js','lyrics.js'])vm.runInContext(readFileSync(new URL('../dist/'+file,import.meta.url),'utf8'),c);
  c.bindLyricsEditor();return {c,elements,auto:elements.get('#auto-lyrics-source'),manual:elements.get('#lyrics-source')};
 }
 function setValue(el,value){el.value=value;el.selectionStart=value.length;el.selectionEnd=value.length;}
+
+test('moving focus from lyrics to the retry button leaves the touch target in place',()=>{
+ const {auto,elements}=editor('첫 구절');let renders=0;
+ Object.defineProperty(elements.get('#alignment-status'),'innerHTML',{set(){renders++;}});
+ auto.listeners.blur?.();assert.equal(renders,0);
+});
+
+test('counter excludes notes and empty rows, and validation selects the actual long source line',()=>{
+ const e=editor(),bad='가'.repeat(301),value='[Verse]\n\n실제 첫 줄\n(Bridge)\n'+bad;
+ setValue(e.auto,value);e.auto.oninput({isComposing:false});
+ assert.match(e.elements.get('#auto-lyric-count').textContent,/실제 가사 2 \/ 200줄/);
+ const fd=new FormData();fd.set('lyrics_mode','auto');
+ assert.throws(()=>e.c.applyLyrics(fd),/5번째 줄이 300자를/);
+ assert.equal(e.auto.value,value);assert.equal(value.slice(e.auto.selectionStart,e.auto.selectionEnd),bad);
+});
 
 test('pending TXT and LRC imports respect the most recent file, edit and lyrics mode',async()=>{
  const {elements,auto,manual}=editor(),mode=elements.get('#lyrics-mode'),filename=elements.get('#auto-lyrics-filename');

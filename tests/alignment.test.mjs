@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
-import {plainLyrics,alignedLrc} from '../shared/alignment.js';
+import {plainLyrics,alignedLrc,cleanLyricSections} from '../shared/alignment.js';
 import worker from '../server/index.js';
 
 test('alignment preserves supplied words, detects invalid timing and inserts instrumental gaps',()=>{
@@ -13,6 +13,19 @@ test('alignment preserves supplied words, detects invalid timing and inserts ins
  for(const result of [[],[{start:0,end:1}],[{start:2,end:1},{start:2,end:3}],[{start:2,end:3},{start:1,end:4}],[{start:0,end:1},{start:NaN,end:4}],[{start:0,end:1},{start:10,end:30}]])assert.throws(()=>alignedLrc('one\ntwo',result,20));
 });
 
+test('automatic limits and error positions use the visible source, including CRLF and multiline notes',()=>{
+ const prefix=['[Verse]','','(Chorus)','가[긴','설명]사',''].join('\r\n')+'\r\n';
+ assert.equal(plainLyrics(prefix+'끝'),'가사\n끝');
+ assert.deepEqual(cleanLyricSections(prefix+'끝').lines.map(l=>l.number),[4,7]);
+ for(const [source,line,tip] of [
+  [prefix+'가'.repeat(301),7,'lines'],[prefix+'[00:12.500] 끝',7,'lrc'],
+  ['[Verse]\n\n'+Array(201).fill('가').join('\n'),203,'lines'],
+  ['[Intro]\n'+'꿈'.repeat(5993),2,'lines']
+ ])assert.throws(()=>plainLyrics(source),err=>err.line===line&&err.tip===tip&&err.message.includes(line+'번째 줄'));
+ assert.equal(plainLyrics(Array(200).fill('가').join('\n')).split('\n').length,200);
+ assert.equal(plainLyrics('가'.repeat(300)).length,300);
+});
+
 async function jobsFixture(t){
  const f=await fixture(t);f.sql.exec("UPDATE tracks SET duration=20,lyrics='[00:01]기존 가사',lyrics_mode='synced' WHERE id='one'");
  const bytes=new Uint8Array([1,2,3]);
@@ -20,6 +33,23 @@ async function jobsFixture(t){
  return {...f,internal};
 }
 const source={lyrics_source:'처음 가사\n다음 가사',lyrics_language:'ko'};
+test('a lost retry response can be confirmed without another generation or replacing published lyrics and MR',async t=>{
+ const {call,sql,internal}=await jobsFixture(t),path='/api/studio/tracks/one/lyrics/align';
+ sql.exec("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,active_media,created,updated) VALUES('one','mr','ready',1,'{}',1,1)");
+ await call(path,'POST',source);
+ const old=(await internal('/internal/lyrics/claim')).body.job;
+ await internal('/internal/lyrics/'+old.id+'/fail',{},old.lease_token);
+ const before=(await call(path)).body;assert.equal(before.alignment.state,'failed');
+ const input='[Chorus]\n고친 가사\n고친 가사',body={lyrics_source:input,lyrics_language:'ko',regenerate:true,request_id:crypto.randomUUID(),expected_revision:before.revision};
+ const result=await call(path,'POST',body);assert.equal(result.status,202);
+ assert.equal((await call(path,'POST',body)).status,409);
+ const checked=(await call(path)).body;
+ assert.equal(checked.revision,before.revision+1);assert.equal(checked.alignment.id,'one-'+body.request_id);assert.equal(checked.alignment.source_raw,input);
+ assert.equal((await call(path,'POST',{...body,expected_revision:checked.revision})).body.alignment.id,checked.alignment.id);
+ assert.equal(sql.prepare("SELECT lyrics FROM tracks WHERE id='one'").get().lyrics,'[00:01]기존 가사');
+ assert.equal(sql.prepare("SELECT id FROM karaoke_jobs WHERE track_id='one' AND mr_ready=1 AND state='ready'").get().id,'mr');
+ assert.equal(sql.prepare("SELECT count FROM rate_limits WHERE key LIKE 'lyrics-align:%'").get().count,2);
+});
 test('private alignment job lifecycle is idempotent and automatically publishes validated lyrics and allows later edits',async t=>{
  const {call,sql,internal}=await jobsFixture(t),path='/api/studio/tracks/one/lyrics/align';
  assert.equal((await call(path,'POST',source,null)).status,401);assert.equal((await call(path,'POST',source,'other')).status,404);

@@ -148,8 +148,7 @@
 #upload-form .song-tag-field {margin:18px 0 0}
 #upload-form :is(.song-tag-chip,.song-tag-refresh) {min-height:44px}
 #upload-form .upload-submit-help {margin:12px 0}
-#upload-form #auto-lyrics-source {display:block;width:100%;min-height:180px}
-#upload-form #lyrics-source {min-height:140px}
+#upload-form :is(#auto-lyrics-source,#lyrics-source) {display:block;width:100%;height:clamp(260px,34vh,340px);line-height:1.65;resize:vertical}
 #upload-form .auto-lyrics-note {margin:7px 0 0;padding:0;border:0;background:none;color:var(--ds-muted);font-size:.83rem}
 #upload-form .alignment-status:empty,#upload-form .form-error:empty {display:none}
 #upload-form .lyric-preview-player {margin-top:12px;padding:12px;border-color:var(--upload-line);background:var(--ds-bg)}
@@ -197,6 +196,42 @@
 }
 
 /* The song editor shares the upload controls and keeps independent MR work in-place. */
+:is(#upload-form,#track-cover-form) .album-cover-field {
+  --cover-preview-size:144px;display:grid;grid-template-columns:var(--cover-preview-size) minmax(0,1fr);align-items:center;
+}
+:is(#upload-form,#track-cover-form) .album-cover-field .image-preview {
+  box-sizing:border-box;grid-column:1;grid-row:1;order:0;width:var(--cover-preview-size);height:var(--cover-preview-size);padding:0;cursor:pointer;
+}
+:is(#upload-form,#track-cover-form) .album-cover-field .image-field-controls {min-width:0;overflow-wrap:anywhere}
+:is(#upload-form,#track-cover-form) .album-cover-field input[type=file] {width:100%;max-width:100%;min-width:0}
+:is(#upload-form,#track-cover-form) [data-edit-cover]:not([hidden]) {min-height:44px;margin:0 12px 0 0;color:var(--ds-selected)}
+:is(#upload-form,#track-cover-form) .album-cover-field [hidden] {display:none}
+@media(max-width:760px){
+  :is(#upload-form,#track-cover-form) .album-cover-field {--cover-preview-size:112px}
+}
+@media(max-width:360px){
+  :is(#upload-form,#track-cover-form) .album-cover-field {grid-template-columns:minmax(0,1fr)}
+}
+#album-cover-editor.compact-popup.photo-crop-dialog[open] {
+  --popup-button-height:44px;display:flex;flex-direction:column;width:min(540px,calc(100% - 24px));max-width:calc(100% - 24px);
+  max-height:calc(100dvh - max(20px,env(safe-area-inset-top)) - max(20px,env(safe-area-inset-bottom)));overflow:hidden;
+}
+#album-cover-editor .album-crop-body {min-height:0;overflow:auto;overscroll-behavior:contain}
+#album-cover-editor .photo-crop-preview {width:min(100%,max(180px,49dvh));margin:0 auto 12px;background:var(--ds-bg)}
+#album-cover-editor canvas {display:block;width:100%;height:auto;aspect-ratio:1;cursor:grab}
+#album-cover-editor canvas:active {cursor:grabbing}
+#album-cover-editor canvas:focus-visible {outline:2px solid var(--ds-lavender);outline-offset:-3px}
+#album-cover-editor .photo-crop-tools {justify-content:flex-start}
+#album-cover-editor .photo-crop-tools label:focus-within {outline:2px solid var(--ds-lavender)}
+#album-cover-editor [role=alert]:empty {display:none}
+#album-cover-editor .inline-actions {flex-shrink:0}
+#lyric-retry-tips {margin:14px 0;padding:0 14px;border:1px solid var(--ds-line);border-radius:var(--ds-radius-input);color:var(--ds-text)}
+#lyric-retry-tips summary {cursor:pointer;padding:12px 0;min-height:44px;box-sizing:border-box;font-weight:600}
+#lyric-retry-tips p {margin:4px 0 12px;color:var(--ds-body);line-height:1.6}
+#lyric-retry-tips [data-tip-list] {display:grid;gap:4px}
+#lyric-retry-tips pre {white-space:pre-wrap;font:inherit;line-height:1.65}
+#lyric-retry-tips .lyric-example {border-top:1px solid var(--ds-line)}
+#alignment-request-note:empty {display:none}
 #main:has(#track-edit-form) h1 {font-size:var(--pc-font-page-title,24px)}
 #main:has(#track-edit-form) :is(.track-editor,.track-cover-editor) {
   width:100%;max-width:850px;min-width:0;box-sizing:border-box;margin:16px 0;

@@ -320,7 +320,7 @@ async function fetchRequest(req,env,ctx){
   if(!e.status)console.error(JSON.stringify({path:nativeReview?'/api/product-review/':path,error:e.name,...((nativeReview||path.includes('/billing/')||path.includes('/gold/')||path.includes('/play/')||path.includes('/apple/'))?{}:{message:String(e.message).slice(0,300)})}));
   const status=e.status||500,message=e.status?e.message:'잠시 연결이 원활하지 않습니다. 입력 내용은 유지되니 다시 시도해 주세요.';
   if(path.includes('/auth/')&&path.endsWith('/callback'))return new Response(null,{status:303,headers:{location:'/#account?error='+encodeURIComponent(message),'cache-control':'no-store'}});
-  return json({error:message},status);
+  return json({error:message,...(e.lyricTip?{lyricTip:e.lyricTip}:{})},status);
  }
 }
 async function serve(req,env,ctx){

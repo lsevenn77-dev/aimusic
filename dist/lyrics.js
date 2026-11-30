@@ -1,4 +1,48 @@
 let lyricEditor=null,currentCues=[],lyricPanelState=null;
+const lyricWritingTips=[
+ ['words','실제 음원과 같은 가사를 입력해 주세요','처음 작성한 가사와 완성된 음원이 다르면, 실제로 부르는 내용에 맞춰 수정해 주세요.'],
+ ['lines','부르는 구절에 맞춰 줄을 나눠 주세요','긴 가사를 한 줄에 몰아넣지 말고, 노래에서 부르는 구절에 맞춰 줄을 나눠 주세요.'],
+ ['repeat','반복되는 가사도 모두 입력해 주세요','후렴이 두 번 나오면 같은 가사를 두 번 입력해 주세요. ‘후렴 반복’이라고만 적으면 생략한 가사가 자동으로 채워지지 않습니다.'],
+ ['sections','대괄호 안에는 구간 설명만 넣어 주세요','[Verse], [Chorus], [간주] 같은 구간 설명은 싱크 계산에서 제외됩니다. 실제로 부르는 가사를 대괄호 안에 넣으면 해당 가사가 빠질 수 있습니다.'],
+ ['language','가사에 주로 사용한 언어를 선택해 주세요','여러 언어가 섞인 곡은 주로 부르는 언어를 선택하고, 자동 싱크가 완료된 뒤 결과를 확인해 주세요.'],
+ ['lrc','시간이 들어간 가사는 LRC 방식으로 등록해 주세요','[00:12.500]처럼 시간 정보가 있는 가사는 ‘직접 싱크 등록 / LRC’를 선택해 주세요.'],
+ ['review','완료 후 후렴과 간주 전후를 확인해 주세요','자동 싱크가 완료되면 후렴과 간주가 끝난 뒤 첫 가사의 시간을 미리 들어 확인해 주세요. 필요한 부분은 직접 수정할 수 있습니다.']
+];
+function lyricTipsHTML(){
+ return `<details id="lyric-retry-tips" hidden><summary>가사를 다시 등록하기 전에 확인해 주세요</summary><p data-tip-reason></p><div data-tip-list></div><details class="lyric-example"><summary>작성 예시 보기</summary><p>구간 표시는 선택 사항입니다. 같은 후렴도 부르는 순서대로 다시 적어 주세요.</p><pre>[Verse]\n밤길을 함께 걸어요\n[Chorus]\n다시 만나요\n[Chorus]\n다시 만나요</pre></details></details>`;
+}
+function showLyricTips(reason,first='words'){
+ const tips=$('#lyric-retry-tips');if(!tips)return;
+ tips.querySelector('[data-tip-reason]').textContent=reason;
+ const ordered=[...lyricWritingTips.filter(([key])=>key===first),...lyricWritingTips.filter(([key])=>key!==first)];
+ tips.querySelector('[data-tip-list]').innerHTML=ordered.map(([,title,body])=>`<div><strong>${title}</strong><p>${body}</p></div>`).join('');
+ tips.hidden=false;tips.open=true;
+}
+function lyricInputIssue(err,output,field,fromFile=false){
+ const message=(fromFile&&err.line?'선택한 파일의 ':'')+err.message;
+ output.textContent=message;showLyricTips(message,err.tip);
+ if(field){
+  field.setAttribute?.('aria-invalid','true');
+  if(err.line){
+   const lines=field.value.split('\n'),start=lines.slice(0,err.line-1).reduce((n,s)=>n+s.length+1,0);
+   field.focus?.();field.setSelectionRange(start,start+(lines[err.line-1]?.length||0));
+  }
+ }
+ return Object.assign(err,{inlineLyrics:true});
+}
+function studioRequestMessage(err){
+ if(err.status===401)return '로그인 시간이 만료되었습니다. 이 화면을 열어 둔 채 새 탭에서 다시 로그인한 뒤 시도해 주세요.';
+ if(err.status===429)return '요청 한도에 도달했습니다. 입력한 내용은 유지됩니다. 잠시 후 다시 시도해 주세요.';
+ if(err.status===409)return err.message;
+ if(err.status>=500)return '서버에서 요청 결과를 확인하지 못했습니다. 상태를 확인한 뒤 다시 시도해 주세요.';
+ if(!err.status||err.status===408)return '연결이 끊겼거나 응답이 늦어지고 있습니다. 입력한 내용은 유지됩니다. 먼저 접수 상태를 확인해 주세요.';
+ return err.message||'요청을 처리하지 못했습니다. 정확한 원인을 확인할 수 없습니다.';
+}
+async function readLyricFile(file,formats){
+ let buffer;try{buffer=await file.arrayBuffer();}catch{throw Error('가사 파일을 읽지 못했습니다. 파일을 다시 선택해 주세요.');}
+ try{return new TextDecoder('utf-8',{fatal:true}).decode(buffer);}
+ catch{throw Error('UTF-8로 저장된 '+formats+' 파일을 선택해 주세요.');}
+}
 function cleanLyricsTextInput(input,preserveLrc=false){
  const cleaned=AifectLyrics.cleanLyricAnnotations(input.value,preserveLrc,{start:input.selectionStart,end:input.selectionEnd});
  if(cleaned.removed){const direction=input.selectionDirection;input.value=cleaned.text;input.setSelectionRange(cleaned.selectionStart,cleaned.selectionEnd,direction||'none');}
@@ -25,7 +69,7 @@ function lyricsEditorHTML(t={},afterFields=''){
    <input id="lyrics-preview-seek" type="range" min="0" max="0" step="0.01" value="0" aria-label="가사 싱크 미리 듣기 위치" disabled>
    <p class="field-help" id="lyrics-audio-help">${t.status==='published'?'음원을 들으며 시간을 조정할 수 있습니다.':'음원을 선택하면 미리 들으며 시간을 지정할 수 있습니다.'}</p>
   </div><div id="lyrics-rows" class="lyrics-rows"></div></details><p class="field-help" data-lyrics-manual-help ${mode==='synced'?'':'hidden'}>시간은 직접 입력할 수 있습니다. 예 00:12.500 · 최대 12,000자</p>
-  <p id="lyrics-editor-error" class="form-error" role="alert"></p>${afterFields}</section>`;
+  <p id="lyrics-editor-error" class="form-error" role="alert"></p>${t.id?lyricTipsHTML():''}${afterFields}</section>`;
 }
 function cleanupLyricsEditor(){if(lyricEditor){clearTimeout(lyricEditor.alignmentTimer);for(const event of ['onpause','onplay','ontimeupdate','onloadedmetadata','onerror'])lyricEditor.audio[event]=null;lyricEditor.audio.pause();lyricEditor.audio.removeAttribute('src');lyricEditor.audio.load();if(lyricEditor.url)URL.revokeObjectURL(lyricEditor.url);lyricEditor=null;}lyricPanelState=null;closeExpandedLyrics();}
 function bindLyricsEditor(){
@@ -35,7 +79,7 @@ function bindLyricsEditor(){
  function rowsFrom(cues){box.innerHTML=cues.flatMap(c=>(c.text||'').split('\n').map(text=>({time:c.time,text}))).map((c,i)=>`<div class="lyric-edit-row"><button type="button" class="lyric-number" data-preview-row="${i}" aria-label="${i+1}번째 가사부터 미리 듣기">${i+1}</button><input class="lyric-time-input" aria-label="${i+1}번째 가사 시작 시간" placeholder="00:00.000" value="${c.time==null?'':AifectLyrics.timestamp(c.time)}"><input class="lyric-text-input" aria-label="${i+1}번째 가사" maxlength="500" value="${esc(c.text)}"><button type="button" class="text-link" data-stamp-row="${i}">현재 시간</button></div>`).join('');state.dirty=false;}
  function buildRows(value=source.value){
   error.textContent='';const text=AifectLyrics.cleanLyricAnnotations(value,true).text;if(text.length>AifectLyrics.MAX_LYRICS)throw new Error('가사는 최대 12,000자까지 입력해 주세요.');
-  if(/\[\d{1,3}:/.test(text))rowsFrom(AifectLyrics.parseLrc(text,Number(root.dataset.duration)));
+  if(/\[\d{1,3}:/.test(text))rowsFrom(AifectLyrics.parseLrc(value,Number(root.dataset.duration)));
   else{const lines=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);if(!lines.length||lines.length>500)throw new Error('가사를 1줄 이상, 500줄 이하로 입력해 주세요.');rowsFrom(lines.map(text=>({time:null,text})));}
  }
  state.build=buildRows;
@@ -43,6 +87,7 @@ function bindLyricsEditor(){
  const directCount=()=>{const note=$('#direct-lyric-count');if(note){const v=source.value;note.textContent=v.length.toLocaleString()+' / 12,000자 · '+(v?v.split(/\r?\n/).length:0)+'줄';}};
  const preview=root.querySelector?.('.lyric-preview');
  if(preview)preview.ontoggle=()=>{
+  player.preload=preview.open?'metadata':'none';
   if(preview.open&&player.readyState===0)player.load();if(!preview.open)player.pause();
  };
  const editSync=$('#edit-published-sync');if(editSync)editSync.onclick=()=>{mode.value='synced';mode.dispatchEvent(new Event('change',{bubbles:true}));preview.open=true;};
@@ -66,17 +111,18 @@ function bindLyricsEditor(){
  source.addEventListener('compositionend',()=>{directCount();state.dirty=true;state.sourceEdited=true;state.manualChanged=true;});
  box.addEventListener('input',e=>{state.importRevision++;state.manualChanged=true;if(!e.isComposing&&e.target.matches('.lyric-text-input'))cleanLyricsTextInput(e.target);});
  box.addEventListener('compositionend',e=>{if(e.target.matches('.lyric-text-input'))cleanLyricsTextInput(e.target);});
- $('#lyrics-build').onclick=()=>{try{buildRows();}catch(e){error.textContent=e.message;}};
+ $('#lyrics-build').onclick=()=>{try{buildRows();}catch(e){lyricInputIssue(e,error,source);}};
  $('#lyrics-file').onchange=async e=>{
   const revision=++state.importRevision,file=e.target.files[0];
   const current=()=>root.isConnected&&state.importRevision===revision&&mode.value==='synced';
   if(!file)return;
   try{
+   if(!/\.(lrc|txt)$/i.test(file.name))throw new Error('UTF-8로 저장한 LRC 또는 TXT 파일을 선택해 주세요.');
    if(file.size>65536)throw new Error('가사 파일은 64KB 이하로 선택해 주세요.');
-   let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}catch{throw new Error('UTF-8로 저장된 LRC 또는 TXT 파일을 선택해 주세요.');}
+   const text=await readLyricFile(file,'LRC 또는 TXT');
    if(!current())return;
    buildRows(text);source.value=text;state.sourceEdited=true;state.manualChanged=true;directCount();source.dispatchEvent(new Event('change',{bubbles:true}));
-  }catch(err){if(current()){e.target.value='';error.textContent=err.message;}}
+  }catch(err){if(current()){e.target.value='';lyricInputIssue(err,error,null,true);}}
  };
  const ready=()=>{const available=Number.isFinite(player.duration)&&player.duration>0;$('#lyrics-preview-play').disabled=!available;$('#lyrics-stamp-next').disabled=!available||mode.value!=='synced';$('#lyrics-preview-seek').disabled=!available;if(available){$('#lyrics-preview-seek').max=player.duration;root.dataset.duration=player.duration;}};
  player.onloadedmetadata=ready;
@@ -89,8 +135,8 @@ function bindLyricsEditor(){
  function stamp(row){if(!Number.isFinite(player.duration))throw new Error('음원을 먼저 선택해 주세요.');state.importRevision++;const input=row.querySelector('.lyric-time-input');input.value=AifectLyrics.timestamp(player.currentTime);input.setCustomValidity('');row.classList.add('has-time');state.manualChanged=true;}
  root.addEventListener('click',e=>{const previewButton=e.target.closest('[data-preview-row]');if(previewButton){const input=previewButton.closest('.lyric-edit-row').querySelector('.lyric-time-input');const parts=input.value.split(':');if(parts.length===2&&Number.isFinite(Number(parts[1]))){player.currentTime=Number(parts[0])*60+Number(parts[1]);player.play().catch(()=>{error.textContent='음원이 준비된 뒤 다시 미리 들어 주세요.';});}return;}const button=e.target.closest('[data-stamp-row]');if(!button)return;try{stamp(button.closest('.lyric-edit-row'));}catch(err){error.textContent=err.message;}});
  $('#lyrics-stamp-next').onclick=()=>{try{if(state.dirty||!box.children.length)buildRows();const row=[...box.children].find(row=>!row.querySelector('.lyric-time-input').value);if(!row){error.textContent='모든 줄의 시간이 지정되었습니다. 각 줄의 시간을 직접 수정할 수 있습니다.';return;}stamp(row);row.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){error.textContent=e.message;}};
- const fileInput=$('#upload-form input[name="audio"]');if(fileInput)fileInput.addEventListener('change',()=>{player.pause();if(state.url)URL.revokeObjectURL(state.url);const file=fileInput.files[0];if(file){state.url=URL.createObjectURL(file);player.src=state.url;}else{player.removeAttribute('src');player.load();}ready();});
- if(source.value){try{buildRows();}catch(e){error.textContent=e.message;}}
+ const fileInput=$('#upload-form input[name="audio"]');if(fileInput)fileInput.addEventListener('change',()=>{player.pause();if(state.url)URL.revokeObjectURL(state.url);const file=fileInput.files[0];if(file){state.url=URL.createObjectURL(file);player.src=state.url;if(preview?.open)player.load();}else{player.removeAttribute('src');player.load();}ready();});
+ if(source.value){try{buildRows();}catch(e){error.textContent=e.message;if(root.dataset.track&&mode.value==='synced')showLyricTips(e.message,e.tip||'lrc');}}
  if(root.dataset.track&&state.initialMode==='synced'&&root.dataset.published){
   try{rowsFrom(AifectLyrics.parseLrc(root.dataset.published,Number(root.dataset.duration)));}catch{}
  }
@@ -113,7 +159,7 @@ function applyLyrics(fd){
   mode==='auto'?state.initialAuto[0]===$('#auto-lyrics-source').value&&state.initialAuto[1]===$('#auto-lyrics-language').value:
   mode!=='synced'||!state.manualChanged&&!state.loadedJobId
  )){fd.delete('lyrics_mode');fd.delete('lyrics');return;}
- if(mode==='auto'){cleanAutoLyricsInput();let text;try{text=AifectAlignment.plainLyrics($('#auto-lyrics-source').value);}catch(e){$('#alignment-error').textContent=e.message;throw Object.assign(e,{field:'#auto-lyrics-source'});}fd.set('lyrics_source',$('#auto-lyrics-source').value);fd.set('lyrics_language',$('#auto-lyrics-language').value);fd.delete('lyrics');return;}
+ if(mode==='auto'){cleanAutoLyricsInput();const source=$('#auto-lyrics-source');try{AifectAlignment.plainLyrics(source.value);}catch(e){throw Object.assign(lyricInputIssue(e,$('#alignment-error'),source),{field:'#auto-lyrics-source'});}fd.set('lyrics_source',source.value);fd.set('lyrics_language',$('#auto-lyrics-language').value);fd.delete('lyrics');return;}
  if(mode!=='synced'){fd.set('lyrics','');return;}
  if(!lyricEditor)throw new Error('가사 편집기를 다시 열어 주세요.');
  try{
@@ -122,7 +168,7 @@ function applyLyrics(fd){
   const normalized=AifectLyrics.serializeLrc(AifectLyrics.parseLrc(text,Number(lyricEditor.root.dataset.duration)));
   if(normalized.length>AifectLyrics.MAX_LYRICS)throw new Error('시간을 포함한 가사는 최대 12,000자까지 등록할 수 있습니다.');
   fd.set('lyrics',normalized);if(!state.root.dataset.track||state.sourceEdited)fd.set('lyrics_input',$('#lyrics-source').value);if(lyricEditor.loadedJobId)fd.set('lyrics_job_id',lyricEditor.loadedJobId);
- }catch(error){$('#lyrics-editor-error').textContent=error.message;error.field||='#lyrics-source';throw error;}
+ }catch(error){error.field||='#lyrics-source';throw lyricInputIssue(error,$('#lyrics-editor-error'),$(error.field));}
 }
 const hasFullLyrics=t=>!!me&&t?.lyrics_access==='full'&&Number(t.lyrics_access_until)*1000>Date.now();
 let lyricLines=[],lyricDisplay=null,lyricRequest=0,lyricPending=null,lyricRetryAt=0;

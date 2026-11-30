@@ -114,7 +114,7 @@ export async function studioRoute(req,env,path,user){
   const revision=b.expected_revision??entity.classification_revision;
   await studioEditBatch(env,entity,user.id,revision,[query(env,'UPDATE tracks SET title=?,genre=?,genres_json=?,moods_json=?,classification_source=?,classification_revision=classification_revision+1,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,artist_id=?,performance_mode=?,release_date=?,lyrics_input=?'+lyricUpdate+' WHERE id=?'+guard,str(b.title,120),b.genre,JSON.stringify(classification.genres),JSON.stringify(classification.moods),(JSON.stringify(classification.genres)===entity.genres_json&&JSON.stringify(classification.moods)===entity.moods_json)?entity.classification_source:'manual',str(b.tags||'',300,false),str(b.description||'',4000,false),credit.ai_tool,credit.is_ai,str(b.participation||'',100,false),artist.id,performance,release,lyricData?(lyricData.input||''):entity.lyrics_input,...lyricArgs,entityId,...(b.lyrics_job_id?[b.lyrics_job_id]:[])),...jobWrites,...karaoke,...(classificationChanged?coverClassificationWrites(env,{originalId:entityId}):[])]);
   if(b.lyrics_job_id&&!await one(env,"SELECT id FROM lyric_jobs WHERE track_id=? AND id=? AND state='applied'",entityId,b.lyrics_job_id))fail(409,'자동 싱크 결과가 변경됐습니다. 최신 결과를 다시 불러와 주세요.');
-  return json({ok:true,id:entityId,revision:revision+1});
+  return json({ok:true,id:entityId,revision:revision+1,...(lyricData?.auto?{alignment:await alignmentStatus(env,entityId)}:{})});
  }else{
   const name=str(b.name,60),bio=str(b.bio||'',1000,false);
   if(table==='artists'){

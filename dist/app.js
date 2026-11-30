@@ -110,7 +110,7 @@ async function api(path,method='GET',body,options={}){
  const entry={revision,pending:true,until:0,signal:options.signal};
  if(walletRead)entry.value=prior?.value;
  const request=(async()=>{
-  try{const r=await fetch(path,{method,credentials:'same-origin',signal:options.signal,headers:body?{'content-type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});let data;try{data=await r.json();}catch{throw new Error('서버에 연결할 수 없습니다. 다시 시도해 주세요.');}if(!r.ok){if((r.status===401||r.status===403&&!transaction)&&account===(me?.id||'guest')&&revision===apiRevision)invalidateReads();throw Object.assign(new Error(data.error||AifectMessages.retry),{status:r.status});}return data;}
+  try{const r=await fetch(path,{method,credentials:'same-origin',signal:options.signal,headers:body?{'content-type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});let data;try{data=await r.json();}catch{throw Object.assign(new Error('서버 응답을 확인하지 못했습니다. 다시 시도해 주세요.'),{status:r.ok?undefined:r.status});}if(!r.ok){if((r.status===401||r.status===403&&!transaction)&&account===(me?.id||'guest')&&revision===apiRevision)invalidateReads();throw Object.assign(new Error(data.error||AifectMessages.retry),{status:r.status,lyricTip:data.lyricTip});}return data;}
   finally{if(mutates)invalidate();}
  })();
  if(read){entry.promise=request;apiReads.set(key,entry);request.then(value=>{

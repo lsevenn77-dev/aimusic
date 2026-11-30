@@ -172,7 +172,7 @@ export async function mediaRoute(req,env,path,user){
    await put(env,`original/${t.id}.${t.original_ext}`,req,MAX_AUDIO,'application/octet-stream');return json({ok:true});
   }
   if(action==='cover'&&method==='PUT'){
-   const image=await storeImage(req,env,'track',t.id);await run(env,'UPDATE tracks SET has_cover=1,cover_version=?,cover_type=? WHERE id=?',image.version,image.type,t.id);return json({ok:true});
+   const image=await storeImage(req,env,'track',t.id);await run(env,'UPDATE tracks SET has_cover=1,cover_version=?,cover_type=? WHERE id=?',image.version,image.type,t.id);return json({ok:true,version:image.version});
   }
   if(action==='complete'&&method==='POST'){
    const original=await env.BUCKET.head(`original/${t.id}.${t.original_ext}`);if(original?.size!==t.original_bytes)fail(409,'음원 파일 업로드를 먼저 완료해 주세요.');

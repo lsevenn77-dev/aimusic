@@ -18,7 +18,7 @@ function busyForm(form,work){return async ev=>{
  const warn=e=>{e.preventDefault();e.returnValue='';};if(isUpload)window.addEventListener('beforeunload',warn);
  try{await work(new FormData(form));}
  catch(e){if(isUpload)window.AifectUploadAds?.cancel();if(error)error.textContent=e.message;else toast(e.message);uploadStage(form,'업로드를 완료하지 못했습니다. 아래 내용을 확인해 주세요.',null,'error');
-  if(e.field){const field=form.querySelector(e.field);field?.setAttribute('aria-invalid','true');field?.focus();field?.scrollIntoView({block:'center',behavior:'smooth'});toast(e.message);}else error?.scrollIntoView({block:'nearest',behavior:'smooth'});
+  if(e.field){const field=form.querySelector(e.field);field?.setAttribute('aria-invalid','true');field?.focus();field?.scrollIntoView({block:'center',behavior:'smooth'});if(!e.inlineLyrics)toast(e.message);}else error?.scrollIntoView({block:'nearest',behavior:'smooth'});
  }finally{form._busy=false;if(button){button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=label;}window.removeEventListener('beforeunload',warn);}
 };}
 function bindUploadForm(form,work){
@@ -244,7 +244,7 @@ async function sendUploadFiles(form,id,file,image){
  uploadStage(form,'2 / 3 · 음원 전송을 시작하고 있습니다.',0);
  const draft=form._draft||{};
  if(draft.sentAudio!==file){await uploadFile(`/api/uploads/${id}/audio`,file,value=>uploadStage(form,value>=100?'2 / 3 · 전송 100% · 서버에 파일을 저장하고 있습니다.':`2 / 3 · 음원 전송 ${Math.floor(value)}% · 화면을 닫지 마세요.`,value));draft.sentAudio=file;}
- if(image?.size&&draft.sentCover!==image){uploadStage(form,'2 / 3 · 앨범 이미지를 올리고 있습니다.');await uploadFile(`/api/uploads/${id}/cover`,image);draft.sentCover=image;}
+ if(image?.size&&draft.sentCover!==image){uploadStage(form,'2 / 3 · 앨범 이미지를 올리고 있습니다.');const saved=await uploadFile(`/api/uploads/${id}/cover`,image);draft.sentCover=image;form._rememberAlbumCover?.(image,id,saved?.version);}
  uploadStage(form,'3 / 3 · 전송한 파일을 확인하고 음원 변환을 요청하고 있습니다.');
  const completed=await uploadRequest(`/api/uploads/${id}/complete`,'POST',form.id==='upload-form'?{require_cover:true}:undefined);form._submitted=true;uploadStage(form,'업로드 완료 · 음원 변환이 끝나면 공개됩니다.',100,'done');
  toast('전송 완료! 음원 변환은 화면을 닫아도 계속됩니다. 스튜디오에서 상태를 확인해 주세요.');location.hash='studio';if(completed.show_upload_ad)window.AifectUploadAds?.afterCoverUpload(id);

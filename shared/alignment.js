@@ -1,20 +1,33 @@
-import {serializeLrc,parseLrc,MAX_LYRICS,cleanLyricAnnotations} from './lyrics.js';
+import {serializeLrc,parseLrc,MAX_LYRICS,lyricSourceLines} from './lyrics.js';
 export const LYRIC_LANGUAGES={ko:'한국어',en:'영어',ja:'일본어',zh:'중국어',es:'스페인어',fr:'프랑스어',de:'독일어',pt:'포르투갈어'};
 // Square-bracket annotations are removed everywhere; recognised round labels stay compatible.
 export function cleanLyricSections(value){
- const square=cleanLyricAnnotations(value);let removed=square.removed;
+ const source=lyricSourceLines(String(value??''));let removed=source.removed;
  const section=/^(?:intro|outro|verse|pre[ -]?chorus|(?:final[ -]?|last[ -]?)?chorus|post[ -]?chorus|bridge|hook|refrain|interlude|instrumental(?: break)?|breakdown|solo|ending|후렴|간주|전주|인트로|아웃트로|브릿지|브리지|벌스|코러스|프리코러스|(?:제\s*)?\d+\s*절)(?:\s*\d+)?(?:\s*[:：-].*)?$/i;
- const text=square.text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').split('\n').map(line=>line.replace(/^\s*(?:\[([^\]\n]+)\]|\(([^)\n]+)\))\s*/, (label,square,round)=>{if(!section.test((square||round).trim()))return label;removed++;return '';}).trim()).filter(Boolean).join('\n');
- return {text,removed};
+ const lines=[];
+ for(const row of source.lines){
+  const text=row.text.replace(/^(?:\[([^\]\n]+)\]|\(([^)\n]+)\))\s*/, (label,square,round)=>{
+   if(!section.test((square||round).trim()))return label;removed++;return '';
+  }).trim();
+  if(text)lines.push({text,number:row.number});
+ }
+ return {text:lines.map(row=>row.text).join('\n'),lines,removed};
 }
 export function plainLyrics(value){
- if(typeof value!=='string'||value.length>6000)throw new Error('자동 싱크용 가사는 최대 6,000자까지 입력해 주세요.');
- if(/\[\d{1,3}:/.test(value))throw new Error('시간 정보가 있는 LRC는 직접 싱크 등록 / LRC를 선택해 주세요.');
- const lines=cleanLyricSections(value).text.split('\n').filter(Boolean);
- if(!lines.length||lines.length>200||lines.some(s=>s.length>300))throw new Error('실제로 부르는 가사를 한 줄씩 입력해 주세요. 최대 200줄, 한 줄 300자입니다.');
- const invalid=lines.findIndex(s=>/^\[\d{1,3}:/.test(s)||/^\[.*\]$/.test(s));
- if(invalid>=0)throw new Error(`${invalid+1}번째 줄 “${lines[invalid].slice(0,45)}”을 확인해 주세요. 시간 정보가 있는 LRC는 ‘직접 싱크 등록 / LRC’를 선택하고, 다른 대괄호 표시는 실제 가사만 남겨 주세요.`);
- return lines.join('\n');
+ const error=(message,tip,line)=>Object.assign(new Error(message),{tip,line});
+ const lineAt=index=>value.slice(0,index).split(/\r\n?|\n/).length;
+ if(typeof value!=='string')throw error('실제로 부르는 가사를 입력해 주세요.','words');
+ if(value.length>6000){const line=lineAt(6000);throw error(`${line}번째 줄에서 원문이 6,000자를 넘었습니다. 구간 설명을 포함해 6,000자 이내로 줄여 주세요.`,'lines',line);}
+ const timestamp=value.search(/\[\d{1,3}:/);
+ if(timestamp>=0){const line=lineAt(timestamp);throw error(`${line}번째 줄에 시간 정보가 있습니다. ‘직접 싱크 등록 / LRC’를 선택해 주세요.`,'lrc',line);}
+ const {lines,text,removed}=cleanLyricSections(value);
+ if(!lines.length)throw error('실제로 부르는 가사를 한 줄 이상 입력해 주세요. 빈 줄과 구간 설명은 제외됩니다.',removed?'sections':'words');
+ for(const [i,row] of lines.entries()){
+  if(i===200)throw error(`${row.number}번째 줄에서 실제 가사가 200줄을 넘었습니다. 실제 부르는 가사를 200줄 이내로 정리해 주세요.`,'lines',row.number);
+  if(row.text.length>300)throw error(`${row.number}번째 줄이 300자를 넘었습니다. 실제 부르는 구절에 맞춰 나눠 주세요.`,'lines',row.number);
+  if(/^\[.*\]$/.test(row.text))throw error(`${row.number}번째 줄의 대괄호를 확인해 주세요. 실제로 부르는 가사는 대괄호 밖에 입력해 주세요.`,'sections',row.number);
+ }
+ return text;
 }
 export function alignedLrc(source,timings,duration){
  const lines=plainLyrics(source).split('\n');

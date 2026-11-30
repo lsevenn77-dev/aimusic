@@ -15,6 +15,17 @@ async function encodeUploadCanvasWebp(canvas){
  const {encodeCrewWebp}=await import('/crew-webp.js');
  return encodeCrewWebp({source:canvas,width:canvas.width,height:canvas.height},{quality:84});
 }
+async function uploadCanvasFile(canvas,file,allowFallback=false){
+ let blob;
+ try{blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.84));}catch{}
+ if(!blob?.size||(blob.type!=='image/webp'&&!(allowFallback&&['image/png','image/jpeg'].includes(blob.type)))){
+  try{blob=await encodeUploadCanvasWebp(canvas);}catch{}
+  if(!blob?.size||blob.type!=='image/webp')throw new Error('사진을 변환하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 업로드해 주세요. 선택한 파일과 입력 내용은 유지됩니다.');
+ }
+ if(blob.size>5*1024*1024)throw new Error('변환된 이미지가 너무 큽니다. 작은 이미지를 선택해 주세요.');
+ const ext={'image/webp':'webp','image/png':'png','image/jpeg':'jpg'}[blob.type];
+ return new File([blob],(file.name||'image').replace(/\.[^.]+$/,'')+'.'+ext,{type:blob.type,lastModified:file.lastModified});
+}
 async function optimizeUploadImage(file,{allowFallback=false}={}){
  if(!file?.size||!file.type?.startsWith('image/'))return file;
  const cache=allowFallback?compatibleImages:optimizedImages;
@@ -27,15 +38,7 @@ async function optimizeUploadImage(file,{allowFallback=false}={}){
    const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));canvas=document.createElement('canvas');
    canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
    const context=canvas.getContext('2d');if(!context)throw new Error('이미지 변환을 시작할 수 없습니다.');context.drawImage(bitmap.source||bitmap,0,0,canvas.width,canvas.height);
-   let blob;
-   try{blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.84));}catch{}
-   if(!blob?.size||(blob.type!=='image/webp'&&!(allowFallback&&['image/png','image/jpeg'].includes(blob.type)))){
-    try{blob=await encodeUploadCanvasWebp(canvas);}catch{}
-    if(!blob?.size||blob.type!=='image/webp')throw new Error('사진을 변환하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 업로드해 주세요. 선택한 파일과 입력 내용은 유지됩니다.');
-   }
-   if(blob.size>5*1024*1024)throw new Error('변환된 이미지가 너무 큽니다. 작은 이미지를 선택해 주세요.');
-   const ext={'image/webp':'webp','image/png':'png','image/jpeg':'jpg'}[blob.type];
-   return new File([blob],(file.name||'image').replace(/\.[^.]+$/,'')+'.'+ext,{type:blob.type,lastModified:file.lastModified});
+   return await uploadCanvasFile(canvas,file,allowFallback);
   }finally{if(canvas)canvas.width=canvas.height=1;bitmap.close();}
  })();cache.set(file,pending);try{return await pending;}catch(e){cache.delete(file);throw e;}
 }
