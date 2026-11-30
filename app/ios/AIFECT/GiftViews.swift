@@ -174,6 +174,9 @@ struct GiftWalletView: View {
     }
     private var recipientName: String? { person?.name ?? song?.title }
     private var giftPath: String? { person?.path ?? song.map { "/api/tracks/\(Endpoint.pathID($0.id))/gifts" } }
+    private var silverGift: [String: Any] {
+        wallet.data.object("free").object("gift").merging(["id": "star", "name": "실버", "gold": 0]) { _, fixed in fixed }
+    }
     @StateObject private var wallet = GiftWallet()
     @State private var quantity = 1
     @State private var selected: [String: Any]?
@@ -200,7 +203,7 @@ struct GiftWalletView: View {
                         Spacer()
                         Stepper("\(quantity)개", value: $quantity, in: 1...max(1, min(20, wallet.stars))).fixedSize().disabled(wallet.busy || !wallet.remaining.isEmpty || wallet.stars == 0)
                         Button(wallet.remaining.isEmpty ? "보내기" : "재시도") {
-                            choose(["id": "star", "name": "실버", "gold": 0])
+                            choose(silverGift)
                         }.buttonStyle(.borderedProminent).tint(Brand.pink).disabled(wallet.busy || (wallet.remaining.isEmpty && wallet.stars < 1))
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -250,7 +253,8 @@ struct GiftWalletView: View {
     }
     private func choose(_ gift: [String: Any]) {
         guard let owner = model.userID, let path = giftPath else { _ = model.requireLogin(); return }
-        selected = wallet.remaining.first.map { pending in wallet.data.objects("gifts").first(where: { $0.string("id") == pending.giftType }) ?? ["id": pending.giftType, "name": "실버"] } ?? gift
+        let catalog = wallet.data.objects("gifts") + [silverGift]
+        selected = wallet.remaining.first.map { pending in catalog.first(where: { $0.string("id") == pending.giftType }) ?? ["id": pending.giftType, "name": "실버"] } ?? gift
         wallet.prepare(owner: owner, path: path, gift: gift.string("id"), quantity: quantity, dubbingID: person?.dubbingID)
         confirm = true
     }
@@ -275,9 +279,12 @@ private struct GiftConfirmationContent: View {
             VStack(spacing: 0) {
                 let art = CatalogArtwork.GiftPreview(gift)
                 Group {
-                    if let coin = art.coin {
-                        Image(coin).renderingMode(.original).resizable().scaledToFit()
-                    } else {
+                    switch art.coin {
+                    case .image(let url):
+                        RemoteArtwork(url: url, catalog: true) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                    case .medal(let name):
+                        Image(name).renderingMode(.original).resizable().scaledToFit()
+                    case nil:
                         ZStack {
                             if let original = art.original {
                                 CatalogMotionArtwork(url: original, didResolve: reveal) {

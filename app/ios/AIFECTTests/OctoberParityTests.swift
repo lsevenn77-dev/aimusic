@@ -93,8 +93,19 @@ final class OctoberParityTests: XCTestCase {
         XCTAssertEqual(gift.poster?.path, "/still.png")
         XCTAssertEqual(gift.effect?.path, "/overlay.webp")
         XCTAssertNil(CatalogArtwork.GiftPreview(["gift_type": "silver-letter"]).coin)
-        XCTAssertEqual(CatalogArtwork.GiftPreview(["id": "star"]).coin, "silver-coin")
-        XCTAssertEqual(CatalogArtwork.GiftPreview(["image": "/assets/currency/gold-coin.svg"]).coin, "gold-coin")
+        XCTAssertEqual(CatalogArtwork.GiftPreview(["id": "star", "name": "실버"]).coin, .medal("silver-coin"))
+        XCTAssertEqual(CatalogArtwork.GiftPreview(["image": "/assets/currency/gold-coin.svg"]).coin, .medal("gold-coin"))
+        for format in ["png", "webp"] {
+            let path = "/assets/gifts/silver-coin-v1." + format + "?v=3"
+            let url = try XCTUnwrap(CatalogArtwork.url(path))
+            XCTAssertEqual(CatalogArtwork.GiftPreview(["gift_type": "star", "image": path]).coin, .image(url))
+        }
+        for id in ["gold", "silver"] {
+            let custom = CatalogArtwork.GiftPreview(["id": id, "image": "/thumb.png", "animation": "/media/gifts/coin.gif"])
+            XCTAssertNil(custom.coin)
+            XCTAssertEqual(custom.original?.path, "/media/gifts/coin.gif")
+        }
+        XCTAssertNil(CatalogArtwork.GiftPreview(["image": "https://cdn.example/other/silver-coin.svg"]).coin)
         XCTAssertEqual(CatalogArtwork.GiftPreview(["image": "/legacy.gif"]).original?.path, "/legacy.gif")
 
         let fixtures = [
