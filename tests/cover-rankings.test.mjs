@@ -94,7 +94,7 @@ test('reports are authenticated, deduplicated, private and reviewable with audit
  const r=(await f.call('/api/admin/comment-reports')).body.reports[0];assert.equal(r.body_snapshot,'Reported body');
  assert.equal((await f.call('/api/tracks/cover-a/comments','GET',null,'third')).body.comments[0].reported,1);
  assert.equal((await f.call('/api/tracks/cover-a/comments','GET',null,'owner')).body.comments[0].reported,0);
- assert.equal((await f.call('/api/admin/comment-reports/'+r.id,'PATCH',{status:'removed'})).status,200);
+ assert.equal((await f.call('/api/admin/comment-reports/'+r.id,'PATCH',{status:'removed',note:'신고 사유 확인',confirm:true})).status,200);
  await f.call('/api/admin/comment-reports/'+r.id,'PATCH',{status:'dismissed'});
  assert.equal(f.sql.prepare('SELECT count(*) n FROM admin_audit').get().n,1,'repeat resolution does not overwrite audit');
  assert.equal((await f.call('/api/admin/comment-reports?status=removed')).body.reports.length,1);

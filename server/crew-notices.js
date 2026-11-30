@@ -1,3 +1,4 @@
+import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {one,rows,query,id,now,json,fail,str,rate} from './db.js';
 import {requireUser} from './auth.js';
@@ -12,8 +13,8 @@ export async function crewNoticeRoute(req,env,path,user){
  const cid=m?.[1]||upload?.[1]||photo.crew_id,c=await one(env,'SELECT * FROM crews WHERE id=?',cid);if(!c)fail(404,'크루를 찾을 수 없습니다.');
  const member=await one(env,'SELECT role FROM crew_members WHERE crew_id=? AND user_id=?',cid,user?.id||'');
  if(c.join_policy==='invite_only'&&!member)fail(403,'크루 회원만 볼 수 있습니다.');
- if(image){if(!['GET','HEAD'].includes(req.method))fail(405,'조회만 가능합니다.');if(!await one(env,'SELECT 1 FROM crew_notices WHERE id=? AND crew_id=? AND deleted_at=0',photo.notice_id,cid)&&photo.author_id!==user?.id)fail(404,'사진을 찾을 수 없습니다.');return objectResponse(req,env,photo.r2_key,photo.mime_type,false);}
- if(m&&req.method==='GET'&&!m[2]){const items=await rows(env,"SELECT n.*,p.name author_name FROM crew_notices n LEFT JOIN producers p ON p.user_id=n.author_id WHERE n.crew_id=? AND n.deleted_at=0 ORDER BY n.is_pinned DESC,n.created DESC,n.id DESC LIMIT 100",cid);for(const n of items){n.images=(await rows(env,'SELECT id FROM crew_notice_images WHERE notice_id=? ORDER BY sort_order,id',n.id)).map(i=>({id:i.id,url:'/media/crew-notice/'+i.id}));}return json({items,can_manage:staff(member?.role)});}
+ if(image){if(!['GET','HEAD'].includes(req.method))fail(405,'조회만 가능합니다.');if(!await one(env,`SELECT 1 FROM crew_notices n WHERE n.id=? AND n.crew_id=? AND n.deleted_at=0 AND ${reportVisibleSQL('crew_notice','n.id')}`,photo.notice_id,cid)&&photo.author_id!==user?.id)fail(404,'사진을 찾을 수 없습니다.');return objectResponse(req,env,photo.r2_key,photo.mime_type,false);}
+ if(m&&req.method==='GET'&&!m[2]){const items=await rows(env,`SELECT n.*,p.name author_name FROM crew_notices n LEFT JOIN producers p ON p.user_id=n.author_id WHERE n.crew_id=? AND n.deleted_at=0 AND ${reportVisibleSQL('crew_notice','n.id')} ORDER BY n.is_pinned DESC,n.created DESC,n.id DESC LIMIT 100`,cid);for(const n of items){n.images=(await rows(env,'SELECT id FROM crew_notice_images WHERE notice_id=? ORDER BY sort_order,id',n.id)).map(i=>({id:i.id,url:'/media/crew-notice/'+i.id}));}return json({items,can_manage:staff(member?.role)});}
  requireUser(user);if(!staff(member?.role))fail(403,'크루장과 운영진만 공지를 관리할 수 있습니다.');
  if(upload){if(req.method!=='PUT')fail(405,'업로드만 가능합니다.');await rate(env,'crew-notice-image:'+user.id,40,3600);const iid=id(),pic=await storeImage(req,env,'crew-notice',cid);await query(env,'INSERT INTO crew_notice_images(id,crew_id,author_id,r2_key,mime_type,created) VALUES(?,?,?,?,?,?)',iid,cid,user.id,`images/crew-notice/${cid}/${pic.version}`,pic.type,now()).run();return json({id:iid,url:'/media/crew-notice/'+iid},201);}
  const existing=m[2]?await one(env,'SELECT * FROM crew_notices WHERE id=? AND crew_id=? AND deleted_at=0',m[2],cid):null;if(m[2]&&!existing)fail(404,'공지를 찾을 수 없습니다.');

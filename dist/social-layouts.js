@@ -22,7 +22,7 @@ function crewHeroHTML(c,m,join=''){
    <div class="crew-identity">
     ${crewPicture(c,'crew-detail-picture')}
     <div class="crew-identity-copy">
-     <div class="crew-name-row"><h1 title="${esc(c.name)}">${name}</h1>${settings}</div>
+     <div class="crew-name-row"><h1 title="${esc(c.name)}">${name}</h1>${settings}${globalThis.AifectSupport?.reportMenu('crew',c.id,c.owner_id)||''}</div>
      <p class="crew-member-count">멤버 ${number(c.members)} / ${number(c.capacity)}명 · Lv.${number(c.level)}</p>
      ${activities?'<p class="crew-activities" title="'+esc(activities)+'">'+esc(activities)+'</p>':''}
      ${description?'<p class="crew-profile-description">'+esc(description)+'</p>':''}

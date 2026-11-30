@@ -92,10 +92,10 @@ test('report badge and dubbing KPI use the actionable lists and retain resolved 
  assert.equal((await counts()).open_dubbing_reports,(await dubbingList('pending')).length+(await dubbingList('appealed')).length);
  assert.equal((await f.call('/api/admin/dubbing')).body.summary.open_reports,2);
 
- assert.equal((await f.call('/api/admin/comment-reports/first','PATCH',{status:'removed'})).status,200);
- assert.deepEqual((await commentList('removed')).map(report=>[report.id,report.body_snapshot]),[['duplicate','body'],['first','body']]);
- assert.equal((await counts()).pending_comment_reports,0);
- assert.equal(f.sql.prepare("SELECT count(*) n FROM admin_audit WHERE action IN ('comment-report:removed','comment-report:auto-close')").get().n,2);
+ assert.equal((await f.call('/api/admin/comment-reports/first','PATCH',{status:'removed',note:'신고 사유 확인',confirm:true})).status,200);
+ assert.deepEqual((await commentList('removed')).map(report=>[report.id,report.body_snapshot]),[['first','body']]);
+ assert.equal((await counts()).pending_comment_reports,1);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM admin_audit WHERE action='support:decision'").get().n,1);
 
  const result=await f.call('/api/admin/dubbing-reports/rights','PATCH',{status:'dismissed',version:1,note:'권리 검토 완료'});
  assert.equal(result.status,200);

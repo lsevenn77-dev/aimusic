@@ -1,0 +1,84 @@
+import {targetTypes,reportReasons,moderationOptions,musicKinds} from '../shared/support-cases.js';
+import {escapeHTML as esc} from '../shared/site-info.js';
+
+export function setup({api,refreshCounts,openInquiry}){
+ const root=document.querySelector('#report-groups'),detail=document.querySelector('#report-group-detail'),filters=document.querySelector('#report-filters');
+ const previous=document.querySelector('#report-previous'),next=document.querySelector('#report-next');
+ const states={pending:'미처리',appealed:'이의제기',upheld:'제한 유지',...moderationOptions};
+ const time=value=>value?new Date(value*1000).toLocaleString('ko-KR'):'—';
+ const options=items=>Object.entries(items).map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'</option>').join('');
+ for(const [name,choices] of Object.entries({kind:targetTypes,reason:reportReasons,status:states}))filters.elements[name].insertAdjacentHTML('beforeend',options(choices));
+ let offset=0,sequence=0,opened=0;
+ const endpoint='/api/admin/support/reports';
+ async function load(){
+  const ticket=++sequence;
+  try{
+   const q=new URLSearchParams(new FormData(filters));q.set('offset',offset);
+   const page=await api(endpoint+'?'+q);if(ticket!==sequence)return;
+   root.innerHTML=page.items.map((r,i)=>`<article class="management-card"><button type="button" class="small-button" data-report-index="${i}">${esc(r.title)} · ${esc(targetTypes[r.target_kind]||r.target_kind)}</button>
+    <p>미처리 ${r.pending}건 · 미처리 회원 ${r.pending_reporters}명 · 누적 ${r.total}건 · 전체 회원 ${r.reporters}명 · 처리 완료 ${r.completed}건</p>
+    <p>${r.reasons.map(x=>esc(reportReasons[x.reason]||x.reason)+' '+x.pending+'/'+x.total+'건').join(' · ')}</p>
+    <small>${r.priority?'우선 검토 · ':''}${r.appeals?'이의제기 · ':''}${r.pending?'검토 대기':'처리 완료'} · 최근 ${esc(time(r.latest))}</small></article>`).join('')||'<p>조건에 맞는 신고가 없습니다.</p>';
+   root.onclick=e=>{const b=e.target.closest('[data-report-index]');if(b)open(page.items[Number(b.dataset.reportIndex)]);};
+   previous.disabled=!offset;next.disabled=!page.more;
+  }catch(error){if(ticket===sequence)root.textContent=error.message;}
+ }
+ function destination(kind,id,record){
+  const k=encodeURIComponent(id),parent=record.parent||record.artist;
+  if(musicKinds.includes(kind))return '/#song/'+k;
+  if(['dub_script','dub_final','dub_legacy'].includes(kind))return '/#dubbing/'+k;
+  if(kind==='playlist'||kind==='artist'||kind==='crew')return '/#'+kind+'/'+k;
+  if(kind==='comment'&&record.track_id)return '/#song/'+encodeURIComponent(record.track_id);
+  if(kind==='comment'&&record.dubbing_id)return '/#dubbing/'+encodeURIComponent(record.dubbing_id);
+  if(kind==='fan_post'&&record.artist)return '/#artist/'+encodeURIComponent(record.artist);
+  if(kind==='crew_notice'&&parent)return '/#crew/'+encodeURIComponent(parent)+'?tab=notice';
+  return null;
+ }
+ async function open(group){
+  const ticket=++opened;
+  const q=new URLSearchParams({kind:group.target_kind,target:group.target_id});
+  try{
+   const data=await api(endpoint+'/group?'+q);if(ticket!==opened)return;
+   const reports=data.reports;
+   const snapshot=r=>{try{return JSON.parse(r.snapshot||'{}')}catch{return {}}};
+   const target=destination(group.target_kind,group.target_id,snapshot(reports[0]));
+   const tally=new Map();
+   for(const r of reports){const count=tally.get(r.reason)||{pending:0,total:0};count.total++;if(r.status==='pending')count.pending++;tally.set(r.reason,count);}
+   const rows=reports.map((r,i)=>{
+    const snap=snapshot(r);const selectable=['pending','appealed','upheld','removed'].includes(r.status);
+    return `<article class="management-card"><label>${selectable?'<input type="checkbox" name="selected" value="'+i+'"> ':''}${esc(reportReasons[r.reason]||r.reason)} · ${esc(states[r.status]||r.status)}</label>
+    <p>${esc(r.reporter_name||r.reporter_id)} · ${esc(time(r.created))}</p><p>${esc(r.body||'상세 내용 없음')}</p>
+    ${snap.title||snap.excerpt?'<p>접수 당시 · '+esc([snap.title,snap.excerpt].filter(Boolean).join(' · '))+'</p>':''}
+    ${r.has_image?'<a target="_blank" rel="noopener" href="'+endpoint+'/'+encodeURIComponent(r.id)+'/image">증빙 이미지 보기</a>':''}
+    ${r.legacy?.evidence_json&&r.legacy.evidence_json!=='[]'?'<p>기존 증빙 기록 · '+esc(r.legacy.evidence_json)+'</p>':''}
+    ${r.evidence_inquiry?'<button type="button" class="small-button" data-evidence-thread="'+esc(r.evidence_inquiry)+'">추가 자료 문의 열기</button>':''}
+    ${r.decision?'<p>처리 사유 · '+esc(r.decision)+'</p>':''}</article>`;
+   }).join('');
+   detail.innerHTML=`<h3>${esc(group.title)} 신고 상세</h3><p>${esc(targetTypes[group.target_kind]||group.target_kind)} · ${esc(group.target_id)} · 대상 회원 ${esc(group.owner_id||'확인 불가')}</p>
+   <p>현재 상태 · ${esc(({public:'공개',published:'공개',hidden:'제한',removed:'제한',deleted:'삭제',unknown:'관리 화면에서 확인'})[data.current]||data.current)} ${target?'<a target="_blank" rel="noopener" href="'+esc(target)+'">대상 열기</a>':''}</p>
+   <p>${[...tally].map(([r,v])=>esc(reportReasons[r]||r)+' 미처리 '+v.pending+'건 / 누적 '+v.total+'건').join(' · ')}</p>
+   <form>${rows}<label>처리 방식<select name="action">${options({...moderationOptions,request_evidence:'신고자에게 추가 자료 요청'})}</select></label>
+   <label>처리 사유 또는 추가 자료 요청 내용<textarea name="note" maxlength="1200" required></textarea></label><button class="small-button" type="submit">선택한 신고 처리</button><p role="alert"></p></form>
+   <h4>처리 이력</h4>${data.history.map(h=>'<p>'+esc(time(h.created))+' · '+esc(states[h.action]||({appeal:'이의제기 접수',request_evidence:'추가 자료 요청'})[h.action]||h.action)+' · '+esc(h.note)+'</p>').join('')||'<p>등록된 처리 이력이 없습니다.</p>'}`;
+   detail.querySelectorAll('[data-evidence-thread]').forEach(button=>button.onclick=()=>openInquiry(button.dataset.evidenceThread));
+   const form=detail.querySelector('form');if(!data.can_restrict){for(const key of ['removed','restored','upheld'])form.elements.action.querySelector('option[value="'+key+'"]').disabled=true;}
+   let nonce=crypto.randomUUID();form.oninput=()=>{nonce=crypto.randomUUID();};
+   form.onsubmit=async e=>{
+    e.preventDefault();const alert=form.querySelector('[role=alert]'),btn=form.querySelector('button[type=submit]');
+    const selected=[...form.querySelectorAll('[name=selected]:checked')].map(x=>reports[Number(x.value)]);
+    if(!selected.length||selected.length>15||new Set(selected.map(x=>x.reason)).size!==1){alert.textContent='같은 사유의 신고를 1~15건 선택해 주세요.';return;}
+    const action=form.elements.action.value;
+    if(action==='request_evidence'&&(selected.length!==1||selected[0].status!=='pending')){alert.textContent='자료를 요청할 미처리 신고 한 건을 선택해 주세요.';return;}
+    if(action==='removed'&&!window.confirm(group.title+'의 공개를 제한하시겠습니까?'))return;
+    btn.disabled=true;
+    try{
+     if(action==='request_evidence'){const r=selected[0],v=await api(endpoint+'/'+encodeURIComponent(r.id)+'/request-evidence',{method:'POST',body:JSON.stringify({version:r.version,note:form.elements.note.value,request_id:nonce})});await open(group);await openInquiry(v.id);return;}
+     await api(endpoint+'/decision',{method:'POST',body:JSON.stringify({action,confirm:action==='removed',note:form.elements.note.value,request_id:nonce,reports:selected.map(({id,version})=>({id,version}))})});await Promise.all([load(),open(group),refreshCounts()]);}
+    catch(error){alert.textContent=error.message;}finally{btn.disabled=false;}
+   };
+  }catch(error){if(ticket===opened)detail.textContent=error.message;}
+ }
+ filters.onsubmit=e=>{e.preventDefault();offset=0;++opened;detail.replaceChildren();load();};
+ previous.onclick=()=>{offset=Math.max(0,offset-30);load();};next.onclick=()=>{offset+=30;load();};
+ return load;
+}

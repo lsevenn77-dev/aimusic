@@ -8,7 +8,7 @@ export function evidenceLinks(value){
  if(!Array.isArray(value)||value.length>5)fail(400,'증빙 링크는 최대 5개까지 입력해 주세요.');
  return value.map(v=>{const text=str(v,1000);let u;try{u=new URL(text);}catch{fail(400,'증빙 링크 주소를 확인해 주세요.');}if(u.protocol!=='https:'||u.username||u.password)fail(400,'증빙은 인증 정보가 없는 HTTPS 링크로 입력해 주세요.');return u.href;});
 }
-export async function dubbingOwnerReports(env,p){return rows(env,'SELECT id,reason,status,decision,appeal,version,created,resolved_at FROM track_reports WHERE dubbing_id=? ORDER BY created DESC LIMIT 100',p.id);}
+export async function dubbingOwnerReports(env,p){return rows(env,"SELECT id,reason,status,decision,appeal,version,resolved_at FROM track_reports WHERE dubbing_id=? AND status IN ('removed','appealed','upheld','restored') ORDER BY resolved_at DESC LIMIT 100",p.id);}
 export async function dubbingReportRoute(req,env,p,user,action,tail){
  if(!['report','appeal'].includes(action))return null;requireUser(user);if(req.method!=='POST')fail(405,AifectMessages.unsupportedRequest);
  const body=await req.json();

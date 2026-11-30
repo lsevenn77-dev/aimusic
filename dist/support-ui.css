@@ -1,0 +1,20 @@
+.support-case {display:grid;gap:12px;color:var(--ds-text,#f8fafc);text-align:left}
+.support-case form,.support-case .form-field {display:grid;gap:8px}
+.support-case form {gap:12px}
+.support-case input,.support-case select,.support-case textarea {font:inherit;max-width:100%;min-width:0;box-sizing:border-box}
+.support-case input:not([type=file]),.support-case select,.support-case textarea {background:var(--popup-input-bg,#161b29);color:inherit;border:1px solid var(--ds-border,#384051);border-radius:8px;padding:9px}
+.support-case label[hidden] {display:none}
+.support-case article {border-bottom:1px solid var(--ds-border,#384051);padding-block:8px}
+.support-case article p {white-space:pre-wrap;overflow-wrap:anywhere}
+.support-case time,.support-case small,.support-case [data-support-email] {color:var(--ds-body,#bec1c9)}
+.support-public-dialog {position:fixed;inset:0;box-sizing:border-box;width:min(440px,calc(100% - 24px));max-height:85dvh;overflow:auto;padding:24px;background:var(--popup-bg,#1e2535);color:var(--ds-text,#f8fafc);border:1px solid var(--ds-border,#384051);border-radius:16px}
+.support-public-dialog::backdrop {background:rgb(0 0 0 / .55)}
+.support-public-dialog .dialog-close {position:absolute;top:4px;right:4px;width:44px;height:44px;background:transparent;color:inherit;border:0;font-size:24px}
+.support-case button[type=submit] {min-height:44px}
+#support-status:not(:empty) {position:fixed;inset:auto 12px 24px;width:fit-content;margin:auto;background:var(--popup-bg,#1e2535);color:var(--ds-text,#f8fafc);padding:10px 16px;border-radius:8px;z-index:100}
+
+.support-report-button {color:var(--ds-body,#bec1c9);min-height:44px}
+.support-options {position:relative;width:fit-content}
+.support-options summary {list-style:none;display:grid;place-items:center;cursor:pointer;min-width:44px;min-height:44px;color:var(--ds-body,#bec1c9)}
+.support-options summary::-webkit-details-marker {display:none}
+.support-options[open] .support-report-button {position:absolute;z-index:6;right:0;min-width:8em;background:var(--popup-bg,#1e2535)}

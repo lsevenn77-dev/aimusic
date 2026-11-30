@@ -213,7 +213,10 @@ class VoiceRoomClient {
     const grouped=!!m.user_id&&!m.kind&&!previous?.kind&&previous?.user_id===m.user_id&&delta>=0&&delta<300000
      &&new Date(m.created).toDateString()===new Date(previous.created).toDateString();
     const classes='voice-chat-message'+(m.user_id===s.self?' is-self':'')+(grouped?' is-grouped':'');
-    return {key:m.id,html:voiceChatMessageHTML(m,this.liveMode).replace('class="voice-chat-message"','class="'+classes+'"')};
+    let html=voiceChatMessageHTML(m,this.liveMode).replace('class="voice-chat-message"','class="'+classes+'"');
+    const entry=!m.kind&&m.user_id!==s.self&&globalThis.AifectSupport?.reportMenu('room_chat',m.id,m.user_id,s.room.id);
+    if(entry)html=html.replace(/<\/article>$/,entry+'</article>');
+    return {key:m.id,html};
    });
    if(this.liveMode)entries.unshift({key:'earphone-guide',html:voiceChatMessageHTML({kind:'system',body:'이어폰을 사용하면 반주가 마이크에 섞이지 않습니다.'})});
    entries.push(...requests.map(p=>({key:'request:'+p.id,html:voiceChatMessageHTML({kind:'system',body:p.name+'님이 좌석 참여를 신청했습니다.'})})));

@@ -1,7 +1,7 @@
 // Page composition only: player, chat and recording controllers keep their existing hooks.
 function profileGalleryHTML(d,id){
  const photos=d.gallery||[];
- return '<section class="profile-gallery-strip" aria-label="프로필 갤러리"><div class="section-heading"><h2>나의 순간들 <small>'+photos.length+'</small></h2><a class="text-link" href="#profile-gallery/'+esc(id)+'">전체보기 '+icon('chevron')+'</a></div>'+(photos.length?'<div class="profile-gallery-photos">'+photos.slice(0,6).map((p,i)=>'<figure><button class="profile-gallery-photo" data-gallery-photo="'+esc(p.url)+'" data-photo-label="사진 '+(i+1)+'"><img src="'+esc(p.url)+'" alt="사진 '+(i+1)+'"></button></figure>').join('')+'</div>':'<p class="field-help">등록된 사진이 없습니다.</p>')+'</section>';
+ return '<section class="profile-gallery-strip" aria-label="프로필 갤러리"><div class="section-heading"><h2>나의 순간들 <small>'+photos.length+'</small></h2><a class="text-link" href="#profile-gallery/'+esc(id)+'">전체보기 '+icon('chevron')+'</a></div>'+(photos.length?'<div class="profile-gallery-photos">'+photos.slice(0,6).map((p,i)=>'<figure><button class="profile-gallery-photo" data-gallery-photo="'+esc(p.url)+'" data-case-photo="'+esc(p.id)+'" data-case-owner="'+esc(d.profile?.user_id||'')+'" data-photo-label="사진 '+(i+1)+'"><img src="'+esc(p.url)+'" alt="사진 '+(i+1)+'"></button></figure>').join('')+'</div>':'<p class="field-help">등록된 사진이 없습니다.</p>')+'</section>';
 }
 function libraryOverviewHTML(){
  const collections=library.collections||library.playlists||[];

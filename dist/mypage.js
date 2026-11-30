@@ -82,7 +82,7 @@ function myProfileHeader(d){
  const background=`<div class="mp-header-background" aria-hidden="true">${banner||photo?`<img src="${esc(banner||photo)}"${banner&&photo?` data-fallback="${esc(photo)}"`:''} alt="">`:''}</div>`;
  const tools=`<div class="mp-header-tools">
   <button type="button" class="fan-icon" data-mp-share popovertarget="mp-profile-share" aria-haspopup="dialog" aria-label="프로필 공유" title="프로필 공유">${icon('share',20)}</button>
-  ${own?`<button type="button" class="fan-icon" data-mp-settings aria-label="프로필 설정" title="프로필 설정" aria-controls="mp-settings-menu" aria-expanded="false">${icon('settings',20)}</button>`:''}
+  ${own?`<button type="button" class="fan-icon" data-mp-settings aria-label="프로필 설정" title="프로필 설정" aria-controls="mp-settings-menu" aria-expanded="false">${icon('settings',20)}</button>`:(globalThis.AifectSupport?.reportMenu('member',p.user_id,p.user_id)||'')}
  </div>`;
  const settings=own?`<nav id="mp-settings-menu" class="fan-settings-menu mp-settings-menu" aria-label="프로필 설정" hidden>
   <a href="#membership">${icon('ticket',18)}구독·이용권 관리</a>
@@ -160,7 +160,7 @@ function bindMemberHeader(profile){
 
 function myMoments(d){
  const photos=d.gallery||[],pid=d.profile.id,own=isMyProfile(d.profile);
- const thumbnails=photos.slice(0,4).map((p,i)=>`<button type="button" data-gallery-photo="${esc(p.url)}" data-photo-label="${esc(d.profile.name)} 사진 ${i+1}" aria-label="사진 ${i+1} 크게 보기"><img src="${esc(p.url)}" alt="${esc(d.profile.name)}의 순간 ${i+1}" loading="${i<5?'eager':'lazy'}"></button>`).join('');
+ const thumbnails=photos.slice(0,4).map((p,i)=>`<button type="button" data-gallery-photo="${esc(p.url)}" data-case-photo="${esc(p.id)}" data-case-owner="${esc(d.profile.user_id||'')}" data-photo-label="${esc(d.profile.name)} 사진 ${i+1}" aria-label="사진 ${i+1} 크게 보기"><img src="${esc(p.url)}" alt="${esc(d.profile.name)}의 순간 ${i+1}" loading="${i<5?'eager':'lazy'}"></button>`).join('');
  const slot=own?`<button type="button" class="mp-photo-add" data-profile-photo-add="${esc(pid||'')}" aria-label="갤러리 사진 등록">${icon('plus',24)}</button>`:'<span class="mp-moment-placeholder" aria-hidden="true"></span>';
  const placeholders=slot.repeat(Math.max(0,4-photos.length));
  const grid=`<div class="mp-moments">${thumbnails}${placeholders}</div>`;

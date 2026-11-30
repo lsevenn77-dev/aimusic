@@ -14,7 +14,7 @@ import {rankingAudit} from './ranking-audit.js';
 import {lyricAnalysisStatus} from './lyric-analysis.js';
 import {commentRefreshStatus} from './bot-comment-refresh.js';
 import {botNicknameStatus} from './nicknames.js';
-import {closeDeletedCommentReports} from './comment-moderation.js';
+import {decideReport} from './support-reports.js';
 import {openDubbingReportCountSQL,reviewCounts} from './review-queues.js';
 
 const spendable = `p.status='paid' AND NOT EXISTS(SELECT 1 FROM gold_orders o WHERE o.id=p.id AND o.state!='paid')
@@ -140,21 +140,17 @@ async function moderate(env,actor,a) {
   const response=await dubbingReportsAdminRoute(new Request('https://aifect.co.kr/api/admin/dubbing-reports/'+encodeURIComponent(r.id),{method:'PATCH',body:JSON.stringify({version:a.version,status:a.decision,note:a.reason})}),env,'/api/admin/dubbing-reports/'+r.id,actor);
   return {report_id:r.id,...await response.json()};
  }
- if(a.kind==='comment'&&(r.status!=='pending'||!['removed','dismissed'].includes(a.decision)))fail(400,'댓글 신고는 대기 상태에서 삭제 또는 기각할 수 있습니다.');
+ if(a.kind==='comment'){
+  if(r.status!=='pending'||!['removed','dismissed'].includes(a.decision))fail(400,'대기 중인 댓글 신고의 처리를 선택해 주세요.');
+  const result=await decideReport(env,actor,{action:a.decision,note:a.reason,confirm:a.decision==='removed',reports:[{id:'comment:'+r.id,version:1}],request_id:crypto.randomUUID()});
+  return {report_id:r.id,status:a.decision,audit_id:(await result.json()).audit_id};
+ }
  if(a.kind==='track'&&(!a.version||a.version!==r.version||!({pending:['removed','dismissed'],removed:['restored']}[r.status]?.includes(a.decision))))fail(409,'신고 version 또는 처리 결정을 확인하세요.');
  const at=now(),key=crypto.randomUUID(),writes=[];
  let backup;
  const guard=`EXISTS(SELECT 1 FROM admin_audit WHERE id=?)`;
  // A fresh audit row is the transaction guard for every following write.
- if(a.kind==='comment') {
-  writes.push(query(env,"INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,'mcp:comment-report',?,? WHERE EXISTS(SELECT 1 FROM comment_reports WHERE id=? AND status=?)",key,actor.id,JSON.stringify({report_id:r.id,comment_id:r.comment_id,decision:a.decision,reason:a.reason}),at,r.id,a.expected_status));
-  if(a.decision==='removed')writes.push(
-   query(env,`UPDATE comments SET parent_id=NULL WHERE parent_id=? AND ${guard}`,r.comment_id,key),
-   query(env,`UPDATE comments SET body='',edited=?,deleted_at=?,deleted_by=? WHERE id=? AND deleted_at=0 AND ${guard}`,at,at,actor.id,r.comment_id,key),
-   query(env,`DELETE FROM comment_likes WHERE comment_id=? AND ${guard}`,r.comment_id,key));
-  writes.push(query(env,`UPDATE comment_reports SET status=?,resolved_by=?,resolved_at=? WHERE id=? AND ${guard}`,a.decision,actor.id,at,r.id,key));
-  if(a.decision==='removed')writes.push(...closeDeletedCommentReports(env,r.comment_id,actor.id,at));
- } else {
+ {
   const track=await one(env,'SELECT id,status FROM tracks WHERE id=?',r.track_id);
   const from=a.decision==='restored'?'removed':'published',to=a.decision==='restored'?'published':'removed';
   if(!track||(a.decision!=='dismissed'&&track.status!==from))fail(409,'콘텐츠 상태가 변경되었습니다. 다시 확인하세요.');

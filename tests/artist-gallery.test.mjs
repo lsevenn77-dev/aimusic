@@ -75,7 +75,7 @@ test('artist gallery persists photos, permits only owner edits, and serves versi
  assert.equal(profile.can_manage,true);assert.equal(profile.gallery.length,1);
  const guest=(await f.call('/api/artists/artist','GET',null,null)).body;assert.equal(guest.can_manage,false);
  const photo=profile.gallery[0],media=await f.send(photo.url,'GET',null);
- assert.equal(media.status,200);assert.match(media.headers.get('cache-control'),/immutable/);
+ assert.equal(media.status,200);assert.equal(media.headers.get('cache-control'),'private, no-store');
  assert.equal((await f.send(path+'/'+saved.body.id,'DELETE','other')).status,403);
  assert.equal((await f.send(path+'/'+saved.body.id,'DELETE')).status,200);
  assert.equal(f.objects.size,0);assert.equal((await f.send(photo.url,'GET',null)).status,404);
@@ -95,7 +95,7 @@ test('gallery PNG and JPEG fallbacks retain their stored MIME and publicly serve
   assert.deepEqual(Buffer.from(f.objects.get(key)),bytes);
   const media=await f.send(`/media/artist-gallery/${photo.id}?v=${photo.image_version}`,'GET',null);
   assert.equal(media.status,200);assert.equal(media.headers.get('content-type'),type);
-  assert.match(media.headers.get('cache-control'),/immutable/);assert.deepEqual(Buffer.from(media.body),bytes);
+  assert.equal(media.headers.get('cache-control'),'private, no-store');assert.deepEqual(Buffer.from(media.body),bytes);
  }
  assert.equal(f.objects.size,2);
 });

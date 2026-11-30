@@ -2,6 +2,9 @@ let activityResume=null;
 let activityAccount=null,activityCount=null,activityBusy=false,activityReadRevision=0,activityReadObserver=null;
 function activityDate(at,short=false){return new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'long',day:'numeric',...(short?{}:{hour:'2-digit',minute:'2-digit'})});}
 function activityRowHTML(n){
+ if(n.target_kind==='inquiry'||n.target_kind==='report'){
+  return `<a data-list-row class="activity-row${n.read_at?'':' is-unread'}" data-activity-id="${esc(n.id)}" data-activity-open="${esc(n.id)}" href="${esc(n.href||'#notifications')}"><div class="activity-copy"><div class="activity-meta">AIFECT · ${esc(activityDate(n.created))}</div><p><strong>${esc(n.source_title)}</strong></p><div class="activity-detail">${esc(n.detail)}</div></div></a>`;
+ }
  const gift=['gift','person_gift'].includes(n.kind),label=gift?'받은 선물':({fan_comment:'팬라운지 댓글·답글',fan_post:'새 응원글',artist_follower:'아티스트 새 팔로워',artist_release:'아티스트 신곡',crew_invite:'크루 초대',crew_approved:'크루 가입 승인',crew_request:'작품 참여 요청',dubbing_complete:'참여 더빙 완성',dubbing_participation:'더빙 참여 공개',work_status:'작품 상태·중요 안내',crew_notice:'크루 공지',duet:'듀엣 참여',cover:'커버 참여',comment:'댓글',follow:'팔로우'}[n.kind]||'활동');
  const product=gift?(n.currency==='silver'?AifectGifts.silverGiftById(n.gift_type):AifectGifts.giftById(n.gift_type)):null;
  const giftName=n.gift_name==='은화'?'실버':n.gift_name;
@@ -49,6 +52,10 @@ async function notificationsView(base,raw,readApi=api){
  if(base!=='notifications')return null;
  if(!me)return {html:empty('로그인하면 알림을 볼 수 있습니다','내 음악에 도착한 참여와 선물을 모아 드립니다.','#account','로그인'),tracks:[]};
  const q=new URLSearchParams(raw.split('?')[1]||'');
+ if(q.has('compose')||q.has('target_type')||q.has('inquiry')||q.has('report')){
+  const label=q.has('compose')||q.has('inquiry')?'고객 문의':'신고 안내';
+  return {supportQuery:q,tracks:[],html:heading(label)+'<section class="activity-page"><button type="button" class="small-button" data-open-case>다시 열기</button></section>'};
+ }
  if(q.has('unavailable')){
   const message={room:'종료되었거나 삭제된 방입니다.',source:'이 선물의 발생 위치를 확인할 수 없습니다.'}[q.get('unavailable')]||'삭제·비공개 또는 접근 권한이 변경된 콘텐츠입니다.';
   return {html:heading('알림 안내')+empty('콘텐츠를 열 수 없습니다',message+' 뒤로 가면 이전 알림 목록으로 돌아갈 수 있습니다.','#notifications','알림함'),tracks:[]};
@@ -63,6 +70,10 @@ async function notificationsView(base,raw,readApi=api){
   <button class="small-button activity-more" data-activity-more ${data.next?'':'hidden'}>이전 알림 더 보기</button><p class="activity-error" role="status"></p></section>`};
 }
 function bindNotifications(view){
+ if(view?.supportQuery){
+  const open=()=>globalThis.AifectSupport?.openLink(view.supportQuery).catch(error=>toast(error.message));
+  const btn=document.querySelector('[data-open-case]');if(btn)btn.onclick=open;void open();return;
+ }
  const state=view?.activity,root=$('.activity-page');if(!state||!root||me?.id!==state.account)return;
  let disposed=false;
  bindActivitySettings(root,state.account);paintActivityBadge(state.unread);const active=()=>!disposed&&me?.id===state.account&&root.isConnected;

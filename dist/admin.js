@@ -94,7 +94,7 @@
     $$('.admin-nav-item').forEach(btn=>btn.classList.toggle('active',btn.dataset.view===view));
     if(view==='tracks')loadTrackReview();else stopTrackPreview();
     if(view==='people')loadMembers();
-    if(view==='moderation'){loadContactInquiries();loadCommentReports();loadDubbingReports();}
+    if(view==='moderation'){loadReportGroups();loadDubbingReports();loadSupportInquiries();}
     if(view==='dubbing')loadDubbing();
     if(['tracks','moderation','dubbing'].includes(view))void loadReviewCounts();
     if(view==='payouts')loadPayouts();
@@ -594,32 +594,54 @@
     }catch(error){toast(error.message);}
   }
 
-  function loadContactInquiries(){
-    return loadReviewPage({
-      box:$('#contact-inquiry-content'),url:'/api/admin/dashboard/contact-inquiries',field:'inquiries',
-      loading:'문의를 불러오는 중입니다.',empty:'접수된 고객센터 문의가 없습니다.',
-      render:item=>'<article class="management-card"><div class="management-card-head"><h3>'+esc(item.name)+'</h3><span>'+kstDateTime(item.created)+'</span></div>'+
-        (item.public_id?'<p>'+esc(item.public_id)+'</p>':'')+'<p class="inquiry-body">'+esc(item.body)+'</p></article>'
-    });
-  }
-
-  async function loadCommentReports(){
-    const box=$('#comment-report-content'),status=$('#comment-report-filter').value;
-    return loadReviewPage({
-      box,url:'/api/admin/comment-reports?status='+encodeURIComponent(status),field:'reports',
-      loading:'댓글 신고를 불러오는 중입니다.',empty:'해당 상태의 신고가 없습니다.',
-      render:x=>'<article class="management-card"><div class="management-card-head"><div><h3>'+esc(x.title)+'</h3><p>사유 '+esc(x.reason)+' · '+kstDateTime(x.created)+'</p></div><span class="soft-badge">'+esc(statusName(x.status))+'</span></div><div class="management-meta"><span class="soft-badge">신고 내용</span><span>'+esc(x.details||'상세 설명 없음')+'</span></div><p style="margin-top:12px;color:#c7cbd5">“'+esc(x.body_snapshot||'')+'”</p>'+(x.status==='pending'?'<div class="management-actions"><button class="small-button good" data-report-action="dismissed" data-id="'+esc(x.id)+'">유지</button><button class="small-button danger" data-report-action="removed" data-id="'+esc(x.id)+'">댓글 삭제</button></div>':'')+'</article>'
-    });
-  }
-
-  async function resolveCommentReport(id,status){
-    if(status==='removed'&&!confirm('신고된 댓글을 삭제 처리할까요?'))return;
+  const supportStates={open:'접수',followup:'추가 문의',waiting:'추가 자료 요청',answered:'답변 완료',closed:'종결'};
+  const supportTypes={general:'일반 이용',billing:'결제·환불·구독 해지',payout:'정산',account:'개인정보·계정 삭제',rights:'권리 침해',technical:'오류·기술'};
+  const supportSources={pc_web:'PC 웹',mobile_web:'모바일 웹',android:'Android',ios:'iOS',email:'이메일',report:'신고 추가 자료'};
+  const dateSupport=at=>at?new Date(at*1000).toLocaleString('ko-KR'):'—';
+  let supportOffset=0,supportListRequest=0,supportDetailRequest=0;
+  const supportCursors=new Map();
+  async function loadSupportInquiries(){
+    const ticket=++supportListRequest,root=$('#support-inquiries'),source=$('#support-source').value;
     try{
-      await api('/api/admin/comment-reports/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})});
-      toast(status==='removed'?'댓글을 삭제 처리했습니다.':'신고를 유지 처리했습니다.');
-      await Promise.all([loadCommentReports(),loadReviewCounts()]);
-    }catch(error){toast(error.message);}
+      let page;
+      if(source==='legacy_contact'){
+        const cursor=supportCursors.get(supportOffset);
+        const old=await api('/api/admin/dashboard/contact-inquiries'+(cursor?'?cursor='+encodeURIComponent(cursor):''));
+        if(ticket!==supportListRequest)return;
+        if(old.next_cursor)supportCursors.set(supportOffset+50,old.next_cursor);
+        page={items:old.inquiries,more:!!old.next_cursor};
+      }else page=await api('/api/admin/support/inquiries?source='+source+'&offset='+supportOffset);
+      if(ticket!==supportListRequest)return;
+      root.innerHTML=page.items.map(x=>source==='legacy_contact'?
+        `<article><strong>${esc(x.name||'회원')}</strong><p>기존 고객센터 메시지 · ${esc(dateSupport(x.created))} · ${esc(x.public_id||'')}</p><p class="inquiry-body">${esc(x.body)}</p></article>`:source==='email'?
+        `<article><strong>${esc(x.title)}</strong><p>이메일 · ${esc(dateSupport(x.created))}</p><p>${esc(x.summary)}</p></article>`:
+        `<article><button type="button" class="small-button" data-support-id="${esc(x.id)}">${esc(x.title)}</button><p>${esc(supportTypes[x.category])} · ${esc(x.member_name||x.user_id)} · ${esc(supportSources[x.source])} · ${esc(supportStates[x.status])}</p><small>접수 ${esc(dateSupport(x.created))} · 최근 답변 ${esc(dateSupport(x.answered_at))}</small></article>`).join('')||'<p>접수된 문의가 없습니다.</p>';
+      $('#support-back').disabled=supportOffset===0;$('#support-next').disabled=!page.more;
+    }catch(error){if(ticket===supportListRequest)root.textContent=error.message;}
   }
+  async function openSupportInquiry(id){
+    const ticket=++supportDetailRequest,root=$('#support-thread'),path='/api/admin/support/inquiries/'+encodeURIComponent(id);
+    try{
+      const {inquiry:item,messages}=await api(path);if(ticket!==supportDetailRequest)return;
+      const details=Object.entries(item.context).filter(([k])=>k!=='operation').map(([k,v])=>esc(({page:'화면',content_id:'콘텐츠 ID',version:'버전',error_at:'오류 시각',error_code:'오류 코드',order_id:'주문번호'})[k]||k)+' '+esc(k==='error_at'?dateSupport(v):v));
+      root.innerHTML=`<h3>${esc(item.title)}</h3><p>회원 ${esc(item.user_id)} · ${esc(supportStates[item.status])}</p><p>${details.join(' · ')}</p>`+
+        messages.map(m=>`<article><strong>${m.author_role==='operator'?'고객센터':'회원'}</strong> · ${esc(dateSupport(m.created))}<p>${esc(m.body)}</p>${m.has_image?'<a rel="noopener" target="_blank" href="'+path+'/image/'+encodeURIComponent(m.id)+'">첨부 이미지 보기</a>':''}</article>`).join('')+
+        (item.status==='closed'?'':'<form><label>처리 방법<select name="action"><option value="answer">답변 완료</option><option value="request">추가 자료 요청</option><option value="close">종결</option></select></label><label>회원에게 보낼 답변<textarea name="body" required maxlength="4000"></textarea></label><button type="submit" class="primary-button">답변 확정</button><p role="alert"></p></form>');
+      const form=root.querySelector('form');if(!form)return;
+      let requestId=crypto.randomUUID();form.oninput=()=>{requestId=crypto.randomUUID();};
+      form.onsubmit=async e=>{
+        e.preventDefault();const btn=form.querySelector('button');if(btn.disabled)return;btn.disabled=true;
+        try{await api(path+'/messages',{method:'POST',body:JSON.stringify({version:item.version,action:form.elements.action.value,body:form.elements.body.value,request_id:requestId})});
+          await Promise.all([loadSupportInquiries(),openSupportInquiry(id)]);}
+        catch(error){form.querySelector('[role=alert]').textContent=error.message;}finally{btn.disabled=false;}
+      };
+    }catch(error){if(ticket===supportDetailRequest)root.textContent=error.message;}
+  }
+  $('#support-source').onchange=()=>{supportCursors.clear();supportOffset=0;++supportDetailRequest;$('#support-thread').replaceChildren();loadSupportInquiries();};
+  $('#support-back').onclick=()=>{supportOffset=Math.max(0,supportOffset-50);loadSupportInquiries();};
+  $('#support-next').onclick=()=>{supportOffset+=50;loadSupportInquiries();};
+  $('#support-inquiries').onclick=e=>{const b=e.target.closest('[data-support-id]');if(b)openSupportInquiry(b.dataset.supportId);};
+  const loadReportGroups=AifectAdminReports.setup({api,refreshCounts:loadReviewCounts,openInquiry:async id=>{await openSupportInquiry(id);$('#support-thread').scrollIntoView({block:'nearest'});}});
 
   function payoutStatusClass(status){return status==='paid'?'good':status==='held'?'danger':'';}
 
@@ -813,7 +835,7 @@
     }catch(error){toast(error.message);}finally{button.disabled=false;}
   };
   app.addEventListener('click',e=>{const jump=e.target.closest('[data-jump]');if(jump&&app.contains(jump))navigate(jump.dataset.jump);});
-  async function refreshCurrentView(){if(state.view==='cover-compression')document.dispatchEvent(new CustomEvent('aifect-admin-cover-compression'));if(state.view==='ai-bots')document.dispatchEvent(new CustomEvent('aifect-admin-ai-bots'));await loadDashboard(true);if(state.view==='dubbing')await loadDubbing();if(state.view==='tracks')await loadTrackReview();if(state.view==='moderation')await Promise.all([loadContactInquiries(),loadCommentReports(),loadDubbingReports()]);}
+  async function refreshCurrentView(){if(state.view==='cover-compression')document.dispatchEvent(new CustomEvent('aifect-admin-cover-compression'));if(state.view==='ai-bots')document.dispatchEvent(new CustomEvent('aifect-admin-ai-bots'));await loadDashboard(true);if(state.view==='dubbing')await loadDubbing();if(state.view==='tracks')await loadTrackReview();if(state.view==='moderation')await Promise.all([loadReportGroups(),loadDubbingReports()]);}
   $('#period-select').addEventListener('change',async e=>{state.days=Number(e.target.value)||7;await refreshCurrentView();});
   $('#refresh-button').addEventListener('click',()=>{
     if(state.view==='notice-chat'){document.dispatchEvent(new CustomEvent('aifect-admin-notices-refresh'));return;}
@@ -858,10 +880,6 @@
       }
     }catch(error){toast(error.message);}
   });
-  $('#contact-inquiry-refresh').addEventListener('click',loadContactInquiries);
-  $('#comment-report-filter').addEventListener('change',loadCommentReports);
-  $('#comment-report-refresh').addEventListener('click',()=>Promise.all([loadCommentReports(),loadReviewCounts()]));
-  $('#comment-report-content').addEventListener('click',e=>{const btn=e.target.closest('[data-report-action]');if(btn)resolveCommentReport(btn.dataset.id,btn.dataset.reportAction);});
   $('#payout-period-select').addEventListener('change',e=>loadPayouts(e.target.value));
   $('#payout-close-button').addEventListener('click',e=>closePayoutPeriod(e.currentTarget.dataset.period));
   $('#payout-table').addEventListener('click',e=>{const btn=e.target.closest('[data-payout-paid]');if(btn)markPayoutPaid(btn.dataset.payoutPaid);});

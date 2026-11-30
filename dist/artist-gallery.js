@@ -20,7 +20,7 @@ document.addEventListener('click',async e=>{
   dialog('<p class="popup-prompt">로그아웃하시겠습니까?</p><div class="inline-actions"><button class="small-button" data-close-dialog>취소</button><button class="primary-button" id="confirm-logout">로그아웃</button></div>');
   $('#confirm-logout').onclick=async()=>{$('#dialog').close();await logoutAccount();};return;
  }
- if(el.dataset.galleryPhoto){if(el.closest('.artist-fanpage'))return;dialog('<h2>'+esc(el.dataset.photoLabel)+'</h2><img class="gallery-lightbox" src="'+esc(el.dataset.galleryPhoto)+'" alt="'+esc(el.dataset.photoLabel)+'">');return;}
+ if(el.dataset.galleryPhoto){if(el.closest('.artist-fanpage'))return;dialog('<h2>'+esc(el.dataset.photoLabel)+'</h2><img class="gallery-lightbox" src="'+esc(el.dataset.galleryPhoto)+'" alt="'+esc(el.dataset.photoLabel)+'">'+(globalThis.AifectSupport?.reportMenu('profile_photo',el.dataset.casePhoto,el.dataset.caseOwner)||''));return;}
  if(el.dataset.galleryAdd){
   const aid=el.dataset.galleryAdd,available=Math.max(0,20-Number(el.dataset.galleryCount||0));
   dialog('<h2>갤러리 사진 추가</h2><p>이 AI 가수의 갤러리에 공개됩니다.</p><form id="gallery-upload-form"><label class="form-field">사진 선택<input name="photos" type="file" multiple accept="image/jpeg,image/png,image/webp" required></label><p class="field-help">JPG · PNG · WebP / 장당 5MB 이하 / 최대 20장</p><button type="submit" class="primary-button">사진 올리기</button><p class="gallery-upload-status" role="status"></p><p class="form-error" role="alert"></p></form>');

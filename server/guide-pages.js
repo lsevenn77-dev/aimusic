@@ -1,5 +1,4 @@
 import { aboutIcon as icon } from './about-icons.js';
-import {DM_BODY_LIMIT} from '../shared/chat-sticker-body.js';
 import { SUPPORT_TOPICS, BUSINESS, PREMIUM, APP_PREMIUM, PREMIUM_RECORDING_BENEFITS, escapeHTML as esc } from '../shared/site-info.js';
 import { currencyAmount, WEB_GOLD_PACKS, WEB_GOLD_BONUS_PERCENT } from '../shared/gifts.js';
 import { uploadQuotaResult } from './upload-limits.js';
@@ -74,22 +73,11 @@ function pricing(body) {
 
 function support(signedIn) {
   const help=[['/pricing','이용권 · 가격'],['/refund','환불 · 해지 정책'],['/privacy','개인정보처리방침'],['/account/recovery','로그인 · 비밀번호 도움말'],['/account/delete','계정 삭제'],['/#membership','내 구독 관리'],['/terms','이용약관']];
-  const cards=SUPPORT_TOPICS.map(([glyph,title,description,subject])=>{
-    const action=signedIn ? `data-inquiry="${esc(title)}" aria-haspopup="dialog"` : '';
-    return `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${title}</h3><p>${description}</p></div><a class="guide-btn" ${action} aria-label="${title} ${signedIn?'문의하기':'이메일 문의하기'}" href="${mail(subject)}">문의하기${arrow}</a></article>`;
-  }).join('');
-  const dialog=signedIn ? `<dialog class="guide-inquiry" aria-labelledby="inquiry-title"><h2 id="inquiry-title"></h2><p>고객센터 운영진이 문의를 확인합니다. 답변은 메시지함에서 확인해 주세요.</p>
-    <form data-limit="${DM_BODY_LIMIT}"><label for="inquiry-body">문의 내용</label><textarea id="inquiry-body" rows="5" required autofocus></textarea>
-    <p role="status" data-inquiry-status></p><div class="guide-inquiry-actions"><a data-inquiry-email>이메일로 문의</a><button type="submit" class="guide-btn">문의 보내기</button></div></form>
-    <p data-inquiry-sent hidden tabindex="-1">운영자에게 문의를 보냈습니다. <a href="/#dm">메시지 확인</a></p>
-    <button type="button" class="guide-inquiry-close" aria-label="닫기">×</button></dialog>` : '';
-  return {title:'무엇을 도와드릴까요?',label:'고객센터',lead:signedIn?'문의 유형을 선택하면 운영자에게 비공개 메시지를 보낼 수 있습니다.':'문의 유형을 선택하면 이메일 작성 화면이 열립니다. 로그인하면 운영자에게 비공개 메시지를 보낼 수 있습니다.',
-    body:`<div class="guide-support"><section><h2>문의 유형 선택</h2><div class="guide-requests">${cards}</div></section>
+  const cards=SUPPORT_TOPICS.map(([glyph,title,description,subject])=>
+    `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><a class="guide-btn" ${signedIn?'aria-haspopup="dialog"':''} aria-label="${esc(title)} 문의하기" href="${mail(subject)}">${signedIn?'문의하기':'이메일 문의하기'}</a></article>`).join('');
+  return {title:'무엇을 도와드릴까요?',label:'고객센터',lead:'문의 유형을 선택해 주세요. 로그인 회원은 알림함에서 고객센터 답변을 확인할 수 있습니다.',body:`<div class="guide-support"><section><h2>문의 유형 선택</h2><div class="guide-requests">${cards}</div></section>
     <aside class="guide-help"><h2>자주 찾는 도움말</h2>${help.map(([url,label])=>link(url,label)).join('')}</aside></div>
-    <section class="guide-block"><h2>문의 전 준비해 주세요</h2>
-    <p>관련 곡이나 페이지 링크를 함께 보내 주세요. 오류를 문의할 때는 문제가 발생한 시점과 기기, 앱·브라우저 버전, 재현 순서를 알려 주세요.</p>
-    <p>메시지로 보낸 문의의 답변은 <a href="/#dm">메시지함</a>에서 확인할 수 있습니다. 이메일로 문의할 때는 회신받을 주소를 사용해 주세요.</p>
-    <p>비밀번호, 카드번호, 주민등록번호는 보내지 마세요. 문의는 접수 순서에 따라 확인하며, 법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>${dialog}`};
+    <section class="guide-block"><h2>문의 전 준비해 주세요</h2><p>관련 곡이나 페이지, 오류 발생 시각을 알면 함께 보내 주세요. 비밀번호, 카드번호, 주민등록번호는 보내지 마세요.</p><p>비회원, 계정 복구 및 외부 권리자는 이메일로 접수할 수 있습니다. 로그인 회원도 이메일을 선택할 수 있습니다. 이전에 메시지로 주고받은 문의는 <a href="/#dm">메시지함</a>에 보관됩니다.</p><p>법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>`};
 }
 
 // Same presentation boundary as /about: both supported renderers supply the

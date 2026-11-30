@@ -1,3 +1,4 @@
+import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {assertArtistInteraction} from './follow-management.js';
 import {canManageArtist} from './artist-fan-access.js';
@@ -10,7 +11,7 @@ import {objectResponse} from './storage.js';
 
 export const GALLERY_LIMIT=20;
 export async function artistGallery(env,artistId,user=null){
- return (await rows(env,'SELECT p.id,p.image_version,p.created,l.carousel,l.position,(SELECT count(*) FROM artist_photo_likes k WHERE k.photo_id=p.id) like_count,EXISTS(SELECT 1 FROM artist_photo_likes k WHERE k.photo_id=p.id AND k.user_id=?) liked_by_me FROM artist_photos p LEFT JOIN artist_photo_layout l ON l.photo_id=p.id WHERE p.artist_id=? ORDER BY COALESCE(l.position,2147483647),p.created DESC,p.id DESC',user?.id||'',artistId))
+ return (await rows(env,`SELECT p.id,p.image_version,p.created,l.carousel,l.position,(SELECT count(*) FROM artist_photo_likes k WHERE k.photo_id=p.id) like_count,EXISTS(SELECT 1 FROM artist_photo_likes k WHERE k.photo_id=p.id AND k.user_id=?) liked_by_me FROM artist_photos p LEFT JOIN artist_photo_layout l ON l.photo_id=p.id WHERE p.artist_id=? AND ${reportVisibleSQL('artist_photo','p.id')} ORDER BY COALESCE(l.position,2147483647),p.created DESC,p.id DESC`,user?.id||'',artistId))
   .map((p,i)=>({...p,carousel:p.carousel===null?i<10:!!p.carousel,url:`/media/artist-gallery/${p.id}?v=${p.image_version}`}));
 }
 export async function artistGalleryRoute(req,env,path,user){
@@ -21,11 +22,12 @@ export async function artistGalleryRoute(req,env,path,user){
  if((media||edit?.[2])&&!photo)fail(404,'사진을 찾을 수 없습니다.');
  const aid=edit?.[1]||photo.artist_id;
  const artist=await one(env,'SELECT a.*,p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE a.id=?',aid);
+ if(photo&&(media||edit?.[3]==='like')&&!await one(env,`SELECT 1 WHERE ${reportVisibleSQL('artist_photo','?')}`,photo.id))fail(404,'사진을 찾을 수 없습니다.');
  if(!artist||!hasArtistName(artist.name)||photo&&photo.artist_id!==aid)fail(404,'AI 가수를 찾을 수 없습니다.');
  assertUnblocked(env,artist.user_id);await assertArtistInteraction(env,aid,user?.id);
  if(media){
   if(!['GET','HEAD'].includes(req.method))fail(405,AifectMessages.unsupportedRequest);
-  return objectResponse(req,env,`images/artist/${aid}/gallery/${photo.image_version}`,photo.image_type,true,{imageVersion:photo.image_version});
+  return objectResponse(req,env,`images/artist/${aid}/gallery/${photo.image_version}`,photo.image_type,false,{allowMirror:false});
  }
  const canManage=await canManageArtist(env,aid,user);
  if(req.method==='GET'&&!edit[2])return json({photos:await artistGallery(env,aid,user),can_manage:canManage,limit:GALLERY_LIMIT});

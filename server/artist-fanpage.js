@@ -1,3 +1,5 @@
+import {acceptLegacyReport} from './support-reports.js';
+import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {assertArtistInteraction} from './follow-management.js';
 import {canManageArtist} from './artist-fan-access.js';
@@ -22,11 +24,11 @@ async function posts(env,aid,user,kind,parent,offset,focus=null){
  ${publicNameSQL()} author,p.id producer_id,p.id profile_id,p.image_version image_version,(u.id=auser.user_id) official,EXISTS(SELECT 1 FROM artist_fan_operators op WHERE op.artist_id=f.artist_id AND op.user_id=u.id) operator,
  (SELECT count(*) FROM artist_fan_likes l WHERE l.post_id=f.id) likes,
  EXISTS(SELECT 1 FROM artist_fan_likes l WHERE l.post_id=f.id AND l.user_id=?) liked,
- (SELECT count(*) FROM artist_fan_posts r WHERE r.parent_id=f.id AND r.deleted=0) replies
+ (SELECT count(*) FROM artist_fan_posts r WHERE r.parent_id=f.id AND r.deleted=0 AND ${reportVisibleSQL('fan_post','r.id')}) replies
  FROM artist_fan_posts f LEFT JOIN artist_fan_posts root ON root.id=f.parent_id AND root.artist_id=f.artist_id JOIN users u ON u.id=f.user_id LEFT JOIN producers p ON p.user_id=u.id
  JOIN artists a ON a.id=f.artist_id JOIN producers auser ON auser.id=a.producer_id
- WHERE (f.parent_id IS NULL OR f.deleted=0) AND f.artist_id=? AND f.kind=? ${focus?'AND (f.id=? OR f.id=(SELECT parent_id FROM artist_fan_posts WHERE id=? AND artist_id=f.artist_id))':'AND f.parent_id IS ?'}${visible} ORDER BY f.pinned DESC,f.created DESC,f.id DESC LIMIT 21 OFFSET ?`,user?.id||'',user?.id||'',user?.id||'',aid,kind,...(focus?[focus,focus]:[parent]),...blocked,offset);
- return {items:items.slice(0,20),next:items.length>20?offset+20:null,...(parent?{parent_replies:(await one(env,'SELECT count(*) n FROM artist_fan_posts WHERE parent_id=? AND artist_id=? AND deleted=0',parent,aid)).n}:{})};
+ WHERE (f.parent_id IS NULL OR f.deleted=0) AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')} AND f.artist_id=? AND f.kind=? ${focus?'AND (f.id=? OR f.id=(SELECT parent_id FROM artist_fan_posts WHERE id=? AND artist_id=f.artist_id))':'AND f.parent_id IS ?'}${visible} ORDER BY f.pinned DESC,f.created DESC,f.id DESC LIMIT 21 OFFSET ?`,user?.id||'',user?.id||'',user?.id||'',aid,kind,...(focus?[focus,focus]:[parent]),...blocked,offset);
+ return {items:items.slice(0,20),next:items.length>20?offset+20:null,...(parent?{parent_replies:(await one(env,`SELECT count(*) n FROM artist_fan_posts f WHERE parent_id=? AND artist_id=? AND deleted=0 AND ${reportVisibleSQL('fan_post','f.id')}`,parent,aid)).n}:{})};
 }
 export async function artistFanpageRoute(req,env,path,user){
  const m=path.match(/^\/api\/artists\/([\w-]+)\/fanpage(?:\/(banner|photos|posts|operators)(?:\/([\w-]+)(?:\/(like|report|replies|pin))?)?)?$/),media=path.match(/^\/media\/artist-banner\/([\w-]+)$/);
@@ -40,7 +42,7 @@ export async function artistFanpageRoute(req,env,path,user){
   if(!s?.banner_version)fail(404,'배경이 없습니다.');
   return objectResponse(req,env,`images/artist/${aid}/banner/${s.banner_version}`,s.banner_type,true,{imageVersion:s.banner_version});
  }
- const post=pid?await one(env,'SELECT * FROM artist_fan_posts WHERE id=? AND artist_id=?',pid,aid):null;
+ const post=pid?await one(env,`SELECT f.* FROM artist_fan_posts f WHERE id=? AND artist_id=? AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')}`,pid,aid):null;
  if(pid&&!post)fail(404,'게시물을 찾을 수 없습니다.');if(post)assertUnblocked(env,post.user_id);
  if(req.method==='GET'){
   if(!part)return json({...await fanpageData(env,aid),can_manage:manage,is_owner:owner});
@@ -90,8 +92,16 @@ export async function artistFanpageRoute(req,env,path,user){
   await run(env,req.method==='PUT'?'INSERT OR IGNORE INTO artist_fan_likes(user_id,post_id) VALUES(?,?)':'DELETE FROM artist_fan_likes WHERE user_id=? AND post_id=?',user.id,pid);return json({ok:true});
  }
  if(action==='report'&&req.method==='POST'){
-  if(post.deleted)fail(409,'삭제된 글입니다.');const b=await req.json();await rate(env,'fan-report:'+user.id,10,3600);
-  await run(env,'INSERT OR IGNORE INTO artist_fan_reports(id,post_id,user_id,reason,created) VALUES(?,?,?,?,?)',id(),pid,user.id,str(b.reason,500),now());return json({ok:true});
+  if(post.deleted)fail(409,'삭제된 글입니다.');
+  const b=await req.json(),details=str(b.reason,500);
+  if(post.user_id===user.id)fail(400,'본인 게시물은 신고할 수 없습니다.');
+  await acceptLegacyReport(env,user,'fan_post',pid,{reason:'other',details,request_id:b.request_id},{
+   table:'artist_fan_reports',prefix:'fan',
+   insert:(row,at,pending,args)=>query(env,`INSERT INTO artist_fan_reports(id,post_id,user_id,reason,created)
+    SELECT ?,f.id,?,?,? FROM artist_fan_posts f WHERE f.id=? AND f.deleted=0 AND NOT EXISTS(${pending})
+    ON CONFLICT DO NOTHING RETURNING id`,row,user.id,details,at,pid,...args)
+  });
+  return json({ok:true});
  }
  if(action==='pin'&&req.method==='PUT'){
   if(!manage)fail(403,'제작자·공식 운영자만 고정할 수 있습니다.');if(post.parent_id||post.deleted)fail(400,'답글이나 삭제된 글은 고정할 수 없습니다.');

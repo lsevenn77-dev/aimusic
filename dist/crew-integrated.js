@@ -14,7 +14,7 @@ function crewNoticeFeed(items,canManage){
   (canManage?'<button type="button" class="small-button" data-notice-new>공지 등록</button>':'')+'</header>'+
   (items.length?items.map(n=>{
    const date=new Date(n.created*1000),author=userNickname(n.author_name||'크루 운영진',{profileId:n.author_profile_id,userId:n.author_id});
-   return '<article class="crew-notice" data-crew-notice="'+esc(n.id)+'" tabindex="-1"><header><h3>'+(n.is_pinned?'<span class="crew-pin">고정</span> ':'')+esc(n.title)+'</h3><small>'+
+   return '<article class="crew-notice" data-crew-notice="'+esc(n.id)+'" tabindex="-1"><header>'+(globalThis.AifectSupport?.reportMenu('crew_notice',n.id,n.author_id)||'')+'<h3>'+(n.is_pinned?'<span class="crew-pin">고정</span> ':'')+esc(n.title)+'</h3><small>'+
     author+' · <time datetime="'+date.toISOString()+'">'+date.toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'})+'</time></small></header>'+
     '<p>'+esc(n.body)+'</p><div class="crew-notice-images">'+n.images.map(i=>'<button type="button" data-gallery-photo="'+esc(i.url)+
     '" data-photo-label="공지 이미지"><img src="'+esc(i.url)+'" alt="공지 첨부 이미지" loading="lazy"></button>').join('')+'</div>'+

@@ -1,9 +1,11 @@
+import {acceptLegacyReport} from './support-reports.js';
+import {trackKind} from './support-targets.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {one,rows,query,now,id,fail,str,json,rate} from './db.js';
 import {requireUser,isTrackModerator,isAdmin,hash} from './auth.js';
 import {published,VISIBLE} from './catalog.js';
 import {producerNameSQL} from './identity.js';
-import {INACTIVE_DAYS,QUALITY_REPORT_THRESHOLD,pendingQualityReportsSQL,trackReviewCandidates,trackReviewFrom,REVIEW_PAGE_SIZE,reviewCursor,reviewPage} from './review-queues.js';
+import {INACTIVE_DAYS,QUALITY_REPORT_THRESHOLD,pendingQualityReportsSQL,totalQualityReportsSQL,trackReviewCandidates,trackReviewFrom,REVIEW_PAGE_SIZE,reviewCursor,reviewPage} from './review-queues.js';
 import {KARAOKE_MAX_SECONDS} from '../shared/karaoke.js';
 import {readyMediaSQL,eligibleTrack} from './karaoke-media.js';
 import {currentKaraokeResponse,retryFailedKaraoke} from './karaoke.js';
@@ -17,7 +19,7 @@ const mrRetrySQL=`(${eligibleTrack('t')}) AND t.duration>0 AND t.duration<=${KAR
  AND NOT (k.playback_error!='' AND k.pending_media='' AND (${mrSourceSQL})='upload') AND COALESCE(json_extract(NULLIF(k.pending_media,''),'$.permanent'),0)=0`;
 const metrics=`SELECT t.id,t.title,t.kind,t.status,t.created,t.producer_id,${producerNameSQL()} producer,
  COALESCE((SELECT max(l.started) FROM listens l WHERE l.track_id=t.id AND l.qualified=1),0) last_played,
- (SELECT count(*) FROM track_reports r WHERE r.track_id=t.id AND r.reason='low_quality') report_count,
+ ${totalQualityReportsSQL} report_count,
  ${pendingQualityReportsSQL} pending_report_count,
  CASE WHEN t.kind='original' AND ${namedArtistSQL()} THEN a.name ELSE ${producerNameSQL()} END artist,
  ${mrSourceSQL} mr_source,${mrStatusSQL} mr_status,k.state mr_job_state,k.id mr_job_id,k.error mr_error,k.playback_error,
@@ -32,13 +34,12 @@ export async function trackModerationRoute(req,env,path,user){
   const t=await published(env,m[1]);if(t.user_id===user.id)fail(400,'내 곡은 신고할 수 없습니다.');
   const b=await req.json();if(b.reason!=='low_quality')fail(400,'음원 문제 신고를 선택해 주세요.');
   const details=str(b.details||'',500,false);
-  if(await one(env,'SELECT id FROM track_reports WHERE track_id=? AND user_id=?',t.id,user.id))return json({ok:true,reported:true});
-  await rate(env,'track-report:'+user.id,20,3600);
-  const report=await query(env,`INSERT INTO track_reports(id,track_id,user_id,reason,details,created)
-   SELECT ?,t.id,?,?,?,? FROM tracks t WHERE t.id=? AND ${VISIBLE()}
-   ON CONFLICT(track_id,user_id) DO NOTHING RETURNING id`,id(),user.id,b.reason,details,now(),t.id).first();
-  if(!report)await published(env,t.id);
-  return json({ok:true,reported:true},report?201:200);
+  return acceptLegacyReport(env,user,trackKind(t),t.id,{reason:b.reason,details,request_id:b.request_id},{
+   table:'track_reports',prefix:'track',
+   insert:(row,at,pending,args)=>query(env,`INSERT INTO track_reports(id,track_id,user_id,reason,details,created)
+    SELECT ?,t.id,?,?,?,? FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND NOT EXISTS(${pending})
+    ON CONFLICT(track_id,user_id) DO NOTHING RETURNING id`,row,user.id,b.reason,details,at,t.id,...args)
+  });
  }
  if(!path.startsWith('/api/admin/track-review'))return null;
  requireUser(user);if(!isTrackModerator(env,user))fail(403,'음원 운영자만 확인할 수 있습니다.');

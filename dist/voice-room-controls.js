@@ -58,6 +58,8 @@ Object.assign(VoiceRoomClient.prototype,{
   const invitation=s.seat_invites?.[0],el=$('#voice-seat-invitation');el.hidden=!invitation||!this.liveMode;
   el.innerHTML=invitation&&this.liveMode?roomInviteButtons(invitation):'';
   clearTimeout(this.seatInviteTimer);if(invitation)this.seatInviteTimer=setTimeout(()=>{el.hidden=true;},Math.max(0,invitation.expires-Date.now()-(this.musicClock||0)));
+  const roomReport=$('#voice-report-room');
+  if(roomReport&&roomReport.dataset.owner!==s.room.host_id){roomReport.dataset.owner=s.room.host_id;roomReport.innerHTML=globalThis.AifectSupport?.reportButton('room',s.room.id,s.room.host_id)||'';}
   $('#voice-settings-readonly').hidden=host;if(!host){for(const el of $('#voice-settings-form').elements)el.disabled=el.dataset.voice!=='dismiss';}
   if(this.memberTarget&&!this.canManageMember(this.memberTarget))this.closeMemberTools();
  },
@@ -238,7 +240,12 @@ Object.assign(VoiceRoomClient.prototype,{
   if(action==='panel-chat'){for(const sheet of this.host.querySelectorAll('.voice-panel-docked[open]'))sheet.close();return true;}
   if(action==='talk-profile'){
    const member=this.state.members.find(p=>p.id===target);
-   if(member)await openProfilePreview(member.profile_id||(target===this.state.self?'self':'member:'+target),this.actionTrigger);
+   if(member){
+    await openProfilePreview(member.profile_id||(target===this.state.self?'self':'member:'+target),this.actionTrigger);
+    const pane=document.querySelector('#dialog[open] .profile-preview')||document.querySelector('#dialog[open]');
+    const entry=globalThis.AifectSupport?.reportButton('room_member',member.id,member.id,this.state.room.id);
+    if(pane&&entry)pane.insertAdjacentHTML('beforeend',entry);
+   }
    return true;
   }
   if(action==='member-menu'){this.memberTools(target,this.actionTrigger);return true;}

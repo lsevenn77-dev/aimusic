@@ -59,7 +59,7 @@ test('private works, blocking and existing comment moderation apply to dubbing',
  const p=await f.create(),base='/api/dubbing/projects/'+p.id,cid=crypto.randomUUID();await f.call(base+'/comments','POST',{id:cid,body:'감상 내용'});
  assert.equal((await f.call('/api/comments/'+cid+'/report','POST',{reason:'spam'},'other')).status,201);
  const reports=(await f.call('/api/admin/comment-reports','GET',null,'other')).body.reports;assert.equal(reports[0].dubbing_id,p.id);assert.equal(reports[0].title,p.title);
- assert.equal((await f.call('/api/admin/comment-reports/'+reports[0].id,'PATCH',{status:'removed'},'other')).status,200);
+ assert.equal((await f.call('/api/admin/comment-reports/'+reports[0].id,'PATCH',{status:'removed',note:'신고 사유 확인',confirm:true},'other')).status,200);
  assert.equal((await f.call(base+'/comments')).body.comments.length,0);
  f.sql.exec("INSERT INTO user_blocks(user_id,blocked_id,created) VALUES('other','owner',0)");assert.equal((await f.call(base+'/comments','GET',null,'other')).status,404);
 });

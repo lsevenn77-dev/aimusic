@@ -495,7 +495,7 @@ function coverListeningHTML(t,comments,gifts){
   '<a class="text-link listening-original" href="#song/'+esc(t.original_id)+'">원곡 듣기 '+icon('chevron',14)+'</a>'+
   (t.description?.trim()?'<p class="listening-note">'+esc(t.description)+'</p>':'')+
   (t.duet_joinable?'<div class="listening-participation"><button type="button" class="small-button" data-listening-join>참여하기</button></div>':'')+
-  '<div class="listening-actions">'+buttons.join('')+'</div></div></section>'+
+  '<div class="listening-actions">'+buttons.join('')+'</div>'+(globalThis.AifectSupport?.reportButton('track',t.id,t.user_id)||'')+'</div></section>'+
   '<div class="listening-detail"><div class="song-main-column">'+songDetailLyricsHTML()+
   '<section class="surface comments-panel"><div class="section-heading"><h2>댓글</h2></div>'+songCommentComposerHTML()+
   '<div id="comments" data-track="'+id+'">'+commentsHTML(comments,t)+'</div></section></div>'+
@@ -681,7 +681,7 @@ function dubbingListeningHTML(p,gifts){
   '<div class="listening-work-info"><div class="listening-title"><h1>'+esc(p.title)+'</h1><span>더빙</span></div>'+
   '<div class="listening-credit">'+cast+'</div>'+(p.listening_description?.trim()?'<p class="listening-note">'+esc(p.listening_description)+'</p>':'')+
   participation+'<div class="listening-actions">'+actions.join('')+'</div><div class="inline-actions listening-work-links">'+
-  (p.isOwner?'<a class="text-link" href="'+manage+'">작품 관리</a>':'<button type="button" class="text-link" data-dubbing-rights-report>권리 침해 신고</button>')+
+  (p.isOwner?'<a class="text-link" href="'+manage+'">작품 관리</a>':'<button type="button" class="text-link support-report-button" data-support-type="dub_final" data-support-target="'+id+'">신고하기</button>')+
   '<a class="text-link listening-mobile-action" href="'+manage+'">대본 보기</a></div></div></section>'+
   '<div class="listening-detail"><div class="song-main-column">'+dubbingCommunityHTML(p,{listening:true})+'</div>'+
   '<aside class="song-sidebar"><section class="surface song-support-rank" data-dubbing-gift-ranking="'+id+'">'+songSupportRankingHTML(gifts,'작품')+'</section>'+

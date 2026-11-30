@@ -3,8 +3,11 @@ import {VISIBLE} from './catalog.js';
 
 export const INACTIVE_DAYS=60,QUALITY_REPORT_THRESHOLD=3;
 export const trackReviewFrom='FROM tracks t JOIN producers p ON p.id=t.producer_id';
-export const pendingQualityReportsSQL=`(SELECT count(*) FROM track_reports r
- WHERE r.track_id=t.id AND r.reason='low_quality' AND r.status='pending')`;
+const qualityReporters=`SELECT user_id reporter,status FROM track_reports r WHERE r.track_id=t.id AND r.reason='low_quality'
+ AND NOT EXISTS(SELECT 1 FROM support_reports s WHERE s.id='track:'||r.id)
+ UNION ALL SELECT reporter_id,status FROM support_reports s WHERE s.target_kind IN ('original','solo_cover','duet_cover','duet_wait') AND s.target_id=t.id AND s.reason='low_quality'`;
+export const pendingQualityReportsSQL=`(SELECT count(DISTINCT reporter) FROM (${qualityReporters}) WHERE status='pending')`;
+export const totalQualityReportsSQL=`(SELECT count(*) FROM (${qualityReporters}))`;
 
 export function trackReviewCandidates(at){
  const cutoff=at-INACTIVE_DAYS*86400;
@@ -18,7 +21,7 @@ export function trackReviewCandidates(at){
 }
 
 export const commentReportFrom='FROM comment_reports r JOIN comments c ON c.id=r.comment_id';
-export const pendingCommentReportSQL="r.status='pending' AND c.deleted_at=0";
+export const pendingCommentReportSQL="r.status='pending' AND (c.deleted_at=0 OR c.deleted_by='support:moderation')";
 export const dubbingReportFrom='FROM track_reports r JOIN dubbing_projects p ON p.id=r.dubbing_id';
 // A rights appeal can still overturn an enforcement decision after the work is deleted.
 export const openDubbingReportSQL="(r.status='appealed' OR (r.status='pending' AND p.deleted_at=0))";

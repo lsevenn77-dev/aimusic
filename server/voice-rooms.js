@@ -44,6 +44,17 @@ async function rememberRoomReceipts(env,source,chat){
   AND g.sender_id=json_extract(e.value,'$.sender') WHERE g.track_id IS NULL
   ON CONFLICT(currency,gift_id) DO NOTHING`,source.type,source.id,source.title,JSON.stringify(receipts));
 }
+export async function roomActorContext(env,user){
+ // A realtime page must not cache another user's room membership or permission.
+ const [crews,followed]=await Promise.all([
+  rows(env,'SELECT c.id,c.name FROM crews c JOIN crew_members m ON m.crew_id=c.id WHERE m.user_id=? LIMIT 50',user.id),
+  rows(env,"SELECT DISTINCT p.user_id FROM follows f JOIN producers p ON p.id=f.target_id WHERE f.user_id=? AND f.kind='producer'",user.id)
+ ]);
+ // Authentication already resolves the privacy-safe public nickname. Crew
+ // membership still authorizes room access, but is not part of a room label.
+ const actor={id:user.id,profile_id:user.profile_id||null,name:user.name,image_version:user.image_version||'',crews:crews.map(c=>c.id),followedHosts:followed.map(p=>p.user_id),blocks:viewerBlockedIds(user)||[]};
+ return {actor,crews};
+}
 export async function voiceRoomsRoute(req,env,path,user,ctx) {
  if(!path.startsWith('/api/voice/'))return null;
  if(path==='/api/voice/status'&&req.method==='GET')return json({enabled:voiceConfigured(env),max_members:30,mic_seats:8});
@@ -54,14 +65,7 @@ export async function voiceRoomsRoute(req,env,path,user,ctx) {
  }
  if(path==='/api/voice/public-rooms'&&req.method==='GET')return json({...await decorateRoomResult(env,await result(await voiceCall(env,{id:'public-directory',crews:[],followedHosts:[],blocks:[]},'directory','list'))),crews:[]});
  requireUser(user);
- // A realtime page must not cache another user's room membership or permission.
- const [crews,followed]=await Promise.all([
-  rows(env,'SELECT c.id,c.name FROM crews c JOIN crew_members m ON m.crew_id=c.id WHERE m.user_id=? LIMIT 50',user.id),
-  rows(env,"SELECT DISTINCT p.user_id FROM follows f JOIN producers p ON p.id=f.target_id WHERE f.user_id=? AND f.kind='producer'",user.id)
- ]);
- // Authentication already resolves the privacy-safe public nickname. Crew
- // membership still authorizes room access, but is not part of a room label.
- const actor={id:user.id,profile_id:user.profile_id||null,name:user.name,image_version:user.image_version||'',crews:crews.map(c=>c.id),followedHosts:followed.map(p=>p.user_id),blocks:viewerBlockedIds(user)||[]};
+ const {actor,crews}=await roomActorContext(env,user);
  if(path==='/api/voice/options'&&req.method==='GET'){
   const themes=await roomThemeChoices(env,user.id);
   const params=new URL(req.url).searchParams,mode=params.get('mode')==='karaoke'?'karaoke':'talk';
@@ -129,7 +133,7 @@ export async function voiceRoomsRoute(req,env,path,user,ctx) {
  if(action==='invite') {
   const note=String(b.note??'').trim();if(note.length>200)fail(400,'함께 보낼 메시지는 200자까지 입력해 주세요.');
   const target=await one(env,"SELECT id,user_id,name FROM producers WHERE id=? AND user_id IN (SELECT id FROM users WHERE provider!='deleted')",identifier(b.profile_id));if(!target)fail(404,'회원이 없습니다.');
-  await assertUnblocked(env,user,target.user_id);if(!followed.some(p=>p.user_id===target.user_id))fail(403,'팔로우한 회원에게만 방 초대를 보낼 수 있습니다.');const rid=requestId(b.request_id);
+  await assertUnblocked(env,user,target.user_id);if(!actor.followedHosts.some(id=>id===target.user_id))fail(403,'팔로우한 회원에게만 방 초대를 보낼 수 있습니다.');const rid=requestId(b.request_id);
   const [targetCrews,targetFollows,targetBlocks]=await Promise.all([
    rows(env,'SELECT crew_id FROM crew_members WHERE user_id=?',target.user_id),
    rows(env,"SELECT p.user_id FROM follows f JOIN producers p ON p.id=f.target_id WHERE f.user_id=? AND f.kind='producer'",target.user_id),

@@ -1,3 +1,4 @@
+import {reportVisibleSQL} from './support-visibility.js';
 import {namedArtistSQL} from './artist-identity.js';
 import {one,rows,run,now,fail,json,rate} from './db.js';
 import {requireUser} from './auth.js';
@@ -116,11 +117,21 @@ async function resolveGift(env,n,opening){
 
 // Revalidate at click/dispatch time: stored history never grants access to content.
 export async function resolveNotification(env,n,{opening=false}={}){
+ if(n.target_kind==='report'){
+  const {findReport}=await import('./support-report-queue.js');
+  const report=await findReport(env,n.target);
+  const owned=report&&(report.reporter_id===n.recipient||report.owner_id===n.recipient&&!['pending','dismissed'].includes(report.status));
+  return {actor_name:'AIFECT',available:Number(!!owned),href:owned?'#notifications?report='+encodeURIComponent(n.target):'',unavailable:owned?'':'신고 처리 내용을 확인할 수 없습니다.'};
+ }
+ if(n.target_kind==='inquiry'){
+  const owned=await one(env,'SELECT id FROM support_inquiries WHERE id=? AND user_id=?',n.target,n.recipient);
+  return {actor_name:'AIFECT',available:Number(!!owned),href:owned?'#notifications?inquiry='+encodeURIComponent(owned.id):'',unavailable:owned?'':'문의 내용을 확인할 수 없습니다.'};
+ }
  if(n.kind==='gift'||n.kind==='person_gift')return resolveGift(env,n,opening);
  const enc=encodeURIComponent,blocked=async uid=>uid&&await one(env,'SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)',n.recipient,uid,uid,n.recipient);
  let href='',ok=false;
  if(n.target_kind==='fan'){
-  const p=await one(env,`SELECT f.*,pr.user_id owner FROM artist_fan_posts f JOIN artists a ON a.id=f.artist_id JOIN producers pr ON pr.id=a.producer_id JOIN users u ON u.id=f.user_id WHERE f.id=? AND f.deleted=0 AND u.provider!='deleted' AND (f.parent_id IS NULL OR EXISTS(SELECT 1 FROM artist_fan_posts root WHERE root.id=f.parent_id AND root.deleted=0))`,n.target);
+  const p=await one(env,`SELECT f.*,pr.user_id owner FROM artist_fan_posts f JOIN artists a ON a.id=f.artist_id JOIN producers pr ON pr.id=a.producer_id JOIN users u ON u.id=f.user_id WHERE f.id=? AND f.deleted=0 AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')} AND u.provider!='deleted' AND (f.parent_id IS NULL OR EXISTS(SELECT 1 FROM artist_fan_posts root WHERE root.id=f.parent_id AND root.deleted=0))`,n.target);
   ok=!!p&&!await blocked(p.user_id)&&!await blocked(p.owner);href='#artist/'+enc(p?.artist_id||n.artist_id)+'?tab=lounge&post='+enc(n.target);
  }else if(n.target_kind==='artist'){
   const a=await one(env,"SELECT p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id JOIN users u ON u.id=p.user_id WHERE a.id=? AND u.provider!='deleted'",n.target);

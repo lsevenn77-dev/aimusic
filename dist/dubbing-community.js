@@ -7,7 +7,7 @@ function dubbingCommunityHTML(p,{listening=false}={}){
   '<button class="small-button" id="dubbing-like" aria-pressed="'+!!p.community?.liked+'">♥ 좋아요 '+(Number(p.community?.likes)||0)+'</button></div>'+
   '<div class="dubbing-comment-layout">'+discussion+'<aside class="dubbing-community-note">'+officialSupportHTML(p.community?.official_ai)+
   '<h3>함께 만드는 작품</h3><p>서로의 목소리와 창작의 권리를 존중해 주세요.</p>'+
-  (p.isOwner?'':'<button class="small-button" data-dubbing-rights-report>권리 침해 신고</button><small>접수 내용과 연락처는 운영자에게만 전달됩니다.</small>')+
+  (p.isOwner?'':'<button class="small-button" data-support-type="dub_script" data-support-target="'+esc(p.id)+'">신고하기</button><small>접수 내용과 연락처는 운영자에게만 전달됩니다.</small>')+
   '</aside></div></section>';
 }
 function dubbingRemovedHTML(p){

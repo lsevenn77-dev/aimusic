@@ -271,7 +271,7 @@ test('comment moderation is audited and competing decisions cannot overwrite eac
  assert.equal(replies.filter(r=>!r.body.result.isError).length,1);
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM admin_audit').get().n,1);
  const r=output(await f.tool('aifect_list_reports',{kind:'comment',status:'all'})).reports[0];
- if(r.status==='removed')assert.equal(f.sql.prepare("SELECT body FROM comments WHERE id='comment'").get().body,'');
+ if(r.status==='removed')assert.deepEqual({...f.sql.prepare("SELECT body,deleted_by FROM comments WHERE id='comment'").get()},{body:'bad text',deleted_by:'support:moderation'});
 });
 
 test('dubbing moderation uses existing rights workflow and explicit version',async t=>{

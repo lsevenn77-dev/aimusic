@@ -11,6 +11,8 @@ import {continueNoticeJob,runNoticeJobs} from './notice-delivery.js';
 import {adminGiftDispatchRoute} from './admin-gift-dispatch.js';
 import {noticeJsonLimit} from '../shared/official-notice-content.js';
 import {cspReport} from './csp-report.js';
+import {inquiryRoute} from './support-inquiries.js';
+import {reportRoute} from './support-reports.js';
 import {imageOriginRequest,imageExportRequest} from './image-mirror.js';
 import {recordVisit,pruneVisits} from './visitors.js';
 import {cleanKaraokeFiles} from './karaoke-media.js';
@@ -210,7 +212,8 @@ async function fetchRequest(req,env,ctx){
   if(path.startsWith('/api/auth/')&&!path.endsWith('/callback'))await rate(env,'auth-ip:'+await hash(req.headers.get('cf-connecting-ip')||'local'),40,900);
   const editorPayload=/^\/api\/dubbing\/editor-drafts\/[\w-]+$/.test(path);
   const noticesAdmin=path==='/api/admin/notices'||path.startsWith('/api/admin/notices/');
-  const maxJson=noticesAdmin?noticeJsonLimit:path==='/api/visits'?256:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
+  const supportWrite=req.method==='POST'&&/^\/api\/(?:admin\/)?support\/(?:inquiries|reports)(?:\/[\w-]+\/(?:messages|appeal))?$/.test(path);
+  const maxJson=supportWrite?1620000:noticesAdmin?noticeJsonLimit:path==='/api/visits'?256:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
   const binary=path==='/api/listening/photos'||path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
   // Some ingress requests expose an empty stream for HEAD/GET (Content-Length: 0).
   // Rebuilding those with a body throws before the public media handler runs.
@@ -233,6 +236,7 @@ async function fetchRequest(req,env,ctx){
   if(path==='/api/visits')return await recordVisit(req,env);
   const adminSession=await adminSessionRoute(req,env,path);if(adminSession)return adminSession;
   const user=(path.startsWith('/api/admin/')?await consoleViewer(req,env):null)||await viewer(req,env);
+  const inquiry=await inquiryRoute(req,env,path,user);if(inquiry)return inquiry;
   if(path==='/api/account/summary'||path==='/api/account/payments')return await accountOverviewRoute(req,env,path,user);
   if(path==='/api/admin/product-native-review')return await createNativeProductReview(req,env,user);
   if(path.startsWith('/api/admin/product-')||path.startsWith('/api/admin/products')){
@@ -257,6 +261,7 @@ async function fetchRequest(req,env,ctx){
   const bots=await aiBotsRoute(req,env,path,user);if(bots)return bots;
   const coverCompression=await coverCompressionAdmin(req,env,path,user);if(coverCompression)return coverCompression;
   env=await blockedContext(env,user);
+  const reportCase=await reportRoute(req,env,path,user);if(reportCase)return reportCase;
   if(publicContentRequest(req,url))env=publicContentContext(env);
   // Keep the home feed in the API Worker. The public HTML renderer shares
   // catalog helpers with discovery, but must not import home candidate queries.
@@ -346,17 +351,20 @@ async function serve(req,env,ctx){
   // Only this authored guide script is executable; payment documents retain their CSP.
   headers.set('content-security-policy',`default-src 'none'; script-src ${url.origin}/guide-pages.js; connect-src ${contact?url.origin+'/api/dm/support/inquiry':url.origin+'/api/membership '+url.origin+'/api/billing/status'}; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
  }
- if(req.method==='GET' && publicPath(url.pathname) && response.body){
+ const supportPage=/^\/(?:contact|business|pricing(?:\/app)?|terms|privacy|refund|account\/(?:recovery|delete)|guide\/(?:community|listening|recording)|music\/[\w-]+)\/?$/.test(url.pathname)&&response.ok;
+ if(req.method==='GET' && (publicPath(url.pathname)||supportPage) && response.body){
   headers.delete('content-length');
   const branded=brandPublicDocument(await response.text());
   const html=guide ? guidePresentation(branded,url.pathname,contact&&!!await viewer(req,env)) : url.pathname==='/about' && response.status===200 ? aboutPresentation(branded) : branded;
-  const countable=response.ok && !url.pathname.startsWith('/account/');
-  if(countable){
+  const countable=publicPath(url.pathname)&&response.ok && !url.pathname.startsWith('/account/');
+  if(countable||supportPage){
    // Keep public documents' restrictive policies, allowing just the visit script and endpoint.
    const csp=headers.get('content-security-policy')||'';
    if(/(?:^|;)\s*default-src /.test(csp)){
     const directives=csp.split(';').map(s=>s.trim()).filter(Boolean);
-    for(const [name,path] of [['script-src','/visitor.js'],['connect-src','/api/visits']]){
+    const additions=countable?[['script-src','/visitor.js'],['connect-src','/api/visits']]:[];
+    if(supportPage)additions.push(['script-src','/support-ui.js'],['connect-src','/api/me'],['connect-src','/api/support/inquiries'],['connect-src','/api/support/inquiries/'],['connect-src','/api/support/reports'],['connect-src','/api/support/reports/'],['style-src','/support-ui.css']);
+    for(const [name,path] of additions){
      const i=directives.findIndex(s=>s.startsWith(name+' '));
      const policy=i<0?directives.find(s=>s.startsWith('default-src ')):directives[i];
      const values=policy.split(/\s+/).slice(1).filter(s=>s!=="'none'");
@@ -366,7 +374,8 @@ async function serve(req,env,ctx){
     headers.set('content-security-policy',directives.join('; '));
    }
   }
-  const document=countable?html.replace('</head>','<script defer src="/visitor.js"></script></head>'):html;
+  const scripts=(countable?'<script defer src="/visitor.js"></script>':'')+(supportPage?'<link rel="stylesheet" href="/support-ui.css"><script defer src="/support-ui.js"></script>':'');
+  const document=html.replace('</head>',scripts+'</head>');
   return new Response(document,{status:response.status,statusText:response.statusText,headers});
  }
  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});

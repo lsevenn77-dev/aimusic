@@ -1,3 +1,4 @@
+import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {one,rows,run,id,now,json,fail,rate} from './db.js';
 import {requireUser} from './auth.js';
@@ -7,7 +8,7 @@ import {objectResponse} from './storage.js';
 
 export const PROFILE_GALLERY_LIMIT=30;
 export async function profileGallery(env,pid,own=false){
- return (await rows(env,`SELECT ph.id,ph.image_version,ph.created,COALESCE(v.is_public,1) is_public FROM profile_photos ph LEFT JOIN profile_photo_privacy v ON v.photo_id=ph.id WHERE ph.producer_id=? ${own?'':'AND COALESCE(v.is_public,1)=1'} ORDER BY ph.created DESC,ph.id DESC`,pid))
+ return (await rows(env,`SELECT ph.id,ph.image_version,ph.created,COALESCE(v.is_public,1) is_public FROM profile_photos ph LEFT JOIN profile_photo_privacy v ON v.photo_id=ph.id WHERE ph.producer_id=? ${own?'':'AND COALESCE(v.is_public,1)=1 AND '+reportVisibleSQL('profile_photo','ph.id')} ORDER BY ph.created DESC,ph.id DESC`,pid))
   .map(p=>({...p,url:`/media/profile-gallery/${p.id}?v=${p.image_version}`}));
 }
 export async function profileGalleryRoute(req,env,path,user){
@@ -21,9 +22,9 @@ export async function profileGalleryRoute(req,env,path,user){
  assertUnblocked(env,p.user_id);
  if(media){
   if(!['GET','HEAD'].includes(req.method))fail(405,AifectMessages.unsupportedRequest);
-  if(user?.id!==p.user_id&&await one(env,'SELECT 1 FROM profile_photo_privacy WHERE photo_id=? AND is_public=0',photo.id))fail(404,'사진을 찾을 수 없습니다.');
+  if(user?.id!==p.user_id&&!await one(env,`SELECT 1 WHERE ${reportVisibleSQL('profile_photo','?1')} AND NOT EXISTS(SELECT 1 FROM profile_photo_privacy WHERE photo_id=?1 AND is_public=0)`,photo.id))fail(404,'사진을 찾을 수 없습니다.');
   // Revalidate visibility and deletion, including on shared devices.
-  const response=await objectResponse(req,env,`images/producer/${pid}/gallery/${photo.image_version}`,photo.image_type,false);
+  const response=await objectResponse(req,env,`images/producer/${pid}/gallery/${photo.image_version}`,photo.image_type,false,{allowMirror:false});
   return response;
  }
  if(req.method==='GET'&&!edit[2])return json({photos:await profileGallery(env,pid,user?.id===p.user_id),can_manage:user?.id===p.user_id,limit:PROFILE_GALLERY_LIMIT});

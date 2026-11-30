@@ -130,17 +130,18 @@ test('deleting an upload closes all of its pending reports, preserves history an
 });
 
 test('a report started before a track deletion cannot leave a new pending row behind',async t=>{
- const f=await fixture(t),prepare=f.DB.prepare;
+ const f=await fixture(t),batch=f.DB.batch,prepare=f.DB.prepare;
+ let inserting=false;
  f.DB.prepare=sql=>{
-  const statement=prepare(sql);
-  if(!sql.includes('INSERT INTO track_reports'))return statement;
-  return {bind(...args){
-   const bound=statement.bind(...args);
-   return {...bound,async first(){
-    assert.equal((await f.call('/api/uploads/one','DELETE')).status,200);
-    return bound.first();
-   }};
-  }};
+  if(sql.includes('INSERT INTO track_reports'))inserting=true;
+  return prepare(sql);
+ };
+ f.DB.batch=async statements=>{
+  if(inserting){
+   inserting=false;
+   assert.equal((await f.call('/api/uploads/one','DELETE')).status,200);
+  }
+  return batch(statements);
  };
  assert.equal((await f.call('/api/tracks/one/report','POST',{reason:'low_quality'},'other')).status,404);
  assert.equal(f.sql.prepare('SELECT count(*) n FROM track_reports').get().n,0);
