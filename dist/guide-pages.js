@@ -61,51 +61,6 @@
       }
     });
   }
-  const inquiry=document.querySelector('.guide-inquiry');
-  if (inquiry && typeof inquiry.showModal==='function') {
-    const form=inquiry.querySelector('form'), field=form.querySelector('textarea');
-    const title=inquiry.querySelector('h2'), status=form.querySelector('[data-inquiry-status]');
-    const sent=inquiry.querySelector('[data-inquiry-sent]'), email=form.querySelector('a');
-    const close=inquiry.querySelector('.guide-inquiry-close'), submit=form.querySelector('[type="submit"]');
-    let requestId, previousBody;
-    document.querySelectorAll('[data-inquiry]').forEach(trigger=>trigger.addEventListener('click',event=>{
-      if(event.button!==0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)return;
-      event.preventDefault();
-      title.textContent=trigger.dataset.inquiry;
-      field.maxLength=Number(form.dataset.limit)-title.textContent.length-3;
-      email.href=trigger.href;
-      form.reset();
-      form.hidden=false;
-      sent.hidden=true;
-      status.textContent='';
-      previousBody=null;
-      inquiry.showModal();
-    }));
-    close.addEventListener('click',()=>inquiry.close());
-    inquiry.addEventListener('cancel',event=>{if(submit.disabled)event.preventDefault();});
-    form.addEventListener('submit',async event=>{
-      event.preventDefault();
-      const body=field.value.trim();
-      if(submit.disabled)return;
-      if(!body){status.textContent='문의 내용을 입력해 주세요.';field.focus();return;}
-      if(body!==previousBody){requestId=crypto.randomUUID();previousBody=body;}
-      submit.disabled=close.disabled=field.readOnly=true;
-      status.textContent='문의를 보내고 있습니다.';
-      try {
-        const response=await fetch('/api/dm/support/inquiry',{method:'POST',credentials:'same-origin',
-          headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(20000),
-          body:JSON.stringify({category:title.textContent,body,request_id:requestId})});
-        const result=await response.json();
-        if(!response.ok || !result.ok)throw new Error(result.error || '접수 결과를 확인할 수 없습니다. 다시 시도해 주세요.');
-        form.hidden=true;
-        sent.hidden=false;
-        sent.focus();
-      } catch(error) {
-        status.textContent=error.name==='TimeoutError' || error instanceof TypeError || error instanceof SyntaxError
-          ? '접수 결과를 확인할 수 없습니다. 다시 시도하거나 이메일로 문의해 주세요.' : error.message;
-      } finally {submit.disabled=close.disabled=field.readOnly=false;}
-    });
-  }
   const cta=document.querySelector('[data-plan-cta]');
   if (cta) {
     const get=async path=>{

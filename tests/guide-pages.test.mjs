@@ -65,69 +65,55 @@ test('guest contact has five addressed email subjects and one visible set of con
   assert.match(html,/<footer[^>]*><section class="guide-contact"/);
   assert.match(html,/법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다/);
 });
-test('only a valid member session gets the private inquiry dialog on either contact URL',async t=>{
+test('the five contact links use the shared inquiry dialog for members and retain guest email',async t=>{
   const {DB}=await fixture(t);
   for(const [session,path,member] of [['other','/contact',true],['expired','/contact/',false],['','/contact',false]]){
     const response=await worker.fetch(new Request('https://aifect.test'+path,{headers:{cookie:'aifect_session='+session}}),{DB});
     assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);
     assert.match(response.headers.get('vary'),/cookie/i);
-    assert.ok(response.headers.get('content-security-policy').includes('https://aifect.test/api/dm/support/inquiry'));
+    assert.ok(response.headers.get('content-security-policy').includes('https://aifect.test/api/support/inquiries'));
     const html=await response.text();
-    assert.equal(html.includes('<dialog class="guide-inquiry"'),member);
+    assert.ok(html.includes('/support-ui.js'));
     assert.equal([...html.matchAll(/aria-haspopup="dialog"/g)].length,member?5:0);
-    if(member)assert.match(html,/data-inquiry="결제 및 환불·구독 해지"/);
+    assert.match(html,/href="mailto:/);
   }
 });
-test('a member inquiry reaches the existing operator conversation once with its category',async t=>{
-  const {call,sql}=await fixture(t,{ADMIN_USER_IDS:'missing,owner'});
+test('prior contact clients open one case and get one receipt, independently of a DM recipient',async t=>{
+  const {call,sql}=await fixture(t,{ADMIN_USER_IDS:'owner',AIFECT_SUPPORT_USER_ID:'missing'});
   const path='/api/dm/support/inquiry',input={category:'결제 및 환불·구독 해지',body:'구독 내역을 확인하고 싶습니다.',request_id:'contact-request-0001'};
   const send=(data=input,user='other')=>call(path,'POST',data,user);
   assert.equal((await send(input,'')).status,401);
   assert.equal((await send({...input,category:'unknown'})).status,400);
   assert.equal((await send({...input,body:'  '})).status,400);
-  assert.equal((await send({...input,body:'가'.repeat(2000)})).status,400);
-  assert.equal((await send(input,'owner')).status,503);
+  assert.equal((await send({...input,body:'가'.repeat(4001)})).status,400);
   const results=await Promise.all([send(),send()]);
-  assert.ok(results.every(r=>r.status===201));
-  assert.equal(results[0].body.message.id,results[1].body.message.id);
+  assert.ok(results.every(r=>[200,201].includes(r.status)));
+  const id=results[0].body.message.id;
+  assert.equal(id,results[1].body.id);
   assert.equal((await send({...input,body:'다른 문의'})).status,409);
-  const body='['+input.category+']\n'+input.body;
-  assert.equal((await call('/api/dm?notices=unified')).body.conversations.find(c=>c.user_id==='other').last_message,body);
-  assert.ok((await call('/api/notices/official','GET',null,'other')).body.items.some(m=>m.mine&&m.body===body));
-  sql.prepare('INSERT INTO user_blocks(user_id,blocked_id,created) VALUES(?,?,0)').run('owner','other');
-  assert.equal((await send({...input,request_id:'contact-request-0002'})).status,403);
-  assert.equal(sql.prepare('SELECT count(*) n FROM direct_messages').get().n,1);
+  assert.equal((await call('/api/admin/support/inquiries')).body.items[0].category,'billing');
+  assert.equal((await call('/api/support/inquiries/'+id,'GET',null,'other')).body.messages[0].body,input.body);
+  assert.equal(sql.prepare('SELECT count(*) n FROM direct_messages').get().n,0);
+  assert.equal(sql.prepare("SELECT count(*) n FROM activity_notifications WHERE kind='inquiry_received' AND recipient='other'").get().n,1);
 });
-test('the designated support recipient receives a normal private message without admin permissions',async t=>{
-  const {call}=await fixture(t,{AIFECT_SUPPORT_USER_ID:'owner',ADMIN_USER_IDS:'missing'});
-  const data={category:'일반 이용 문의',body:'감상 방법을 알려 주세요.',request_id:'contact-designated-01'};
-  assert.equal((await call('/api/dm/support/inquiry','POST',data,'other')).status,201);
-  const inbox=await call('/api/dm?notices=unified','GET',null,'other');
-  assert.equal(inbox.body.conversations.find(c=>c.user_id==='owner').last_message,'[일반 이용 문의]\n'+data.body);
-  assert.equal((await call('/api/me')).body.admin,false);
-});
-test('staff can review an inquiry sent to a member without a producer profile, while other DMs stay private',async t=>{
-  const {call,sql}=await fixture(t,{AIFECT_SUPPORT_USER_ID:'other',ADMIN_USER_IDS:'owner'});
+test('import-free contact history stays private and old retries preserve their original message',async t=>{
+  const {call,sql}=await fixture(t,{ADMIN_USER_IDS:'owner'});
   const inbox='/api/admin/dashboard/contact-inquiries',send='/api/dm/support/inquiry';
   const data={category:'일반 이용 문의',body:'줄바꿈\n문의입니다.',request_id:'contact-operator-test-01'};
-  assert.equal((await call(send,'POST',{...data,body:''})).status,400);
-  assert.equal(sql.prepare("SELECT id FROM producers WHERE user_id='other'").get(),undefined);
-  const sent=await call(send,'POST',data);
-  assert.equal(sent.status,201);
-  const {id:profile,name}=sql.prepare("SELECT id,name FROM producers WHERE user_id='other'").get();
-  assert.equal(name,'other');
-  const message=sent.body.message.body;
-  assert.equal((await call('/api/dm','GET',null,'other')).body.conversations.find(x=>x.user_id==='owner').last_message,message);
-  assert.equal((await call('/api/dm/'+profile,'POST',{body:message,request_id:'support-inquiry-fake-01'})).status,201);
-  assert.equal((await call(send,'POST',{...data,request_id:'support-inquiry-fake-01'})).status,409);
-  assert.equal((await call(send,'POST',data)).body.message.id,sent.body.message.id);
+  const message='['+data.category+']\n'+data.body;
+  const insert=sql.prepare('INSERT INTO direct_messages(id,sender_id,recipient_id,body,request_id,created) VALUES(?,?,?,?,?,1)');
+  insert.run('support-inquiry-old-01','other','owner',message,data.request_id);
+  insert.run('ordinary-message-01','other','owner',message,'support-inquiry-fake-01');
+  assert.equal((await call(send,'POST',data,'other')).body.message.id,'support-inquiry-old-01');
+  assert.equal((await call(send,'POST',{...data,body:'바뀜'},'other')).status,409);
+  assert.equal((await call(send,'POST',{...data,request_id:'support-inquiry-fake-01'},'other')).status,409);
+  assert.equal(sql.prepare('SELECT count(*) n FROM support_inquiries').get().n,0);
   assert.equal((await call(inbox,'GET',null,'')).status,401);
   assert.equal((await call(inbox,'GET',null,'other')).status,403);
   assert.equal((await call(inbox,'POST',{})).status,405);
-  const {inquiries,next_cursor}= (await call(inbox)).body;
+  const {inquiries,next_cursor}=(await call(inbox)).body;
   assert.equal(inquiries.length,1);
   assert.equal(inquiries[0].body,message);
-  assert.match(inquiries[0].public_id,/^[A-Z]{3}\d{4}$/);
   assert.equal(next_cursor,null);
   assert.deepEqual((await call(inbox+'?cursor='+inquiries[0].sequence)).body.inquiries,[]);
   assert.equal((await call(inbox+'?cursor=invalid')).status,400);

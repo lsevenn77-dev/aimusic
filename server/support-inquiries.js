@@ -98,10 +98,10 @@ export async function inquiryRoute(req,env,path,user){
   const previous=await one(env,'SELECT id,body FROM direct_messages WHERE sender_id=? AND request_id=?',user.id,b.request_id);
   if(previous){
    if(!previous.id.startsWith(SUPPORT_MESSAGE_PREFIX)||previous.body!=='['+b.category+']\n'+body)fail(409,'이미 사용한 요청입니다.');
-   return json({ok:true,id:previous.id});
+   return json({ok:true,id:previous.id,message:{id:previous.id,body:previous.body}});
   }
   const accepted=await send(req,env,user,false,null,{category,title:b.category,body,request_id:b.request_id,context:{page:'contact'}});
-  const receipt=await accepted.json();return json({ok:true,id:receipt.id},accepted.status);
+  const receipt=await accepted.json();return json({ok:true,id:receipt.id,message:{id:receipt.id,body:'['+b.category+']\n'+body}},accepted.status);
  }
 
  const match=path.match(/^\/api\/(admin\/)?support\/inquiries(?:\/([\w-]+)(?:\/(messages|image)(?:\/([\w-]+))?)?)?$/);
