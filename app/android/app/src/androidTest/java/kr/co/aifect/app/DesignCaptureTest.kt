@@ -761,7 +761,14 @@ class DesignCaptureTest {
   val owned=ui.onNodeWithTag("recipient-owned-gifts").fetchSemanticsNode().boundsInRoot
   val purchasable=ui.onNodeWithTag("recipient-purchase-gifts").fetchSemanticsNode().boundsInRoot
   assertTrue(owned.bottom<=purchasable.top);capture("polish-266-recipient-gifts")
-  ui.onNodeWithTag("recipient-owned-heart").performClick();ui.onNodeWithText("취소").performClick();assertFalse(requestBodies.containsKey("/api/me/gift-inventory/owned-first/send"))
+  ui.onNodeWithTag("recipient-owned-heart").performClick()
+  ui.onNodeWithTag("gift-confirm-art",useUnmergedTree=true).assertIsDisplayed()
+  ui.onNodeWithText("보낸 선물은 취소할 수 없어요.").assertDoesNotExist()
+  val sendButton=ui.onNodeWithTag("recipient-owned-send-confirm")
+  val buttonBounds=sendButton.fetchSemanticsNode().boundsInRoot
+  ui.mainClock.advanceTimeBy(800)
+  assertEquals(buttonBounds,sendButton.fetchSemanticsNode().boundsInRoot)
+  ui.onNodeWithText("취소").performClick();assertFalse(requestBodies.containsKey("/api/me/gift-inventory/owned-first/send"))
   ui.onNodeWithTag("recipient-owned-heart").performClick()
   responseStatuses["/api/me/gift-inventory/owned-first/send"]=503;responses["/api/me/gift-inventory/owned-first/send"]=payload("error" to "선물 결과 확인 필요")
   ui.onNodeWithTag("recipient-owned-send-confirm").performClick();ui.waitUntil(10000){requestBodies.containsKey("/api/me/gift-inventory/owned-first/send")};text("선물 결과 확인 필요")

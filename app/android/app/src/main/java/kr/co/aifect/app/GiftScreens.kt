@@ -128,7 +128,7 @@ import java.util.UUID
   Text("1 S와 1 G는 각각 응원 순위 1점이에요.")
  }},confirmButton={TextButton(onClick={giftInfo=false}){Text("확인")}})
  if(history)GiftHistorySheet(wallet,m,{history=false})
- if(confirm&&choice!=null&&giftPath!=null)AlertDialog(onDismissRequest={if(!working)confirm=false},title={Text("${choice.optString("name")} 선물하기")},text={Text("${recipient}님에게 ${choice.optString("name")} ${quantity}개 · 총 $cost $suffix 선물을 보낼까요?\n보낸 뒤 직접 취소할 수 없어요.")},dismissButton={TextButton(onClick={confirm=false},enabled=!working){Text("취소")}},confirmButton={TextButton(enabled=!working,onClick={scope.launch{
+ if(confirm&&choice!=null&&giftPath!=null)AlertDialog(onDismissRequest={if(!working)confirm=false},title={GiftConfirmationTitle(choice,"${choice.optString("name")} 선물하기")},text={Text("${recipient}님에게 ${choice.optString("name")} ${quantity}개 · 총 $cost $suffix 선물을 보낼까요?")},dismissButton={TextButton(onClick={confirm=false},enabled=!working){Text("취소")}},confirmButton={TextButton(enabled=!working,onClick={scope.launch{
   working=true;error=null
   try{
    val body=payload("gift_type" to selected,"quantity" to quantity,"request_id" to requestId,(if(isFree)"silver" else "gold") to cost)

@@ -6,6 +6,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CatalogAssetsTest {
+ @Test fun confirmationPrefersOriginalAssetsAndKeepsCurrencyStill(){
+  val item=JSONObject().put("image","/thumb").put("artwork","/art").put("animation","/animated").put("effect","/effect")
+  val preview=giftConfirmationArt(item,true)
+  assertEquals(listOf("/animated","/art","/thumb").map(Endpoint::url),preview.sources)
+  assertEquals(Endpoint.url("/effect"),preview.effect)
+  val reduced=giftConfirmationArt(item,false)
+  assertEquals(Endpoint.url("/thumb"),reduced.sources.first());assertFalse(reduced.moves);assertNull(reduced.effect)
+  val coin=giftConfirmationArt(item.put("gift_type","star"),true)
+  assertEquals(listOf(Endpoint.url("/thumb")),coin.sources);assertFalse(coin.moves);assertNull(coin.effect)
+  val old=giftConfirmationArt(JSONObject().put("image","/old.webp"),true)
+  assertEquals(listOf(Endpoint.url("/old.webp")),old.sources)
+ }
  @Test fun newGiftImageComesFromCatalogWithoutBuiltInIds(){
   val product=JSONObject().put("id","gift_new_2027")
    .put("name","Future Gift")

@@ -55,8 +55,8 @@ import java.util.UUID
    }}
   }
  }
- person?.let{p->AlertDialog(onDismissRequest={if(!working)person=null},title={Text("선물을 보낼까요?")},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-  Text("${p.optString("display_name",p.optString("name"))}님에게 ${item.optString("gift_name")} 1개를 보내요. 보낸 선물은 취소할 수 없어요.")
+ person?.let{p->AlertDialog(onDismissRequest={if(!working)person=null},title={GiftConfirmationTitle(item,"선물을 보낼까요?")},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+  Text("${p.optString("display_name",p.optString("name"))}님에게 ${item.optString("gift_name")} 1개를 보내요.")
   sendError?.let{Text(it,color=Pink)}
  }},dismissButton={TextButton(onClick={person=null},enabled=!working){Text("취소")}},confirmButton={TextButton(enabled=!working,modifier=Modifier.testTag("owned-gift-send-confirm"),onClick={
   if(!working&&account==m.user?.optString("id")){

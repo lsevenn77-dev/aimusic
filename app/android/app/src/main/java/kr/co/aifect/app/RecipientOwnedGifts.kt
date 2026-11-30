@@ -50,10 +50,9 @@ import java.util.UUID
   }}
   if(fromSong&&groups.isNotEmpty())Text("보유 아이템은 ${recipient}님의 프로필에 선물로 전달돼요.",fontSize=12.sp,color=Muted)
  }
- selected?.let{item->AlertDialog(onDismissRequest={if(!busy)selected=null},title={Text("${item.optString("gift_name")} 보내기")},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+ selected?.let{item->AlertDialog(onDismissRequest={if(!busy)selected=null},title={GiftConfirmationTitle(item,"${item.optString("gift_name")} 보내기")},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
   Text("${recipient}님에게 보유한 ${item.optString("gift_name")} 1개를 보내요. 실버·골드는 추가로 사용하지 않아요.")
   if(fromSong)Text("이 아이템은 받는 사람의 프로필에 전달돼요.",fontSize=13.sp)
-  Text("보낸 선물은 취소할 수 없어요.",fontSize=12.sp,color=Muted)
   error?.let{Text(it,color=Pink,fontSize=13.sp)}
  }},dismissButton={TextButton(onClick={selected=null},enabled=!busy){Text("취소")}},confirmButton={TextButton(enabled=!busy,modifier=Modifier.testTag("recipient-owned-send-confirm"),onClick={
   if(!busy&&account==m.user?.optString("id")&&!recipientId.isNullOrBlank()){
