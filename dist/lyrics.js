@@ -31,10 +31,10 @@ function cleanupLyricsEditor(){if(lyricEditor){clearTimeout(lyricEditor.alignmen
 function bindLyricsEditor(){
  const root=$('#lyrics-editor');if(!root)return;
  const source=$('#lyrics-source'),player=$('#lyrics-audio'),box=$('#lyrics-rows'),error=$('#lyrics-editor-error'),mode=$('#lyrics-mode');
- const state=lyricEditor={root,audio:player,url:null,dirty:false,manualChanged:false,initialMode:mode.value};
+ const state=lyricEditor={root,audio:player,url:null,dirty:false,manualChanged:false,initialMode:mode.value,importRevision:0};
  function rowsFrom(cues){box.innerHTML=cues.flatMap(c=>(c.text||'').split('\n').map(text=>({time:c.time,text}))).map((c,i)=>`<div class="lyric-edit-row"><button type="button" class="lyric-number" data-preview-row="${i}" aria-label="${i+1}번째 가사부터 미리 듣기">${i+1}</button><input class="lyric-time-input" aria-label="${i+1}번째 가사 시작 시간" placeholder="00:00.000" value="${c.time==null?'':AifectLyrics.timestamp(c.time)}"><input class="lyric-text-input" aria-label="${i+1}번째 가사" maxlength="500" value="${esc(c.text)}"><button type="button" class="text-link" data-stamp-row="${i}">현재 시간</button></div>`).join('');state.dirty=false;}
- function buildRows(){
-  error.textContent='';const cleaned=AifectLyrics.cleanLyricAnnotations(source.value,true),text=cleaned.text;if(text.length>AifectLyrics.MAX_LYRICS)throw new Error('가사는 최대 12,000자까지 입력해 주세요.');
+ function buildRows(value=source.value){
+  error.textContent='';const text=AifectLyrics.cleanLyricAnnotations(value,true).text;if(text.length>AifectLyrics.MAX_LYRICS)throw new Error('가사는 최대 12,000자까지 입력해 주세요.');
   if(/\[\d{1,3}:/.test(text))rowsFrom(AifectLyrics.parseLrc(text,Number(root.dataset.duration)));
   else{const lines=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);if(!lines.length||lines.length>500)throw new Error('가사를 1줄 이상, 500줄 이하로 입력해 주세요.');rowsFrom(lines.map(text=>({time:null,text})));}
  }
@@ -48,6 +48,7 @@ function bindLyricsEditor(){
  const editSync=$('#edit-published-sync');if(editSync)editSync.onclick=()=>{mode.value='synced';mode.dispatchEvent(new Event('change',{bubbles:true}));preview.open=true;};
  const previewSource=$('#lyrics-preview-source');if(previewSource)previewSource.onchange=()=>{player.pause();player.src='/api/studio/tracks/'+encodeURIComponent(root.dataset.track)+(previewSource.value==='mr'?'/karaoke/mr':'/lyrics/audio');player.load();};
  mode.onchange=()=>{
+  state.importRevision++;
   const manual=mode.value==='synced',automatic=mode.value==='auto';
   $('#lyrics-edit-body').hidden=!manual;$('#auto-lyrics-editor').hidden=!automatic;
   const noLyrics=$('[data-lyrics-note="no_lyrics"]'),later=$('[data-lyrics-note="later"]');
@@ -60,12 +61,22 @@ function bindLyricsEditor(){
   if(box.querySelectorAll)for(const field of box.querySelectorAll('input,[data-stamp-row]'))field.disabled=!manual;
   if(language?.closest?.('label'))language.closest('label').hidden=!automatic;
  };
- source.oninput=()=>{state.dirty=true;state.sourceEdited=true;state.manualChanged=true;directCount();};
+ source.oninput=()=>{state.importRevision++;state.dirty=true;state.sourceEdited=true;state.manualChanged=true;directCount();};
  source.addEventListener('compositionend',()=>{directCount();state.dirty=true;state.sourceEdited=true;state.manualChanged=true;});
- box.addEventListener('input',e=>{state.manualChanged=true;if(!e.isComposing&&e.target.matches('.lyric-text-input'))cleanLyricsTextInput(e.target);});
+ box.addEventListener('input',e=>{state.importRevision++;state.manualChanged=true;if(!e.isComposing&&e.target.matches('.lyric-text-input'))cleanLyricsTextInput(e.target);});
  box.addEventListener('compositionend',e=>{if(e.target.matches('.lyric-text-input'))cleanLyricsTextInput(e.target);});
  $('#lyrics-build').onclick=()=>{try{buildRows();}catch(e){error.textContent=e.message;}};
- $('#lyrics-file').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>65536)throw new Error('가사 파일은 64KB 이하로 선택해 주세요.');let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}catch{throw new Error('UTF-8로 저장된 LRC 또는 TXT 파일을 선택해 주세요.');}if(!root.isConnected)return;source.value=text;state.dirty=true;state.sourceEdited=true;state.manualChanged=true;mode.value='synced';mode.onchange();buildRows();directCount();source.dispatchEvent(new Event('change',{bubbles:true}));}catch(err){error.textContent=err.message;}};
+ $('#lyrics-file').onchange=async e=>{
+  const revision=++state.importRevision,file=e.target.files[0];
+  const current=()=>root.isConnected&&state.importRevision===revision&&mode.value==='synced';
+  if(!file)return;
+  try{
+   if(file.size>65536)throw new Error('가사 파일은 64KB 이하로 선택해 주세요.');
+   let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}catch{throw new Error('UTF-8로 저장된 LRC 또는 TXT 파일을 선택해 주세요.');}
+   if(!current())return;
+   buildRows(text);source.value=text;state.sourceEdited=true;state.manualChanged=true;directCount();source.dispatchEvent(new Event('change',{bubbles:true}));
+  }catch(err){if(current()){e.target.value='';error.textContent=err.message;}}
+ };
  const ready=()=>{const available=Number.isFinite(player.duration)&&player.duration>0;$('#lyrics-preview-play').disabled=!available;$('#lyrics-stamp-next').disabled=!available||mode.value!=='synced';$('#lyrics-preview-seek').disabled=!available;if(available){$('#lyrics-preview-seek').max=player.duration;root.dataset.duration=player.duration;}};
  player.onloadedmetadata=ready;
  player.ontimeupdate=()=>{$('#lyrics-clock').textContent=AifectLyrics.timestamp(player.currentTime);$('#lyrics-preview-seek').value=player.currentTime;let selected=-1;const rows=[...box.children];rows.forEach((row,i)=>{const parts=row.querySelector('.lyric-time-input').value.split(':');const seconds=parts.length===2?Number(parts[0])*60+Number(parts[1]):-1;if(seconds>=0&&seconds<=player.currentTime)selected=i;});rows.forEach((row,i)=>row.classList.toggle('is-preview-current',i===selected));};
@@ -74,7 +85,7 @@ function bindLyricsEditor(){
  player.onerror=()=>{error.textContent='이 브라우저에서 원본을 미리 듣지 못했습니다. LRC로 등록하거나 음원 변환 후 스튜디오에서 시간을 지정해 주세요.';};
  $('#lyrics-preview-play').onclick=async()=>{try{if(player.paused)await player.play();else player.pause();}catch{error.textContent='음원을 먼저 선택해 주세요.';}};
  $('#lyrics-preview-seek').oninput=e=>{player.currentTime=Number(e.target.value);};
- function stamp(row){if(!Number.isFinite(player.duration))throw new Error('음원을 먼저 선택해 주세요.');const input=row.querySelector('.lyric-time-input');input.value=AifectLyrics.timestamp(player.currentTime);input.setCustomValidity('');row.classList.add('has-time');state.manualChanged=true;}
+ function stamp(row){if(!Number.isFinite(player.duration))throw new Error('음원을 먼저 선택해 주세요.');state.importRevision++;const input=row.querySelector('.lyric-time-input');input.value=AifectLyrics.timestamp(player.currentTime);input.setCustomValidity('');row.classList.add('has-time');state.manualChanged=true;}
  root.addEventListener('click',e=>{const previewButton=e.target.closest('[data-preview-row]');if(previewButton){const input=previewButton.closest('.lyric-edit-row').querySelector('.lyric-time-input');const parts=input.value.split(':');if(parts.length===2&&Number.isFinite(Number(parts[1]))){player.currentTime=Number(parts[0])*60+Number(parts[1]);player.play().catch(()=>{error.textContent='음원이 준비된 뒤 다시 미리 들어 주세요.';});}return;}const button=e.target.closest('[data-stamp-row]');if(!button)return;try{stamp(button.closest('.lyric-edit-row'));}catch(err){error.textContent=err.message;}});
  $('#lyrics-stamp-next').onclick=()=>{try{if(state.dirty||!box.children.length)buildRows();const row=[...box.children].find(row=>!row.querySelector('.lyric-time-input').value);if(!row){error.textContent='모든 줄의 시간이 지정되었습니다. 각 줄의 시간을 직접 수정할 수 있습니다.';return;}stamp(row);row.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){error.textContent=e.message;}};
  const fileInput=$('#upload-form input[name="audio"]');if(fileInput)fileInput.addEventListener('change',()=>{player.pause();if(state.url)URL.revokeObjectURL(state.url);const file=fileInput.files[0];if(file){state.url=URL.createObjectURL(file);player.src=state.url;}else{player.removeAttribute('src');player.load();}ready();});

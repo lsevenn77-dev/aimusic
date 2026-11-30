@@ -63,9 +63,10 @@ test('catalogue recovery links the original object exactly once and preserves cr
  for(const tid of ['two','hidden'])assert.equal((await internal('/internal/karaoke/catalog-repair?track_id='+tid,{body:{action:'link_existing_mr'}})).body.action,'not_offered');
 });
 
-test('only an explicitly submitted failed lyric source is retried, and only once per generation',async t=>{
+for(const mode of ['none','later','no_lyrics'])test('an explicitly submitted failed source in '+mode+' can be repaired once',async t=>{
  const {sql,internal,BUCKET}=await karaokeFixture(t);
- sql.exec("UPDATE tracks SET lyrics_mode='none',lyrics='' WHERE id='one'; INSERT INTO lyric_jobs(track_id,id,source_text,language,state,attempts,created,updated) VALUES('one','failed-lyrics','보관된 원문','ko','failed',1,1,1)");
+ sql.prepare("UPDATE tracks SET lyrics_mode=?,lyrics='' WHERE id='one'").run(mode);
+ sql.exec("INSERT INTO lyric_jobs(track_id,id,source_text,language,state,attempts,created,updated) VALUES('one','failed-lyrics','보관된 원문','ko','failed',1,1,1)");
  BUCKET.files.set('karaoke/one/mr.m4a',new Uint8Array([1]));
  const fix='/internal/karaoke/catalog-repair?track_id=one';
  assert.equal((await internal(fix,{body:{action:'retry_alignment'}})).body.outcome,'retry_alignment');
@@ -73,6 +74,23 @@ test('only an explicitly submitted failed lyric source is retried, and only once
  assert.equal((await internal(fix,{body:{action:'retry_alignment'}})).body.action,'alignment_review');
  assert.equal(sql.prepare('SELECT source_text FROM lyric_jobs').get().source_text,'보관된 원문');
  assert.equal(sql.prepare('SELECT count(*) n FROM karaoke_jobs').get().n,0);
+});
+
+for(const mode of ['later','no_lyrics'])test('a vocal stem retries only a requested first alignment for '+mode,async t=>{
+ for(const attempts of [0,1,2]){
+  const {sql,call,internal}=await karaokeFixture(t);
+  sql.prepare("UPDATE tracks SET lyrics_mode=?,lyrics='' WHERE id='one'").run(mode);
+  if(attempts){
+   assert.equal((await call('/api/studio/tracks/one/lyrics/align','POST',{lyrics_source:'추가한 가사',lyrics_language:'ko'})).status,202);
+   sql.prepare("UPDATE lyric_jobs SET state='failed',attempts=? WHERE track_id='one'").run(attempts);
+  }
+  assert.equal((await call('/api/studio/tracks/one/karaoke','POST',{})).status,202);
+  const job=(await internal('/internal/karaoke/claim')).body.job;
+  for(const name of ['mr','vocals'])assert.equal((await internal('/internal/karaoke/'+job.id+'/'+name,{method:'PUT',token:job.lease_token,raw:mediaBytes(9)})).status,200);
+  assert.equal((await internal('/internal/karaoke/'+job.id+'/finish',{token:job.lease_token})).status,200);
+  const state=sql.prepare("SELECT state FROM lyric_jobs WHERE track_id='one'").get()?.state;
+  assert.equal(state,[undefined,'queued','failed'][attempts]);
+ }
 });
 
 test('karaoke lyrics come only from the creator synced lyrics and word output must spell them exactly',()=>{

@@ -5,6 +5,7 @@ import {requireUser} from './auth.js';
 import {MAX_AUDIO,put,objectResponse} from './storage.js';
 import {KARAOKE_MAX_SECONDS,karaokeLineTimings,karaokeLyrics,karaokeWords} from '../shared/karaoke.js';
 import {karaokeRepairRoute} from './karaoke-repair.js';
+import {isEmptyLyricsMode} from '../shared/lyrics.js';
 import {trackList,VISIBLE,SINGABLE} from './catalog.js';
 import {chartPublication} from './popular-chart.js';
 import {karaokeSearchMatch} from './search-match.js';
@@ -343,9 +344,9 @@ export async function karaokeInternalRoute(req,env,path){
   if(pending?.input)writes.push(query(env,`UPDATE karaoke_file_cleanup SET expire_at=? WHERE object_key=? AND ${done}`,now(),inputKey(job.track_id,pending,job.mr_ext),...doneArgs));
   const result=await env.DB.batch(writes);
   if(!result[0]?.results?.length)fail(409,'노래방 작업이 변경됐습니다.');
-  if(vocals&&!currentLyrics&&job.lyrics_mode==='none'){
+  if(vocals&&!currentLyrics&&isEmptyLyricsMode(job.lyrics_mode)){
    await run(env,`UPDATE lyric_jobs SET state='queued',lease_until=0,lease_token=NULL,error=NULL,updated=?
-   WHERE track_id=? AND state='failed' AND attempts=1 AND source_text!='' AND EXISTS(SELECT 1 FROM tracks WHERE id=lyric_jobs.track_id AND kind='original' AND status IN ('published','hidden') AND karaoke_at>0 AND lyrics_mode='none' AND lyrics='')`,now(),job.track_id);
+   WHERE track_id=? AND state='failed' AND attempts=1 AND source_text!='' AND EXISTS(SELECT 1 FROM tracks WHERE id=lyric_jobs.track_id AND kind='original' AND status IN ('published','hidden') AND karaoke_at>0 AND lyrics_mode=? AND lyrics='')`,now(),job.track_id,job.lyrics_mode);
   }
   return json({ok:true});
  }

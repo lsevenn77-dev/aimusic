@@ -56,7 +56,7 @@
 }
 #upload-form .upload-files {align-items:stretch;gap:12px}
 #upload-form .file-zone {
-  display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:5px;
+  display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:5px;
   margin:0;padding:12px 14px;text-align:start;
   border:1px dashed var(--upload-line);border-radius:var(--ds-radius-input);background:var(--ds-bg);
 }
@@ -67,9 +67,10 @@
   display:flex;align-items:center;gap:11px;margin:0 0 10px;padding:0;border:0;border-radius:0;background:none;
 }
 #upload-form .upload-files > .image-field {
-  margin:0;padding:12px 14px;border:1px dashed var(--upload-line);border-radius:var(--ds-radius-input);background:var(--ds-bg);
+  flex-direction:row;align-items:flex-start;margin:0;padding:12px 14px;border:1px dashed var(--upload-line);border-radius:var(--ds-radius-input);background:var(--ds-bg);
 }
 #upload-form .image-preview {width:64px;height:64px;flex:0 0 64px;background:var(--ds-panel);border-color:var(--upload-line)}
+#upload-form .upload-files .image-preview {order:1}
 #upload-form .image-field-controls {min-width:0;flex:1}
 #upload-form .image-field .form-field {gap:5px;margin:0}
 #main #upload-form .image-field input[type=file] {padding:0;border:0;background:transparent}
@@ -101,6 +102,13 @@
 #upload-form .upload-genre-panel {padding:11px;border:1px solid var(--upload-line);border-radius:var(--ds-radius-input);background:var(--ds-bg)}
 #upload-form .upload-genre-search {display:flex;align-items:center;gap:7px}
 #upload-form .upload-genre-search input {flex:1;min-width:0;min-height:44px;margin:0}
+#upload-form :is(#upload-genre-search,#auto-lyrics-source) {
+  box-sizing:border-box;padding:9px 12px;border:1px solid var(--upload-line);
+  border-radius:var(--ds-radius-input);background:var(--ds-bg);color:var(--ds-text);font-family:inherit;
+}
+#upload-form :is(#upload-genre-search,#auto-lyrics-source)::placeholder {color:var(--ds-muted);opacity:1}
+#upload-form :is(#upload-genre-search,#auto-lyrics-source):focus-visible {outline:2px solid var(--upload-accent);outline-offset:1px}
+#upload-form .upload-files .field-help {word-break:keep-all}
 #upload-form .upload-genre-search button {flex:none;min-height:44px;padding-inline:10px}
 #upload-form .upload-genre-recommend {display:grid;gap:5px;margin-top:9px}
 #upload-form .upload-genre-recommend strong {color:var(--ds-muted);font-size:.83rem;font-weight:550}
@@ -155,6 +163,9 @@
 .upload-qa a {color:var(--ds-selected)}
 
 @media(max-width:760px) {
+  #main .upload-page-heading {gap:6px 10px}
+  .upload-heading-tools {gap:8px}
+  #upload-form .upload-files .image-field-controls {flex:1;min-width:0}
   #main #upload-form {padding:16px 13px}
   #upload-form .upload-section {padding-block:17px}
   #upload-form .upload-section h2 {margin-bottom:12px}
@@ -162,7 +173,7 @@
   #upload-form .upload-files > .image-field,#upload-form .file-zone {padding:9px}
   #upload-form .image-preview {width:48px;height:48px;flex-basis:48px}
   #upload-form :is(input:not([type=checkbox]),textarea,select) {font-size:16px}
-  #main #upload-form select {font-size:14px}
+  #main #upload-form select {font-size:16px}
   #upload-form .lyric-edit-row {grid-template-columns:36px minmax(0,1fr) minmax(0,1fr)}
   #upload-form .lyric-edit-row .lyric-text-input {grid-column:1 / -1;grid-row:2}
   #upload-form .lyric-edit-row [data-stamp-row] {grid-column:3;grid-row:1}

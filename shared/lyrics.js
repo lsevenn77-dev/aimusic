@@ -1,4 +1,5 @@
 export const MAX_LYRICS=12000;
+export const isEmptyLyricsMode=mode=>['none','no_lyrics','later'].includes(mode);
 export function cleanLyricAnnotations(value,preserveLrc=false,selection=null){
  const source=String(value??'');let text='',cursor=0,depth=0,start=0,removed=0;
  const position=value=>Math.max(0,Math.min(source.length,Number(value)||0));

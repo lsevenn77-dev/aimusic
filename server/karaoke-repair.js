@@ -1,5 +1,6 @@
 import {fail,id,json,now,query,rows} from './db.js';
 import {KARAOKE_MAX_SECONDS,karaokeLineTimings} from '../shared/karaoke.js';
+import {isEmptyLyricsMode} from '../shared/lyrics.js';
 
 import {mediaKey} from './karaoke-media.js';
 
@@ -29,7 +30,7 @@ async function inspect(env,t){
  else if(['queued','processing'].includes(t.job_state)||['queued','processing'].includes(t.lyric_state))action='in_progress';
  else if(!text){
   if(listed&&mr?.size)return {action:'ready',listed,mr,timings,text,words};
-  action=t.lyrics_mode==='none'&&t.lyric_state==='failed'&&t.source_chars>0?(t.retried_alignment?'alignment_review':'retry_alignment'):mr?.size?'link_existing_mr':'no_synced_lyrics';
+  action=isEmptyLyricsMode(t.lyrics_mode)&&!t.lyrics&&t.lyric_state==='failed'&&t.source_chars>0?(t.retried_alignment?'alignment_review':'retry_alignment'):mr?.size?'link_existing_mr':'no_synced_lyrics';
  }else if(t.mr_source==='upload'&&!t.mr_ready&&t.job_state==='failed')action='uploaded_mr_review';
  else if(!mr?.size)action='build_missing_mr';
  else if(!listed||!words.length||t.lyrics_text!==text)action='link_existing_mr';

@@ -85,3 +85,18 @@ test('gallery decoding falls back to Image when ImageBitmap fails and releases i
  const result=await c.optimizeUploadImage(new File(['png'],'album.png',{type:'image/png'}));
  assert.equal(result.type,'image/webp');assert.deepEqual(released,['blob:photo']);
 });
+test('a late image read cannot replace the current preview or invalidate a replacement',async()=>{
+ const preview={dataset:{},innerHTML:'initial',append(){}},status={},reset={};
+ const box={querySelector:s=>({'.image-preview':preview,'.image-selection':status,'[data-reset-image]':reset})[s]};
+ const input={dataset:{},files:[],closest:()=>box,setCustomValidity(value){this.error=value;},reportValidity(){}};
+ const old=Promise.withResolvers(),latest={name:'latest.webp'};
+ const context=vm.createContext({validateImage:file=>file===latest?Promise.resolve():old.promise,
+  URL:{createObjectURL:()=> 'blob:latest',revokeObjectURL(){}},document:{createElement:()=>({})}});
+ const code=readFileSync(new URL('../dist/studio.js',import.meta.url),'utf8');
+ vm.runInContext(code.slice(code.indexOf('function bindImageInputs('),code.indexOf('function workPhotoField(')),context);
+ context.bindImageInputs({querySelectorAll:()=>[input]});
+ input.files=[{name:'old.webp'}];const first=input.onchange();
+ input.files=[latest];await input.onchange();
+ old.reject(Error('old image'));await first;
+ assert.equal(status.textContent,'latest.webp');assert.equal(input.error,'');assert.equal(reset.hidden,false);
+});

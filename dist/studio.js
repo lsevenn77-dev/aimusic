@@ -33,7 +33,7 @@ document.addEventListener('focusout',e=>{if(e.target.matches('[data-custom-genre
 
 const profileImageURL=(p,kind)=>p?.image_version?`/media/${kind}/${p.id}?v=${p.image_version}`:'';
 const bannerURL=p=>p?.banner_version?`/media/banner/${p.id}?v=${p.banner_version}`:'';
-function imageField(label,name,src='',round=false,required=false){return `<div class="image-field ${round?'is-portrait':''}"><div class="image-preview ${round?'profile-avatar':''}">${src||round?`<img class="${round?'profile-avatar-image':''}" src="${esc(src||DEFAULT_AVATAR)}" alt="${label} 미리보기">`:`<span>${icon('plus')}</span>`}</div><div class="image-field-controls"><label class="form-field"><span>${label}${required?uploadRequiredMark:''}</span><input type="file" name="${name}" accept="image/jpeg,image/png,image/webp" ${required?'required':''} aria-label="${label}" data-image-input></label><p class="field-help">${required?'JPG · PNG · WebP · 최대 5MB · 정사각형 권장<br>최대 1,600px WebP로 자동 압축합니다.':'JPG · PNG · WebP / 최대 5MB<br>업로드 시 WebP로 자동 압축합니다 (최대 1600px).<br>정사각형 이미지를 권장합니다.'}</p><span class="image-selection" role="status"></span><button type="button" class="text-link" data-reset-image hidden>선택 취소</button></div></div>`;}
+function imageField(label,name,src='',round=false,required=false,compact=required){return `<div class="image-field ${round?'is-portrait':''}"><div class="image-preview ${round?'profile-avatar':''}">${src||round?`<img class="${round?'profile-avatar-image':''}" src="${esc(src||DEFAULT_AVATAR)}" alt="${label} 미리보기">`:`<span>${icon('plus')}</span>`}</div><div class="image-field-controls"><label class="form-field"><span>${label}${required?uploadRequiredMark:''}</span><input type="file" name="${name}" accept="image/jpeg,image/png,image/webp" ${required?'required':''} aria-label="${label}" data-image-input></label><p class="field-help">${compact?'JPG · PNG · WebP · 최대 5MB · 정사각형 권장<br>최대 1,600px WebP로 자동 저장':'JPG · PNG · WebP / 최대 5MB<br>업로드 시 WebP로 자동 압축합니다 (최대 1600px).<br>정사각형 이미지를 권장합니다.'}</p><span class="image-selection" role="status"></span><button type="button" class="text-link" data-reset-image hidden>선택 취소</button></div></div>`;}
 function uploadQuotaHTML(q){return q?`<section class="upload-quota" aria-label="이번 달 제작곡 업로드"><strong>이번 달 제작곡 ${q.used} / ${q.limit}곡 · ${q.remaining}곡 남음</strong><p>매월 1일 한국시간에 새로 시작합니다. 커버곡은 제한 없이 올릴 수 있습니다.</p></section>`:'';}
 const uploadRequiredMark='<span class="upload-required-mark" aria-hidden="true">*</span>';
 function uploadHTML(d){
@@ -45,19 +45,19 @@ function uploadHTML(d){
   <section class="upload-section">
    <h2>음원 및 커버 이미지</h2>
    <div class="upload-files">
-    <label class="file-zone"><strong>원본 음원${uploadRequiredMark}</strong><span>WAV · FLAC · MP3 · 최대 80MB · 5초~20분</span><input name="audio" type="file" accept=".wav,.flac,.mp3" required aria-label="원본 음원"></label>
+    <label class="file-zone"><strong>원본 음원${uploadRequiredMark}</strong><input name="audio" type="file" accept=".wav,.flac,.mp3" required aria-label="원본 음원"><span>WAV · FLAC · MP3 · 최대 80MB · 5초~20분</span></label>
     ${imageField('커버 이미지','cover','',false,true)}
     <label class="form-field">직접 만든 반주 (선택)<input name="initial_mr" type="file" accept=".wav,.flac,.mp3"><small class="field-help">원곡과 길이가 같은 WAV · FLAC · MP3, 최대 80MB. 파일을 선택하지 않으면 자동으로 MR을 만듭니다.</small></label>
    </div>
   </section>
   <section class="upload-section"><h2>곡 기본 정보</h2>
-   ${formField(`<span>곡 제목${uploadRequiredMark}</span>`,'title','text','','required maxlength="120" placeholder="곡 제목 · 최대 120자"')}
+   ${formField(`<span>곡 제목${uploadRequiredMark}</span>`,'title','text','','required maxlength="120" placeholder="최대 120자"')}
   </section>
   <section class="upload-section"><h2>제작자 및 아티스트</h2>
    <div class="upload-profile-grid">
     <div><h3>작곡가 · 제작자</h3>
      ${formField(`<span>작곡가 / 제작자 이름${uploadRequiredMark}</span>`,'producer','text',producer?.name||me.name,'required maxlength="60"')}
-     ${imageField('작곡가 / 제작자 사진','producer_image',profileImageURL(producer,'producer'),true)}
+     ${imageField('작곡가 / 제작자 사진','producer_image',profileImageURL(producer,'producer'),true,false,true)}
      ${bioField('작곡가 / 제작자 소개','producer_bio',producer?.bio||'','작업 스타일이나 음악 활동을 소개해 주세요.')}
      <p class="field-help">프로필을 수정하면 기존 곡에도 반영됩니다.</p>
     </div>
@@ -86,14 +86,14 @@ function uploadHTML(d){
 function uploadQaHTML(){
  return `<div class="upload-qa"><h2>업로드 Q&A</h2><dl>
   <dt>어떤 파일을 준비해야 하나요?</dt><dd>5초~20분, 80MB 이하 WAV·FLAC·MP3와 5MB 이하 JPG·PNG·WebP 커버가 필요합니다. 커버는 정사각형을 권장하며 최대 1,600px WebP로 압축됩니다.</dd>
-  <dt>장르는 어떻게 추가하나요?</dt><dd>최대 3개까지 등록할 수 있으며 첫 장르가 대표 장르입니다. 검색·직접 입력·추천 버튼을 함께 사용하세요. 자동 장르 기입을 누르면 AI가 선택한 음원을 분석해 빈자리에 추가합니다.</dd>
-  <dt>어떤 가사 방식을 선택하나요?</dt><dd>자동 싱크는 음원 변환 후 적용됩니다. 가사가 없는 곡은 ‘가사가 없는 노래’, 스튜디오에서 가사를 추가할 곡은 ‘나중에 등록’을 선택하세요. 타임코드를 직접 지정하거나 LRC 파일을 불러올 수도 있습니다.</dd>
+  <dt>장르는 어떻게 추가하나요?</dt><dd>한글·영문 검색, 직접 입력, 추천, 자동 기입을 함께 사용할 수 있습니다. 최대 3개이며 첫 장르가 대표 장르입니다. 자동 기입은 버튼을 누를 때 선택한 음원을 분석해 빈자리에 추가합니다.</dd>
+  <dt>어떤 가사 방식을 선택하나요?</dt><dd>자동 싱크는 음원 변환 후 적용됩니다. 가사가 없으면 ‘가사가 없는 노래’, 스튜디오에서 추가하려면 ‘나중에 등록’을 선택하세요. 직접 싱크에서는 줄마다 시간을 지정하거나 LRC 파일을 불러올 수 있습니다.</dd>
   <dt>가사 파일과 입력 제한은 무엇인가요?</dt><dd>자동 싱크는 최대 6,000자·200줄·줄당 300자입니다. 반복 가사는 모두 적고, 대괄호 안 설명은 자동으로 제외합니다. UTF-8 TXT(자동 싱크) 또는 LRC·TXT(직접 싱크)는 최대 64KB입니다.</dd>
   <dt>등록하면 어디에 표시되나요?</dt><dd>커버는 곡 목록과 플레이어에, 제작자와 아티스트의 사진·소개는 각 프로필에 표시됩니다. 프로필은 스튜디오에서 수정할 수 있습니다. 감상용 음원과 60초 미리 듣기가 자동으로 생성됩니다.</dd>
   <dt>업로드 횟수와 이용 조건은 어디에서 확인하나요?</dt><dd>이번 달 제작곡 한도는 화면 상단에 표시됩니다. 매월 1일 한국시간에 초기화되며 커버곡은 제한이 없습니다. 저작권과 반주·커버 이용허락은 <a href="/terms#original-upload" target="_blank" rel="noopener">음원 이용허락 약관</a>에서 확인할 수 있습니다.</dd>
  </dl></div>`;
 }
-function artistUploadFields(a){return `${formField(`<span>AI 가수 / 아티스트 이름${uploadRequiredMark}</span>`,'artist','text',a?.name||'','required maxlength="60"')}${imageField('AI 가수 / 아티스트 사진','artist_image',profileImageURL(a,'artist'),true)}${bioField('AI 가수 / 아티스트 소개','artist_bio',a?.bio||'','목소리, 음악 스타일과 세계관을 소개해 주세요.')}${a?'<p class="field-help">프로필을 수정하면 기존 곡에도 반영됩니다.</p>':''}`;}
+function artistUploadFields(a){return `${formField(`<span>AI 가수 / 아티스트 이름${uploadRequiredMark}</span>`,'artist','text',a?.name||'','required maxlength="60"')}${imageField('AI 가수 / 아티스트 사진','artist_image',profileImageURL(a,'artist'),true,false,true)}${bioField('AI 가수 / 아티스트 소개','artist_bio',a?.bio||'','목소리, 음악 스타일과 세계관을 소개해 주세요.')}${a?'<p class="field-help">프로필을 수정하면 기존 곡에도 반영됩니다.</p>':''}`;}
 function participationFields(value=''){return `<div class="participation">사람이 참여한 부분 ${['작사','작곡','편곡','보컬','믹싱'].map(v=>`<label><input type="checkbox" name="participation" value="${v}" ${value.split(',').map(s=>s.trim()).includes(v)?'checked':''}>${v}</label>`).join('')}</div>`;}
 function studioHTML(d){return heading('스튜디오','음악, 이미지, 프로필을 한곳에서 관리하세요.')+uploadQuotaHTML(d.upload_quota)+`<div class="stats-grid"><div class="stat-card"><span>공개한 음악</span><strong>${d.tracks.filter(t=>t.status==='published').length}</strong></div><div class="stat-card"><span>업로드 · 변환 중</span><strong>${d.tracks.filter(t=>['queued','processing','uploading'].includes(t.status)).length}</strong></div><div class="stat-card"><span>AI 아티스트</span><strong>${d.artists.length}</strong></div></div><div class="section-heading"><h2>내 음원 · 앨범 커버</h2><a class="primary-button" href="#upload">음원 업로드 ${icon('plus')}</a></div><div class="surface">${d.tracks.length?d.tracks.map(t=>`<div class="studio-track"><div class="studio-track-title">${cover(t,'mini-cover')}<div><strong>${esc(t.title)}${t.kind==='cover'?' <b class="ai-mini cover-mini">COVER</b>':''}</strong><p>${{uploading:'파일 전송 대기',queued:'변환 대기',processing:'음원 변환 중',published:'공개됨',hidden:'비공개',failed:'변환 실패'}[t.status]}</p>${alignmentBadge(t.alignment_state)}<small class="classification-summary">${t.classification_source==='ai'?'AI · '+esc(AifectGenres.parseList(t.genres_json).join(' · '))+' / '+esc(AifectGenres.parseList(t.moods_json).map(id=>AifectGenres.MOODS.find(m=>m.id===id)?.name||id).join(' · ')):t.classification_state==='failed'?'AI 분류를 완료하지 못했습니다. 곡 정보에서 다시 요청할 수 있습니다.':['queued','processing'].includes(t.classification_state)?'AI가 장르와 기분을 분석하고 있습니다.':''}</small>${t.error?`<small class="form-error">${esc(t.error)}</small>`:''}</div></div><div class="inline-actions studio-track-actions"><a class="small-button" href="#manage/${t.id}">수정</a><button type="button" class="small-button danger-button" data-delete-track="${t.id}" data-track-title="${esc(t.title)}" data-track-kind="${t.kind}">삭제</button>${t.status==='published'?`<a class="small-button" href="#song/${t.id}">곡 보기</a><button class="small-button" data-hide-track="${t.id}">비공개</button>`:['failed','hidden'].includes(t.status)?`<button class="small-button" data-retry-track="${t.id}">${t.status==='hidden'?'다시 공개':'다시 변환'}</button>`:''}</div></div>`).join(''):'아직 업로드한 곡이 없습니다.'}</div>${section('내 프로필')}<a class="small-button" href="#profile/edit">프로필 수정</a>${section('AI 가수 · 아티스트 프로필')}<div class="artist-editors">${d.artists.length?d.artists.map(a=>`<details class="surface artist-editor"><summary>${portrait(a,'artist')}<div><strong>${userNickname(a.name,{artistId:a.id,entityType:'artist'})}</strong><span>${esc(a.genre)} · 사진과 소개 수정</span></div>${icon('chevron')}</summary><form class="upload-form artist-form" data-id="${a.id}">${imageField('AI 가수 / 아티스트 사진','image',profileImageURL(a,'artist'),true)}${formField('AI 가수 / 아티스트 이름','name','text',a.name,'required maxlength="60"')}${bioField('AI 가수 / 아티스트 소개','bio',a.bio)}${genreField(a.genre)}<button class="primary-button">아티스트 프로필 저장</button><p class="form-error" role="alert"></p></form></details>`).join(''):'<p class="quiet">음원 업로드에서 첫 AI 아티스트를 등록해 보세요.</p>'}</div>`;}
 function originalUploadConsentHTML(){
@@ -224,8 +224,8 @@ function bindImageInputs(root=document){
   if(input.dataset.bound)return;input.dataset.bound='true';
   const box=input.closest('.image-field'),preview=box.querySelector('.image-preview'),status=box.querySelector('.image-selection'),reset=box.querySelector('[data-reset-image]');preview.dataset.saved=preview.innerHTML;let url='';
   input.onchange=async()=>{if(url)URL.revokeObjectURL(url);status.textContent='';input.setCustomValidity('');const file=input.files[0];if(!file){preview.innerHTML=preview.dataset.saved;reset.hidden=true;return;}
-   try{await validateImage(file);url=URL.createObjectURL(file);preview.innerHTML='';const img=document.createElement('img');img.src=url;img.alt='선택한 이미지 미리보기';preview.append(img);status.textContent=file.name;reset.hidden=false;}
-   catch(e){input.setCustomValidity(e.message);input.reportValidity();status.textContent=e.message;preview.innerHTML=preview.dataset.saved;reset.hidden=false;}
+   try{await validateImage(file);if(input.files[0]!==file)return;url=URL.createObjectURL(file);preview.innerHTML='';const img=document.createElement('img');img.src=url;img.alt='선택한 이미지 미리보기';preview.append(img);status.textContent=file.name;reset.hidden=false;}
+   catch(e){if(input.files[0]!==file)return;input.setCustomValidity(e.message);input.reportValidity();status.textContent=e.message;preview.innerHTML=preview.dataset.saved;reset.hidden=false;}
   };reset.onclick=()=>{input.value='';input.onchange();};
  });
 }

@@ -8,7 +8,7 @@ import * as AifectAlignment from '../shared/alignment.js';
 function input(value=''){
  return {value,selectionStart:value.length,selectionEnd:value.length,selectionDirection:'none',listeners:{},dataset:{},children:[],isConnected:true,
   setSelectionRange(start,end,direction){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction;},
-  addEventListener(name,handler){this.listeners[name]=handler;},removeAttribute(){},matches(selector){return selector==='.lyric-text-input';}};
+  addEventListener(name,handler){this.listeners[name]=handler;},removeAttribute(){},dispatchEvent(e){this['on'+e.type]?.(e);},matches(selector){return selector==='.lyric-text-input';}};
 }
 function editor(initial=''){
  const elements=new Map();
@@ -16,11 +16,40 @@ function editor(initial=''){
  elements.get('#lyrics-editor').dataset.duration='1200';
  elements.get('#auto-lyrics-editor').dataset.job='null';elements.get('#auto-lyrics-editor').dataset.track='';
  elements.set('#auto-lyrics-source',input(initial));elements.get('#auto-lyrics-language').value='ko';
- const c=vm.createContext({AifectLyrics,AifectAlignment,audio:{addEventListener(){}},$:selector=>elements.get(selector)||null,esc:s=>s,setTimeout,clearTimeout,FormData});
+ elements.set('#lyrics-edit-body',input());elements.set('#auto-lyrics-filename',input());elements.get('#lyrics-audio').pause=()=>{};
+ const c=vm.createContext({AifectLyrics,AifectAlignment,audio:{addEventListener(){}},$:selector=>elements.get(selector)||null,esc:s=>s,setTimeout,clearTimeout,FormData,TextDecoder,Event});
  for(const file of ['alignment.js','lyrics.js'])vm.runInContext(readFileSync(new URL('../dist/'+file,import.meta.url),'utf8'),c);
  c.bindLyricsEditor();return {c,elements,auto:elements.get('#auto-lyrics-source'),manual:elements.get('#lyrics-source')};
 }
 function setValue(el,value){el.value=value;el.selectionStart=value.length;el.selectionEnd=value.length;}
+
+test('pending TXT and LRC imports respect the most recent file, edit and lyrics mode',async()=>{
+ const {elements,auto,manual}=editor(),mode=elements.get('#lyrics-mode'),filename=elements.get('#auto-lyrics-filename');
+ const txt=elements.get('#auto-lyrics-file'),lrc=elements.get('#lyrics-file');
+ const choose=(picker,file)=>picker.onchange({target:{files:[file]}});
+ const select=value=>{mode.value=value;mode.onchange();};
+ const delayed={name:'slow.txt',size:12};
+ let release;
+ delayed.arrayBuffer=()=>new Promise(resolve=>{release=text=>resolve(new TextEncoder().encode(text));});
+ select('auto');
+ const first=choose(txt,delayed);
+ await choose(txt,new File(['마지막 가사'],'last.txt'));
+ release('첫 가사');await first;
+ assert.equal(auto.value,'마지막 가사');assert.equal(filename.textContent,'last.txt');
+ await choose(txt,new File([new Uint8Array([255])],'invalid.txt'));
+ assert.equal(auto.value,'마지막 가사');assert.equal(filename.hidden,false);assert.equal(filename.textContent,'last.txt');
+ const typing=choose(txt,delayed);
+ auto.value='직접 수정';auto.oninput({isComposing:false});
+ release('오래된 결과');await typing;assert.equal(auto.value,'직접 수정');
+ select('synced');
+ await choose(lrc,new File(['[00:01]보존할 가사'],'first.lrc'));
+ const previousRows=elements.get('#lyrics-rows').innerHTML;
+ await choose(lrc,new File(['[99:99]잘못된 시간'],'invalid.lrc'));
+ assert.equal(manual.value,'[00:01]보존할 가사');assert.equal(elements.get('#lyrics-rows').innerHTML,previousRows);
+ const reading=choose(lrc,delayed);
+ select('no_lyrics');release('[00:02]다른 가사');await reading;
+ assert.equal(mode.value,'no_lyrics');assert.equal(manual.value,'[00:01]보존할 가사');
+});
 
 test('auto editor preserves source annotations and reports the exclusion used for alignment',async()=>{
  const e=editor('[male]\n첫 가사'),source=e.auto;assert.equal(source.value,'[male]\n첫 가사');

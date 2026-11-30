@@ -3,30 +3,20 @@ import {VISIBLE} from './catalog.js';
 import {trackBlockScope} from './block-policy.js';
 import {producerNameSQL} from './identity.js';
 import {namedArtistSQL} from './artist-identity.js';
-import {GENRES, genreFilterSQL} from '../shared/genres.js';
+import {GENRE_LABELS, catalogGenres, validGenre, genreFilterSQL} from '../shared/genres.js';
 import {rows} from './db.js';
 import {artworkURL, trackArtworkSQL} from './track-artwork.js';
 import {escapeHTML as esc} from '../shared/site-info.js';
 import {titleHTML as coverPickTitleHTML} from '../shared/cover-pick-ui.js';
 import {aboutIcon as icon} from './about-icons.js';
 
-const labels = {
- 'K-POP':'케이팝', Pop:'팝', 'Dark Pop':'다크 팝', Ballad:'발라드', 'R&B':'알앤비', Soul:'소울', 'Hip-Hop':'힙합',
- Rock:'록', Alternative:'얼터너티브', 'Indie Pop':'인디 팝', EDM:'이디엠', Electronic:'일렉트로닉', 'Synth Pop':'신스팝',
- 'City Pop':'시티팝', 'Lo-fi':'로파이', Jazz:'재즈', Blues:'블루스', Folk:'포크', Acoustic:'어쿠스틱', Country:'컨트리',
- Classical:'클래식', Ambient:'앰비언트', Fusion:'퓨전', 'Korean Folklore Fusion':'국악 퓨전', 'World Music':'월드 뮤직',
- 'J-POP':'제이팝', OST:'오리지널 사운드트랙', Instrumental:'연주곡', Dance:'댄스', Funk:'펑크 (Funk)', Disco:'디스코',
- Metal:'메탈', Punk:'펑크 록', Reggae:'레게', Latin:'라틴', Reggaeton:'레게톤', Afrobeats:'아프로비츠', House:'하우스',
- Techno:'테크노', Trance:'트랜스', 'Drum & Bass':'드럼 앤 베이스', Trap:'트랩', Gospel:'가스펠', 'New Age':'뉴에이지',
- Chillout:'칠아웃', Cinematic:'시네마틱', Orchestral:'오케스트라', Children:'어린이 음악'
-};
 const kinds = [['','전체'],['original','제작곡'],['solo','커버'],['duet','듀엣']];
 const size = 24;
 export function catalogFilters(url) {
  const params = new URL(url).searchParams;
  return {
   q:(params.get('q') || '').trim().slice(0,100),
-  genre:GENRES.includes(params.get('genre')) ? params.get('genre') : '',
+  genre:validGenre(params.get('genre')) ? params.get('genre') : '',
   kind:['original','solo','duet','cover'].includes(params.get('kind')) ? params.get('kind') : '',
   sort:params.get('sort') === 'popular' ? 'popular' : '',
   page:Math.max(1,Math.min(500,Math.trunc(Number(params.get('page'))) || 1))
@@ -84,7 +74,7 @@ const duration=n=>n>0?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'
 const title='당신의 취향을 발견하세요';
 export const musicIntro={title,summary:'제작곡부터 커버와 듀엣까지, 원하는 음악을 찾아보세요.'};
 export function catalogControls(f){
- const opts=GENRES.map(g=>`<option value="${esc(g)}"${selected(f.genre,g)}>${esc(labels[g]||g)}</option>`).join('');
+ const opts=catalogGenres(f.genre).map(g=>`<option value="${esc(g)}"${selected(f.genre,g)}>${esc(Object.hasOwn(GENRE_LABELS,g)?GENRE_LABELS[g]:g)}</option>`).join('');
  const types=f.kind==='cover'?[...kinds,['cover','모든 커버']]:kinds;
  return `<form id="catalog-form" method="get" action="/music">
  <div class="discover-search"><label for="music-query">${icon('search')}<span class="visually-hidden">곡 제목, 아티스트 또는 창작자 활동명</span></label><input type="search" id="music-query" name="q" maxlength="100" value="${esc(f.q)}" placeholder="곡 제목, 아티스트 또는 창작자 활동명 검색"><button type="submit">검색</button></div>

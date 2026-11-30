@@ -34,21 +34,24 @@ function bindAlignmentEditor(){
  };
  const schedule=()=>{clearTimeout(state.alignmentTimer);if(valid()&&root.dataset.track&&['queued','processing'].includes(job?.state))state.alignmentTimer=setTimeout(poll,5000);};
  const poll=async()=>{try{const data=await api('/api/studio/tracks/'+root.dataset.track+'/lyrics/align');if(!valid())return;job=data.alignment;if(job?.state==='applied')state.applyPublished(job.result_lrc);error.textContent='';paint();}catch{if(valid())error.textContent='진행 상태를 불러오지 못했습니다. 잠시 후 다시 확인합니다.';}finally{schedule();}};
- source.oninput=e=>{error.textContent='';source.removeAttribute('aria-invalid');if(!e.isComposing){cleanAutoLyricsInput();paint();}};language.onchange=paint;
+ source.oninput=e=>{state.importRevision++;error.textContent='';source.removeAttribute('aria-invalid');if(!e.isComposing){cleanAutoLyricsInput();paint();}};language.onchange=paint;
  source.addEventListener('compositionend',()=>{if(valid()){cleanAutoLyricsInput();paint();}});
  source.addEventListener('paste',()=>setTimeout(()=>{if(valid()){cleanAutoLyricsInput();paint();}},0));
  source.addEventListener('blur',()=>{if(valid()){cleanAutoLyricsInput();paint();}});
  const importFile=$('#auto-lyrics-file'),pick=$('#auto-lyrics-pick'),filename=$('#auto-lyrics-filename');
  if(pick)pick.onclick=()=>importFile.click();
  importFile.onchange=async e=>{
-  const file=e.target.files[0];if(!file)return;
+  const revision=++state.importRevision,file=e.target.files[0];if(!file)return;
+  importFile.value='';
+  const current=()=>valid()&&state.importRevision===revision&&$('#lyrics-mode').value==='auto';
   try{
    if(file.size>65536)throw Error('TXT 파일은 64KB 이하로 선택해 주세요.');
    let text;try{text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}catch{throw Error('UTF-8로 저장된 TXT 파일을 선택해 주세요.');}
+   if(!current())return;
    AifectAlignment.plainLyrics(text);
-   if(valid()){source.value=text;cleanAutoLyricsInput();source.dispatchEvent(new Event('input',{bubbles:true}));source.removeAttribute('aria-invalid');error.textContent='';if(filename){filename.textContent=file.name;filename.hidden=false;}paint();}
-  }catch(err){if(valid()){error.textContent=err.message;if(filename)filename.hidden=true;}}
-  finally{importFile.value='';}
+   source.value=text;source.dispatchEvent(new Event('input',{bubbles:true}));
+   if(filename){filename.textContent=file.name;filename.hidden=false;}
+  }catch(err){if(current())error.textContent=err.message;}
  };
  if($('#align-lyrics'))$('#align-lyrics').onclick=async e=>{const button=e.currentTarget;button.disabled=true;error.textContent='';try{cleanAutoLyricsInput();AifectAlignment.plainLyrics(source.value);const form=root.closest('form');const d=await api('/api/studio/tracks/'+root.dataset.track+'/lyrics/align','POST',{lyrics_source:source.value,lyrics_language:language.value,regenerate:true,expected_revision:Number(form.dataset.revision)});if(!valid())return;form.dataset.revision=d.revision;job=d.alignment;state.loadedJobId=null;paint();schedule();}catch(e){if(valid()){error.textContent=e.message;button.disabled=false;}}};
  cleanAutoLyricsInput();paint();schedule();

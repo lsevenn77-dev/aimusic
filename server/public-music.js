@@ -2,7 +2,7 @@ import {artworkURL} from './track-artwork.js';
 import {trackList,VISIBLE} from './catalog.js';
 import {publicPageRoute} from './public-pages.js';
 import {escapeHTML as esc,businessFooterHTML} from '../shared/site-info.js';
-import {GENRES,genreFilterSQL} from '../shared/genres.js';
+import {catalogGenres,validGenre,genreFilterSQL} from '../shared/genres.js';
 import {one} from './db.js';
 import {titleHTML as coverPickTitleHTML} from '../shared/cover-pick-ui.js';
 
@@ -41,7 +41,7 @@ export async function readPublicMusicData(req,env,path){
  let where=single?`${VISIBLE()} AND t.id=?`:VISIBLE(),args=single?[single[1]]:[];
  if(path==='/music'){
   if(q){where+=' AND (t.title LIKE ? ESCAPE \'\\\' OR p.name LIKE ? ESCAPE \'\\\' OR a.name LIKE ? ESCAPE \'\\\')';const pattern='%'+q.replace(/[\\%_]/g,'\\$&')+'%';args.push(pattern,pattern,pattern);}
-  if(GENRES.includes(genre)){where+=' AND '+genreFilterSQL();args.push(genre,genre);}
+  if(validGenre(genre)){where+=' AND '+genreFilterSQL();args.push(genre,genre);}
   if(['original','cover'].includes(category)){where+=' AND t.kind=?';args.push(category);}
  }
  const tracks=await trackList(env,where,args,'t.created DESC,t.id',single?1:path==='/sitemap.xml'?1000:path==='/music'?`25 OFFSET ${(page-1)*24}`:12);
@@ -82,7 +82,7 @@ export async function publicMusicRoute(req,env,path,provided){
  }
  const content=`<section class="public-music"><h1>음악을 듣고, 직접 참여하는 AIFECT</h1><p>창작자가 공개한 제작곡과 회원이 직접 부른 커버를 발견하세요. 좋아하는 제작곡을 플레이리스트에 담고, 같은 곡을 부르거나 듀엣으로 참여할 수 있습니다.</p>${nav()}<h2>새로 공개된 음악</h2><div class="public-music-grid">${tracks.length?tracks.map(card).join(''):'<p>아직 공개된 음악이 없습니다.</p>'}</div></section>`;
  if(path==='/music'){
-  const filters=`<p class="public-lead">창작자의 곡 소개를 읽고, 제작곡과 커버를 골라 들어보세요.</p><form class="public-filters" action="/music" method="get"><label>곡·아티스트·창작자<input name="q" maxlength="100" value="${esc(q)}" placeholder="음악 검색"></label><label>장르<select name="genre"><option value="">모든 장르</option>${GENRES.map(g=>`<option${g===genre?' selected':''}>${esc(g)}</option>`).join('')}</select></label><label>종류<select name="kind"><option value="">모든 음악</option><option value="original"${category==='original'?' selected':''}>제작곡</option><option value="cover"${category==='cover'?' selected':''}>커버곡</option></select></label><button type="submit">찾기</button></form>`;
+  const filters=`<p class="public-lead">창작자의 곡 소개를 읽고, 제작곡과 커버를 골라 들어보세요.</p><form class="public-filters" action="/music" method="get"><label>곡·아티스트·창작자<input name="q" maxlength="100" value="${esc(q)}" placeholder="음악 검색"></label><label>장르<select name="genre"><option value="">모든 장르</option>${catalogGenres(genre).map(g=>`<option${g===genre?' selected':''}>${esc(g)}</option>`).join('')}</select></label><label>종류<select name="kind"><option value="">모든 음악</option><option value="original"${category==='original'?' selected':''}>제작곡</option><option value="cover"${category==='cover'?' selected':''}>커버곡</option></select></label><button type="submit">찾기</button></form>`;
   const pageLink=n=>{const params=new URLSearchParams({q,genre,kind:category,page:String(n)});return '/music?'+params.toString();};
   const list=tracks.slice(0,24),body=filters+(list.length?`<div class="public-music-grid">${list.map(card).join('')}</div>`:'<p role="status">조건에 맞는 공개 음악이 없습니다. <a href="/music">전체 음악 보기</a></p>')+`<nav class="public-pagination" aria-label="음악 목록 페이지">${page>1?`<a href="${esc(pageLink(page-1))}">이전 페이지</a>`:''}<span>${page} 페이지</span>${tracks.length>24?`<a href="${esc(pageLink(page+1))}">다음 페이지</a>`:''}</nav>`;
   return response(req,document(page>1?'공개 음악 · '+page+' 페이지':'공개 음악',body,page>1?path+'?page='+page:path,{noindex:!!q||!!genre||!!category||!list.length}),page>1&&!list.length&&!q&&!genre&&!category?404:200);

@@ -32,7 +32,10 @@ function bindUploadGenres(form,initial=[]){
  function renderSearch(){
   const query=search.value.trim(),matches=query?AifectGenres.searchGenres(query).filter(g=>!hasGenre(g)):[];
   results.hidden=!matches.length;
-  results.innerHTML=matches.map(g=>`<li><button type="button" data-genre-result="${esc(g)}">${esc(g)}</button></li>`).join('');
+  results.innerHTML=matches.map(g=>{
+   const label=AifectGenres.GENRE_LABELS[g];
+   return `<li><button type="button" data-genre-result="${esc(g)}">${esc(g)}${label?' <small>'+esc(label)+'</small>':''}</button></li>`;
+  }).join('');
  }
  function add(raw){
   const genre=AifectGenres.canonicalGenre(raw);

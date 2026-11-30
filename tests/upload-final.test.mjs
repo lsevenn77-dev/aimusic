@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../server/index.js';
 import {fixture} from './fixture.mjs';
-import {searchGenres,canonicalGenre} from '../shared/genres.js';
+import {GENRES,GENRE_LABELS,searchGenres,canonicalGenre} from '../shared/genres.js';
 import {ORIGINAL_UPLOAD_TERMS_VERSION} from '../shared/site-info.js';
 
 const upload={title:'검증 제작곡',producer:'QA',artist_id:'none',genres:['록','Custom Fusion','rock','Jazz'],moods:['drive'],classification_mode:'manual',ai_tool:'AI 사용 안 함',is_ai:false,rights:true,karaoke:true,upload_consent_version:ORIGINAL_UPLOAD_TERMS_VERSION,extension:'wav',bytes:128};
@@ -10,8 +10,21 @@ const key=(id,part)=>'/api/uploads/'+id+'/'+part;
 const track=(sql,id)=>sql.prepare('SELECT * FROM tracks WHERE id=?').get(id);
 const job=(sql,id)=>sql.prepare('SELECT * FROM lyric_jobs WHERE track_id=?').get(id);
 
+test('every catalog label finds its standard upload genre on web and in app options',async t=>{
+ const {call}=await fixture(t);
+ const {genre_aliases}= (await call('/api/studio/upload-options')).body;
+ for(const genre of GENRES){
+  const label=GENRE_LABELS[genre]||genre;
+  assert.ok(searchGenres(label).includes(genre),genre);
+  assert.equal(canonicalGenre(label),genre);
+  assert.ok(genre_aliases[genre].includes(label),label);
+ }
+ assert.equal(canonicalGenre('인디팝'),'Indie Pop');
+ assert.equal(canonicalGenre('Gugak'),'국악');
+});
+
 test('registration stores deduplicated genre order and requires a cover for the updated client',async t=>{
- const {call,sql}=await fixture(t,{BUCKET:{head:async()=>({size:128})}});
+ const {call,sql,DB}=await fixture(t,{BUCKET:{head:async()=>({size:128})}});
  assert.ok(searchGenres('힙합').includes('Hip-Hop'));assert.equal(canonicalGenre('케이 팝'),'K-POP');assert.ok(searchGenres('Gugak').includes('국악'));
  assert.equal((await call('/api/uploads','POST',{...upload,genres:[]})).status,400);
  const payload={...upload,request_id:crypto.randomUUID(),lyrics_mode:'no_lyrics'};
@@ -31,6 +44,11 @@ test('registration stores deduplicated genre order and requires a cover for the 
  assert.deepEqual(detail.body.track.genres,['Rock','Custom Fusion','Jazz']);
  const catalog=await call('/api/catalog?genre=Custom%20Fusion');
  assert.ok(catalog.body.tracks.some(t=>t.id===id));
+ const publicPage=await worker.fetch(new Request('https://aifect.test/music?genre=Custom%20Fusion',{headers:{'X-AIFECT-Results':'1'}}),{DB},{});
+ const publicResult=await publicPage.json();
+ assert.equal(publicResult.filters.genre,'Custom Fusion');
+ assert.ok(publicResult.html.includes('/music/'+id));
+ assert.doesNotMatch(publicResult.html,/href="\/music\/(one|two)"/);
 });
 
 test('absent, deferred, manual and automatic lyrics have distinct server and Studio behavior',async t=>{
