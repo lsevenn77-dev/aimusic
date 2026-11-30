@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 790016107b4cf9e1bcb2f7df5c7dafa34ec43b0d
+          ref: b7e1c70d172b5596bf31dc43324d140dbd88a092
           path: web
       - uses: actions/setup-node@v4
         with:
