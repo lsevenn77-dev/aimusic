@@ -65,7 +65,10 @@ function bindUploadBackingTrack(form){
 function uploadHTML(d){
  const producer=d.producer;
  return `<div class="upload-page-heading"><h1>음원 업로드</h1>
-  <div class="upload-heading-tools"><span>${uploadRequiredMark} 필수 입력</span><button type="button" class="small-button upload-qa-button" data-upload-qa><span aria-hidden="true">?</span> 업로드 Q&A</button></div>
+  <div class="upload-heading-tools"><span>${uploadRequiredMark} 필수 입력</span><div class="upload-help-actions">
+   <button type="button" class="small-button upload-qa-button" data-upload-guide aria-haspopup="dialog">${icon('list')} 업로드 순서</button>
+   <button type="button" class="small-button upload-qa-button" data-upload-qa><span aria-hidden="true">?</span> 업로드 Q&A</button>
+  </div></div>
  </div>${uploadQuotaHTML(d.upload_quota)}
  <div class="upload-layout"><form id="upload-form" class="surface upload-form">
   <section class="upload-section">
@@ -459,6 +462,7 @@ function bindStudioForms(){
   uploadForm.dataset.owner=me.id;
   bindUploadGenres(uploadForm,remembered?.genres);
   const qa=$('[data-upload-qa]');qa.onclick=()=>dialog(uploadQaHTML());
+  const guide=$('[data-upload-guide]');guide.onclick=()=>openUploadGuide(guide);
   const select=$('#upload-artist'),fields=$('#upload-artist-fields'),profileDrafts=new Map();
   let selected=select.value;
   select.onchange=()=>{

@@ -4,6 +4,25 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../dist/actions.js',import.meta.url),'utf8').split('function bindForms(')[0];
+test('each upload guide action has a numbered location in a shipped WebP capture',()=>{
+ const guide=readFileSync(new URL('../dist/upload-guide.js',import.meta.url),'utf8');
+ const {steps,screens}=vm.runInNewContext(guide+';({steps:uploadGuideSteps,screens:uploadGuideScreens})');
+ assert.equal(steps.length,6);
+ for(const {groups} of steps)for(const {images,actions} of groups){
+  const numbers=[];
+  for(const shot of screens[images]){
+   for(const {name,width,height} of [shot,shot.wide].filter(Boolean)){
+    const bytes=readFileSync(new URL('../dist/assets/upload-guide/'+name+'.webp',import.meta.url));
+    assert.equal(bytes.toString('ascii',0,4),'RIFF');
+    assert.equal(bytes.toString('ascii',8,12),'WEBP');
+    assert.ok(width>0&&height>0);
+   }
+   assert.ok(shot.alt.length>0);
+   for(const [number,y] of shot.marks){assert.ok(y>0&&y<100);numbers.push(number);}
+  }
+  assert.deepEqual(numbers,Array.from({length:actions.length},(_,i)=>i+1));
+ }
+});
 function harness(){
  const mainError={textContent:'',scrollIntoView(){}},hiddenError={textContent:''},status={textContent:''},bar={removeAttribute(){delete this.value;}},panel={hidden:true,dataset:{},querySelector:s=>s==='p'?status:bar};
  const button={innerHTML:'음원 업로드',disabled:false,attrs:{},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];}};

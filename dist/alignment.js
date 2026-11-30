@@ -5,15 +5,16 @@ function cleanAutoLyricsInput(){
  if(count)count.textContent='원문 '+input.value.length.toLocaleString()+' / 6,000자 · 실제 가사 '+lines.length+' / 200줄';
 }
 function alignmentEditorHTML(t={},visible=false){
- const job=t.alignment,mark=t.id?'':uploadRequiredMark;
+ const job=t.alignment;
  let original=job?.source_raw||job?.source_text||'';
  if(!original&&t.lyrics){try{original=AifectLyrics.parseLrc(t.lyrics).map(c=>c.text).filter(Boolean).join('\n');}catch{original=t.lyrics;}}
  return `<div id="auto-lyrics-editor" data-track="${t.id||''}" data-job="${esc(JSON.stringify(job||null))}" ${visible?'':'hidden'}>
   <label class="form-field upload-lyrics-language">가사 언어<select id="auto-lyrics-language" name="lyrics_language">${Object.entries(AifectAlignment.LYRIC_LANGUAGES).map(([code,name])=>`<option value="${code}" ${(job?.language||'ko')===code?'selected':''}>${name}</option>`).join('')}</select></label>
-  <div class="auto-lyrics-heading"><label for="auto-lyrics-source">가사 입력${mark}</label><button type="button" class="small-button" id="auto-lyrics-pick" title="UTF-8 TXT · 최대 64KB">TXT 파일 불러오기</button></div>
+  <div class="auto-lyrics-heading"><label for="auto-lyrics-source">가사 입력</label><button type="button" class="small-button" id="auto-lyrics-pick" title="UTF-8 TXT · 최대 64KB">TXT 파일 불러오기</button></div>
   <input type="file" id="auto-lyrics-file" accept=".txt,text/plain" hidden>
   <span id="auto-lyrics-filename" class="field-help" role="status" hidden></span>
-  <textarea id="auto-lyrics-source" rows="12" aria-describedby="auto-lyrics-limit auto-lyric-count lyrics-cleanup-note alignment-error" name="lyrics_source" maxlength="6000" placeholder="실제로 부르는 가사를 곡 순서대로 한 줄씩 입력해 주세요.">${esc(original)}</textarea>
+  ${t.id?'':'<p id="auto-lyric-required" class="field-help">이 방식은 가사 입력이 필요해요.</p>'}
+  <textarea id="auto-lyrics-source" rows="12" aria-describedby="${t.id?'':'auto-lyric-required '}auto-lyrics-limit auto-lyric-count lyrics-cleanup-note alignment-error" name="lyrics_source" maxlength="6000" placeholder="실제로 부르는 가사를 곡 순서대로 한 줄씩 입력해 주세요.">${esc(original)}</textarea>
   <small id="auto-lyrics-limit" class="field-help">한 줄에 최대 300자까지 입력해 주세요. 빈 줄과 [구간 설명]은 싱크 계산에서 제외됩니다. TXT는 UTF-8, 최대 64KB입니다.</small>
   <output id="auto-lyric-count" class="field-help"></output><p id="lyrics-cleanup-note" class="lyrics-cleanup-note" role="status" hidden></p>
   ${t.id?'<div class="inline-actions"><button type="button" class="small-button" id="align-lyrics">자동 싱크 만들기</button><button type="button" class="small-button" id="check-alignment" hidden>상태 확인</button></div><p id="alignment-request-note" class="field-help" role="status"></p>':'<p class="auto-lyrics-note">음원 변환이 끝나면 자동 싱크가 적용됩니다. 스튜디오에서 결과를 확인하고 수정할 수 있습니다.</p>'}

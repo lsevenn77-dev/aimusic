@@ -8,7 +8,7 @@ import * as AifectAlignment from '../shared/alignment.js';
 function input(value=''){
  return {value,selectionStart:value.length,selectionEnd:value.length,selectionDirection:'none',listeners:{},dataset:{},children:[],isConnected:true,
   setSelectionRange(start,end,direction){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction;},
-  addEventListener(name,handler){this.listeners[name]=handler;},removeAttribute(){},dispatchEvent(e){this['on'+e.type]?.(e);},matches(selector){return selector==='.lyric-text-input';}};
+  addEventListener(name,handler){this.listeners[name]=handler;},setCustomValidity(message){this.validationMessage=message;},removeAttribute(){},dispatchEvent(e){this['on'+e.type]?.(e);},matches(selector){return selector==='.lyric-text-input';}};
 }
 function editor(initial=''){
  const elements=new Map();
@@ -97,12 +97,18 @@ test('lyrics mode changes keep draft text and show only the relevant guidance an
  e.elements.get('#lyrics-editor').dataset.track='';
  e.manual.value='[00:01]입력해 둔 직접 싱크 가사';
  for(const selected of ['synced','no_lyrics','later','auto']){
+  e.auto.setCustomValidity('자동 싱크 오류');e.manual.setCustomValidity('직접 싱크 오류');
   mode.value=selected;mode.onchange();
   assert.equal(e.auto.required,selected==='auto');
   assert.equal(e.manual.required,selected==='synced');
+  assert.equal(e.auto.disabled,selected!=='auto');assert.equal(e.manual.disabled,selected!=='synced');
+  if(e.auto.disabled)assert.equal(e.auto.validationMessage,'');
+  if(e.manual.disabled)assert.equal(e.manual.validationMessage,'');
   assert.equal(e.elements.get('[data-lyrics-manual-help]').hidden,selected!=='synced');
   assert.equal(e.elements.get('[data-lyrics-note="no_lyrics"]').hidden,selected!=='no_lyrics');
   assert.equal(e.elements.get('[data-lyrics-note="later"]').hidden,selected!=='later');
+  e.elements.get('#lyrics-audio').onerror();
+  assert.equal(Boolean(e.elements.get('#lyrics-editor-error').textContent),selected==='synced');
   assert.equal(e.auto.value,'입력해 둔 자동 싱크 가사');
   assert.equal(e.manual.value,'[00:01]입력해 둔 직접 싱크 가사');
  }

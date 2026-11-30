@@ -33,6 +33,8 @@ function bindUploadForm(form,work){
   if(error)error.textContent=message;
   uploadStage(form,'입력한 정보를 확인해 주세요.',null,'error');
   if(form.id==='upload-form'){
+   const lyricError=field.id==='auto-lyrics-source'?'#alignment-error':field.id==='lyrics-source'?'#lyrics-editor-error':null;
+   if(lyricError)form.querySelector(lyricError).textContent=message;
    field.setAttribute('aria-invalid','true');field.focus({preventScroll:true});field.scrollIntoView({block:'center'});
    toast(message);
   }
