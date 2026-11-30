@@ -208,8 +208,14 @@ final class StreamingUITests: XCTestCase {
         waitForProgress(since: 0)
         exercise(readerOpen: false)
         app.buttons["재생 화면 열기"].tap()
-        let readerLink = app.buttons["전체 가사"].firstMatch
-        reveal(readerLink, in: app.scrollViews.firstMatch, app: app)
+        let playerScroll = app.scrollViews["full-player-scroll"]
+        XCTAssertTrue(playerScroll.waitForExistence(timeout: 10))
+        let readerLink = playerScroll.buttons["full-player-all-lyrics"]
+        for _ in 0..<5 {
+            if readerLink.exists && readerLink.isHittable { break }
+            playerScroll.swipeUp()
+        }
+        XCTAssertTrue(readerLink.isHittable)
         readerLink.tap()
         XCTAssertTrue(full.waitForExistence(timeout: 12))
         exercise(readerOpen: true)

@@ -819,14 +819,16 @@ struct PlayerView: View {
                         VStack(alignment: .leading, spacing: 18) {
                             Text("LYRICS").font(.system(size: 12)).tracking(2).foregroundStyle(AifectDesign.muted)
                             Text(player.lyric.isEmpty ? "♪" : player.lyric).font(.system(size: 21, weight: .semibold)).foregroundStyle(Brand.aqua).lineLimit(1).frame(height: 30)
-                            NavigationLink("전체 가사") { FullLyricsView(song: song).toolbar(.visible, for: .navigationBar) }.font(.system(size: 13))
+                            NavigationLink("전체 가사") { FullLyricsView(song: song).toolbar(.visible, for: .navigationBar) }
+                                .font(.system(size: 13)).accessibilityIdentifier("full-player-all-lyrics")
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(22).background(Brand.card, in: RoundedRectangle(cornerRadius: 20))
                         NavigationLink("재생 대기열") { QueueView(player: player).toolbar(.visible, for: .navigationBar) }
                         if player.preview { Button("로그인하고 전체 듣기") { dismiss(); model.showLogin = true }.buttonStyle(ParityPill()) }
                         Button("재생 종료") { player.close(); dismiss() }.foregroundStyle(AifectDesign.muted).font(.caption).frame(minHeight: 44)
                     }
                 }.padding(.horizontal, 24).padding(.bottom, 30)
-            }.background(Brand.background).toolbar(.hidden, for: .navigationBar)
+            }.accessibilityIdentifier("full-player-scroll")
+                .background(Brand.background).toolbar(.hidden, for: .navigationBar)
                 .sheet(isPresented: $detail) {
                     if let song = player.current {
                         NavigationStack { TrackDetailView(song: song) }.environmentObject(model)
