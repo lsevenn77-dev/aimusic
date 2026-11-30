@@ -46,21 +46,17 @@ function rowExpression(t){
 async function capture(db){
  const model=await schema(db);
  if(!['users','tracks','track_reports','admin_email_bugs'].every(name=>model.tables.some(t=>t.name===name)))throw Error('Unexpected primary application schema');
- const groups=[];let parts=[];
- for(const t of model.tables){
-  const statement="SELECT '"+t.name+"' AS t,record FROM (SELECT "+rowExpression(t)+' AS record FROM '+quote(t.name)+' ORDER BY '+t.order.map(quote).join(',')+')';
-  if(parts.length&&(parts.length>=8||parts.join(' UNION ALL ').length+statement.length>85000)){groups.push(parts.join(' UNION ALL '));parts=[];}
-  parts.push(statement);
- }
- if(parts.length)groups.push(parts.join(' UNION ALL '));
- const counts=model.tables.map(t=>"SELECT '"+t.name+"' AS name,count(*) AS n FROM "+quote(t.name)).join(' UNION ALL ');
- // One D1 transaction verifies the schema and counts while capturing the same rows.
- const [definitions,totals,...data]=await db.batch([catalog,counts,...groups].map(sql=>db.prepare(sql)));
+ const counts=model.tables.map(t=>'SELECT count(*) AS n FROM '+quote(t.name));
+ const data=model.tables.map(t=>'SELECT '+rowExpression(t)+' AS record FROM '+quote(t.name)+' ORDER BY '+t.order.map(quote).join(','));
+ // Separate statements stay within D1's compound-SELECT limit, in one read transaction.
+ const [definitions,...results]=await db.batch([catalog,...counts,...data].map(sql=>db.prepare(sql)));
  const current=definitions.results.filter(row=>!internalName(row.name)&&!internalName(row.tbl_name));
  if(JSON.stringify(current)!==JSON.stringify(model.definitions))throw Error('Schema changed during backup');
- const records=data.flatMap(group=>group.results),observed=new Map();
- for(const row of records)observed.set(row.t,(observed.get(row.t)||0)+1);
- if(!totals.results.every(t=>(observed.get(t.name)||0)===t.n))throw Error('Incomplete table capture');
+ const records=model.tables.flatMap((t,i)=>{
+  const rows=results[model.tables.length+i].results;
+  if(rows.length!==results[i].results[0].n)throw Error('Incomplete table capture');
+  return rows.map(row=>({t:t.name,record:row.record}));
+ });
  const bookmark=db.getBookmark();if(typeof bookmark!=='string'||!bookmark)throw Error('Primary session bookmark unavailable');
  return {captured_at:new Date().toISOString(),model,records,bookmark};
 }
@@ -99,6 +95,11 @@ export async function ownerBackupPage(req,env){
  }
  const owner=authenticateMcp(req,env);
  if(Date.now()>=expires)fail(410,'일회성 백업 기간이 종료되었습니다.');
+ if(req.method==='GET'&&new URL(req.url).searchParams.get('download')==='1'){
+  const archive=await env.BUCKET.get(objectKey);
+  if(!archive)fail(404,'검증된 백업이 아직 없습니다.');
+  return new Response(archive.body,{headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="AIFECT-DB-20261130.aifb"','cache-control':'private, no-store','x-content-type-options':'nosniff'}});
+ }
  if(req.method==='GET'){
   const nonce=crypto.randomUUID();
   const headers={'set-cookie':'__Host-aifect-backup-csrf='+nonce+'; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=600','content-type':'text/html; charset=utf-8','cache-control':'private, no-store','referrer-policy':'same-origin','x-robots-tag':'noindex, nofollow','content-security-policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};

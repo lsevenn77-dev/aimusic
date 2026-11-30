@@ -9,14 +9,18 @@ test('only the verified Sites owner can capture one encrypted, verified private 
  const {DB}=await fixture(t);
  DB.withSession=constraint=>{
   assert.equal(constraint,'first-primary');
-  return {prepare:sql=>DB.prepare(sql).bind(),batch:q=>DB.batch(q),getBookmark:()=>'fixture-primary'};
+  return {prepare:sql=>{
+   assert.ok(sql.split(/\bUNION(?: ALL)?\b/i).length<=5,'D1 permits five terms per compound SELECT');
+   assert.ok(Buffer.byteLength(sql)<=100000);
+   return DB.prepare(sql).bind();
+  },batch:q=>DB.batch(q),getBookmark:()=>'fixture-primary'};
  };
  const objects=new Map();let writes=0;
  const BUCKET={get:async key=>objects.get(key),head:async key=>objects.get(key),
   put:async(key,bytes,options)=>{
    assert.equal(options.onlyIf.etagDoesNotMatch,'*');assert.match(key,/^admin-backups\/database\//);
    if(objects.has(key))return null;
-   writes++;objects.set(key,{customMetadata:options.customMetadata,arrayBuffer:async()=>bytes.slice().buffer});return {};
+   writes++;objects.set(key,{customMetadata:options.customMetadata,get body(){return new Blob([bytes]).stream();},arrayBuffer:async()=>bytes.slice().buffer});return {};
   }};
  const env={DB,BUCKET,AIFECT_MCP_ENABLED:'true',AIFECT_MCP_OWNER_ID:'fixture-site-owner'};
  await assert.rejects(captureOwnerBackup(env,{id:'member'}),e=>e.status===403);
@@ -31,6 +35,11 @@ test('only the verified Sites owner can capture one encrypted, verified private 
  const site='https://wavv-music-design-lseve.sassy-auk-0975.chatgpt.site', url=site+'/admin/oneoff-backup';
  assert.match((await ownerBackupPage(new Request(url),env)).headers.get('location'),/^\/signin-with-chatgpt\?return_to=/);
  const headers={'oai-authenticated-user-id':'fixture-site-owner'};
+ const download=url+'?download=1';
+ await assert.rejects(ownerBackupPage(new Request(download,{headers:{'oai-authenticated-user-id':'different-member'}}),env),e=>e.status===403);
+ const attachment=await ownerBackupPage(new Request(download,{headers}),env);
+ assert.match(attachment.headers.get('content-disposition'),/attachment/);
+ assert.deepEqual(Buffer.from(await attachment.arrayBuffer()),bytes);
  const page=await ownerBackupPage(new Request(url,{headers}),env);
  assert.equal(page.status,200);const html=await page.text();assert.match(html,/백업 생성 및 검증/);
  const token=html.match(/name="csrf" value="([a-f0-9-]{36})"/)[1],cookie=page.headers.get('set-cookie').split(';')[0];
