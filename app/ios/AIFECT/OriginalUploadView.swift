@@ -140,7 +140,8 @@ struct OriginalUploadView: View {
     @State private var analyzing = false
     @State private var moods: [String] = []
     @State private var mode = "솔로"
-    @State private var newArtist = ""
+    @State private var studioProducerID = ""
+    @State private var registering: SiteWorkspace?
     @State private var photo: PhotosPickerItem?
     @State private var cover: Data?
     @State private var loadingCover = false
@@ -264,8 +265,15 @@ struct OriginalUploadView: View {
             Text("노래 구성").font(.caption).foregroundStyle(AifectDesign.muted)
             ParityChips(items: ["솔로", "듀엣"], selection: $mode)
             uploadText("작곡가 / 제작자 이름", $producer, limit: 60, field: "producer")
-            StudioSingleChoice(title: "AI 아티스트", choices: [("none", "선택 안 함 (내 활동명)"), ("new", "새 아티스트 만들기")] + artists.map { ($0.selfID, $0.string("name")) }, selection: $artist)
-            if artist == "new" { uploadText("새 아티스트 이름", $newArtist, limit: 60, field: "artist") }
+            StudioSingleChoice(title: "AI 아티스트", choices: [("none", "선택 안 함 (내 활동명)")] + artists.map { ($0.selfID, $0.string("name")) }, selection: $artist)
+            Button("새 아티스트 만들기") { registering = SiteWorkspace(artistAction: "new", id: studioProducerID) }.disabled(studioProducerID.isEmpty)
+                .sheet(item: $registering) { space in ArtistWorkspaceSheet(space: space) { id in
+                    guard let id, let owner = model.userID else { return }
+                    Task { do {
+                        let studio = try await API.shared.call("/api/studio"); guard owner == model.userID else { return }
+                        artists = studio.objects("artists"); if artists.contains(where: { $0.selfID == id }) { artist = id }
+                    } catch { upload.message = error.localizedDescription } }
+                } }
         }
     }
 
@@ -438,7 +446,6 @@ struct OriginalUploadView: View {
         if cover == nil { return ("cover", "커버 이미지를 선택해 주세요.") }
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("title", "곡 제목을 입력해 주세요.") }
         if producer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("producer", "제작자 이름을 입력해 주세요.") }
-        if artist == "new" && newArtist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("artist", "아티스트 이름을 입력해 주세요.") }
         if genres.isEmpty { return ("genres", "장르를 추가해 주세요.") }
         if lyricsMode == "auto" && !validAutoLyrics(autoLyrics) { return ("lyrics", "자동 싱크 가사를 확인해 주세요. 최대 6,000자·200줄, 한 줄 300자입니다.") }
         if lyricsMode == "synced" && syncedLyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("lyrics", "LRC 파일을 불러오거나 타임코드를 입력해 주세요.") }
@@ -560,7 +567,7 @@ struct OriginalUploadView: View {
         do {
             let studio = try await API.shared.call("/api/studio")
             guard owner == model.userID else { return }
-            artists = studio.objects("artists")
+            artists = studio.objects("artists"); studioProducerID = studio.object("producer").selfID
             initialProducer = studio.object("producer").string("name", fallback: model.user?.string("name") ?? "")
             producerBio = studio.object("producer").string("bio")
             if producer.isEmpty { producer = initialProducer }
@@ -580,7 +587,7 @@ struct OriginalUploadView: View {
         ]
         if lyricsMode == "auto" { metadata["lyrics_source"] = autoLyrics; metadata["lyrics_language"] = language }
         if lyricsMode == "synced" { metadata["lyrics"] = syncedLyrics }
-        if artist == "new" { metadata["artist"] = newArtist.trimmingCharacters(in: .whitespacesAndNewlines) } else { metadata["artist_id"] = artist }
+        metadata["artist_id"] = artist
         do {
             if !upload.hasPending && !initialProducer.isEmpty && producer != initialProducer {
                 _ = try await API.shared.call("/api/studio/profile", method: "PUT", body: ["name": producer, "bio": producerBio])

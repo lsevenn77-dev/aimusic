@@ -271,6 +271,11 @@ struct ArtistArtwork: View {
     }
 }
 private struct ArtistDirectoryCard: View {
+    @EnvironmentObject private var model: AppModel
+    private var ownsArtist: Bool {
+        guard let owner = model.userID else { return false }
+        return artist.string("user_id") == owner || (!artist.string("producer_id").isEmpty && artist.string("producer_id") == model.user?.string("profile_id"))
+    }
     let artist: [String: Any]
     let following: Bool
     let busy: Bool
@@ -288,7 +293,9 @@ private struct ArtistDirectoryCard: View {
                     HStack(spacing: 4) {
                         Image(systemName: "person.2").font(.system(size: 14))
                         Text(artist.int("followers").formatted()).font(.system(size: 11)).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("artist-followers-" + artist.selfID)
+                        if !ownsArtist {
                         Button(action: follow) { Text("팔로우").font(.system(size: 11, weight: .medium)).padding(.horizontal, 9).frame(minWidth: 64, minHeight: 33).background(Brand.card.opacity(0.95), in: Capsule()).overlay(Capsule().stroke(following ? AifectDesign.muted : Brand.aqua.opacity(0.85))) }.buttonStyle(.plain).disabled(busy).accessibilityIdentifier("artist-follow-" + artist.selfID).accessibilityValue(following ? "팔로우 중" : "팔로우 안 함")
+                        }
                     }
                 }.padding(.horizontal, 10).padding(.bottom, 9)
             }.clipShape(RoundedRectangle(cornerRadius: 17)).overlay(RoundedRectangle(cornerRadius: 17).stroke(AifectDesign.stroke))

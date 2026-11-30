@@ -3,7 +3,9 @@ import CryptoKit
 
 extension Dictionary where Key == String, Value == Any {
     func displayName(fallback: String = "프로필") -> String {
-        string("display_name", fallback: string("name", fallback: fallback))
+        if flag("withdrawn") { return "탈퇴한 회원" }
+        if flag("deleted_artist") { return "삭제된 아티스트" }
+        return string("display_name", fallback: string("name", fallback: fallback))
     }
     func int(_ key: String) -> Int { (self[key] as? NSNumber)?.intValue ?? 0 }
     func flag(_ key: String) -> Bool { (self[key] as? NSNumber)?.boolValue ?? false }

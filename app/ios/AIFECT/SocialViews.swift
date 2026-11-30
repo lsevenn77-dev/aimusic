@@ -612,9 +612,10 @@ struct ProfilePhoto: View {
     var kind = "producer"
     var size: CGFloat = 64
     var showsLevel = true
+    private var blinded: Bool { person.flag("withdrawn") || person.flag("deleted_artist") }
     private var url: URL? {
         let id = person.string("id", fallback: person.string("profile_id"))
-        guard !id.isEmpty, !person.string("image_version").isEmpty else { return nil }
+        guard !blinded, !id.isEmpty, !person.string("image_version").isEmpty else { return nil }
         return try? Endpoint.url("/media/\(kind)/\(Endpoint.pathID(id))?v=\(Endpoint.query(person.string("image_version")))")
     }
     var body: some View {
@@ -624,7 +625,7 @@ struct ProfilePhoto: View {
         }
         .frame(width: size, height: size).background(AifectDesign.raised).clipShape(Circle())
         .overlay {
-            if kind == "producer" {
+            if !blinded && kind == "producer" {
                 let frame = CatalogFrame(person: person)
                 ZStack {
                     if let url = frame.overlay {
@@ -641,7 +642,7 @@ struct ProfilePhoto: View {
             }
         }
         .overlay(alignment: .bottomLeading) {
-            if PlayerAvatarStyle.showsLevel(kind: kind, size: size, enabled: showsLevel), person["player_xp"] != nil || person["player_level"] != nil {
+            if !blinded && PlayerAvatarStyle.showsLevel(kind: kind, size: size, enabled: showsLevel), person["player_xp"] != nil || person["player_level"] != nil {
                 let level = min(100, max(1, person.int("player_level") > 0 ? person.int("player_level") : playerLevel(person.int("player_xp"))))
                 Text("\(level)").font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     .frame(width: level >= 100 ? 29 : 24, height: 20).foregroundStyle(Brand.aqua)
