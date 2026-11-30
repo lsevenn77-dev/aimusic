@@ -1283,7 +1283,7 @@ final class StreamingUITests: XCTestCase {
     }
 
     @MainActor func testSharedArtistSheetReturnsToStudioAndBulkSelectsOriginal() {
-        let app = launch(["-studio-parity", "-workspace-test-url", "http://127.0.0.1:4188/"])
+        let app = launch(["-studio-parity", "-workspace-test-url", "http://127.0.0.1:4188/", "-artist-editor-fixture"])
         app.buttons["main-tab-4"].tap()
         let studio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "스튜디오")).firstMatch
         XCTAssertTrue(studio.waitForExistence(timeout: 10)); studio.tap()

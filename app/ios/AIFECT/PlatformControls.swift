@@ -417,6 +417,11 @@ struct WorkspaceBrowser: UIViewRepresentable {
         }
         #if DEBUG
         if FeedbackUIFixture.enabled {
+            // The artist editor check needs only the save event, so it runs from an in-app page
+            // instead of a local HTTP server that the CI simulator could not reliably reach.
+            if space.artistAction != nil, ProcessInfo.processInfo.arguments.contains("-artist-editor-fixture"), target.host == "127.0.0.1" {
+                view.loadHTMLString(FeedbackUIFixture.artistEditorPage, baseURL: target); return view
+            }
             if target.host == "127.0.0.1" { view.load(URLRequest(url: target)) }
             else { context.coordinator.error = "게임 실행 검증에는 실제 게임 소스를 제공하는 로컬 서버가 필요합니다." }
             return view

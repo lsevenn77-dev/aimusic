@@ -14,11 +14,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/artist-bridge"
-          cat > "$RUNNER_TEMP/artist-bridge/index.html" <<'HTML'
-          <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><button onclick="window.dispatchEvent(new CustomEvent('aifect:artist-editor-closed',{detail:{saved:true,artist_id:'fixture-artist'}}))">검증 저장</button></html>
-          HTML
-          python3 -m http.server 4188 --bind 127.0.0.1 --directory "$RUNNER_TEMP/artist-bridge" > "$RUNNER_TEMP/artist-http.log" 2>&1 &
           xcodebuild test -project app/ios/AIFECT.xcodeproj -scheme AIFECT -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO \
             -only-testing:AIFECTTests/AIFECTTests/testArtistWorkspaceAndCollaborationIdentity \
             -only-testing:AIFECTTests/Android143ParityTests/testBulkDeletionKeepsFailuresAndChecksDubbingOwnership \

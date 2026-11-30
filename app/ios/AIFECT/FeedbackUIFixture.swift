@@ -6,6 +6,11 @@ import Combine
 /// Explicitly opted-in, simulator-only UI fixtures. Service requests, messages,
 /// gifts and uploads stay local; audio integration scenarios may use AVAudioRecorder.
 enum FeedbackUIFixture {
+    /// A minimal artist editor that only reports a save, as the Site's editor does when it closes.
+    static let artistEditorPage = """
+        <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+        <body style="margin:0;padding:32px;background:#0b1024"><button style="font-size:20px;padding:16px 24px" onclick="window.dispatchEvent(new CustomEvent('aifect:artist-editor-closed',{detail:{saved:true,artist_id:'fixture-artist'}}))">검증 저장</button></body></html>
+        """
     static let dubbingScriptRoot = FileManager.default.temporaryDirectory.appendingPathComponent("DubbingUITests-" + UUID().uuidString)
     static var enabled: Bool {
         #if targetEnvironment(simulator)
