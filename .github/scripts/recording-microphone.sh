@@ -83,7 +83,9 @@ for state in before after; do
     adb exec-out screencap -p >"$out/$state-error.png"
   fi
   grep -Eq '^OK \([0-9]+ tests?\)' "$out/$state-tests.txt"
-  adb pull "$files/microphone-screen.png" "$out/$state.png"
-  adb pull "$files/microphone-geometry.json" "$out/$state.json"
+  adb exec-out run-as kr.co.aifect.app.test cat "$files/microphone-screen.png" >"$out/$state.png"
+  adb exec-out run-as kr.co.aifect.app.test cat "$files/microphone-geometry.json" >"$out/$state.json"
+  file "$out/$state.png" | grep -F 'PNG image data'
+  python3 -m json.tool "$out/$state.json" >/dev/null
 done
 cmp "$out/before.json" "$out/after.json"
