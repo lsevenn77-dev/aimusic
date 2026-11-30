@@ -13,6 +13,29 @@ function editor(width=1600,height=900){
  return {sandbox,dialogs,draws,closed,file:new File(['fixture'],'photo.png',{type:'image/png'})};
 }
 const flush=()=>new Promise(r=>setImmediate(r));
+test('cancelling a replacement picker preserves the open album editor and its framing',async()=>{
+ const h=editor(),pending=h.sandbox.cropPhotoEditor(h.file,{album:true});
+ let settled=false;pending.then(()=>{settled=true;},()=>{settled=true;});
+ await flush();const d=h.dialogs[0],picker=d.querySelector('[type=file]'),slider=d.querySelector('[type=range]'),canvas=d.querySelector('canvas');
+ slider.value=1.7;slider.oninput();
+ canvas.onkeydown({key:'ArrowRight',shiftKey:true,preventDefault(){}});
+ canvas.onkeydown({key:'ArrowUp',preventDefault(){}});
+ const framing=[...h.draws.at(-1)],zoom=slider.value,drawCount=h.draws.length;
+ for(const files of [[],[h.file]]){
+  picker.files=files;let stopped=false;
+  d.oncancel({target:picker,preventDefault(){},stopPropagation(){stopped=true;}});
+  await flush();
+  assert.equal(settled,false);assert.equal(h.closed.length,0);assert.equal(stopped,true);
+  assert.equal(slider.value,zoom);assert.deepEqual(h.draws.at(-1),framing);assert.equal(h.draws.length,drawCount);
+ }
+ picker.files=[];await picker.onchange();
+ assert.equal(settled,false);assert.equal(h.closed.length,0);assert.deepEqual(h.draws.at(-1),framing);
+ d.querySelector('[data-crop-save]').onclick();const saved=await pending;
+ const reopened=h.sandbox.cropPhotoEditor(saved,{album:true});await flush();const next=h.dialogs[1];
+ assert.equal(next.querySelector('[type=range]').value,zoom);assert.deepEqual(h.draws.at(-1),framing);
+ let prevented=false;next.oncancel({target:next,preventDefault(){prevented=true;}});
+ await assert.rejects(reopened,{name:'AbortError'});assert.equal(prevented,true);
+});
 test('album framing reopens the confirmed original, and an older replacement cannot overwrite it',async()=>{
  const h=editor(),original=h.file,seen=[];let finishLate;
  const decode=async f=>{seen.push(f);if(f.name==='slow.png')return new Promise(resolve=>finishLate=()=>resolve({width:30,height:30,close(){}}));return {width:f===original?2800:600,height:f===original?1400:1200,close(){}};};

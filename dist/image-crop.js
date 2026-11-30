@@ -74,7 +74,12 @@ async function cropPhotoEditor(file,{shape='square',host,signal,decodeFile,album
    }catch(e){if(!finished&&attempt===selection){lock(false);save.disabled=!album;alert.textContent=(e.message||'사진을 열 수 없습니다.')+(album?' 기존 사진을 유지합니다.':' 다른 사진을 선택하거나 취소해 주세요.');}}
   };
   signal?.addEventListener('abort',cancel,{once:true});
-  modal.querySelector('[data-crop-cancel]').onclick=cancel;modal.oncancel=e=>{e.preventDefault();cancel();};
+  modal.querySelector('[data-crop-cancel]').onclick=cancel;
+  modal.oncancel=e=>{
+   // A file picker cancellation must not dismiss this editor or its host dialog.
+   if(e.target!==modal){e.stopPropagation();return;}
+   e.preventDefault();cancel();
+  };
   modal.onclick=e=>{if(e.target===modal&&!host){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)cancel();}};
   save.onclick=()=>{
    if(busy||save.disabled)return;
