@@ -8,9 +8,17 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.PaintDrawable;
+import android.graphics.drawable.ShapeDrawable;
 import android.media.*;
 import android.os.*;
 import android.text.*;
@@ -921,7 +929,37 @@ public class KaraokeActivity extends AppCompatActivity {
             if(b.isSelected()){GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{PINK,0xffb7b6ff,0xffaeebdf});bg.setCornerRadius(dp(12));b.setBackground(bg);}else b.setBackground(null);
         }
     }
-    private void styleLyricsCard(LinearLayout card){GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff3a2468,0xff1b1d3c,0xff2a1c50});bg.setCornerRadius(dp(22));bg.setStroke(dp(1),0x664c3a8a);card.setBackground(bg);}
+    private void styleLyricsCard(LinearLayout card){
+        GradientDrawable surface=new GradientDrawable();
+        surface.setColor(CARD);
+        surface.setCornerRadius(dp(22));
+        surface.setStroke(dp(1),0x664c3a8a);
+        card.setBackground(surface);
+        CompletableFuture.supplyAsync(()->getResources().getDrawable(R.drawable.recording_microphone_bg,null))
+            .thenAcceptAsync(resource->{
+                if(destroyed || !(resource instanceof BitmapDrawable))return;
+                Bitmap image=((BitmapDrawable)resource).getBitmap();
+                PaintDrawable photo=new PaintDrawable();
+                photo.setCornerRadius(dp(22));
+                photo.setShaderFactory(new ShapeDrawable.ShaderFactory(){
+                    @Override public Shader resize(int width,int height){
+                        BitmapShader shader=new BitmapShader(image,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+                        float scale=Math.max((float)width/image.getWidth(),(float)height/image.getHeight());
+                        Matrix crop=new Matrix();
+                        crop.setScale(scale,scale);
+                        crop.postTranslate((width-image.getWidth()*scale)*.15f,height-image.getHeight()*scale);
+                        shader.setLocalMatrix(crop);
+                        return shader;
+                    }
+                });
+                photo.getPaint().setFilterBitmap(true);
+                photo.setAlpha(Math.round(255*.18f));
+                LayerDrawable layers=new LayerDrawable(new Drawable[]{surface,photo});
+                int edge=dp(1);
+                layers.setLayerInset(1,edge,edge,edge,edge);
+                card.setBackground(layers);
+            },ui::post);
+    }
     /** Large 3 · 2 · 1 over the lyrics before every take. */
     private TextView countdownBadge(){TextView badge=new TextView(this);badge.setTextSize(56);badge.setTextColor(Color.WHITE);badge.setTypeface(null,Typeface.BOLD);badge.setGravity(Gravity.CENTER);badge.setIncludeFontPadding(false);GradientDrawable bg=new GradientDrawable();bg.setShape(GradientDrawable.OVAL);bg.setColor(0xd92a1c50);bg.setStroke(dp(2),PINK);badge.setBackground(bg);badge.setTag("recording-countdown");badge.setVisibility(View.GONE);badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return badge;}
     private void showCountdown(int n){if(countdownBadge==null)return;String value=String.valueOf(n);if(!value.contentEquals(countdownBadge.getText())){countdownBadge.setText(value);countdownBadge.setScaleX(1.25f);countdownBadge.setScaleY(1.25f);countdownBadge.animate().scaleX(1).scaleY(1).setDuration(220).start();}countdownBadge.setVisibility(View.VISIBLE);}
