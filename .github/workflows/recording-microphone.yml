@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 4
+          fetch-depth: 12
           persist-credentials: false
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
@@ -36,6 +36,12 @@ jobs:
           cp app/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/lyrics-apks/"
       - name: Exercise recording on the Android emulator
         run: bash .github/scripts/recording-microphone.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: recording-device-apks
+          path: ${{ runner.temp }}/lyrics-apks/*.apk
+          retention-days: 2
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:

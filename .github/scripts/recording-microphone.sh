@@ -45,6 +45,11 @@ while (( SECONDS < deadline )); do
   sleep 2
 done
 [[ "$booted" == 1 ]] || { echo 'The emulator did not boot within five minutes.'; exit 1; }
+adb shell svc power stayon true
+adb shell settings put system screen_off_timeout 1800000
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
 adb shell input keyevent 82
 adb shell wm size 780x1688
 adb shell wm density 320
@@ -59,13 +64,24 @@ suite=kr.co.aifect.app.karaoke.KaraokeDeviceTest
 runner=kr.co.aifect.app.devicecheck/androidx.test.runner.AndroidJUnitRunner
 files=/sdcard/Android/data/kr.co.aifect.app.test/files
 for state in before after; do
-  adb install -r -t "$state.apk"
-  adb install -r -t app-debug-androidTest.apk
+  adb install -r -t -g "$state.apk"
+  adb install -r -t -g app-debug-androidTest.apk
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard
   selection="$suite#microphoneBackdropGeometry"
   if [[ "$state" == after ]]; then
     selection+=",$suite#recordingAutoScrollShowsCurrentAndNextTwoWrappedLinesAtEverySize,$suite#prerollAutoScrollShowsPartnerAndNextOwnWrappedTurnAtEverySize"
   fi
+  (for _ in {1..18}; do
+    adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' >>"$out/$state-focus.txt" || true
+    sleep 4
+  done) &
+  observer=$!
   timeout 8m adb shell am instrument -w -e class "$selection" "$runner" | tr -d '\r' | tee "$out/$state-tests.txt"
+  kill "$observer" 2>/dev/null || true
+  if ! grep -Eq '^OK \([0-9]+ tests?\)' "$out/$state-tests.txt"; then
+    adb exec-out screencap -p >"$out/$state-error.png"
+  fi
   grep -Eq '^OK \([0-9]+ tests?\)' "$out/$state-tests.txt"
   adb pull "$files/microphone-screen.png" "$out/$state.png"
   adb pull "$files/microphone-geometry.json" "$out/$state.json"
