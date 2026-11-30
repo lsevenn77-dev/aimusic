@@ -26,10 +26,17 @@ export async function dubbingRecordingStatus(env,p,user){
  const captions=[];
  if(ready){
   const lines=JSON.parse(p.script_json).lines;
+  const takes=await rows(env,`SELECT l.line_id,l.take_id,l.audio_key,l.duration FROM dubbing_recordings r
+   JOIN dubbing_recording_lines l ON l.recording_id=r.id WHERE r.project_id=? AND r.state='submitted'`,p.id);
+  const byLine=new Map(takes.map(take=>[take.line_id,take]));
   for(const cue of JSON.parse(final.manifest_json||'{}').lines||[]){
    const line=lines.find(line=>line.id===cue.id);
-   if(line&&Number.isFinite(cue.start)&&Number.isFinite(cue.end)&&cue.end>cue.start)
-    captions.push({id:cue.id,start:cue.start,end:cue.end,text:line.text});
+   const take=byLine.get(cue.id);
+   // The mix window can extend past the recorded voice into the following silence.
+   const matches=take&&(take.take_id===cue.takeId||take.audio_key===cue.key)&&take.duration>0;
+   const end=matches?Math.min(cue.end,cue.start+take.duration):cue.end;
+   if(line&&Number.isFinite(cue.start)&&Number.isFinite(end)&&end>cue.start)
+    captions.push({id:cue.id,start:cue.start,end,text:line.text});
   }
   captions.sort((a,b)=>a.start-b.start);
  }

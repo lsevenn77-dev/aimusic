@@ -97,7 +97,14 @@ test('all roles must submit before one final job is queued; worker leases and co
  const output=new Uint8Array(32);output.set(new TextEncoder().encode('ftyp'),4);assert.equal((await f.internal(job.id+'/output',job,output,'PUT')).status,200);
  assert.equal((await f.internal(job.id+'/finish',job,{sampleRate:48000,duration:manifest.duration,peakDb:2})).status,400);
  assert.equal((await f.internal(job.id+'/finish',job,{sampleRate:48000,duration:manifest.duration,peakDb:-2})).status,200);
- assert.equal((await f.call(f.path)).body.project.state,'complete');assert.equal((await f.raw(f.path+'/final')).status,200);
+ const completed=(await f.call(f.path)).body.project;
+ assert.equal(completed.state,'complete');assert.equal((await f.raw(f.path+'/final')).status,200);
+ const lengths=f.sql.prepare('SELECT line_id,duration FROM dubbing_recording_lines ORDER BY line_id').all();
+ assert.equal(completed.recording.final.captions.length,lengths.length);
+ for(const cue of completed.recording.final.captions){
+  const take=lengths.find(row=>row.line_id===cue.id);
+  assert.equal(cue.end,cue.start+take.duration,'captions end with the voice before the next recording window');
+ }
  const discover=()=>f.call('/api/dubbing/projects?tab=popular&discovery=1');
  assert.equal((await discover()).body.projects.find(p=>p.id===f.p.id)?.plays,0);
  const play={requestId:crypto.randomUUID()};
