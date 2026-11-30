@@ -63,7 +63,7 @@ export async function payoutRoute(req,env,path,user){
   if(method==='GET')return json(await creatorPayouts(env,user.id));
   if(method!=='PUT')fail(405,AifectMessages.unsupportedRequest);
   await rate(env,'payout-account:'+user.id,10,86400);
-  if(!await hasEarnings(env,user.id))fail(409,'받은 선물 수익이 생기면 정산 정보를 등록할 수 있습니다.');
+  if(!await hasEarnings(env,user.id))fail(409,'골드 선물 수익이 생기거나 스트리밍 수익이 확정되면 정산 정보를 등록할 수 있습니다.');
   const b=await req.json();
   if(b.consent!==true)fail(400,'정산 정보 처리 안내를 확인하고 동의해 주세요.');
   const holder=str(b.holder,40);if(holder.length<2)fail(400,'예금주 이름을 확인해 주세요.');

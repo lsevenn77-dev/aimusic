@@ -57,20 +57,35 @@ test('owned playlists retain editing and visibility; saved public originals appe
  assert.equal((await f.call('/api/me/music-library?section=playlists')).body.total,0);
  assert.equal((await f.call('/api/playlists/'+publicId,'GET',null,'other')).status,200);
 });
-test('swipes reject vertical/diagonal/slow/edge/multitouch gestures and clamp to four categories',()=>{
+test('swipes reject vertical/diagonal/slow/edge/multitouch gestures and clamp to the three library categories',()=>{
  const c=nicknameContext({URLSearchParams});vm.runInContext(source,c);
  const start={x:200,y:200,time:0,width:390};
  const swipe=(end,index=1,patch={})=>c.musicLibrarySwipe({...start,...patch},{time:300,y:205,...end},index);
  assert.equal(swipe({x:100}),2);assert.equal(swipe({x:280}),0);
  assert.equal(swipe({x:150}),1);assert.equal(swipe({x:100,y:300}),1);assert.equal(swipe({x:100,time:800}),1);
  assert.equal(swipe({x:100},1,{x:10}),1);assert.equal(swipe({x:100},1,{x:380}),1);assert.equal(swipe({x:100},1,{cancelled:true}),1);
- assert.equal(swipe({x:100},3),3);assert.equal(swipe({x:280},0),0);
+ assert.equal(swipe({x:100},2),2);assert.equal(swipe({x:280},0),0);
 });
 test('legacy query state stays bounded and playlists is the initial category',()=>{
  const c=nicknameContext({URLSearchParams});vm.runInContext(source,c);
  assert.equal(c.musicLibraryOptions('profile?view=library').section,'playlists');assert.equal(c.musicLibraryOptions('profile?view=library&section=uploads').section,'playlists');
  assert.equal(c.musicLibraryOptions('profile?view=library&section=playlists&sort=name').sort,'title');
+ assert.equal(c.musicLibraryOptions('profile?view=library&section=myboxes').section,'playlists');
  assert.equal(c.musicLibraryOptions('profile?view=library&q='+'a'.repeat(200)).q.length,100);
+});
+
+test('legacy links resolve to the verified copy or to the library without exposing retired controls',async()=>{
+ const destinations=[];
+ const c=vm.createContext({document:{addEventListener(){}},me:{id:'owner'},renderId:1,location:{replace:url=>destinations.push(url)}});
+ vm.runInContext(readFileSync(new URL('../dist/library-v2.js',import.meta.url),'utf8'),c);
+ for(const state of [{ready:true},{ready:true,legacy_boxes_removed:true},{ready:false},null]){
+   await c.myBoxView('old','mybox/old',async path=>{
+     assert.equal(path,'/api/library/unification');
+     if(!state)throw Error('offline');
+     return state;
+   });
+ }
+ assert.deepEqual(destinations,['#playlist/from-box-old',...Array(3).fill('#profile?view=library&section=playlists')]);
 });
 
 const libraryPage=(section='likes',suffix='first',nextOffset=null)=>({items:[{id:section+'-'+suffix,title:section+' '+suffix,producer:'회원',producer_id:'producer',liked:section==='likes'}],counts:{likes:3,history:5,playlists:1},total:1,nextOffset});

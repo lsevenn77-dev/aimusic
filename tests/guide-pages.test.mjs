@@ -5,6 +5,7 @@ import { guidePresentation } from '../server/guide-pages.js';
 import { brandPublicDocument } from '../shared/web-brand.js';
 import { BUSINESS,PREMIUM,APP_PREMIUM } from '../shared/site-info.js';
 import { WEB_GOLD_PACKS } from '../shared/gifts.js';
+import { eventEnd } from '../server/premium-event.js';
 import {fixture} from './fixture.mjs';
 import worker from '../server/index.js';
 
@@ -37,15 +38,22 @@ test('five branded documents retain SEO, shared links and canonical current tabs
     assert.ok(html.includes('href="'+path+'" aria-current="page"'));
     for(const link of links(src))assert.ok(links(html).includes(link),link);
   }
-  for (const path of ['/business','/pricing/app']) assert.equal(render(path),original(path));
+  assert.equal(render('/business'),original('/business'));
+  const app=render('/pricing/app');
+  assert.ok(app.includes('href="/pricing" aria-current="location"'));
+  for(const href of links(original('/pricing/app')))assert.ok(links(app).includes(href),href);
 });
 test('comparison discloses both channel prices without enabling recurring sales; review links are separate from real products',()=>{
   const html=render('/pricing');
   assert.ok(html.includes(PREMIUM.price.toLocaleString('ko-KR')));assert.ok(html.includes(APP_PREMIUM.price.toLocaleString('ko-KR')));
-  assert.match(html,/data-sales="false" href="\/#membership"/);
+  assert.match(html,/data-sales="false" href="\/#account"/);
+  assert.match(guidePresentation(original('/pricing'),'/pricing',true),/data-sales="false" href="\/#membership"/);
   assert.match(html,/웹 Premium 신규 가입 준비 중/);
   assert.doesNotMatch(html,/추천 플레이리스트 저장|공개 목록 저장/);
-  assert.match(html,/프리미엄 전용 녹음 편집<\/dt><dd>음색 보정 · 구간 재녹음 · 구간 크롭/);
+  assert.match(html,/녹음 편집<\/th><td>기본 편집<\/td><td>기본 편집과 음색 보정 · 구간 재녹음 · 구간 크롭/);
+  assert.match(html,/골드 닉네임 · Premium 배지 · 문라이트 골드 테두리/);
+  assert.equal(html.match(/class="guide-price-table"/g).length,1);
+  assert.doesNotMatch(html,/PC 웹 2줄|모바일 웹 1줄/);
   for(const path of ['/pricing','/pricing/app'])assert.doesNotMatch(render(path),/싱크 가사 구간 이동/);
   const review=html.match(/<aside class="guide-review"[^>]*>([\s\S]*?)<\/aside>/)[1];
   assert.match(review,/href="\/checkout\/toss\/gold"/);
@@ -53,19 +61,29 @@ test('comparison discloses both channel prices without enabling recurring sales;
   for(const p of WEB_GOLD_PACKS)assert.ok(html.includes('/#gold?pack='+p.gold));
   for(const limit of ['월 3곡','월 10곡','무제한'])assert.ok(html.includes(limit));
 });
-test('guest contact has five addressed email subjects and one visible set of contact details in the footer',()=>{
+test('the pricing event disappears at the same KST cutoff as the server entitlement',t=>{
+  let at=eventEnd*1000-1;
+  t.mock.method(Date,'now',()=>at);
+  assert.match(render('/pricing'),/data-event-end="\d+"><strong>2026년 12월 31일까지 Premium 무료/);
+  at++;
+  assert.doesNotMatch(render('/pricing'),/data-event-end/);
+  assert.match(render('/pricing'),/웹 Premium 신규 가입 준비 중/);
+});
+test('guest contact has six addressed email subjects and one visible set of contact details in the footer',()=>{
   const html=render('/contact'),cards=html.match(/<article class="guide-card guide-request">[\s\S]*?<\/article>/g);
-  assert.equal(cards.length,5);
+  assert.equal(cards.length,6);
+  for(const card of cards)assert.match(card,/>문의하기<\/a>/);
   const subjects=cards.map(card=>new URL(links(card)[0]));
   assert.ok(subjects.every(u=>u.protocol==='mailto:'&&u.pathname===BUSINESS.email));
-  assert.equal(new Set(subjects.map(u=>u.searchParams.get('subject'))).size,5);
+  assert.equal(new Set(subjects.map(u=>u.searchParams.get('subject'))).size,6);
+  assert.ok(subjects.some(u=>u.searchParams.get('subject').includes('정산')));
   assert.ok(html.includes('data-copy-email="'+BUSINESS.email+'"'));assert.doesNotMatch(html,/<form\b/);
   const text=html.replace(/<[^>]+>/g,'');
   assert.equal(text.split(BUSINESS.email).length,2);assert.equal(text.split(BUSINESS.phone).length,2);
   assert.match(html,/<footer[^>]*><section class="guide-contact"/);
   assert.match(html,/법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다/);
 });
-test('the five contact links use the shared inquiry dialog for members and retain guest email',async t=>{
+test('the six contact links use the shared inquiry dialog for members and retain guest email',async t=>{
   const {DB}=await fixture(t);
   for(const [session,path,member] of [['other','/contact',true],['expired','/contact/',false],['','/contact',false]]){
     const response=await worker.fetch(new Request('https://aifect.test'+path,{headers:{cookie:'aifect_session='+session}}),{DB});
@@ -74,7 +92,7 @@ test('the five contact links use the shared inquiry dialog for members and retai
     assert.ok(response.headers.get('content-security-policy').includes('https://aifect.test/api/support/inquiries'));
     const html=await response.text();
     assert.ok(html.includes('/support-ui.js'));
-    assert.equal([...html.matchAll(/aria-haspopup="dialog"/g)].length,member?5:0);
+    assert.equal([...html.matchAll(/aria-haspopup="dialog"/g)].length,member?6:0);
     assert.match(html,/href="mailto:/);
   }
 });

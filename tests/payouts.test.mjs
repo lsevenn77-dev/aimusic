@@ -37,7 +37,11 @@ const account={holder:'홍길동',bank:'KB국민',account:'123-4567-8901-5678',r
 test('payout details open only with earnings, stay encrypted, and are shown masked',async t=>{
  const f=await payoutFixture(t);
  f.sql.exec("DELETE FROM gifts WHERE singer_profile_id='singer'");
- assert.equal((await f.call('/api/studio/payout-account','PUT',account,'other')).status,409,'no earnings, no resident numbers collected');
+ const noEarnings=await f.call('/api/studio/payout-account','PUT',account,'other');
+ assert.equal(noEarnings.status,409,'no earnings, no resident numbers collected');
+ assert.match(noEarnings.body.error,/골드 선물 수익.*스트리밍 수익이 확정/);
+ f.sql.exec("INSERT INTO diamond_ledger(id,user_id,kind,source_key,amount_mw,eligible_mw,period,detail,created) VALUES('stream-only','other','stream','stream:2020-02',100000,100000,'2020-02','',0)");
+ assert.equal((await f.call('/api/studio/payout-account','GET',undefined,'other')).body.can_register,true);
  assert.equal((await f.call('/api/studio/payout-account','PUT',{...account,consent:false})).status,400);
  assert.equal((await f.call('/api/studio/payout-account','PUT',{...account,bank:'없는 은행'})).status,400);
  const out=await f.call('/api/studio/payout-account','PUT',account);

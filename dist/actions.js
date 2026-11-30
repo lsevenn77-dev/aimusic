@@ -332,7 +332,7 @@ async function playlistDialog(existing=null,initialTrack=null,{canOpen=()=>true,
   $('#dialog').close();await refreshLibrary(true);location.hash='playlist/'+targetId;await render();
  });
 }
-async function addToPlaylist(tid){const ticket=renderId;if(!me)return askLogin();await refreshLibrary();if(ticket!==renderId)return;return targetPlaylistPicker(tid);}
+async function addToPlaylist(tid){const ticket=renderId;if(!me)return askLogin();await refreshLibrary();if(ticket!==renderId)return;return contentSaveMenu(tid);}
 async function playlistOrderDialog(pid){const ticket=renderId;
  if(globalThis.AifectUnifiedPlaylists)return unifiedPlaylistEditor({id:pid,focusItems:true});
  const data=await api('/api/playlists/'+pid);let tracks=[...data.tracks];if(!tracks.length){toast('플레이리스트에 곡을 먼저 담아 주세요.');return;}

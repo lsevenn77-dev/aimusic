@@ -1,9 +1,10 @@
 import { aboutIcon as icon } from './about-icons.js';
-import { SUPPORT_TOPICS, BUSINESS, PREMIUM, APP_PREMIUM, PREMIUM_RECORDING_BENEFITS, escapeHTML as esc } from '../shared/site-info.js';
-import { currencyAmount, WEB_GOLD_PACKS, WEB_GOLD_BONUS_PERCENT } from '../shared/gifts.js';
-import { uploadQuotaResult } from './upload-limits.js';
+import { SUPPORT_TOPICS, BUSINESS, PREMIUM, APP_PREMIUM, MONTHLY_ORIGINAL_LIMITS, PREMIUM_RECORDING_BENEFITS, SUBSCRIPTION_REVENUE_POLICY, escapeHTML as esc } from '../shared/site-info.js';
+import { WEB_GOLD_PACKS, WEB_GOLD_BONUS_PERCENT, WEB_GOLD_MAX_KRW, DIAMOND_GOLD, DIAMOND_KRW, MIN_PAYOUT_KRW, GIFT_SETTLEMENT_NOTICE } from '../shared/gifts.js';
+import { PREMIUM_APPEARANCE } from '../shared/decorations.js';
+import { eventEnd } from './premium-event.js';
 
-const routes = new Set(['/pricing','/privacy','/contact','/terms','/refund']);
+const routes = new Set(['/pricing','/pricing/app','/privacy','/contact','/terms','/refund']);
 export const isGuidePath = path => routes.has(path.replace(/\/$/,''));
 const arrow = icon('arrow-right');
 const money = n => n.toLocaleString('ko-KR');
@@ -33,51 +34,54 @@ function policyDocument(body, title, {label = title, indexLabels = {}} = {}) {
     body:`<div class="guide-reading"><aside class="guide-rail"><div class="guide-desktop-toc"><h2>${icon('list-music')}조항 목차</h2>${toc}</div><details class="guide-mobile-toc"><summary>전체 목차 보기</summary>${toc}</details></aside><article class="guide-clauses">${body.slice(date.length)}</article></div>`};
 }
 
-function plan(paid) {
-  const member = paid ? {premium_until:Number.MAX_SAFE_INTEGER} : null;
-  const uploads = uploadQuotaResult(member,0).limit;
-  const rows = [
-    ['음악 스트리밍',paid?'전체곡 · 최대 AAC 256kbps':'로그인 후 전체곡 · AAC 128kbps'],
-    ['가사','곡 상세에서 전체 가사'],
-    ['플레이리스트','무제한'],['제작곡 업로드',`월 ${uploads}곡`],
-    ['커버곡 업로드','횟수 제한 없음'],['광고',paid?'없음':'감상·업로드 시 표시될 수 있음'],
-    ['프리미엄 전용 녹음 편집',paid?PREMIUM_RECORDING_BENEFITS.map(item=>item.label).join(' · '):'제공하지 않음']
+function planComparison(signedIn) {
+  const rows=[
+    ['음질','AAC 128kbps','최대 AAC 256kbps'],
+    ['제작곡 업로드',`월 ${MONTHLY_ORIGINAL_LIMITS.free}곡`,`월 ${MONTHLY_ORIGINAL_LIMITS.premium}곡`],
+    ['광고','운영 설정에 따라 표시','없음'],
+    ['녹음 편집','기본 편집','기본 편집과 '+PREMIUM_RECORDING_BENEFITS.map(item=>item.label).join(' · ')],
+    ['프로필','기본 프로필',`골드 닉네임 · Premium 배지 · ${PREMIUM_APPEARANCE.frameName} 테두리`]
   ];
-  const name=paid?'Premium':'FREE';
-  return `<article id="plan-${paid?'premium':'free'}" class="guide-plan guide-card${paid?' is-premium':''}"><div class="guide-plan-name">${icon(paid?'disc-3':'headphones')}<h2>${name}</h2>${tag(paid?'월간 이용권':'무료 이용권')}</div><p class="guide-price">${paid?`<small>웹 월</small> ${money(PREMIUM.price)}`:'0'}<small>원</small></p><p class="guide-meta">${paid?'부가세 포함 · 매월 자동갱신':'기본 이용권 · 정기결제 없음'}</p>
-    <dl class="guide-compare">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-    ${paid?`<p data-plan-note>${PREMIUM.catalogVisible?'가입 가능 여부는 내 구독에서 확인하세요.':'웹 Premium 신규 가입 준비 중'}</p><a class="guide-btn" data-plan-cta data-sales="${PREMIUM.catalogVisible}" href="/#membership">이용 혜택 · 내 구독 확인${arrow}</a>`:`<p>좋아요 · 창작자 팔로우 · 댓글</p>${link('/#account','무료로 시작하기')}`}</article>`;
+  return `<table class="guide-price-table" aria-label="무료와 Premium 이용권 비교"><thead><tr>
+    <th scope="col">이용권</th><th scope="col" id="plan-free">FREE<strong>0원</strong></th>
+    <th scope="col" id="plan-premium">Premium<strong>웹 월 <span>${money(PREMIUM.price)}원</span></strong><small>앱 설정가 월 <span>${money(APP_PREMIUM.price)}원</span></small></th></tr></thead>
+    <tbody>${rows.map(([label,free,premium])=>`<tr><th scope="row">${label}</th><td>${free}</td><td>${premium}</td></tr>`).join('')}</tbody></table>
+    <div class="guide-plan-actions"><div><p>표시 가격은 부가세를 포함합니다.</p><p data-plan-note>${PREMIUM.catalogVisible?'웹 정기결제 가능 여부는 내 구독에서 확인해 주세요.':'웹 Premium 신규 가입 준비 중'}</p></div>
+    <a class="guide-btn" data-plan-cta data-sales="${PREMIUM.catalogVisible}" href="${signedIn?'/#membership':'/#account'}">${signedIn?'내 구독 확인':'로그인하고 이용권 확인'}${arrow}</a></div>`;
 }
 
-function pricing(body) {
+function pricing(body,signedIn) {
   // Keep the origin's full disclosures, merchant review routes, and fragment IDs.
   const parts = [...body.matchAll(/<section id="([\w-]+)"><h2>([^<]+)<\/h2>([\s\S]*?)<\/section>/g)];
   const byId = new Map(parts.map(p=>[p[1],p]));
   if (!['gold-products','toss-test','creator-policy','subscription-revenue','app-pricing','cancel'].every(k=>byId.has(k))) return null;
   const aux = body.match(/<div class="support-actions">[\s\S]*?<\/div>$/)?.[0] || '';
   const block = (id,content) => `<section class="guide-block" id="${id}">${content}</section>`;
-  const gold=byId.get('gold-products');
-  const packs=`<div class="guide-packs">${WEB_GOLD_PACKS.map(p=>`<a class="guide-card guide-pack" href="/#gold?pack=${p.gold}"><span>기본 ${money(p.gold)} g</span><strong>${currencyAmount(p.total_gold,'G',{size:24})}</strong><p>웹 추가 +${money(p.bonus_gold)} g</p><b>${money(p.price)}원 ${arrow}</b></a>`).join('')}</div>`;
-  const creator=byId.get('creator-policy'), split=creator[3].indexOf('<h3>');
-  const creatorCopy=split<0?creator[3]:creator[3].slice(0,split)+more('파트너 승급 · 다이아 전환 및 정산 조건',creator[3].slice(split));
-  const renew=byId.get('subscription-revenue'),cancel=byId.get('cancel'),app=byId.get('app-pricing'),review=byId.get('toss-test');
+  const packs=`<ul class="guide-gold-list">${WEB_GOLD_PACKS.map(p=>`<li><a href="/#gold?pack=${p.gold}"><span>기본 ${money(p.gold)}G</span><strong>${money(p.total_gold)}G 지급</strong><b>${money(p.price)}원 ${arrow}</b></a></li>`).join('')}</ul>`;
+  const creator=byId.get('creator-policy');
+  const renew=byId.get('subscription-revenue'),cancel=byId.get('cancel'),review=byId.get('toss-test');
   const extra = parts.filter(p=>!['gold-products','creator-policy','subscription-revenue','app-pricing','cancel','toss-test'].includes(p[1])).map(p=>more(p[2],`<div id="${p[1]}">${p[3]}</div>`)).join('');
-  return {title:'AIFECT 이용권 안내',label:'이용권 · 가격',lead:'무료와 Premium의 감상·창작 혜택을 비교하고, 웹과 앱의 결제 조건을 확인하세요.',body:`<nav class="guide-plan-jump" aria-label="이용권별 혜택 바로가기"><a href="#plan-free"><b>FREE</b>0원</a><a href="#plan-premium"><b>Premium</b>웹 월 ${money(PREMIUM.price)}원</a></nav><div class="guide-plans">${plan(false)}${plan(true)}</div>
-    <div class="guide-market" id="app-pricing"><div>${tag('모바일 앱')} <strong>앱 Premium 월 ${money(APP_PREMIUM.price)}원</strong><p>앱 상품 설정가입니다. 실제 판매 여부와 최종 가격은 Google Play·App Store에서 확인하세요.</p></div>${link('/pricing/app','앱마켓 상품 · 가격 안내')}</div>
-    ${more('음질·가사와 이용 한도 자세히 보기','<p>비로그인은 공개곡 60초 미리듣기, 로그인 후에는 전체곡 감상이 가능합니다. 고음질 파일이 준비되지 않은 곡은 AAC 128kbps로 재생됩니다. 가사가 등록된 곡은 곡 상세에서 전체 가사를 볼 수 있습니다. 하단 재생바 가사는 PC 웹 2줄, 모바일 웹 1줄로 표시됩니다.</p><p>일반·Premium 회원 모두 플레이리스트를 개수 제한 없이 만들 수 있습니다. 제작곡 한도는 한국시간 기준 매월 적용됩니다.</p>')}${extra}
-    ${block('gold-products',`<div class="guide-block-head"><h2>골드 충전</h2>${tag(`웹 +${WEB_GOLD_BONUS_PERCENT}%`)}</div>${gold[3].replace(/<div class="legal-table-wrap"[\s\S]*?<\/table><\/div>/,packs).replace('<a href="/#gold">','<a class="guide-btn" href="/#gold">')}`)}
-    ${block('creator-policy',`<h2>창작자 수익 및 정산</h2>${creatorCopy}<div id="subscription-revenue">${more(renew[2],renew[3])}</div>`)}
-    ${block('cancel',`<h2>결제·해지 안내</h2><p>Premium은 월 단위 정기결제이며 골드는 선택한 금액만 한 번 결제합니다.</p>${more('정기결제를 해지하면 음악과 플레이리스트는 어떻게 되나요?',cancel[3])}${more('앱마켓에서 결제한 상품은 어디서 관리하나요?',app[3]+'<p>앱 구독은 구매한 스토어의 구독 관리에서 확인하세요.</p>')}${more('환불은 어디에서 요청할 수 있나요?',`<p>결제한 경로에 따라 <a href="/refund">환불 · 해지 정책</a>을 확인한 후 <a href="${mail('환불·정기결제 해지 요청')}">고객센터에 요청</a>하세요.</p>`)}${aux}`)}
+  const event=Date.now()<eventEnd*1000 ? `<aside class="guide-event" data-event-end="${eventEnd}"><strong>2026년 12월 31일까지 Premium 무료</strong><p>기존 회원과 연말까지 가입을 마친 신규 회원 모두 별도 신청이나 결제 없이 이용하실 수 있습니다. 한국 시간 1월 1일 0시에 종료되며, 이벤트 종료로 요금이 청구되지 않습니다.</p></aside>` : '';
+  return {title:'AIFECT 이용권 안내',label:'이용권 · 가격',lead:'감상과 창작에 필요한 혜택을 비교해 보세요.',body:`${event}${planComparison(signedIn)}
+    <section class="guide-common"><h2>모든 회원의 공통 혜택</h2><p>로그인하면 공개 음악 전체를 듣고 등록된 전체 가사를 볼 수 있습니다. 플레이리스트 만들기와 커버곡 업로드는 무제한입니다. 좋아요, 팔로우, 댓글도 이용하실 수 있습니다.</p></section>
+    ${block('gold-products',`<div class="guide-block-head"><h2>골드 충전</h2>${tag(`웹 +${WEB_GOLD_BONUS_PERCENT}%`)}</div><p>공개 음악·회원에게 선물하거나 AI 더빙 음향을 제작할 때 사용합니다. 웹 충전은 한 번에 ${money(WEB_GOLD_MAX_KRW)}원까지이며 선택한 금액만 한 번 결제됩니다.</p>${packs}<p id="app-pricing">앱에는 웹 추가 골드가 적용되지 않습니다. ${link('/pricing/app','앱마켓 상품 · 가격 안내')}</p>${more('골드 지급과 AI 음향 제작 비용','<p>결제 승인 후 계정에 골드를 지급합니다. AI 음향 제작은 표시된 비용에 동의하면 시작되며, 실패하면 차감한 골드가 환급됩니다.</p><p><a href="/#gold">골드 충전 상품 보기</a></p>')}`)}
+    ${block('creator-policy',`<h2>창작자 수익 및 정산</h2><p>Premium 구독 순매출의 ${SUBSCRIPTION_REVENUE_POLICY.creatorBP/100}%를 창작자 수익풀에 배분합니다. ${GIFT_SETTLEMENT_NOTICE}</p><dl class="guide-diamonds"><div><dt>골드 전환</dt><dd>확정 1다이아 → ${DIAMOND_GOLD}골드</dd></div><div><dt>현금 정산</dt><dd>1다이아 = 세전 ${DIAMOND_KRW}원 · ${MIN_PAYOUT_KRW/DIAMOND_KRW}다이아부터 월 1회</dd></div></dl>${more('수익 배분·파트너 승급 및 정산 조건',creator[3])}<div id="subscription-revenue">${more(renew[2],renew[3])}</div>`)}
+    ${block('cancel',`<h2>자주 묻는 질문</h2>
+      ${more('무료 이벤트가 끝나면 결제되나요?','<p>무료 이벤트만 이용했다면 자동으로 결제되지 않습니다. 별도로 가입한 유료 구독은 해당 계약의 이용 기간과 갱신 설정을 따릅니다.</p>')}
+      ${more('미리듣기와 고음질은 어떻게 제공되나요?','<p>로그인 전에는 공개곡을 60초까지 미리 들을 수 있습니다. 고음질 파일이 준비되지 않은 곡은 AAC 128kbps로 재생됩니다.</p>')}
+      ${more('제작곡 등록 한도는 언제 다시 시작되나요?','<p>매월 1일 0시(한국 시간)에 새 한도가 적용됩니다. 무료로 전환해도 기존 작품과 플레이리스트는 보관됩니다. 해당 월의 무료 한도를 이미 사용했다면 다음 달에 제작곡을 추가할 수 있습니다.</p>')}
+      ${more('정기결제는 어디서 해지하나요?',cancel[3]+'<p>웹 구독은 <a href="/#membership">내 구독</a>에서, 앱 구독은 구매한 스토어의 구독 관리에서 해지해 주세요.</p>')}
+      ${more('골드·구독 환불은 어디서 요청하나요?',`<p>구매 경로에 따라 환불 조건이 다릅니다. 웹 결제는 <a href="/refund">환불 · 해지 정책</a>을 확인하고 <a href="/contact">고객센터</a>로 문의해 주세요. 앱 결제는 <a href="/pricing/app">앱마켓 안내</a>에서 구매한 스토어의 환불 경로를 확인해 주세요.</p>`)}${extra}${aux}`)}
     <aside class="guide-review" id="toss-test">${more(review[2],review[3])}</aside>`};
 }
 
 function support(signedIn) {
   const help=[['/pricing','이용권 · 가격'],['/refund','환불 · 해지 정책'],['/privacy','개인정보처리방침'],['/account/recovery','로그인 · 비밀번호 도움말'],['/account/delete','계정 삭제'],['/#membership','내 구독 관리'],['/terms','이용약관']];
   const cards=SUPPORT_TOPICS.map(([glyph,title,description,subject])=>
-    `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><a class="guide-btn" ${signedIn?'aria-haspopup="dialog"':''} aria-label="${esc(title)} 문의하기" href="${mail(subject)}">${signedIn?'문의하기':'이메일 문의하기'}</a></article>`).join('');
+    `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><a class="guide-btn" ${signedIn?'aria-haspopup="dialog"':''} aria-label="${esc(title)} 문의하기" href="${mail(subject)}">문의하기</a></article>`).join('');
   return {title:'무엇을 도와드릴까요?',label:'고객센터',lead:'문의 유형을 선택해 주세요. 로그인 회원은 알림함에서 고객센터 답변을 확인할 수 있습니다.',body:`<div class="guide-support"><section><h2>문의 유형 선택</h2><div class="guide-requests">${cards}</div></section>
     <aside class="guide-help"><h2>자주 찾는 도움말</h2>${help.map(([url,label])=>link(url,label)).join('')}</aside></div>
-    <section class="guide-block"><h2>문의 전 준비해 주세요</h2><p>관련 곡이나 페이지, 오류 발생 시각을 알면 함께 보내 주세요. 비밀번호, 카드번호, 주민등록번호는 보내지 마세요.</p><p>비회원, 계정 복구 및 외부 권리자는 이메일로 접수할 수 있습니다. 로그인 회원도 이메일을 선택할 수 있습니다. 이전에 메시지로 주고받은 문의는 <a href="/#dm">메시지함</a>에 보관됩니다.</p><p>법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>`};
+    <section class="guide-block"><h2>문의 전 준비해 주세요</h2><p>관련 곡이나 페이지, 오류 발생 시각을 알면 함께 보내 주세요. 비밀번호, 인증 코드, 카드번호, 주민등록번호는 보내지 마세요.</p><p>콘텐츠 자체를 신고하려면 해당 작품의 더보기에서 신고를 선택해 주세요. 계정에 로그인하기 어렵거나 외부 권리자로 문의하시면 이메일로 접수됩니다. 로그인 회원도 이메일을 선택할 수 있습니다. 이전에 메시지로 주고받은 문의는 <a href="/#dm">메시지함</a>에 보관됩니다.</p><p>법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>`};
 }
 
 // Same presentation boundary as /about: both supported renderers supply the
@@ -91,20 +95,23 @@ export function guidePresentation(html,path,signedIn=false) {
   const [,brand,back,title,lead,nav,body]=match;
   let page;
   switch (path) {
-    case '/pricing': page = pricing(body); break;
+    case '/pricing': page = pricing(body,signedIn); break;
+    case '/pricing/app': page = {title, label:'앱마켓 가격', lead, body:`<div class="guide-app-prices">${body}</div>`}; break;
     case '/contact': page = support(signedIn); break;
     case '/privacy': page = policyDocument(body, title, {label:'개인정보', indexLabels:privacyIndexLabels}); break;
     default: page = policyDocument(body, title);
   }
   if (!page) return html;
-  const menu=nav.replace('legal-toc','guide-nav').replace(/ aria-current="page"/g,'').replace(`href="${path}"`,`href="${path}" aria-current="page"`);
+  if(path==='/terms')page.body+=`<nav class="support-actions" aria-label="서비스 이용 가이드">${link('/guide/listening','감상·플레이리스트 안내')}${link('/guide/recording','녹음·더빙 안내')}${link('/guide/community','노래방·토킹룸·크루 안내')}</nav>`;
+  const tab=path==='/pricing/app'?'/pricing':path;
+  const menu=nav.replace('legal-toc','guide-nav').replace(/ aria-current="page"/g,'').replace(`href="${tab}"`,`href="${tab}" aria-current="${tab===path?'page':'location'}"`);
   const header=`<header class="guide-header"><div class="guide-wrap guide-bar">${brand}${back.replace('<a ','<a class="guide-back" ').replace('>음악',`>${icon('headphones')}음악`)}</div></header><div class="guide-nav-shell"><div class="guide-wrap">${menu}</div></div>`;
   const main=`<main id="guide-main" class="guide-wrap guide-main"><header class="guide-heading"><p class="guide-label">서비스 안내 <span aria-hidden="true">/</span> ${page.label}</p><h1>${page.title}</h1><p>${page.lead||lead}</p>${page.meta||''}</header>${page.body}</main>`;
   return html.replace(match[0],()=>header+main).replace('class="legal-site"','class="legal-site guide-page"')
     .replace('<script defer src="/footer-layout.js"></script>','')
     .replace('<script defer src="/scroll-top.js"></script>','')
     .replace('family=Manrope:wght@200&family=Noto+Sans+KR:wght@400','family=DM+Sans:wght@400;500;600;700&amp;family=Noto+Sans+KR:wght@400;500;600;700')
-    .replace('</head>','<link rel="stylesheet" href="/ui-region-scale.css"><link rel="stylesheet" href="/currency.css"><link rel="stylesheet" href="/guide-pages.css?v=3"><script defer src="/guide-pages.js?v=2"></script></head>')
+    .replace('</head>','<link rel="stylesheet" href="/ui-region-scale.css"><link rel="stylesheet" href="/currency.css"><link rel="stylesheet" href="/guide-pages.css?v=4"><script defer src="/guide-pages.js?v=3"></script></head>')
     .replace('<header class="guide-header">','<header id="guide-top" class="guide-header">')
-    .replace('</main>','<a class="guide-up guide-btn" href="#guide-top">↑ 맨 위로</a></main>');
+    .replace('</main>',path.startsWith('/pricing')||path==='/contact'?'</main>':'<a class="guide-up guide-btn" href="#guide-top">↑ 맨 위로</a></main>');
 }

@@ -171,8 +171,8 @@ async function renderRoute(showCachedRoute){
  navigationController?.abort();
  const controller=navigationController=typeof AbortController==='function'?new AbortController():null;
 
- if(typeof checkPlaylistUnification==='function' && ['profile','library','playlist','mybox','membership','song','charts','covers','dubbing','karaoke'].includes(base)){
-  await Promise.all([accountReady,checkPlaylistUnification()]);
+ if(typeof accountReady!=='undefined' && ['profile','library','playlist','mybox','membership','song','charts','covers','dubbing','karaoke'].includes(base)){
+  await accountReady;
   if(ticket!==renderId)return;
  }
  const readApi=navigationRead(ticket,controller?.signal);

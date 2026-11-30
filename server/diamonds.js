@@ -11,12 +11,19 @@ export async function partnerState(env,uid){
  const active=!!(partner?.active&&(partner.basis==='special'||qualified));
  return {tier:active?'partner':'general',badge:active?'공식 파트너':null,basis:active?partner.basis:null,activated:active?partner.activated:null,qualified,review_required:qualified&&!active,eligible_krw:Math.floor(eligible/1000),threshold_krw:PARTNER_MIN_KRW};
 }
+const refundReviewSQL=`SELECT 1 FROM gold_orders WHERE state='refund_review'
+ UNION ALL SELECT 1 FROM apple_transactions WHERE refund_review=1
+ UNION ALL SELECT 1 FROM play_purchases WHERE state='refunded' AND EXISTS(
+  SELECT 1 FROM gift_lots WHERE purchase_id='play_'||play_purchases.token_hash
+  AND NOT EXISTS(SELECT 1 FROM gift_exclusions WHERE gift_id=gift_lots.gift_id)) LIMIT 1`;
 export async function assertDiamondReady(env){
- if(await one(env,"SELECT 1 FROM gold_orders WHERE state='refund_review' UNION ALL SELECT 1 FROM apple_transactions WHERE refund_review=1 UNION ALL SELECT 1 FROM play_purchases WHERE state='refunded' AND EXISTS(SELECT 1 FROM gift_lots WHERE purchase_id='play_'||play_purchases.token_hash AND NOT EXISTS(SELECT 1 FROM gift_exclusions WHERE gift_id=gift_lots.gift_id)) LIMIT 1"))fail(409,'환불 수익을 검토 중입니다. 확인 후 다이아를 사용할 수 있습니다.');
+ if(await one(env,refundReviewSQL))fail(409,'환불 수익을 검토 중입니다. 확인 후 다이아를 사용할 수 있습니다.');
 }
 export async function diamondWallet(env,uid){
  const [t,history,partner]=await Promise.all([one(env,totalSQL,uid),rows(env,'SELECT id,kind,amount_mw,gold,period,detail,created FROM diamond_ledger WHERE user_id=? ORDER BY created DESC,id DESC LIMIT 50',uid),partnerState(env,uid)]);
- return {balance:diamondsFromMw(t.balance),balance_mw:t.balance,available:diamondsFromMw(Math.max(0,t.balance)),cash_value_krw:Math.floor(Math.max(0,t.balance)/1000),diamond_krw:DIAMOND_KRW,gold_per_diamond:DIAMOND_GOLD,min_payout_diamonds:MIN_PAYOUT_KRW/DIAMOND_KRW,next_payout_on:diamondPayoutDate(now()),partner,history:history.map(r=>({...r,diamonds:diamondsFromMw(r.amount_mw)}))};
+ const balance=diamondsFromMw(t.balance);
+ const held=balance>0&&await one(env,refundReviewSQL)?balance:0;
+ return {balance,balance_mw:t.balance,available:Math.max(0,balance)-held,held,cash_value_krw:Math.floor(Math.max(0,t.balance)/1000),diamond_krw:DIAMOND_KRW,gold_per_diamond:DIAMOND_GOLD,min_payout_diamonds:MIN_PAYOUT_KRW/DIAMOND_KRW,next_payout_on:diamondPayoutDate(now()),partner,history:history.map(r=>({...r,diamonds:diamondsFromMw(r.amount_mw)}))};
 }
 const entry=(env,uid,kind,key,mw,eligible,period,detail='',gold=0,eid=id())=>query(env,'INSERT INTO diamond_ledger(id,user_id,kind,source_key,amount_mw,eligible_mw,period,detail,gold,created) VALUES(?,?,?,?,?,?,?,?,?,?)',eid,uid,kind,key,mw,eligible,period,detail,gold,now());
 const audit=(env,user,action,target)=>query(env,'INSERT INTO admin_audit(id,admin_id,action,target,created) VALUES(?,?,?,?,?)',id(),user.id,action,target,now());

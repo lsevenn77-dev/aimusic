@@ -11,7 +11,7 @@ function menuAlias(hash){
  if(base==='library'&&parts.length<=2){
   if(['following','followers','artists','producers'].includes(section))return menuHref('follow',{tab:section==='followers'?'followers':'following',...(['artists','producers'].includes(section)?{kind:section}:{} )},raw);
   if(['covers','originals'].includes(section))return menuHref('profile',{view:'works',section},raw);
-  return menuHref('profile',{view:'library',section:['likes','history','playlists','myboxes'].includes(section)?section:'playlists'},raw);
+  return menuHref('profile',{view:'library',section:['likes','history','playlists'].includes(section)?section:'playlists'},raw);
  }
  if(base==='crew'&&section){
   const tab=new URLSearchParams(raw.split('?')[1]).get('tab');

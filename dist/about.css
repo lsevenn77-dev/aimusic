@@ -87,6 +87,8 @@
 }
 @media (max-width: 700px) {
   .about-page .about-main { gap: 28px; padding-block: 22px 32px; }
+  .about-page .about-main h1 { font-size: 23px; }
+  .about-page .about-main h2 { font-size: 18px; }
   .about-page .about-intro { display: grid; gap: 16px; padding: 20px; }
   .about-page .about-intro .primary-button { justify-self: start; }
   .about-page .about-types, .about-page .about-steps { grid-template-columns: minmax(0, 1fr); gap: 10px; }

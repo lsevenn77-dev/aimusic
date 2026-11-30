@@ -21,6 +21,7 @@
 .public-discovery .app-entry {margin-left:auto;background:var(--ds-panel);border:var(--af-rule);color:var(--ds-text);}
 .public-discovery .app-entry svg,.public-discovery .guide-action svg {width:16px;height:16px;}
 .public-discovery .discover-main {padding-block:clamp(22px,3.3vw,44px) 54px;display:grid;gap:24px;min-width:0;}
+.public-discovery .discover-main:has(> .guide-nav) {--about-width:calc(1040px + 2 * var(--about-gutter));}
 .public-discovery .discover-main :is(h1,h2,h3,p,ol,ul,dl,dd,fieldset,legend) {margin:0;}
 .public-discovery .discover-main :is(h1,h2,h3,dt){color:var(--ds-text);letter-spacing:-.035em;line-height:1.4;}
 .public-discovery h1 {font-size:var(--pc-font-page,25px);}
@@ -77,7 +78,7 @@
 .public-discovery .step-image span {position:absolute;bottom:8px;right:8px;display:flex;align-items:center;gap:5px;padding:3px 8px;color:var(--ds-text);background:var(--ds-panel);border:var(--af-rule);border-radius:var(--ds-radius-sm);font-size:12px;}
 .public-discovery .step-image svg {width:14px;height:14px;}
 .public-discovery .step-copy,.public-discovery .community-cards article,.public-discovery .crew-guide,.public-discovery .guide-note,.public-discovery .guide-faq {padding:clamp(18px,2.3vw,28px);}
-.public-discovery .step-number {display:block;color:var(--about-mint);font-weight:700;letter-spacing:.08em;font-size:13px;margin-bottom:5px;}
+.public-discovery .crew-guide.guide-step {padding:0;}
 .public-discovery .step-copy p,.public-discovery .guide-note :is(p,ul),.public-discovery .community-cards p {margin-top:10px;}
 .public-discovery .guide-note ul {padding-left:1.25em;}
 .public-discovery .guide-note li+li {margin-top:5px;}
@@ -114,6 +115,8 @@
  .public-discovery .discover-nav {gap:0;}
  .public-discovery .discover-nav a,.public-discovery .app-entry {padding-inline:9px;}
  .public-discovery .discover-main {gap:18px;}
+ .public-discovery .discover-main:has(> .guide-nav) h1 {font-size:23px;}
+ .public-discovery .discover-main:has(> .guide-nav) h2 {font-size:18px;}
  .public-discovery .guide-step,.public-discovery .community-cards {grid-template-columns:minmax(0,1fr);}
  .public-discovery .step-image {min-height:0;padding:12px;}
  .public-discovery .step-image img {height:clamp(170px,49vw,315px);}

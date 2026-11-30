@@ -10,6 +10,23 @@ test('general originals 60%, partners 70%, covers only pay singer 70%',()=>{
  assert.deepEqual(splitGift('original',1000000,true),{singer:0,creator:700000,platform:300000});
  assert.deepEqual(splitGift('cover',1000000),{singer:700000,creator:0,platform:300000});
 });
+test('refund review moves confirmed diamonds from available to held without changing earnings',async t=>{
+ const f=await setup(t);
+ credit(f,'owner',12500000);
+ const initial=(await f.call('/api/diamonds')).body;
+ assert.deepEqual([initial.balance,initial.available,initial.held],[125,125,0]);
+ f.sql.exec(`INSERT INTO apple_transactions(id,environment,transaction_id,original_id,user_id,product_id,purchased,signed_date,created,refund_review)
+  VALUES('review','Production','sample','sample','other','kr.co.aifect.app.gold.500',0,0,0,1)`);
+ const held=(await f.call('/api/studio/earnings')).body.diamonds;
+ assert.deepEqual([held.balance,held.available,held.held,held.cash_value_krw],[125,0,125,12500]);
+ for(const operation of ['exchange','payout']){
+  const attempt=await f.call('/api/diamonds/'+operation,'POST',{diamonds:125,request_id:'review-request-'+operation});
+  assert.equal(attempt.status,409);assert.match(attempt.body.error,/환불 수익/);
+ }
+ f.sql.exec("UPDATE apple_transactions SET refund_review=0 WHERE id='review'");
+ const restored=(await f.call('/api/gold')).body.diamonds;
+ assert.deepEqual(restored,initial);
+});
 test('500 diamonds becomes 5000 spendable gold once; pennies retained; no new fee or tax',async t=>{
  const f=await setup(t);credit(f,'owner',50000001);
  assert.equal((await f.call('/api/diamonds','GET',undefined,null)).status,401);

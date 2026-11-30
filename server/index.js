@@ -346,7 +346,8 @@ async function serve(req,env,ctx){
  }
  const url=new URL(req.url),guide=isGuidePath(url.pathname)&&response.status===200;
  const contact=guide&&url.pathname.replace(/\/$/,'')==='/contact';
- if(contact){headers.set('cache-control','private, no-store');headers.append('vary','Cookie');}
+ const accountGuide=contact||(guide && url.pathname.replace(/\/$/,'')==='/pricing');
+ if(accountGuide){headers.set('cache-control','private, no-store');headers.append('vary','Cookie');}
  if(guide && (req.method==='GET'||req.method==='HEAD')){
   // Only this authored guide script is executable; payment documents retain their CSP.
   headers.set('content-security-policy',`default-src 'none'; script-src ${url.origin}/guide-pages.js; connect-src ${contact?url.origin+'/api/dm/support/inquiry':url.origin+'/api/membership '+url.origin+'/api/billing/status'}; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
@@ -355,7 +356,7 @@ async function serve(req,env,ctx){
  if(req.method==='GET' && (publicPath(url.pathname)||supportPage) && response.body){
   headers.delete('content-length');
   const branded=brandPublicDocument(await response.text());
-  const html=guide ? guidePresentation(branded,url.pathname,contact&&!!await viewer(req,env)) : url.pathname==='/about' && response.status===200 ? aboutPresentation(branded) : branded;
+  const html=guide ? guidePresentation(branded,url.pathname,accountGuide&&!!await viewer(req,env)) : url.pathname==='/about' && response.status===200 ? aboutPresentation(branded) : branded;
   const countable=publicPath(url.pathname)&&response.ok && !url.pathname.startsWith('/account/');
   if(countable||supportPage){
    // Keep public documents' restrictive policies, allowing just the visit script and endpoint.

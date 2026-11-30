@@ -166,7 +166,7 @@ async function trackMenu(tid,anchor=null,duetJoin=null){
  ${row('play','지금 재생',`data-play="${id}"`,'track-option-now')}
  ${row('next','다음에 재생',`data-queue-insert="${id}" data-placement="next"`)}
  ${row('list','재생목록 맨 뒤에 추가',`data-queue-insert="${id}" data-placement="last"`)}
- ${AifectPlaylist.isPlaylistEligibleTrack(t)?row('plus','담기',`data-add="${id}"`):t.kind==='cover'?row('plus','마이박스에 담기',`data-box-add="${id}" data-kind="cover"`):''}
+ ${AifectPlaylist.isPlaylistEligibleTrack(t)?row('plus','담기',`data-add="${id}"`):''}
  ${row('heart',`<span data-track-like-label>${liked(tid)?'좋아요 해제':'좋아요'}</span>`,`data-like="${id}" aria-pressed="${liked(tid)}"`)}
  ${anchor?row('share','공유하기',`data-share="${id}"`):''}
  ${giftButton(t,'track-option').replace('</button>',icon('chevron')+'</button>')}

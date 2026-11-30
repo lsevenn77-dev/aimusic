@@ -52,6 +52,9 @@ test('gold checkout hides diamond balances while settlement retains the blue dia
  assert.doesNotMatch(gold,/diamond-wallet|💎|12\.34567/);
  assert.match(gold,/1,234/);assert.match(gold,/data-buy-gold="500"/);
  const settlement=c.diamondWalletHTML(diamonds);assert.match(settlement,/💎/);assert.match(settlement,/12\.34567/);
+ const held=c.diamondWalletHTML({...diamonds,available:0,held:diamonds.balance});
+ assert.match(held,/보류 중 12\.34567다이아/);
+ assert.match(held,/disabled>골드로 전환/);assert.match(held,/disabled>현금 정산 신청/);
 });
 
 test('former toolbox delegates to the unified inventory route',async()=>{

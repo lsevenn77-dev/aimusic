@@ -14,7 +14,10 @@
    dialog.showModal();
   });
   dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
-  dialog.addEventListener('close',()=>{opener?.focus({preventScroll:true});});
+  dialog.addEventListener('close',()=>{
+   // Native focus restoration can finish before the queued close event.
+   if(!dialog.open&&(document.activeElement===document.body||dialog.contains(document.activeElement)))opener?.focus({preventScroll:true});
+  });
  }
  const form=document.querySelector('#catalog-form');
  if(!form) return;

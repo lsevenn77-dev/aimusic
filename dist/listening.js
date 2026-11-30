@@ -422,9 +422,7 @@ function bindListeningPage(region,work){
   const account=me.id;
   add.disabled=true;
   try{
-   const ready=await checkPlaylistUnification();
    if(!add.isConnected||account!==me?.id)return;
-   if(!ready)throw new Error('플레이리스트에 담기를 이용할 수 없습니다. 잠시 뒤 다시 시도해 주세요.');
    await selectPlaylistForItem({kind:work.kind,content_id:work.id,content:work});
   }catch(error){if(add.isConnected)toast(error.message);}
   finally{if(add.isConnected)add.disabled=false;}

@@ -21,7 +21,9 @@ test('card review hides recurring sales across public pricing and the common foo
  const footer=AifectSite.businessFooterHTML();
  assert.doesNotMatch(footer,/footer-premium|footer-dot|Premium/);
  assert.match(footer,/사업자등록번호/);assert.match(footer,/href="\/refund"/);
- assert.doesNotMatch(publicPage('/pricing/app'),/id="app-premium"|5,900원/);
+ const app=publicPage('/pricing/app');
+ assert.match(app,/앱 상품 설정가는 월 <strong>5,900원/);
+ assert.doesNotMatch(app,/href="\/checkout|지금 가입|구매하기/);
  assert.match(publicPage('/pricing/app'),/기존 앱 구독 관리/);
  assert.doesNotMatch(publicPage('/contact'),/Premium은 웹 월/);
  assert.match(publicPage('/refund'),/자동갱신 해지/);

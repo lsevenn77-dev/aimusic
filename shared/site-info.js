@@ -37,8 +37,9 @@ export const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':
 export const policyLinks = [['/pricing','이용권 · 가격'],['/terms','이용약관'],['/privacy','개인정보처리방침'],['/refund','환불 · 해지 정책'],['/contact','고객센터']];
 export const SUPPORT_MESSAGE_PREFIX = 'support-inquiry-';
 export const SUPPORT_TOPICS = [
-  ['headphones','일반 이용 문의','음악 감상, 보관함, 서비스 이용 방법을 문의하세요.','서비스 이용 문의'],
+  ['headphones','일반 이용 문의','음악 감상, 녹음, 더빙, 노래방 이용 방법을 문의해 주세요.','서비스 이용 문의'],
   ['wallet','결제 및 환불·구독 해지','이용권, 골드 결제 내역이나 구독 해지를 문의하세요.','환불·정기결제 해지 요청'],
+  ['wallet','창작자 정산','다이아 전환, 현금 정산 또는 지급 내역을 문의해 주세요.','창작자 정산 문의'],
   ['shield-check','개인정보 및 계정 삭제','개인정보 열람·정정, 탈퇴 또는 계정 삭제를 요청하세요.','개인정보 열람·삭제·탈퇴 요청'],
   ['flag','콘텐츠 신고 및 권리 침해','신고할 곡이나 게시물의 링크와 사유를 알려 주세요.','콘텐츠 권리 침해 신고'],
   ['settings','오류 및 기술 문제','문제가 생긴 화면과 기기, 브라우저 또는 앱 버전을 알려 주세요.','오류 및 기술 문제']

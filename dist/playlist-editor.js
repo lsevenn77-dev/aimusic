@@ -1,16 +1,5 @@
-// Unified playlists are enabled only after the server verifies the legacy data.
-let unificationRead=null,unificationRetry=0;
-async function checkPlaylistUnification(){
- if(globalThis.AifectUnifiedPlaylists || Date.now()<unificationRetry)return !!globalThis.AifectUnifiedPlaylists;
- if(!unificationRead){
-  unificationRead=api('/api/library/unification','GET',undefined,{fresh:true})
-   .then(data=>{globalThis.AifectUnifiedPlaylists=data.ready===true;globalThis.AifectLegacyBoxesRemoved=data.legacy_boxes_removed===true;})
-   .catch(()=>{globalThis.AifectUnifiedPlaylists=false;})
-   .finally(()=>{unificationRead=null;unificationRetry=Date.now()+15000;});
- }
- await unificationRead;
- return !!globalThis.AifectUnifiedPlaylists;
-}
+// Public collection controls always use playlists. Old links consult the migration receipt separately.
+globalThis.AifectUnifiedPlaylists=true;
 const itemKey=item=>JSON.stringify([item.kind,item.content_id]);
 const itemRef=({kind,content_id})=>({kind,content_id});
 const restrictedItems=items=>items.some(item=>item.kind==='cover'||item.kind==='dubbing');

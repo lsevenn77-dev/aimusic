@@ -61,8 +61,18 @@
       }
     });
   }
+  const eventBanner=document.querySelector('[data-event-end]');
+  if(eventBanner){
+    const until=Number(eventBanner.dataset.eventEnd)*1000;
+    const refresh=()=>{
+      const remaining=until-Date.now();
+      if(remaining<=0)eventBanner.remove();
+      else setTimeout(refresh,Math.min(remaining,2147483647));
+    };
+    refresh();
+  }
   const cta=document.querySelector('[data-plan-cta]');
-  if (cta) {
+  if (cta && cta.hash==='#membership') {
     const get=async path=>{
       const response=await fetch(path,{credentials:'same-origin',cache:'no-store'});
       if(!response.ok)throw new Error('상태 확인 불가');
@@ -75,7 +85,7 @@
       const active=membership.plan==='premium', sub=billing.subscription;
       if (active || sub) {
         cta.firstChild.textContent=active?'내 이용권 관리':'내 구독·결제 내역 확인';
-        note.textContent=active?(sub?.renewing?'Premium 이용 중 · 자동갱신 설정됨':sub?.state==='active'?'Premium 이용 중 · 자동갱신 해지됨':'Premium 이용 중'):'기존 구독 내역을 확인할 수 있습니다.';
+        note.textContent=active?(sub?.renewing?'Premium 이용 중 · 자동갱신 설정됨':sub?.state==='active'?'Premium 이용 중 · 자동갱신 해지됨':membership.event_premium_until*1000>Date.now()?'무료 이벤트 혜택 적용 중':'Premium 이용 중'):'기존 구독 내역을 확인할 수 있습니다.';
       } else if (cta.dataset.sales==='true' && billing.checkout_available===true && !billing.review_only && !window.Capacitor?.isNativePlatform?.()) {
         cta.firstChild.textContent='이용 혜택 · 가입 조건 확인';
         note.textContent='가입 조건과 결제 일정은 내 구독에서 확인하세요.';

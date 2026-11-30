@@ -2,10 +2,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {publicDiscoveryRoute} from '../server/public-discovery.js';
+import {publicMusicRoute} from '../server/public-music.js';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 
 const read=(env,query='',partial=false,method='GET')=>publicDiscoveryRoute(new Request('https://aifect.test/music'+query,{
  method,headers:partial?{'X-AIFECT-Results':'1'}:{}
 }),env,'/music');
+
+test('guides show the same current instructions and real guide images at both public renderers',async()=>{
+ const guides=[
+  ['listening',['차트 전체 담기','내 플레이리스트로 편집','다시 공유하려면 직접 공개'],4],
+  ['recording',['음색 보정·구간 재녹음·구간 크롭','더빙참여','10분 이하','내 초안 → 이어하기'],4],
+  ['community',['대표 활동 1개','추가 활동 최대 2개','예약 순서','신고하기'],1]
+ ];
+ for(const [name,labels,count] of guides){
+  const path='/guide/'+name,req=new Request('https://aifect.test'+path);
+  for(const render of [publicDiscoveryRoute,publicMusicRoute]){
+   const response=await render(req,{},path);
+   assert.equal(response.status,200);
+   const page=await response.text();
+   for(const label of labels)assert.ok(page.includes(label),path+' '+label);
+   assert.doesNotMatch(page,/내 커버·듀엣·더빙 작품은 담기 대상에서 제외|마이박스/);
+   const images=[...page.matchAll(/<img src="(\/assets\/public-guides\/[\w-]+\.webp)\?[^"]+" alt="[^"]+" width="(\d+)" height="(\d+)"/g)];
+   assert.equal(images.length,count);
+   for(const [,src] of images)assert.equal(readFileSync(new URL('../dist'+src,import.meta.url)).toString('ascii',8,12),'WEBP');
+  }
+ }
+});
+
+test('a queued guide image close does not steal focus from the next control',()=>{
+ const handlers={},body={},image={alt:'안내 화면'},nextControl={};
+ let restored=0;
+ const link={href:'/guide.webp',querySelector:()=>image,focus:()=>restored++};
+ const dialog={
+  open:false,querySelector:()=>({}),showModal(){this.open=true;},
+  contains:()=>false,addEventListener:(name,fn)=>{handlers['dialog:'+name]=fn;}
+ };
+ const document={body,activeElement:body,querySelector:s=>s==='.guide-dialog'?dialog:null,
+  addEventListener:(name,fn)=>{handlers[name]=fn;}};
+ runInNewContext(readFileSync(new URL('../dist/public-discovery.js',import.meta.url),'utf8'),{document});
+ handlers.click({target:{closest:()=>link},preventDefault(){}});
+ dialog.open=false;
+ document.activeElement=nextControl;handlers['dialog:close']();assert.equal(restored,0);
+ document.activeElement=body;handlers['dialog:close']();assert.equal(restored,1);
+});
 
 test('catalogue uses public credits, honours legacy cover links and excludes hidden duet chains',async t=>{
  const {DB,sql}=await fixture(t);

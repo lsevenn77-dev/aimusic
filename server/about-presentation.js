@@ -15,7 +15,7 @@ export function aboutPresentation(html) {
   const steps = [...visit[2].matchAll(/<li>([\s\S]*?)<\/li>/g)];
   if (!descriptions || steps.length !== 4 || '<ol>' + steps.map(x => x[0]).join('') + '</ol>' !== visit[2]) return html;
   const nav = guideNav.replace('<a href="/about">', '<a href="/about" aria-current="page">');
-  const stepNames = ['곡 찾기', '음악 듣기', '녹음 참여', '공개와 저장'];
+  const stepNames = ['곡 찾기', '음악 듣기', '녹음과 더빙', '함께 즐기기'];
   const stepIcons = ['search', 'headphones', 'mic', 'list-music'];
   const typeCard = (name, icon, copy) => `<article class="about-card about-type"><h3><span class="about-icon-tile">${aboutIcon(icon)}</span>${name}</h3><p>${copy}</p></article>`;
   const stepCards = steps.map(([, copy], i) => `<li class="about-card"><div class="about-step-mark" aria-hidden="true"><span>0${i+1}</span>${aboutIcon(stepIcons[i])}</div><h3>${stepNames[i]}</h3><p>${copy}</p></li>`).join('');
