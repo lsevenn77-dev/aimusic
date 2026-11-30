@@ -150,6 +150,17 @@
 @container(min-width:701px){
  #main .charts-final .song-table:is(.chart-standard,.chart-releases) :is(.song-table-head,.song-table-row){--chart-grid:28px var(--chart-art-size) minmax(0,1fr) 40px 64px 58px 52px 44px 44px}
  #main .charts-final .song-table:is(.chart-standard,.chart-releases) .song-table-row>*{grid-column:auto}
+ /* Original-song charts return the removed metric width to the song title. */
+ #main .charts-final .song-table:is(.chart-standard,.chart-releases).song-table-no-plays :is(.song-table-head,.song-table-row){--chart-grid:28px var(--chart-art-size) minmax(0,1fr) 40px 58px 52px 44px 44px}
+ #main .song-table.song-table-chart.chart-ui--compact.song-table-no-plays :is(.song-table-head,.song-table-row){--chart-grid:28px var(--chart-art-size) minmax(0,1fr) 40px 58px 52px 44px 44px}
+ #main .song-table.song-table-chart.chart-ui--compact.song-table-no-plays :is(.song-table-head,.song-table-row)>:is(.song-table-head-like,.song-table-like){grid-column:5;justify-content:center}
+ #main .song-table.song-table-chart.chart-ui--compact.song-table-no-plays :is(.song-table-head,.song-table-row)>:is(.song-table-head-comments,.song-table-comments){grid-column:6}
+ #main .song-table.song-table-chart.chart-ui--compact.song-table-no-plays .song-table-head>.song-table-head-movement{grid-column:4}
+ #main .song-table.song-table-chart.chart-ui--compact.song-table-no-plays :is(.song-table-head,.song-table-row)>:is(.song-table-head-play,.song-table-play){grid-column:7}
+ #main .song-table.song-table-chart.chart-ui--compact.song-table-no-plays :is(.song-table-head,.song-table-row)>:is(.song-table-head-tools,.song-table-tools){grid-column:8}
+}
+@container(min-width:701px) and (max-width:850px){
+ #main .song-table.song-table-chart.chart-ui--compact.song-table-no-plays :is(.song-table-head,.song-table-row){--chart-grid:24px var(--chart-art-size) minmax(0,1fr) 36px 52px 48px 44px 44px}
 }
 @container(max-width:700px){
  #main .charts-final .song-table.song-table-chart.chart-ui .song-table-row .chart-song-copy{flex-direction:row;align-items:center;justify-content:flex-start}

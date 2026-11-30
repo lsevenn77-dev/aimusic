@@ -52,7 +52,7 @@
  padding:0 2px;color:var(--ds-body,#BEC1C9);
 }
 #main :is(button,a):has(>svg.aifect-icon-heart),#main .song-table-comments{min-height:44px}
-#main :is(.song-table-like,.song-cover-like),#main .public-track-stats>span:nth-child(2),
+#main :is(.song-table-like,.song-cover-like),#main .public-track-stats>[data-stat-likes],
 #main :is(button,a):has(>svg.aifect-icon-heart){color:#E9A1CE}
 #main [data-like]:is(.is-active,[aria-pressed=true]){color:var(--ds-social,#F4A8CE)}
 #main .song-action-like>span:not([data-like-count]){display:none}

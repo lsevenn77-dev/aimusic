@@ -226,6 +226,33 @@ test('studio pages span the real uploader’s historical originals and covers, i
  assert.equal((await call('/api/studio?offset=-1')).status,400);
 });
 
+test('studio exposes the existing cumulative qualified count only for the uploader’s originals',async t=>{
+ const {call,sql}=await fixture(t);
+ sql.exec("UPDATE tracks SET user_id='other' WHERE id='two'; UPDATE tracks SET kind='cover',original_id='one' WHERE id='three'");
+ const add=sql.prepare('INSERT INTO listens(id,track_id,listener,user_id,started,day,qualified) VALUES(?,?,?,?,?,?,?)');
+ for(const [id,track,listener,user,day,qualified] of [
+  ['first','one','fan','other','2026-11-28',1],
+  ['repeat','one','fan','other','2026-11-28',1],
+  ['next-day','one','fan','other','2026-11-29',1],
+  ['self','one','owner','owner','2026-11-28',1],
+  ['guest','one','guest',null,'2026-11-28',1],
+  ['unfinished','one','unfinished','other','2026-11-28',0],
+  ['other-song','two','fan','owner','2026-11-28',1],
+  ['cover-song','three','fan','other','2026-11-28',1]
+ ])add.run(id,track,listener,user,Date.parse(day+'T12:00:00Z')/1000,day,qualified);
+ const {status,body}=await call('/api/studio');
+ assert.equal(status,200);
+ assert.deepEqual(body.tracks.map(t=>t.id).sort(),['hidden','one','three']);
+ const originals=body.tracks.find(t=>t.id==='one');
+ assert.equal(originals.plays,4,'same listener/day is deduplicated and unfinished listens do not count');
+ assert.equal(originals.plays,(await call('/api/tracks/one')).body.track.plays,'studio preserves the existing cumulative metric, including qualified self/guest listens');
+ assert.equal(body.tracks.find(t=>t.id==='hidden').plays,0,'an actual empty count is zero');
+ assert.equal(body.tracks.find(t=>t.id==='three').plays,null,'cover counts are outside this studio change');
+ const other=await call('/api/studio','GET',undefined,'other');
+ assert.deepEqual(other.body.tracks.map(t=>[t.id,t.plays]),[['two',1]]);
+ assert.equal((await call('/api/studio','GET',undefined,null)).status,401);
+});
+
 test('restore reuses a hidden rendition; failed conversions retry separately and removal cannot be reversed by the uploader',async t=>{
  const {call,sql}=await fixture(t,{BUCKET:{async head(){return {size:128};}}});
  assert.equal((await call('/api/uploads/hidden/retry','POST',undefined,'other')).status,404);

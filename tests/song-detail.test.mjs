@@ -58,7 +58,8 @@ test('the web song introduction follows the report and precedes the two action r
  assert.equal(html.match(/class="song-introduction"/g).length,1);
  assert.match(html,/<h1\b[^>]*class="song-title"[^>]*>곡 제목<\/h1>/);assert.equal((html.match(/<h1\b/g)||[]).length,1);
  assert.match(c.songDetailHeaderHTML({...track,title:'곡 <제목> "1"'}),/<h1\b[^>]*class="song-title" title="곡 &lt;제목&gt; &quot;1&quot;">곡 &lt;제목&gt; &quot;1&quot;<\/h1>/);
- assert.doesNotMatch(html,/song-introduction-heading|>곡 소개</);assert.match(html,/aria-label="재생 20회"/);assert.match(html,/aria-label="댓글 2개"/);assert.match(html,/aifect-icon-plays/);assert.match(html,/aifect-icon-comment/);
+ assert.doesNotMatch(html,/song-introduction-heading|>곡 소개</);assert.doesNotMatch(html,/aria-label="재생 20회"|aifect-icon-plays/);assert.match(html,/aria-label="댓글 2개"/);assert.match(html,/aifect-icon-comment/);
+ assert.match(c.songDetailMetricsHTML({...track,kind:'cover'}),/aria-label="재생 20회"/);
  const meta=html.match(/<span\b[^>]*class="eyebrow song-track-meta"[^>]*>([\s\S]*?)<\/span>/)?.[1];assert.equal(meta,'Pop');
  const metrics=html.match(/<div\b[^>]*class="song-metrics"[^>]*>([\s\S]*?)<\/div>/)?.[1];assert.ok(metrics);
  const duration=metrics.match(/<span\b[^>]*class="metric-inline song-duration"[^>]*>[\s\S]*?<\/span>/)?.[0];

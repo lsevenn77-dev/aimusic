@@ -96,7 +96,7 @@ function songDetailMetricsHTML(t,commentCount=t.comments||0,engagement=''){
  const commentLabel=commentCount===null?'댓글 수 확인 중':'댓글 '+comments+'개';
  const comment='<span class="metric-inline" data-song-comment-count aria-label="'+commentLabel+'">'+icon('ui-comment')+(songDetailIsWeb?'<span data-song-comment-value>'+comments+'</span>':comments)+'</span>';
  const metrics='<span class="metric-inline song-duration" aria-label="곡 길이 '+duration+'">'+(songDetailIsWeb?icon('clock'):'')+duration+'</span>'+
-  '<span class="metric-inline" aria-label="재생 '+plays+'회">'+icon('ui-plays')+plays+'</span>'+
+  (t.kind!=='original'?'<span class="metric-inline" aria-label="재생 '+plays+'회">'+icon('ui-plays')+plays+'</span>':'')+
   (engagement?'<div class="song-comment-report">'+comment+engagement+'</div>':comment);
  return songDetailIsWeb?'<div class="song-metrics">'+songReleaseDateHTML(t,t.kind!=='cover')+metrics+'</div>':'<p class="song-metrics">'+metrics+'</p>';
 }

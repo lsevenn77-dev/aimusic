@@ -33,6 +33,10 @@
 /* Duration is absent from list markup, so there is no empty grid column. */
 #main .song-table-head,#main .song-table-row{grid-template-columns:28px minmax(0,1fr) 64px 64px 64px 44px auto;gap:8px}
 #main .song-table-chart .song-table-head,#main .song-table-chart .song-table-row{grid-template-columns:28px minmax(0,1fr) 64px 64px 64px 48px 48px 44px auto}
+/* Original-only lists share the same subgrid without reserving a plays column.
+   Chart UI owns its separate responsive grid in chart-ui.css. */
+#main .song-table.song-table-no-plays:not(.chart-ui){--music-list-grid:28px minmax(0,1fr) repeat(2,minmax(56px,max-content)) 44px max-content}
+#main .song-table.song-table-chart.song-table-no-plays:not(.chart-ui){--music-list-grid:28px minmax(0,1fr) repeat(2,minmax(56px,max-content)) minmax(40px,max-content) 44px 44px}
 #main .song-table-head>span,#main .song-table-row .song-table-comments{display:flex;align-items:center;justify-content:center}
 #main .song-table-head>span:nth-child(2){justify-content:flex-start}
 #main .song-table-comments{min-width:44px;min-height:44px;gap:8px}
@@ -205,6 +209,9 @@
  #main .music-list-region .song-table .song-table-row .song-table-comments{grid-column:3/5;grid-row:2;display:inline-flex}
  #main .music-list-region .song-table .song-table-row .song-table-plays{grid-column:5/7;grid-row:2;display:inline-flex}
  #main .music-list-region .song-table .song-table-row .chart-movement{grid-column:7;grid-row:2;display:flex;justify-content:center}
+ #main .music-list-region .song-table.song-table-no-plays:not(.chart-ui) .song-table-row .song-table-like{grid-column:1/4}
+ #main .music-list-region .song-table.song-table-no-plays:not(.chart-ui) .song-table-row .song-table-comments{grid-column:4/-1}
+ #main .music-list-region .song-table.song-table-chart.song-table-no-plays:not(.chart-ui) .song-table-row .song-table-comments{grid-column:4/7}
 }
 /* Extremely narrow embedded lists reserve the first row for the identity. */
 @container music-list (max-width:320px){
