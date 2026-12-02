@@ -92,7 +92,9 @@ async function reportDetail(id){
  const path='/api/support/reports/'+encodeURIComponent(id),{role,report:r,evidence_inquiry}=await apiJSON(path);
  const status=moderationOptions[r.status]||({pending:'검토 대기',appealed:'이의제기 접수',upheld:'공개 제한 유지'})[r.status]||r.status;
  const appeal=role==='owner'&&r.status==='removed';
- const modal=popup('신고 처리 안내','<p>'+esc(targetTypes[r.target_kind]||'콘텐츠')+' · '+esc(r.title)+'</p><p>'+esc(status)+'</p><p>'+esc(r.decision||'운영자가 신고 내용을 검토합니다.')+'</p>'+(appeal?'<form><label class="form-field">이의제기 사유<textarea name="note" maxlength="2000" required></textarea></label><p role="alert"></p><button type="submit" class="primary-button">이의제기 접수</button></form>':''));
+ const summary=role==='reporter'&&r.status!=='pending'?'<p>'+esc(noticeText.report_resolved[0])+'</p>':
+  '<p>'+esc(targetTypes[r.target_kind]||'콘텐츠')+' · '+esc(r.title)+'</p><p>'+esc(status)+'</p><p>'+esc(r.decision||'운영자가 신고 내용을 검토합니다.')+'</p>';
+ const modal=popup('신고 처리 안내',summary+(appeal?'<form><label class="form-field">이의제기 사유<textarea name="note" maxlength="2000" required></textarea></label><p role="alert"></p><button type="submit" class="primary-button">이의제기 접수</button></form>':''));
  if(evidence_inquiry){const button=document.createElement('button');button.type='button';button.className='small-button';button.textContent='추가 자료 요청 확인';button.onclick=()=>thread(evidence_inquiry);modal.append(button);}
  if(appeal)onSubmit(modal.querySelector('form'),async(values,nonce)=>{
   await apiJSON(path+'/appeal',{request_id:nonce,version:r.version,note:values.get('note')});await reportDetail(id);feedback('이의제기가 접수되었습니다.');

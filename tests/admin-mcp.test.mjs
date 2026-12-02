@@ -67,6 +67,7 @@ test('legacy deleted-track cleanup requires the pre-change backup and preserves 
  assert.equal(f.sql.prepare("SELECT status FROM tracks WHERE id='one'").get().status,'deleted');
  assert.equal((await close({BUCKET:bucket})).body.result.isError,true);
  assert.equal(snapshots.length,1);
+ assert.deepEqual(f.sql.prepare("SELECT target FROM activity_notifications WHERE recipient='other' AND kind='report_resolved'").all().map(n=>n.target),['track:legacy']);
 });
 
 test('MCP discovery and every operation require Sites owner, ignoring member/admin cookies, emails and caller roles',async t=>{

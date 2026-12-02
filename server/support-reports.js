@@ -5,6 +5,7 @@ import {evidencePNG,imageResponse} from './support-evidence.js';
 import {VISIBLE} from './catalog.js';
 import {resolveReportTarget} from './support-targets.js';
 import {reportRows,findReport,reportQueue,reportGroup} from './support-report-queue.js';
+import {reportCompletionNotices} from './report-notifications.js';
 import {moderationOptions,musicKinds,reasonsFor,noticeText} from '../shared/support-cases.js';
 
 import {evidenceThread,requestReportEvidence} from './support-report-evidence.js';
@@ -76,7 +77,7 @@ async function createReport(env,user,b){
  }catch(error){const same=await retry();if(same)return same;const dup=await match();if(dup)return acknowledge(dup);throw error;}
  return json({id:key},201);
 }
-const reporterView=r=>({id:r.id,target_kind:r.target_kind,target_id:r.target_id,title:r.title,reason:r.reason,status:r.status,decision:r.decision,created:r.created,resolved:r.resolved});
+const reporterView=r=>({id:r.id,target_kind:r.target_kind,target_id:r.target_id,title:r.title,reason:r.reason,status:r.status==='pending'?'pending':'processed',created:r.created,resolved:r.resolved});
 async function memberDetail(env,user,id){
  const r=await findReport(env,id);
  if(!r)fail(404,'신고를 찾을 수 없습니다.');
@@ -197,6 +198,9 @@ export async function decideReport(env,user,b){
    const prev=action==='removed'?'published':'removed',next=action==='removed'?'removed':'published';
    writes.push(checked('UPDATE tracks SET status=? WHERE id=? AND status=?'+(action==='restored'?' AND '+remaining:''),next,tid,prev,...(action==='restored'?[first.target_kind,tid]:[])));
   }
+ }
+ if(first.status==='pending'){
+  writes.push(reportCompletionNotices(env,`SELECT id,reporter_id FROM support_reports WHERE id IN (SELECT value FROM json_each(?)) AND ${guard}`,nowAt,JSON.stringify(ids),op));
  }
  if(action!=='dismissed'&&first.owner_id){
   const [title,detail]=noticeText.report_action;

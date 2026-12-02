@@ -78,6 +78,7 @@ test('rights reports stay private, takedown blocks every media route and owner c
  assert.equal((await f.call(base+'/appeal/'+r.id,'POST',{version:2,details:'재전송',evidence:[]})).status,409);
  assert.equal((await f.call(base,'GET',null,null)).status,404);
  const a=f.sql.prepare('SELECT * FROM track_reports WHERE id=?').get(r.id);assert.equal((await f.review(a,'restored')).status,200);assert.equal((await f.call(base,'GET',null,null)).status,200);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM activity_notifications WHERE recipient='other' AND kind='report_resolved' AND target=?").get('track:'+r.id).n,1);
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM admin_audit').get().n,2);
 });
 test('reporter deletion scrubs private evidence without undoing an enforced takedown',async t=>{

@@ -1,4 +1,5 @@
 import {reportVisibleSQL} from './support-visibility.js';
+import {noticeText} from '../shared/support-cases.js';
 import {namedArtistSQL} from './artist-identity.js';
 import {one,rows,run,now,fail,json,rate} from './db.js';
 import {requireUser} from './auth.js';
@@ -118,6 +119,10 @@ async function resolveGift(env,n,opening){
 // Revalidate at click/dispatch time: stored history never grants access to content.
 export async function resolveNotification(env,n,{opening=false}={}){
  if(n.target_kind==='report'){
+  if(n.kind==='report_resolved'){
+   const [source_title,detail]=noticeText.report_resolved;
+   return {actor_name:'AIFECT',source_title,detail,clickable:false,available:1,href:''};
+  }
   const {findReport}=await import('./support-report-queue.js');
   const report=await findReport(env,n.target);
   const owned=report&&(report.reporter_id===n.recipient||report.owner_id===n.recipient&&!['pending','dismissed'].includes(report.status));

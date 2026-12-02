@@ -1,4 +1,5 @@
 import * as AifectMessages from '../shared/system-messages.js';
+import {reportCompletionNotices} from './report-notifications.js';
 import {one,rows,query,now,id,fail,str,json,rate} from './db.js';
 import {requireUser,isAdmin} from './auth.js';
 import {dubbingVisibleSQL,dubbingRemoved} from './dubbing-access.js';
@@ -48,10 +49,11 @@ export async function dubbingReportsAdminRoute(req,env,path,user){
  const report=await one(env,'SELECT * FROM track_reports WHERE id=? AND dubbing_id IS NOT NULL',m[1]);if(!report)fail(404,'신고를 찾을 수 없습니다.');
  const body=await req.json(),allowed={pending:['removed','dismissed'],removed:['restored'],appealed:['restored','upheld'],upheld:['restored']};
  if(body.version!==report.version||!allowed[report.status]?.includes(body.status))fail(409,'처리 상태가 변경됐거나 지원하지 않는 결정입니다.');
- const note=str(body.note,1000),at=now();
+ const note=str(body.note,1000),at=now(),audit=id();
  const result=await env.DB.batch([
-  query(env,`INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,'dubbing-report',?,? WHERE EXISTS(SELECT 1 FROM track_reports WHERE id=? AND version=?)`,id(),user.id,JSON.stringify({report:report.id,project:report.dubbing_id,status:body.status,note}),at,report.id,body.version),
+  query(env,`INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,'dubbing-report',?,? WHERE EXISTS(SELECT 1 FROM track_reports WHERE id=? AND version=?)`,audit,user.id,JSON.stringify({report:report.id,project:report.dubbing_id,status:body.status,note}),at,report.id,body.version),
   query(env,'UPDATE track_reports SET status=?,decision=?,resolved_by=?,resolved_at=?,version=version+1 WHERE id=? AND version=? RETURNING id',body.status,note,user.id,at,report.id,body.version),
+  ...(report.status==='pending'?[reportCompletionNotices(env,'SELECT ?,? WHERE EXISTS(SELECT 1 FROM admin_audit WHERE id=?)',at,'track:'+report.id,report.user_id,audit)]:[]),
   query(env,`UPDATE dubbing_sound_jobs SET state='failed',error='권리 신고 검토로 제작이 중단되었습니다.',lease_token=NULL,lease_until=0,updated=? WHERE project_id=? AND state IN ('queued','planning','generating','mixing') AND EXISTS(SELECT 1 FROM dubbing_projects p WHERE p.id=dubbing_sound_jobs.project_id AND NOT (${dubbingVisibleSQL()}))`,at,report.dubbing_id),
   query(env,`UPDATE dubbing_final_jobs SET state='failed',error='권리 신고 검토로 합성이 중단되었습니다.',lease_token=NULL,lease_until=0,updated=? WHERE project_id=? AND state IN ('queued','mixing') AND EXISTS(SELECT 1 FROM dubbing_projects p WHERE p.id=dubbing_final_jobs.project_id AND NOT (${dubbingVisibleSQL()}))`,at,report.dubbing_id)
  ]);if(!result[1].results.length)fail(409,'다른 관리자가 먼저 처리했습니다.');await reconcileDubbingGold(env);

@@ -15,6 +15,7 @@ import {lyricAnalysisStatus} from './lyric-analysis.js';
 import {commentRefreshStatus} from './bot-comment-refresh.js';
 import {botNicknameStatus} from './nicknames.js';
 import {decideReport} from './support-reports.js';
+import {reportCompletionNotices} from './report-notifications.js';
 import {openDubbingReportCountSQL,reviewCounts} from './review-queues.js';
 
 const spendable = `p.status='paid' AND NOT EXISTS(SELECT 1 FROM gold_orders o WHERE o.id=p.id AND o.state!='paid')
@@ -160,6 +161,7 @@ async function moderate(env,actor,a) {
   writes.push(query(env,`INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,'mcp:track-report',?,? WHERE EXISTS(SELECT 1 FROM track_reports WHERE id=? AND status=? AND version=?) AND EXISTS(SELECT 1 FROM tracks WHERE id=? AND status=?) AND (?!='restored' OR NOT EXISTS(SELECT 1 FROM track_reports WHERE track_id=? AND id!=? AND status IN ('removed','appealed','upheld')))`,key,actor.id,JSON.stringify({report_id:r.id,track_id:r.track_id,decision:a.decision,reason:a.reason,...(backup?{backup}:{})}),at,r.id,a.expected_status,a.version,r.track_id,track.status,a.decision,r.track_id,r.id));
   if(a.decision!=='dismissed')writes.push(query(env,`UPDATE tracks SET status=?,lease_token=NULL,lease_until=0 WHERE id=? AND ${guard}`,to,r.track_id,key));
   writes.push(query(env,`UPDATE track_reports SET status=?,decision=?,resolved_by=?,resolved_at=?,version=version+1 WHERE id=? AND ${guard}`,a.decision,a.reason,actor.id,at,r.id,key));
+  if(r.status==='pending')writes.push(reportCompletionNotices(env,`SELECT ?,? WHERE ${guard}`,at,'track:'+r.id,r.user_id,key));
  }
  await env.DB.batch(writes);
  if(!await one(env,'SELECT id FROM admin_audit WHERE id=?',key))fail(409,'다른 관리자가 먼저 처리했습니다. 다시 조회하세요.');

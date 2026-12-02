@@ -62,7 +62,8 @@ test('one open report per target, reporter and reason; filters and selected clos
   assert.deepEqual(counters(await group()),[4,2,2,1,2]);
   assert.deepEqual(receipts(f,'owner'),[]);
   assert.equal(f.sql.prepare("SELECT count(*) n FROM activity_notifications WHERE kind='report_received'").get().n,4);
-  assert.equal(f.sql.prepare("SELECT count(*) n FROM activity_notifications WHERE kind='report_resolved'").get().n,0);
+  assert.deepEqual(receipts(f,'other').filter(([kind])=>kind==='report_resolved'),[['report_resolved',qualityId]]);
+  assert.deepEqual(receipts(f,'third').filter(([kind])=>kind==='report_resolved'),[['report_resolved',thirdQuality]]);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM push_outbox').get().n,0);
 });
 
@@ -102,12 +103,12 @@ test('source identity, evidence and snapshot stay private through a confirmed ac
   assert.equal(current(f,'one'),'published');
   const notices=(await read(f,'/api/notifications','owner')).body.items.filter(n=>n.target===id);
   assert.deepEqual(notices.map(n=>n.kind),['report_action','report_action']);
-  assert.deepEqual(receipts(f,'other'),[['report_received',id]]);
+  assert.deepEqual(receipts(f,'other'),[['report_received',id],['report_resolved',id]]);
   assert.ok(notices.every(n=>n.href==='#notifications?report='+id&&n.available===1&&!n.actor_id));
   assert.equal((await read(f,group)).body.history.length,3);
 });
 
-test('concurrent decisions record one outcome and notify only the owner of a warning',async t=>{
+test('concurrent decisions notify the reporter once and send a warning only to the owner',async t=>{
   const f=await setup(t,'second-operator');
   const id=await submit(f,request('playback'));
   const attempts=await Promise.all([decide(f,decision([selected(id)],'warning')),decide(f,decision([selected(id)],'dismissed'),'second-operator')]);
@@ -115,7 +116,7 @@ test('concurrent decisions record one outcome and notify only the owner of a war
   assert.equal(f.sql.prepare('SELECT version FROM support_reports WHERE id=?').get(id).version,2);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM support_report_events WHERE report_id=?').get(id).n,1);
   assert.equal(f.sql.prepare("SELECT count(*) n FROM admin_audit WHERE action='support:decision'").get().n,1);
-  assert.deepEqual(receipts(f,'other'),[['report_received',id]]);
+  assert.deepEqual(receipts(f,'other'),[['report_received',id],['report_resolved',id]]);
   assert.deepEqual(receipts(f,'owner'),attempts[0].status===200?[['report_action',id]]:[]);
   assert.equal(current(f,'one'),'published');
 });
@@ -182,10 +183,10 @@ test('receipt and owner notice failures roll back the transaction and allow a re
   assert.equal((await decide(f,remove)).status,200);
   assert.equal((await decide(f,remove)).body.replayed,true);
   assert.deepEqual(receipts(f,'owner'),[['report_action',id]]);
-  assert.deepEqual(receipts(f,'other'),[['report_received',id]]);
+  assert.deepEqual(receipts(f,'other'),[['report_received',id],['report_resolved',id]]);
 });
 
-test('operator decisions preserve the reporter inbox, historical results and messages',async t=>{
+test('current and historic reporter notices acknowledge completion without disclosing the decision',async t=>{
   const f=await setup(t);
   for(const platform of ['android','ios']){
     const device={platform,account_id:'other',token:platform+'-'+crypto.randomUUID()};
@@ -193,8 +194,8 @@ test('operator decisions preserve the reporter inbox, historical results and mes
   }
   const past=await submit(f,request('abuse'));
   assert.equal((await decide(f,decision([selected(past)],'dismissed'))).status,200);
-  f.sql.prepare(`INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created,read_at)
-    VALUES('historic-result','other','report_resolved','report',?,'신고 검토가 완료되었습니다.','기존 안내 본문',1,2)`).run(past);
+  f.sql.prepare(`UPDATE activity_notifications SET id='historic-result',source_title='신고 검토가 완료되었습니다.',detail='기존 안내 본문',created=1,read_at=2
+    WHERE target=? AND kind='report_resolved'`).run(past);
   const inbox=async()=>(await read(f,'/api/notifications','other')).body;
   for(const action of ['advice','revision','warning','removed']){
     const id=await submit(f,request('privacy'));
@@ -205,7 +206,13 @@ test('operator decisions preserve the reporter inbox, historical results and mes
       const priorOwnerNotices=receipts(f,'owner').length;
       const result=await decide(f,decision([selected(id,version)],kind,{confirm:true}));
       assert.equal(result.status,200,JSON.stringify(result.body));
-      assert.deepEqual(await inbox(),before);
+      const completions=(await inbox()).items.filter(n=>n.kind==='report_resolved'&&n.target===id);
+      assert.equal(completions.length,1);
+      const [notice]=completions;
+      assert.deepEqual([notice.source_title,notice.detail,notice.href,notice.clickable],['신고 처리가 완료되었습니다.','','',false]);
+      const {report}=(await read(f,memberAPI+'/'+id,'other')).body;
+      assert.equal(report.status,'processed');
+      assert.ok(!Object.hasOwn(report,'decision'));
       assert.equal(receipts(f,'owner').length,priorOwnerNotices+1);
       assert.ok(receipts(f,'owner').some(([notice,target])=>notice==='report_action'&&target===id));
     };
@@ -217,7 +224,10 @@ test('operator decisions preserve the reporter inbox, historical results and mes
     }
   }
   const old=(await inbox()).items.find(n=>n.id==='historic-result');
-  assert.deepEqual([old.kind,old.detail,old.read_at],['report_resolved','기존 안내 본문',2]);
+  assert.deepEqual([old.source_title,old.detail,old.href,old.clickable,old.read_at],['신고 처리가 완료되었습니다.','','',false,2]);
+  assert.equal(f.sql.prepare("SELECT detail FROM activity_notifications WHERE id='historic-result'").get().detail,'기존 안내 본문');
+  const opened=(await f.call('/api/notifications/historic-result/open','POST',{},'other')).body;
+  assert.equal(opened.href,'');assert.equal(opened.clickable,false);
   await f.drain();
   assert.equal(f.sql.prepare("SELECT count(*) n FROM push_outbox WHERE recipient='other'").get().n,0);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM direct_messages').get().n,0);

@@ -3,7 +3,11 @@ let activityAccount=null,activityCount=null,activityBusy=false,activityReadRevis
 function activityDate(at,short=false){return new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'long',day:'numeric',...(short?{}:{hour:'2-digit',minute:'2-digit'})});}
 function activityRowHTML(n){
  if(n.target_kind==='inquiry'||n.target_kind==='report'){
-  return `<a data-list-row class="activity-row${n.read_at?'':' is-unread'}" data-activity-id="${esc(n.id)}" data-activity-open="${esc(n.id)}" href="${esc(n.href||'#notifications')}"><div class="activity-copy"><div class="activity-meta">AIFECT · ${esc(activityDate(n.created))}</div><p><strong>${esc(n.source_title)}</strong></p><div class="activity-detail">${esc(n.detail)}</div></div></a>`;
+  const completed=n.kind==='report_resolved',tag=completed?'div':'a';
+  const link=completed?'':` data-activity-open="${esc(n.id)}" href="${esc(n.href||'#notifications')}"`;
+  return `<${tag} data-list-row class="activity-row${n.read_at?'':' is-unread'}" data-activity-id="${esc(n.id)}"${link}><div class="activity-copy activity-case-copy">
+   <div class="activity-meta">AIFECT · ${esc(activityDate(n.created))}</div><p><strong>${esc(n.source_title)}</strong></p>
+   ${completed?'':`<div class="activity-detail">${esc(n.detail)}</div>`}</div></${tag}>`;
  }
  const gift=['gift','person_gift'].includes(n.kind),label=gift?'받은 선물':({fan_comment:'팬라운지 댓글·답글',fan_post:'새 응원글',artist_follower:'아티스트 새 팔로워',artist_release:'아티스트 신곡',crew_invite:'크루 초대',crew_approved:'크루 가입 승인',crew_request:'작품 참여 요청',dubbing_complete:'참여 더빙 완성',dubbing_participation:'더빙 참여 공개',work_status:'작품 상태·중요 안내',crew_notice:'크루 공지',duet:'듀엣 참여',cover:'커버 참여',comment:'댓글',follow:'팔로우'}[n.kind]||'활동');
  const product=gift?(n.currency==='silver'?AifectGifts.silverGiftById(n.gift_type):AifectGifts.giftById(n.gift_type)):null;

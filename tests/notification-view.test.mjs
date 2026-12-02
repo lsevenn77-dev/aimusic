@@ -46,6 +46,19 @@ test('unavailable content links preserve the real notification ID for server rev
  const t=setup();Object.assign(t.c,{esc:s=>String(s??''),number:n=>String(n),icon:()=>''});t.c.n={id:'unavailable-id',kind:'dubbing_complete',created:1,read_at:1,actor_name:'음악가',available:0,href:''};const html=t.run('activityRowHTML(n)');assert.match(html,/data-activity-open="unavailable-id"/);assert.doesNotMatch(html,/\$\{/);
 });
 
+test('completed reports are plain status rows while report receipts and inquiries keep their links',()=>{
+ const t=setup();t.c.esc=String;
+ t.c.n={id:'case',target_kind:'report',kind:'report_resolved',source_title:'신고 처리가 완료되었습니다.',detail:'예전 결과 확인 안내',href:'#notifications?report=case',created:1};
+ const done=t.run('activityRowHTML(n)');
+ assert.match(done,/^<div data-list-row/);assert.match(done,/신고 처리가 완료되었습니다\./);
+ assert.doesNotMatch(done,/data-activity-open|href=|예전 결과 확인 안내|activity-detail/);
+ for(const [kind,target] of [['report_received','report'],['report_action','report'],['inquiry_answered','inquiry']]){
+  Object.assign(t.c.n,{kind,target_kind:target,href:'#notifications?'+target+'=case',detail:'안내 본문'});
+  const html=t.run('activityRowHTML(n)');
+  assert.match(html,/^<a data-list-row/);assert.ok(html.includes(t.c.n.href));assert.match(html,/안내 본문/);
+ }
+});
+
 test('room and message gifts are static rows with no overlaid type icon',()=>{
  const t=setup();Object.assign(t.c,{AifectGifts,esc:String,number:String,icon:()=>'<svg></svg>'});
  for(const source_type of ['talking_room','karaoke','message']){

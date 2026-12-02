@@ -156,5 +156,6 @@ test('admin cover deletion closes only reports belonging to the selected covers'
  const result=await f.call(path,'POST',{count:preview.count,snapshot:preview.snapshot,confirm:'DELETE_ALL_COVERS'});
  assert.equal(result.body.deleted,1);
  assert.deepEqual(f.sql.prepare('SELECT status FROM track_reports ORDER BY id').all().map(report=>report.status),['dismissed','pending']);
+ assert.deepEqual(f.sql.prepare("SELECT target FROM activity_notifications WHERE recipient='other' AND kind='report_resolved'").all().map(n=>n.target),['track:cover']);
  assert.equal(f.sql.prepare("SELECT status FROM tracks WHERE id='three'").get().status,'published');
 });

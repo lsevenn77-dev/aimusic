@@ -1,4 +1,5 @@
 import {decideReport,acceptLegacyReport} from './support-reports.js';
+import {reportCompletionNotices} from './report-notifications.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {assertDubbingPublic} from './dubbing-access.js';
 import {rows,one,query,now,id,fail,str,json,rate} from './db.js';
@@ -15,6 +16,7 @@ export function closeDeletedCommentReports(env,cid,actor,at){
    SELECT lower(hex(randomblob(16))),?,'comment-report:auto-close',
     json_object('report_id',id,'comment_id',comment_id,'decision','removed'),?
    FROM comment_reports WHERE ${pending}`,actor,at,cid),
+  reportCompletionNotices(env,`SELECT 'comment:'||id,user_id FROM comment_reports WHERE ${pending}`,at,cid),
   query(env,`UPDATE comment_reports SET status='removed',resolved_by=?,resolved_at=? WHERE ${pending}`,actor,at,cid)
  ];
 }

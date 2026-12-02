@@ -214,6 +214,15 @@
   #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-inbox .activity-gift-detail > .activity-gift-source {
     grid-column:3;grid-row:1;min-width:0;line-height:1.5;
   }
+  #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-inbox .activity-case-copy > :is(p,.activity-detail,.activity-meta) {
+    white-space:normal;
+  }
+  #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-inbox .activity-case-copy > .activity-detail {
+    grid-column:2 / 4;
+  }
+  #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-inbox .activity-case-copy > .activity-meta {
+    display:block;grid-column:4 / -1;grid-row:1;word-break:keep-all;
+  }
 }
 @media(min-width:1024px) and (max-width:1279px) {
   #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-inbox .activity-copy {
