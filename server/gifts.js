@@ -24,11 +24,11 @@ import {goldCheckoutStatus,createGoldCheckout} from './gold-checkout.js';
 
 export async function goldBalance(env,userId){return (await one(env,"SELECT COALESCE(sum(gold-used),0) n FROM gold_purchases WHERE user_id=? AND status='paid' AND NOT EXISTS(SELECT 1 FROM gold_orders o WHERE o.id=gold_purchases.id AND o.state!='paid') AND NOT EXISTS(SELECT 1 FROM play_purchases pp WHERE 'play_'||pp.token_hash=gold_purchases.id AND pp.state='refunded')",userId)).n;}
 
-const RANKING=`SELECT ${publicNameSQL()} name,(SELECT id FROM producers WHERE user_id=u.id) profile_id,(SELECT image_version FROM producers WHERE user_id=u.id) image_version,sum(g.gold) gold,sum(g.stars) stars,sum(g.gold+g.stars) score,count(*) gifts,min(g.created) first FROM (SELECT sender_id,track_id,COALESCE(singer_profile_id,creator_profile_id) recipient_profile_id,gold,0 stars,created FROM gifts UNION ALL SELECT f.sender_id,f.track_id,COALESCE(f.recipient_profile_id,t.producer_id),0 gold,f.silver stars,f.created FROM free_gifts f LEFT JOIN tracks t ON t.id=f.track_id) g JOIN users u ON u.id=g.sender_id`;
-const ranked=list=>list.map((r,i)=>({rank:i+1,name:r.name,profile_id:r.profile_id,image_version:r.image_version,gold:r.gold,stars:r.stars,score:r.score,gifts:r.gifts}));
+const RANKING=`SELECT ${publicNameSQL()} name,u.provider='deleted' withdrawn,(SELECT id FROM producers WHERE user_id=u.id AND u.provider!='deleted') profile_id,(SELECT image_version FROM producers WHERE user_id=u.id AND u.provider!='deleted') image_version,sum(g.gold) gold,sum(g.stars) stars,sum(g.gold+g.stars) score,count(*) gifts,min(g.created) first FROM (SELECT sender_id,track_id,COALESCE(singer_profile_id,creator_profile_id) recipient_profile_id,gold,0 stars,created FROM gifts UNION ALL SELECT f.sender_id,f.track_id,COALESCE(f.recipient_profile_id,t.producer_id),0 gold,f.silver stars,f.created FROM free_gifts f LEFT JOIN tracks t ON t.id=f.track_id) g JOIN users u ON u.id=g.sender_id`;
+const ranked=list=>list.map((r,i)=>({rank:i+1,name:r.name,profile_id:r.profile_id,image_version:r.image_version,...(r.withdrawn?{withdrawn:true}:{}),gold:r.gold,stars:r.stars,score:r.score,gifts:r.gifts}));
 // Song support uses the same point units as personal support; paid/fan totals stay separate.
 // Aggregate every receipt before ranking, not the bounded official-support history preview.
-const TRACK_SUPPORT_RANKING=`SELECT ${publicNameSQL()} name,p.id profile_id,p.image_version,
+const TRACK_SUPPORT_RANKING=`SELECT ${publicNameSQL()} name,u.provider='deleted' withdrawn,CASE WHEN u.provider!='deleted' THEN p.id END profile_id,CASE WHEN u.provider!='deleted' THEN p.image_version ELSE '' END image_version,
  sum(g.gold) gold,sum(g.stars) stars,sum(g.official_stars) official_stars,
  sum(g.gold+g.stars+g.official_stars) score,count(*) gifts,min(g.created) first
  FROM (
@@ -41,7 +41,7 @@ const TRACK_SUPPORT_RANKING=`SELECT ${publicNameSQL()} name,p.id profile_id,p.im
  GROUP BY g.sender_id ORDER BY score DESC,first ASC,g.sender_id ASC LIMIT 10`;
 export async function trackGifts(env,trackId){
  const [total,free,ranking,support]=await Promise.all([one(env,'SELECT COALESCE(sum(gold),0) gold,count(*) gifts FROM gifts WHERE track_id=?',trackId),one(env,'SELECT COALESCE(sum(silver),0) n FROM free_gifts WHERE track_id=?',trackId),rows(env,`${RANKING} WHERE g.track_id=? GROUP BY g.sender_id ORDER BY score DESC,first ASC,g.sender_id ASC LIMIT 10`,trackId),rows(env,TRACK_SUPPORT_RANKING,trackId,trackId,trackId)]);
- return {available:true,total_gold:total.gold,gift_count:total.gifts,free_count:free.n,official_ai:await officialSupport(env,'track',trackId),ranking:ranked(ranking),support_ranking:support.map((r,i)=>({rank:i+1,name:r.name,profile_id:r.profile_id,image_version:r.image_version,gold:r.gold,stars:r.stars,official_stars:r.official_stars,score:r.score,gifts:r.gifts}))};
+ return {available:true,total_gold:total.gold,gift_count:total.gifts,free_count:free.n,official_ai:await officialSupport(env,'track',trackId),ranking:ranked(ranking),support_ranking:support.map((r,i)=>({rank:i+1,name:r.name,profile_id:r.profile_id,image_version:r.image_version,...(r.withdrawn?{withdrawn:true}:{}),gold:r.gold,stars:r.stars,official_stars:r.official_stars,score:r.score,gifts:r.gifts}))};
 }
 export async function dubbingGifts(env,project,user){
  const [recipient,support]=await Promise.all([
@@ -53,7 +53,7 @@ export async function dubbingGifts(env,project,user){
      WHERE s.currency='silver' AND s.source_type='work' AND s.work_kind='dubbing' AND s.source_id=?
     UNION ALL SELECT sender_id,0,0,quantity,created FROM ai_support_gifts WHERE target_type='dubbing' AND target_id=?
    )
-   SELECT ${publicNameSQL()} name,p.id profile_id,p.image_version,sum(g.gold) gold,sum(g.stars) stars,sum(g.official_stars) official_stars,
+   SELECT ${publicNameSQL()} name,u.provider='deleted' withdrawn,CASE WHEN u.provider!='deleted' THEN p.id END profile_id,CASE WHEN u.provider!='deleted' THEN p.image_version ELSE '' END image_version,sum(g.gold) gold,sum(g.stars) stars,sum(g.official_stars) official_stars,
     sum(g.gold+g.stars+g.official_stars) score,count(*) gifts,min(g.created) first
    FROM support g JOIN users u ON u.id=g.sender_id LEFT JOIN producers p ON p.user_id=u.id
    WHERE (u.account_type='human' AND g.official_stars=0) OR (u.account_type='ai_bot' AND g.official_stars>0)
@@ -68,8 +68,8 @@ export async function dubbingGifts(env,project,user){
 // Gifts to other people's covers of their songs still pay them the creator share, but belong to the singer's fans.
 // Personal support includes official AI cheers, but never replaces paid/fan ranking inputs.
 // Aggregate before LIMIT: the last 100 official receipts are a history preview, not a total.
-const PROFILE_SUPPORT_RANKING=`SELECT ${publicNameSQL()} name,p.id profile_id,p.image_version,u.account_type,
- (SELECT code FROM public_profile_ids WHERE user_id=u.id) public_id,
+const PROFILE_SUPPORT_RANKING=`SELECT ${publicNameSQL()} name,u.provider='deleted' withdrawn,CASE WHEN u.provider!='deleted' THEN p.id END profile_id,CASE WHEN u.provider!='deleted' THEN p.image_version ELSE '' END image_version,u.account_type,
+ (SELECT code FROM public_profile_ids WHERE user_id=u.id AND u.provider!='deleted') public_id,
  sum(g.gold) gold,sum(g.stars) stars,sum(g.official_stars) official_stars,
  sum(g.gold+g.stars+g.official_stars) score,count(*) gifts,min(g.created) first
  FROM (
@@ -91,7 +91,7 @@ export async function profileGifts(env,profileId){
   rows(env,PROFILE_SUPPORT_RANKING,profileId,profileId,profileId,owner||''),
   officialSupport(env,'producer',owner,true)
  ]);
- return {available:true,total_gold:total.gold,gift_count:total.gifts,free_count:free.n,official_ai:official,ranking:ranked(ranking),support_ranking:support.map((r,i)=>({rank:i+1,name:r.name,profile_id:r.profile_id,image_version:r.image_version,account_type:r.account_type,public_id:r.public_id,gold:r.gold,stars:r.stars,official_stars:r.official_stars,score:r.score,gifts:r.gifts}))};
+ return {available:true,total_gold:total.gold,gift_count:total.gifts,free_count:free.n,official_ai:official,ranking:ranked(ranking),support_ranking:support.map((r,i)=>({rank:i+1,name:r.name,profile_id:r.profile_id,image_version:r.image_version,...(r.withdrawn?{withdrawn:true}:{}),account_type:r.account_type,public_id:r.public_id,gold:r.gold,stars:r.stars,official_stars:r.official_stars,score:r.score,gifts:r.gifts}))};
 }
 
 const nextMonthDay=(month,day)=>{const [y,m]=month.split('-').map(Number),d=new Date(Date.UTC(y,m,day));return d.toISOString().slice(0,10);};

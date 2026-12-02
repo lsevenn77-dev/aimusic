@@ -111,6 +111,7 @@
  text-overflow: ellipsis;
  white-space: nowrap;
 }
+#main .work-feed-credit:has(.collaboration-profile) { white-space: normal; overflow-wrap: anywhere; }
 #main .work-feed-title {
  display: block;
  color: var(--ds-text);

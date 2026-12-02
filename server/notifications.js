@@ -8,7 +8,7 @@ import {publicNameSQL,producerNameSQL} from './identity.js';
 import {VISIBLE} from './catalog.js';
 import {dubbingVisibleSQL} from './dubbing-access.js';
 
-export const allowed=`(n.actor_id IS NULL OR EXISTS(SELECT 1 FROM users au WHERE au.id=n.actor_id AND au.provider!='deleted')) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=n.recipient AND b.blocked_id=n.actor_id) OR (b.user_id=n.actor_id AND b.blocked_id=n.recipient))`;
+export const allowed=`NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=n.recipient AND b.blocked_id=n.actor_id) OR (b.user_id=n.actor_id AND b.blocked_id=n.recipient))`;
 // Only the exact ledger receipt can establish a legacy work source. A recipient
 // profile identifies who was paid, even when the gift originated in a room.
 const giftJoins=` LEFT JOIN gifts g ON n.kind IN ('gift','person_gift') AND n.currency='gold' AND g.id=substr(n.id,6,length(n.id)-6-length(n.recipient)) AND n.id='gift:'||g.id||':'||n.recipient AND g.sender_id=n.actor_id
@@ -68,14 +68,16 @@ export async function notificationsRoute(req,env,path,user){
  if(before&&!cursor)fail(400,'알림 목록을 새로 열어 주세요.');
  const type=filter==='gifts'?"AND n.kind IN ('gift','person_gift')":filter==='participation'?"AND n.kind IN ('cover','duet','dubbing_participation','dubbing_complete','work_status')":filter==='comments'?"AND n.kind IN ('comment','fan_comment','fan_post')":filter==='works'?"AND n.kind IN ('cover','duet','dubbing_participation','dubbing_complete','work_status')":filter==='artists'?"AND n.kind IN ('follow','artist_follower','artist_release')":filter==='crew'?"AND n.kind IN ('crew_notice','crew_invite','crew_approved','crew_request')":'';
  const {read_through}=await one(env,'SELECT COALESCE(MAX(rowid),0) read_through FROM activity_notifications WHERE recipient=?',user.id);
- const items=await rows(env,`SELECT n.*,CASE WHEN n.kind='work_status' AND n.actor_id IS NULL THEN 'AIFECT' ELSE COALESCE(${publicNameSQL('u')},'탈퇴한 회원') END actor_name,p.id actor_profile_id,p.image_version actor_image_version,
- ${giftFields},(SELECT name FROM artists WHERE id=n.artist_id) artist_name
+ const items=await rows(env,`SELECT n.*,((u.provider='deleted') OR (u.id IS NULL AND n.kind!='work_status' AND n.target_kind NOT IN ('report','inquiry'))) actor_withdrawn,
+ CASE WHEN n.kind='work_status' AND n.actor_id IS NULL THEN 'AIFECT' WHEN u.id IS NULL OR u.provider='deleted' THEN '탈퇴한 회원' ELSE ${publicNameSQL('u')} END actor_name,
+ CASE WHEN u.provider!='deleted' THEN p.id END actor_profile_id,CASE WHEN u.provider!='deleted' THEN p.image_version ELSE '' END actor_image_version,
+ ${giftFields},CASE WHEN n.artist_id!='' THEN COALESCE((SELECT a.name FROM artists a JOIN producers ap ON ap.id=a.producer_id JOIN users au ON au.id=ap.user_id WHERE a.id=n.artist_id AND au.provider!='deleted' AND ${namedArtistSQL()}),'삭제된 아티스트') END artist_name
  FROM activity_notifications n LEFT JOIN users u ON u.id=n.actor_id LEFT JOIN producers p ON p.user_id=n.actor_id
  ${giftJoins}
  WHERE n.recipient=? AND ${allowed} ${type} ${cursor?'AND (n.created<? OR (n.created=? AND n.id<?))':''}
  ORDER BY n.created DESC,n.id DESC LIMIT 21`,user.id,...(cursor?[cursor.created,cursor.created,cursor.id]:[]));
  const more=items.length>20;items.length=Math.min(items.length,20);
- return json({items:await Promise.all(items.map(async n=>{const {recipient,actor_id,...item}=n;return {...item,actor_user_id:actor_id,...await resolveNotification(env,n)};})),unread,read_through,next:more?items.at(-1).id:null});
+ return json({items:await Promise.all(items.map(async n=>{const {recipient,actor_id,...item}=n;if(n.actor_withdrawn){item.detail='';if(['comment','fan_post','fan_comment','follow','artist_follower'].includes(n.kind))item.source_title='';}if(item.artist_name==='삭제된 아티스트'){item.artist_id=null;if(['artist_follower','artist_release','fan_comment','fan_post'].includes(n.kind))item.source_title='';}const resolved=await resolveNotification(env,n);if(['gift','person_gift'].includes(n.kind)&&['profile','artist'].includes(resolved.source_type))item.source_title=resolved.gift_source_title;return {...item,actor_user_id:n.actor_withdrawn?null:actor_id,...resolved};})),unread,read_through,next:more?items.at(-1).id:null});
 }
 
 // Room access is enforced by the normal room entry flow. Check liveness only
@@ -107,9 +109,9 @@ async function resolveGift(env,n,opening){
     song:`SELECT t.user_id owner,t.title FROM tracks t JOIN users u ON u.id=t.user_id WHERE t.id=? AND u.provider!='deleted' AND ${VISIBLE()}`,
     dubbing:`SELECT p.owner_id owner,p.title FROM dubbing_projects p JOIN users u ON u.id=p.owner_id WHERE p.id=? AND p.visibility='public' AND u.provider!='deleted' AND ${dubbingVisibleSQL()}`
    };
-   const current=await one(env,`SELECT t.title FROM (${queries[route]}) t WHERE NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=t.owner) OR (user_id=t.owner AND blocked_id=?))`,id,n.recipient,n.recipient);
-   if(current)title=current.title;
-   else href='';
+   const current=await one(env,`WITH source AS (${queries[route]}) SELECT title,NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=source.owner) OR (user_id=source.owner AND blocked_id=?)) can_open FROM source`,id,n.recipient,n.recipient);
+   if(current?.can_open)title=current.title;
+   else{href='';title=current?'':route==='artist'?'삭제된 아티스트':route==='producer'?'탈퇴한 회원':'';}
   }
  }
  return {source_type:type||null,source_id:id||null,gift_source_kind:route||null,gift_source_target:id||null,gift_source_title:title,
@@ -136,10 +138,10 @@ export async function resolveNotification(env,n,{opening=false}={}){
  const enc=encodeURIComponent,blocked=async uid=>uid&&await one(env,'SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)',n.recipient,uid,uid,n.recipient);
  let href='',ok=false;
  if(n.target_kind==='fan'){
-  const p=await one(env,`SELECT f.*,pr.user_id owner FROM artist_fan_posts f JOIN artists a ON a.id=f.artist_id JOIN producers pr ON pr.id=a.producer_id JOIN users u ON u.id=f.user_id WHERE f.id=? AND f.deleted=0 AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')} AND u.provider!='deleted' AND (f.parent_id IS NULL OR EXISTS(SELECT 1 FROM artist_fan_posts root WHERE root.id=f.parent_id AND root.deleted=0))`,n.target);
+  const p=await one(env,`SELECT f.*,pr.user_id owner FROM artist_fan_posts f JOIN artists a ON a.id=f.artist_id JOIN producers pr ON pr.id=a.producer_id JOIN users u ON u.id=f.user_id JOIN users owner_user ON owner_user.id=pr.user_id WHERE f.id=? AND f.deleted=0 AND owner_user.provider!='deleted' AND ${namedArtistSQL()} AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')} AND u.provider!='deleted' AND (f.parent_id IS NULL OR EXISTS(SELECT 1 FROM artist_fan_posts root WHERE root.id=f.parent_id AND root.deleted=0))`,n.target);
   ok=!!p&&!await blocked(p.user_id)&&!await blocked(p.owner);href='#artist/'+enc(p?.artist_id||n.artist_id)+'?tab=lounge&post='+enc(n.target);
  }else if(n.target_kind==='artist'){
-  const a=await one(env,"SELECT p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id JOIN users u ON u.id=p.user_id WHERE a.id=? AND u.provider!='deleted'",n.target);
+  const a=await one(env,`SELECT p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id JOIN users u ON u.id=p.user_id WHERE a.id=? AND u.provider!='deleted' AND ${namedArtistSQL()}`,n.target);
   ok=!!a&&!await blocked(a.user_id);href='#artist/'+enc(n.target);
  }else if(n.target_kind==='studio'&&n.kind==='work_status'){
   ok=true;href='#studio';

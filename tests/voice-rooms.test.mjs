@@ -8,6 +8,8 @@ import {VoiceRoom as KaraokeRoom} from '../realtime/worker-live-karaoke.js';
 import {signedHeaders,verifyRequest,audioOffer,audioAnswer} from '../realtime/protocol.js';
 import voiceWorker from '../realtime/worker.js';
 import {fixture} from './fixture.mjs';
+import {drainDeletedFiles} from '../server/account-safety.js';
+import {currentRoomHistory} from '../server/room-decorations.js';
 import {voiceRoomsRoute} from '../server/voice-rooms.js';
 import {hash} from '../server/auth.js';
 import {Sfu} from '../realtime/sfu.js';
@@ -41,6 +43,61 @@ function harness(t,Room=VoiceRoom) {
  const create=async(visibility='public',crew_id)=>{assert.equal((await call('create',actor('host',crew_id?[crew_id]:[]),{title:'Music together',visibility,crew_id})).status,200);return join(actor('host',crew_id?[crew_id]:[]));};
  return {room,env,call,join,create,sql,closes,calls,events,ctx,saved,setFailClose:v=>failClose=v,setFailTracks:v=>failTracks=v};
 }
+
+for(const Room of [VoiceRoom,KaraokeRoom])test('withdrawal closes a member lease, redacts stored room messages and preserves other speakers',async t=>{
+ const h=harness(t,Room);await h.create();await h.join(actor('guest'));
+ await h.call('chat',actor('guest'),{body:'private recording note',request_id:crypto.randomUUID()});
+ await h.call('chat',actor('host'),{body:'surviving text',request_id:crypto.randomUUID()});
+ const removal=await h.call('withdraw-account',actor('guest'),{gifts:[]});
+ assert.equal(removal.status,200,JSON.stringify(removal.body));
+ const state=(await h.call('state')).body;
+ assert.ok(state.members.every(m=>m.id!=='guest'));
+ assert.ok(state.chat.some(m=>m.withdrawn&&m.body==='삭제된 메시지입니다.'));
+ assert.ok(state.chat.some(m=>m.body==='surviving text'));
+ assert.doesNotMatch(JSON.stringify(state.chat),/private recording note|guest-profile/);
+ assert.ok(!(await h.call('heartbeat',actor('guest'))).body.members);
+ assert.equal((await h.call('withdraw-account',actor('guest'),{gifts:[]})).status,200);
+});
+
+test('a private room withdrawal retries through the signed bridge after the Site session is revoked',async t=>{
+ const h=harness(t);await h.create();await h.join(actor('other'));
+ await h.call('settings',actor('host'),{visibility:'private'});assert.equal(h.room.data.config.visibility,'private');
+ const voice={VOICE_SERVICE_URL:'https://voice.test',VOICE_BRIDGE_SECRET:secret},f=await fixture(t,voice);
+ const voiceEnv={...h.env,VOICE_BRIDGE_SECRET:secret,ROOMS:{idFromName:id=>id,get:()=>h.room}};
+ let unavailable=true;const calls=[];
+ t.mock.method(globalThis,'fetch',async (url,options)=>{
+  calls.push(new URL(url).pathname);
+  if(unavailable)return Response.json({error:'upgrading'},{status:503});
+  return voiceWorker.fetch(new Request(url,options),voiceEnv);
+ });
+ assert.equal((await f.call('/api/account/delete','POST',{confirmation:'DELETE'},'other')).status,200);
+ assert.equal((await f.call('/api/me','GET',null,'other')).body.user,null);
+ const task=()=>f.sql.prepare("SELECT * FROM account_file_deletions WHERE json_extract(targets,'$.type')='withdraw-rooms'").get();
+ assert.equal(task().pass,0);assert.ok(h.room.data.members.other);
+ unavailable=false;
+ const env={...voice,DB:f.DB,BUCKET:{list:async()=>({objects:[],truncated:false}),delete:async()=>{}}};
+ await drainDeletedFiles(env);assert.equal(task().pass,1);assert.ok(!h.room.data.members.other);
+ f.sql.prepare('UPDATE account_file_deletions SET ready_at=0 WHERE id=?').run(task().id);
+ await drainDeletedFiles(env);assert.equal(task(),undefined);
+ assert.ok(calls.includes('/rooms/test-room/withdraw-account'));
+});
+
+test('older room history is reconciled by account ID before it can be returned to the next viewer',async t=>{
+ const h=harness(t,KaraokeRoom);await h.create();await h.join(actor('other'));
+ await h.call('chat',actor('other'),{body:'former member private text',request_id:crypto.randomUUID()});
+ h.room.data.notices.push({user_id:'host',name:'host',body:'누군가님에게 좌석 초대를 보냈습니다.',sequence:++h.room.data.chatSequence});
+ const voice={VOICE_SERVICE_URL:'https://voice.test',VOICE_BRIDGE_SECRET:secret},f=await fixture(t,voice);
+ f.sql.exec("UPDATE users SET provider='deleted' WHERE id='other'");
+ const voiceEnv={...h.env,VOICE_BRIDGE_SECRET:secret,ROOMS:{idFromName:id=>id,get:()=>h.room}};
+ const state=(await h.call('state')).body;
+ const transport=t.mock.method(globalThis,'fetch',async(url,options)=>voiceWorker.fetch(new Request(url,options),voiceEnv));
+ const result=await currentRoomHistory({...voice,DB:f.DB},state);
+ assert.ok(!result.members.some(m=>m.id==='other'));assert.ok(result.chat.some(m=>m.withdrawn));
+ assert.doesNotMatch(JSON.stringify(result),/former member private text|other-profile/);
+ assert.ok(result.notices.some(n=>n.body==='누군가님에게 좌석 초대를 보냈습니다.'));
+ assert.ok(result.notices.every(n=>n.user_id!=='other'));assert.equal(transport.mock.callCount(),1);
+ await currentRoomHistory({...voice,DB:f.DB},result);assert.equal(transport.mock.callCount(),1);
+});
 
 test('new listeners cannot read earlier chat; reconnect preserves only their admission window',async t=>{
  const h=harness(t);await h.create();

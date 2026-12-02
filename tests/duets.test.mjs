@@ -9,7 +9,7 @@ async function setup(t){
  const f=await fixture(t);
  f.sql.exec("UPDATE tracks SET performance_mode='duet',karaoke_at=1,duration=20,lyrics_mode='synced',lyrics='[00:01.00]함께 불러요\\n[00:10.00]다음 파트' WHERE id='one'");
  f.sql.exec("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words,words_state,created,updated) VALUES('one','job','ready',1,'[]','ready',0,0)");
- const body={original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true,cover_mode:'duet',duet_part:'male',duet_consent:true};
+ const body={original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_part:'male',duet_consent:true};
  const create=async(user='other',extra={})=>{const r=await f.call('/api/covers','POST',{...body,...extra},user);assert.equal(r.status,201,JSON.stringify(r.body));f.sql.prepare("UPDATE tracks SET status='published',duration=20 WHERE id=?").run(r.body.id);return r.body.id;};
  return {...f,body,create};
 }
@@ -80,7 +80,7 @@ test('song upload persists solo or duet choice and rejects an invalid classifica
  for(const mode of ['solo','duet']){const r=await f.call('/api/uploads','POST',{...upload,performance_mode:mode});assert.equal(r.status,201,JSON.stringify(r.body));assert.equal(f.sql.prepare('SELECT performance_mode FROM tracks WHERE id=?').get(r.body.id).performance_mode,mode)}
  assert.equal((await f.call('/api/uploads','POST',{...upload,performance_mode:'male'})).status,400);
  f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id='one'");
- assert.equal((await f.call('/api/covers','POST',{original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true,cover_mode:'duet',duet_slot:'first',duet_consent:true},'other')).status,201,'every original can be recorded as a duet');
+ assert.equal((await f.call('/api/covers','POST',{original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_slot:'first',duet_consent:true},'other')).status,201,'every original can be recorded as a duet');
  const edit={...upload,artist_id:'none',performance_mode:'duet'};assert.equal((await f.call('/api/studio/tracks/one','PUT',edit)).status,200);assert.equal((await f.call('/api/tracks/one')).body.track.performance_mode,'duet');
 });
 test('neutral duet slots let any two people join, including legacy first recordings',async t=>{

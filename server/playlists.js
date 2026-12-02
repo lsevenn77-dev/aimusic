@@ -5,7 +5,7 @@ import {one,rows,query,run,now,id,str,fail,json,rate} from './db.js';
 import {requireUser,hash} from './auth.js';
 import {playlistSummaries} from './discovery.js';
 import {libraryTransaction} from './library-transactions.js';
-import {typedItems,legacyItems,itemKey,storedItems,hydrateItems,newItemsCondition,playlistCandidates,restrictedSQL,publicPlaylistSQL} from './playlist-items.js';
+import {typedItems,legacyItems,itemKey,storedItems,hydrateItems,newItemsConditions,playlistCandidates,restrictedSQL,publicPlaylistSQL} from './playlist-items.js';
 
 const isRestricted=items=>items.some(i=>i.kind!=='original');
 function title(value){
@@ -24,10 +24,10 @@ async function requestItems(env,body){
  return legacyItems(env,body.track_ids??[]);
 }
 async function validateAdditions(env,uid,items,conditions,missingMessage='추가할 수 있는 콘텐츠를 찾을 수 없습니다.'){
- if(!items.length)return;
- const [sql,args]=newItemsCondition(env,uid,items);
- if(!(await one(env,`SELECT (${sql}) ok`,...args)).ok)fail(404,missingMessage);
- conditions.push([sql,args]);
+ const additions=newItemsConditions(env,uid,items);
+ const checks=await Promise.all(additions.map(([sql,args])=>one(env,`SELECT (${sql}) ok`,...args)));
+ if(checks.some(check=>!check.ok))fail(404,missingMessage);
+ conditions.push(...additions);
 }
 function initialVisibility(body,items){
  if(body.is_public!==true)return 0;

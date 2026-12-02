@@ -43,7 +43,7 @@ function voiceChatMessageHTML(m,liveMode=false){
   }
   return `<article class="voice-chat-gift"><header><b>${icon('gift')} 선물 알림</b>${time}</header><div class="voice-chat-gift-body">${gift?giftArt(gift):''}<p>${esc(m.body)}</p></div></article>`;
  }
- return `<article class="voice-chat-message"><span class="voice-chat-avatar">${avatarImage({name:m.name,profile_id:m.profile_id,user_id:m.user_id,image_version:m.image_version})}</span><div><header><b>${memberNickname(m)}</b>${time}</header><p>${m.body?.includes('[aifect:')?AifectStickers.render(m.body,esc):esc(m.body)}</p></div></article>`;
+ return `<article class="voice-chat-message"><span class="voice-chat-avatar">${avatarImage({name:m.name,profile_id:m.profile_id,user_id:m.user_id,image_version:m.image_version,withdrawn:m.withdrawn})}</span><div><header><b>${memberNickname(m)}</b>${time}</header><p>${m.body?.includes('[aifect:')?AifectStickers.render(m.body,esc):esc(m.body)}</p></div></article>`;
 }
 async function voiceRequest(path,body,method=body===undefined?'GET':'POST',signal) {
  const r=await fetch('/api/voice/'+path,{method,signal,credentials:'same-origin',headers:body===undefined?{}:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});

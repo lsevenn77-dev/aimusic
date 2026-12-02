@@ -73,7 +73,7 @@ test('two different participants create independent completed works and keep the
  const f=await setup(t);
  f.sql.exec("INSERT INTO users(id,email,name,created) VALUES('third','third@example.test','Third',0)");
  f.sql.prepare('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)').run(await hash('third'),'third',Math.floor(Date.now()/1000)+3600);
- const base={original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true,cover_mode:'duet',duet_slot:'first',duet_consent:true};
+ const base={original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_slot:'first',duet_consent:true};
  const r=await f.call('/api/covers','POST',base,'other');assert.equal(r.status,201);const parent=r.body.id;
  f.sql.prepare("UPDATE tracks SET status='published' WHERE id=?").run(parent);
  const original=f.sql.prepare('SELECT * FROM tracks WHERE id=?').get(parent),children=[];

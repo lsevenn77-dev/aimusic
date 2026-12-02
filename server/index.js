@@ -46,6 +46,7 @@ import {playRoute} from './play.js';
 import {adminMcpRoute} from './admin-mcp.js';
 import {dubbingReportsAdminRoute} from './dubbing-reports.js';
 import {pitchCorrectionRoute} from './pitch-correction.js';
+import {collaborationConsentRoute} from './work-collaboration.js';
 import {dubbingRoute} from './dubbing.js';
 import {readProjectPoster} from './dubbing-poster.js';
 import {playlistImageRoute} from './playlist-images.js';
@@ -213,7 +214,8 @@ async function fetchRequest(req,env,ctx){
   const editorPayload=/^\/api\/dubbing\/editor-drafts\/[\w-]+$/.test(path);
   const noticesAdmin=path==='/api/admin/notices'||path.startsWith('/api/admin/notices/');
   const supportWrite=req.method==='POST'&&/^\/api\/(?:admin\/)?support\/(?:inquiries|reports)(?:\/[\w-]+\/(?:messages|appeal))?$/.test(path);
-  const maxJson=supportWrite?1620000:noticesAdmin?noticeJsonLimit:path==='/api/visits'?256:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
+  const artistProfileWrite=/^\/api\/studio\/artists(?:\/[\w-]+)?$/.test(path)&&['POST','PUT'].includes(req.method);
+  const maxJson=artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:path==='/api/visits'?256:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
   const binary=path==='/api/listening/photos'||path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
   // Some ingress requests expose an empty stream for HEAD/GET (Content-Length: 0).
   // Rebuilding those with a body throws before the public media handler runs.
@@ -283,6 +285,7 @@ async function fetchRequest(req,env,ctx){
   }
   const dubbingReportAdmin=await dubbingReportsAdminRoute(req,env,path,user);if(dubbingReportAdmin)return dubbingReportAdmin;
   const dubbingAdmin=await dubbingAdminRoute(req,env,path,user);if(dubbingAdmin)return dubbingAdmin;
+  const voiceConsent=await collaborationConsentRoute(req,env,path,user);if(voiceConsent)return voiceConsent;
   const dubbing=await dubbingRoute(req,env,path,user);if(dubbing){if(dubbing.ok&&req.method==='POST')ctx.waitUntil(dispatchPush(env));if(dubbing.ok&&['POST','PUT','PATCH'].includes(req.method)&&user&&ctx?.waitUntil)ctx.waitUntil(syncActorCrew(env,user.id).catch(()=>console.error('Crew growth pending')));return dubbing;}
   const correction=await pitchCorrectionRoute(req,env,path,user);if(correction)return correction;
   const safety=await accountSafetyRoute(req,env,path,user);if(safety)return safety;

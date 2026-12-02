@@ -6,12 +6,25 @@ import {one,rows,run,query,now,id,fail,json,rate} from './db.js';
 import {requireUser} from './auth.js';
 import {readImage,storeImage} from './images.js';
 import {assertUnblocked} from './account-safety.js';
+import {playerColumnsSQL} from './player.js';
+import {producerNameSQL} from './identity.js';
 import {noticeVisible} from './notice-visibility.js';
 
 export const CHAT_IMAGE_TTL=14*86400;
-export async function chatPeer(env,pid,user){
- requireUser(user);const p=await one(env,'SELECT id,user_id FROM producers WHERE id=?',pid);
- if(!p||p.user_id===user.id)fail(404,'대화 상대를 찾을 수 없습니다.');assertUnblocked(env,p.user_id);return p;
+export async function chatPeer(env,pid,user,{history=false,settings=false,messaging=false}={}){
+ requireUser(user);
+ const p=await one(env,`SELECT p.id,p.user_id,u.provider='deleted' withdrawn,${producerNameSQL()} name,p.image_version,${playerColumnsSQL('p.user_id')}
+  ${settings?',COALESCE(s.muted,0) muted,COALESCE(s.cleared_sequence,0) cleared_sequence':''}
+  FROM producers p JOIN users u ON u.id=p.user_id
+  ${settings?'LEFT JOIN dm_settings s ON s.user_id=?1 AND s.peer_id=p.user_id':''}
+  WHERE p.id=?2 AND (u.provider!='deleted' OR (?3 AND EXISTS(SELECT 1 FROM direct_messages d
+   WHERE (d.sender_id=?1 AND d.recipient_id=u.id) OR (d.sender_id=u.id AND d.recipient_id=?1))))`,user.id,pid,history?1:0);
+ if(!p)fail(404,'대화 상대를 찾을 수 없습니다.');
+ if(p.user_id===user.id){
+  if(messaging)fail(400,'다른 이용자에게 메시지를 보내 주세요.');
+  fail(404,'대화 상대를 찾을 수 없습니다.');
+ }
+ assertUnblocked(env,p.user_id);return {...p,chat_nickname:p.name};
 }
 export async function chatSettings(env,uid,peer){return await one(env,'SELECT muted,cleared_sequence FROM dm_settings WHERE user_id=? AND peer_id=?',uid,peer)||{muted:0,cleared_sequence:0};}
 export async function chatSummary(env,user){
@@ -46,7 +59,7 @@ export async function chatFeaturesRoute(req,env,path,user){
  if(crewMedia){
   requireUser(user);if(!['GET','HEAD'].includes(method))fail(405,AifectMessages.unsupportedRequest);
   // Media obeys the same current-membership, join and block boundaries as history.
-  const item=await one(env,`SELECT i.* FROM crew_chat_images i JOIN crew_members v ON v.crew_id=i.crew_id AND v.user_id=? WHERE i.id=? AND EXISTS(SELECT 1 FROM crew_messages m WHERE m.image_id=i.id AND ${reportVisibleSQL('crew_message','m.id')} AND m.crew_id=i.crew_id AND m.rowid>=v.joined_sequence) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=v.user_id AND b.blocked_id=i.sender_id) OR (b.blocked_id=v.user_id AND b.user_id=i.sender_id))`,user.id,crewMedia[1]);
+  const item=await one(env,`SELECT i.* FROM crew_chat_images i JOIN crew_members v ON v.crew_id=i.crew_id AND v.user_id=? WHERE i.id=? AND EXISTS(SELECT 1 FROM users author WHERE author.id=i.sender_id AND author.provider!='deleted') AND EXISTS(SELECT 1 FROM crew_messages m WHERE m.image_id=i.id AND ${reportVisibleSQL('crew_message','m.id')} AND m.crew_id=i.crew_id AND m.rowid>=v.joined_sequence) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=v.user_id AND b.blocked_id=i.sender_id) OR (b.blocked_id=v.user_id AND b.user_id=i.sender_id))`,user.id,crewMedia[1]);
   if(!item)fail(404,'이미지를 찾을 수 없습니다.');
   if(item.deleted||item.expires<=now())fail(410,'보관 기간 14일이 지난 이미지입니다.');
   if(wantsImageGrant(req,env)){const grant=await imageGrant(req,env,await env.BUCKET.head(item.object_key),'image/webp');if(grant)return grant;}
@@ -56,7 +69,7 @@ export async function chatFeaturesRoute(req,env,path,user){
  const image=path.match(/^\/media\/dm\/([\w-]+)$/);
  if(image){
   requireUser(user);if(!['GET','HEAD'].includes(method))fail(405,AifectMessages.unsupportedRequest);
-  const item=await one(env,`SELECT * FROM chat_images i WHERE id=? AND (sender_id=? OR recipient_id=?) AND (NOT EXISTS(SELECT 1 FROM direct_messages d WHERE d.image_id=i.id) OR EXISTS(SELECT 1 FROM direct_messages d WHERE d.image_id=i.id AND ${reportVisibleSQL('dm','d.id')} AND (d.sender_id=? OR d.recipient_id=?)))`,image[1],user.id,user.id,user.id,user.id);
+  const item=await one(env,`SELECT * FROM chat_images i WHERE id=? AND (sender_id=? OR recipient_id=?) AND EXISTS(SELECT 1 FROM users author WHERE author.id=i.sender_id AND author.provider!='deleted') AND (NOT EXISTS(SELECT 1 FROM direct_messages d WHERE d.image_id=i.id) OR EXISTS(SELECT 1 FROM direct_messages d WHERE d.image_id=i.id AND ${reportVisibleSQL('dm','d.id')} AND (d.sender_id=? OR d.recipient_id=?)))`,image[1],user.id,user.id,user.id,user.id);
   if(!item)fail(404,'이미지를 찾을 수 없습니다.');
   if(item.recipient_id===user.id&&!await one(env,'SELECT 1 FROM direct_messages WHERE image_id=? AND recipient_id=?',item.id,user.id))fail(404,'이미지를 찾을 수 없습니다.');assertUnblocked(env,item.sender_id===user.id?item.recipient_id:item.sender_id);
   if(item.deleted||item.expires<=now())fail(410,'보관 기간 14일이 지난 이미지입니다.');
@@ -77,7 +90,7 @@ export async function chatFeaturesRoute(req,env,path,user){
  }
  let m=path.match(/^\/api\/dm\/([\w-]+)(?:\/(settings|images))?$/);
  if(m&&(m[2]||method==='DELETE')){
-  const p=await chatPeer(env,m[1],user);
+  const p=await chatPeer(env,m[1],user,{history:method==='GET'||method==='DELETE'});
   if(m[2]==='settings'){
    if(method==='GET')return json(await chatSettings(env,user.id,p.user_id));
    if(method!=='PUT')fail(405,AifectMessages.unsupportedRequest);const b=await req.json();if(typeof b.muted!=='boolean')fail(400,'알림 설정을 확인해 주세요.');
@@ -88,7 +101,10 @@ export async function chatFeaturesRoute(req,env,path,user){
    const {data,type}=await readImage(req);if(type!=='image/webp')fail(400,'이미지를 WebP로 변환한 뒤 보내 주세요.');
    const iid=id(),key=`chat-images/${iid}.webp`,at=now();
    await env.BUCKET.put(key,data,{httpMetadata:{contentType:'image/webp'}});
-   try{await run(env,'INSERT INTO chat_images(id,sender_id,recipient_id,object_key,created,expires) VALUES(?,?,?,?,?,?)',iid,user.id,p.user_id,key,at,at+CHAT_IMAGE_TTL);}catch(e){await env.BUCKET.delete(key);throw e;}
+   try{
+    const stored=await one(env,"INSERT INTO chat_images(id,sender_id,recipient_id,object_key,created,expires) SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM users WHERE id IN (?,?) AND provider!='deleted')=2 RETURNING id",iid,user.id,p.user_id,key,at,at+CHAT_IMAGE_TTL,user.id,p.user_id);
+    if(!stored)fail(403,'메시지를 받을 수 없는 회원입니다.');
+   }catch(e){await env.BUCKET.delete(key);throw e;}
    return json({id:iid,expires:at+CHAT_IMAGE_TTL},201);
   }
   if(method==='DELETE'){

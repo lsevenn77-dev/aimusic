@@ -1,8 +1,8 @@
-import {dubbingVisibleSQL} from './dubbing-access.js';
+import {dubbingVisibleSQL,retainedDubbingSQL} from './dubbing-access.js';
 import {one,rows,query,run,now,id,json,fail} from './db.js';
 import {queueDubbingFinal,recordingEnabled} from './dubbing-recording.js';
-const active=`${dubbingVisibleSQL()} AND p.script_key=j.script_key AND EXISTS(SELECT 1 FROM users WHERE id=p.owner_id AND provider!='deleted')
- AND (SELECT COUNT(*) FROM dubbing_recordings r JOIN users u ON u.id=r.user_id WHERE r.project_id=p.id AND r.state='submitted' AND u.provider!='deleted')=p.role_count`;
+const active=`${dubbingVisibleSQL()} AND p.script_key=j.script_key AND (EXISTS(SELECT 1 FROM users WHERE id=p.owner_id AND provider!='deleted') OR ${retainedDubbingSQL()})
+ AND (SELECT COUNT(*) FROM dubbing_recordings r JOIN users u ON u.id=r.user_id WHERE r.project_id=p.id AND r.state='submitted' AND (u.provider!='deleted' OR ${retainedDubbingSQL()}))=p.role_count`;
 export async function dubbingFinalInternalRoute(req,env,path){
  if(!path.startsWith('/internal/dubbing-final/'))return null;
  // Called only after the shared worker Bearer authentication.

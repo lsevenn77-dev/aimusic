@@ -9,13 +9,20 @@ function premiumNameAttribute(profileId,userId){
  const key=nicknameProfileKey({profileId,userId});
  return key?' data-premium-identity="'+nicknameEscape(key)+'"':'';
 }
+function blindProfileHTML(identity,content='both'){
+ const label=identity?.deleted_artist?'삭제된 아티스트':'탈퇴한 회원';
+ const photo=content==='name'?'':avatarImage({name:label},'producer',false,false);
+ return photo+(content==='photo'?'':label);
+}
 function userNickname(nickname,identity={},options={}){
+ if(identity.withdrawn||identity.deleted_artist)return blindProfileHTML(identity,'name');
  const name=nicknameEscape(nickname||''),key=nicknameProfileKey(identity);
  const cls=options.className?' '+nicknameEscape(options.className):'';
  if(!key||!name)return options.className?`<span class="user-nickname${cls}">${name}</span>`:name;
  return `<span class="user-nickname${cls}" data-user-nickname data-profile-preview="${nicknameEscape(key)}" data-profile-stop="${options.stopPropagation===false?'false':'true'}" role="button" tabindex="0" aria-haspopup="dialog" aria-label="${name} 프로필 보기">${name}</span>`;
 }
 function memberNickname(p,name=p?.name,options={}){
+ if(p?.withdrawn||p?.deleted_artist)return blindProfileHTML(p,'name');
  return userNickname(name,{profileId:p?.profile_id||p?.producer_id,userId:p?.user_id,accountType:p?.account_type},options);
 }
 function trackNickname(t,role='artist'){
@@ -29,4 +36,4 @@ function trackPerformers(t){
 }
 function playlistOwnerNickname(p){return userNickname(p.owner_name||'리스너',{profileId:p.owner_profile_id,userId:p.user_id});}
 
-globalThis.AifectNicknames={userNickname,nicknameProfileKey};
+globalThis.AifectNicknames={userNickname,nicknameProfileKey,blindProfileHTML};

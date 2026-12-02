@@ -216,3 +216,7 @@ body:has(#directory-editor[open]){overflow:hidden}
 #directory-editor .directory-discard p{margin:0 0 10px}
 #directory-editor .directory-discard>div{display:flex;justify-content:flex-end;gap:8px}
 #directory-editor .directory-discard button{width:auto;min-height:44px}
+
+#main .mp-artist-slot{position:relative;display:grid;min-width:0;min-height:0}
+#main .mp-artist-slot>[data-directory-edit]{position:absolute;top:4px;right:4px;z-index:1;padding:4px 8px;border-radius:var(--ds-radius-card);background:var(--ds-panel);color:var(--ds-text)}
+@media(pointer:coarse){#main .mp-artist-slot>[data-directory-edit]{min-height:44px;min-width:44px}}

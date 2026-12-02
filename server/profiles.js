@@ -63,7 +63,7 @@ export async function profileRoute(req,env,path,user){
  const preview=path.match(/^\/api\/producers\/([\w-]+)\/preview$/);
  if(preview){
   if(req.method!=='GET')fail(405,AifectMessages.unsupportedRequest);
-  const profile=await one(env,`SELECT p.id,p.user_id,(SELECT account_type FROM users WHERE id=p.user_id) account_type,${publicNumberSQL('p.user_id')} public_number,(SELECT code FROM public_profile_ids WHERE user_id=p.user_id) public_id,${producerNameSQL()} name,p.bio,p.image_version,${playerColumnsSQL('p.user_id')} FROM producers p WHERE p.id=?`,preview[1]);
+  const profile=await one(env,`SELECT p.id,p.user_id,(SELECT account_type FROM users WHERE id=p.user_id) account_type,${publicNumberSQL('p.user_id')} public_number,(SELECT code FROM public_profile_ids WHERE user_id=p.user_id) public_id,${producerNameSQL()} name,p.bio,p.image_version,${playerColumnsSQL('p.user_id')} FROM producers p JOIN users pu ON pu.id=p.user_id WHERE p.id=? AND pu.provider!='deleted'`,preview[1]);
   if(!profile)fail(404,'프로필을 찾을 수 없습니다.');
   delete profile.player_xp; // Preview adds only the existing equipped artwork, without a level badge.
   assertUnblocked(env,profile.user_id);

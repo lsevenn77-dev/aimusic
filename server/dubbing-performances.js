@@ -3,7 +3,7 @@ import {prepareListening} from './scene-photos.js';
 import {one,rows,query,now,id,json,fail,rate} from './db.js';
 import {requireUser} from './auth.js';
 import {publicNameSQL} from './identity.js';
-import {dubbingVisibleSQL} from './dubbing-access.js';
+import {dubbingOwnerVisibleSQL,dubbingVisibleSQL} from './dubbing-access.js';
 import {reconcileDubbingGold} from './dubbing-gold.js';
 import {closeDeletedContentReports} from './deleted-content-reports.js';
 
@@ -13,7 +13,7 @@ export async function dubbingVersions(env,p,user){
  (SELECT COUNT(*) FROM dubbing_role_claims WHERE project_id=p.id) participants,
  EXISTS(SELECT 1 FROM dubbing_role_claims WHERE project_id=p.id AND user_id=?) mine
  FROM dubbing_projects p JOIN users u ON u.id=p.owner_id
- WHERE (p.id=? OR p.root_id=?) AND p.visibility='public' AND u.provider!='deleted' AND ${dubbingVisibleSQL()}
+ WHERE (p.id=? OR p.root_id=?) AND p.visibility='public' AND ${dubbingOwnerVisibleSQL('p')} AND ${dubbingVisibleSQL()}
  AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=p.owner_id) OR (b.blocked_id=? AND b.user_id=p.owner_id))
  ORDER BY (p.state='complete'),p.created DESC,p.id LIMIT 100`,uid,root,root,uid,uid);
 }

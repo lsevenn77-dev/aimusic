@@ -1,3 +1,4 @@
+import {removeRoomAccount,removeRoomMembers,withdrawalRooms} from './account-withdrawal.js';
 import {emptyRoomMusic,changeRoomMusic} from '../shared/voice-music.js';
 import {roomSettings as sharedRoomSettings,upgradeRoomBackground} from '../shared/voice-settings.js';
 import {DEFAULT_ROOM_THEME} from '../shared/decorations.js';
@@ -276,8 +277,8 @@ var VoiceRoom = class {
     if (!media?.sessionId) return;
     if (!this.data.cleanup.some((c) => c.sessionId === media.sessionId)) this.data.cleanup.push({ sessionId: media.sessionId, owner: media.owner, kind: media.kind || "publish", mids: media.mids || [], uncertain: !!media.uncertain, expected: media.expected || 1, after: Date.now() + 2e3, tries: 0 });
   }
-  notice(p, body) {
-    this.data.notices.push({ id: crypto.randomUUID(), kind: "system", user_id: p.id, name: p.name, body, created: Date.now(), sequence: ++this.data.chatSequence });
+  notice(p, body, subject_id=null) {
+    this.data.notices.push({ subject_id,id: crypto.randomUUID(), kind: "system", user_id: p.id, name: p.name, body, created: Date.now(), sequence: ++this.data.chatSequence });
     this.data.notices = this.data.notices.slice(-100);
   }
   startCleanup(job) {
@@ -336,7 +337,7 @@ var VoiceRoom = class {
     if (room.visibility === "followers") for (const m of active) m.visibilityRetained = true;
     this.notice(next, next.name + "\uB2D8\uC774 \uC0C8 \uBC29\uC7A5\uC774 \uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
   }
-  async remove(p, temporary = false) {
+  async remove(p, temporary = false, announce = true) {
     const wasHost = p.id === this.data.config.host_id, talk = this.data.config.mode !== "karaoke";
     if (wasHost) { this.clearRequests(); this.data.seatInvites = {}; }
     delete this.data.seatInvites[p.id];
@@ -346,7 +347,7 @@ var VoiceRoom = class {
     }
     if (wasHost && talk && this.data.music?.pendingStart != null) this.data.music = changeRoomMusic(this.data.music, { operation: "ready", start_revision: this.data.music.pendingStart });
     if (wasHost && !talk && this.data.music?.playing) this.data.music = changeRoomMusic(this.data.music, { operation: "pause" });
-    this.notice(p, p.name + "\uB2D8\uC774 \uD1F4\uC7A5\uD588\uC5B4\uC694.");
+    if (announce) this.notice(p, p.name + "\uB2D8\uC774 \uD1F4\uC7A5\uD588\uC5B4\uC694.");
     delete this.data.members[p.id];
     this.queueRetire(p.pub);
     this.queueRetire(p.sub);
@@ -453,6 +454,9 @@ var VoiceRoom = class {
       await this.command("join", actor, { request_id: crypto.randomUUID() }, roomId);
       return { room: config };
     }
+    if(action==='withdrawal-history')return {gifts:d.chat.filter(m=>m.kind==='gift'&&!m.recipient_id&&!m.recipient_withdrawn).map(m=>m.gift?.id).filter(Boolean)};
+    if(action==='withdraw-account')return removeRoomAccount(this,actor.id,b.gifts);
+    if(action==='withdraw-members')return removeRoomMembers(this,actor,b.members);
     if (action === 'directory-card') return talkingDirectoryCard(d,b.members,b.mode);
     if (action === "presence") return { active: !!d.config && !d.config.closed && Object.keys(d.members).length > 0, host_id: d.config?.host_id, background: d.config?.background, theme_sku: d.config?.theme_sku, settings_revision: d.config?.settings_revision, mode: d.config?.mode, visibility: d.config?.visibility, member_count: Object.keys(d.members).length, host_name: d.members[d.config?.host_id]?.name || "" };
     if (action === "leave" && !d.members[actor.id]) {
@@ -550,7 +554,7 @@ var VoiceRoom = class {
       const seat = Number(b.seat);
       if (!Number.isInteger(seat) || seat < 0 || seat > 7 || Object.values(d.members).some((m) => m.seat === seat)) fault(409, "\uBE48 \uC88C\uC11D\uC744 \uB2E4\uC2DC \uC120\uD0DD\uD574\uC8FC\uC138\uC694.");
       d.seatInvites[t.id] = { id: crypto.randomUUID(), target: t.id, seat, expires: Date.now() + SEAT_REQUEST_TTL };
-      this.notice(p, t.name + "\uB2D8\uC5D0\uAC8C \uC88C\uC11D \uCD08\uB300\uB97C \uBCF4\uB0C8\uC5B4\uC694.");
+      this.notice(p, t.name + "\uB2D8\uC5D0\uAC8C \uC88C\uC11D \uCD08\uB300\uB97C \uBCF4\uB0C8\uC5B4\uC694.",t.id);
     } else if (action === "seat-answer") {
       const invitation = d.seatInvites[p.id];
       if (p.locked || !invitation || invitation.id !== b.invitation_id || invitation.expires <= Date.now()) fault(409, "\uC88C\uC11D \uCD08\uB300\uAC00 \uB9CC\uB8CC\uB410\uC5B4\uC694.");
@@ -697,7 +701,7 @@ var VoiceRoom = class {
       if (!receipt?.id || !Number.isSafeInteger(receipt.gold) || receipt.gold < 1 || !Number.isInteger(receipt.quantity) || receipt.quantity < 1 || receipt.quantity > 100) fault(400, "\uC120\uBB3C \uC601\uC218\uC99D\uC744 \uD655\uC778\uD574\uC8FC\uC138\uC694.");
       const giftName = text(receipt.name, 80), recipient = text(b.target_name, 100);
       if (!d.gifts.includes(receipt.id)) {
-        const message = { id: "gift-" + receipt.id, kind: "gift", user_id: p.id, name: p.name, recipient_name: recipient, gift: { id: receipt.id, type: receipt.type, name: giftName, quantity: receipt.quantity }, body: `${p.name}\uB2D8\uC774 ${recipient}\uB2D8\uC5D0\uAC8C ${giftName} \xD7${receipt.quantity}\uC744 \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4.`, created: Date.now(), sequence: ++d.chatSequence };
+        const message = { id: "gift-" + receipt.id, kind: "gift", user_id: p.id, name: p.name, recipient_name: recipient, recipient_id:receipt.target_id||null, gift: { id: receipt.id, type: receipt.type, name: giftName, quantity: receipt.quantity }, body: `${p.name}\uB2D8\uC774 ${recipient}\uB2D8\uC5D0\uAC8C ${giftName} \xD7${receipt.quantity}\uC744 \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4.`, created: Date.now(), sequence: ++d.chatSequence };
         d.gifts.push(receipt.id);
         d.gifts = d.gifts.slice(-500);
         d.chat.push(message);
@@ -870,6 +874,7 @@ var worker_default = { async fetch(req, env) {
     const match = new URL(req.url).pathname.match(/^\/rooms\/([\w-]+)\/([a-z-]+)$/);
     if (!match) fault(404, "\uD1A0\uD0B9\uB8F8\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC5B4\uC694.");
     const [, id, action] = match;
+  if(id==='directory'&&action==='withdrawal-rooms')return await withdrawalRooms(env,data.actor,data.input?.after,stamp);
   if(id==='directory'&&['candidates','cards'].includes(action))return await talkingDirectory(env,action,data.input,data.actor,stamp);
     if (id === "directory" && action === "list") {
       const crews = (data.actor.crews || []).slice(0, 50), followed = data.actor.followedHosts || [];

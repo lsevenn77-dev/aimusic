@@ -16,13 +16,13 @@ test('cover scene defaults, explicit basic, omitted edits and duet settings rema
  publish(created.body.id);
  assert.equal((await track(created.body.id)).listening_template,'cover');
 
- const duet=await call('/api/covers','POST',{...ownCover,cover_mode:'duet',duet_consent:true,listening_template:'turntable-v1',description:'내 한마디'},'other');
+ const duet=await call('/api/covers','POST',{...ownCover,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_consent:true,listening_template:'turntable-v1',description:'내 한마디'},'other');
  assert.equal(duet.status,201);
  publish(duet.body.id);
  assert.equal((await track(duet.body.id)).duet_joinable,true);
  assert.equal((await call('/api/duets/'+duet.body.id)).body.duet.partner.listening_template,'turntable-v1');
 
- const participation={...ownCover,cover_mode:'duet',duet_part:'female',duet_parent_id:duet.body.id,description:'참여한 작품'};
+ const participation={...ownCover,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_part:'female',duet_parent_id:duet.body.id,description:'참여한 작품'};
  const inherited=await call('/api/covers','POST',participation);
  const basic=await call('/api/covers','POST',{...participation,listening_template:'cover'});
  assert.equal(inherited.status,201);assert.equal(basic.status,201);

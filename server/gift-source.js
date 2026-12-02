@@ -29,7 +29,7 @@ export function giftSourceEntry(env,currency,giftId,source){
   return query(env,`INSERT INTO gift_sources(currency,gift_id,source_type,source_id,source_title)
    SELECT ?,?,?,CASE WHEN NOT EXISTS(
     SELECT 1 FROM ${current} g JOIN ${other} previous ON previous.sender_id=g.sender_id AND previous.request_id=g.request_id WHERE g.id=?
-   ) THEN ? END,?`,currency,giftId,source.type,giftId,source.id,source.title);
+   ) AND EXISTS(SELECT 1 FROM artists a WHERE a.id=? AND ${namedArtistSQL()}) THEN ? END,?`,currency,giftId,source.type,giftId,source.id,source.id,source.title);
  }
  return query(env,'INSERT INTO gift_sources(currency,gift_id,source_type,source_id,source_title,work_kind) VALUES(?,?,?,?,?,?)',
   currency,giftId,source.type,source.id,source.title,source.workKind??null);

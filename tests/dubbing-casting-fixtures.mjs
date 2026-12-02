@@ -27,7 +27,7 @@ export async function castingFixture(t,n=3){
    const r=await worker.fetch(new Request(`https://aifect.test/api/dubbing/projects/${pid}/recording/${role}/lines/${l.id}?revision=${rev}&take=${crypto.randomUUID()}`,{method:'PUT',headers:{origin:'https://aifect.test',cookie:'aifect_session='+user,'content-type':'audio/wav'},body:wav}),env,{waitUntil(p){p.catch(()=>{});}});assert.equal(r.status,200,await r.text());rev++;
   }return rev;
  }
- const submit=(pid,role,user,revision=2,extra={})=>f.call(`/api/dubbing/projects/${pid}/recording/${role}/submit`,'POST',{revision,visibility:'public',rightsAccepted:true,licenseVersion:CASTING_LICENSE,...extra},user);
+ const submit=(pid,role,user,revision=2,extra={})=>f.call(`/api/dubbing/projects/${pid}/recording/${role}/submit`,'POST',{revision,visibility:'public',rightsAccepted:true,collaboration_voice_consent:'collaboration-voice-v1',licenseVersion:CASTING_LICENSE,...extra},user);
  async function base(){const rev=await take(root,'role_1','owner');const r=await submit(root,'role_1','owner',rev);assert.equal(r.status,200,JSON.stringify(r.body));}
  async function draft(role,user,targetId){const r=await f.call(`/api/dubbing/casting/${root}/start`,'POST',{id:crypto.randomUUID(),roleId:role,targetId},user);assert.equal(r.status,201,JSON.stringify(r.body));const pid=r.body.projectId;return {pid,rev:await take(pid,role,user)};}
  return {...f,env,root,p,base,draft,submit,take};

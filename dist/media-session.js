@@ -15,7 +15,7 @@
  window.addEventListener('aifect-ad-start',()=>{if(web){web.metadata=new MediaMetadata({title:'음성광고',artist:'AIFECT',album:'무료 음악 감상'});try{web.setPositionState();}catch{}web.playbackState='playing';}});
  window.addEventListener('aifect-ad-end',()=>{shownId=null;metadata();state('paused');});
  function metadata(){
-  if(!current)return;const key=current.id+'|'+trackArtworkPath(current);if(key===shownId)return;shownId=key;
+  if(!current)return;const key=JSON.stringify([current.id,current.title,current.artist,trackArtworkPath(current)]);if(key===shownId)return;shownId=key;
   const data={title:current.title,artist:current.artist||'',album:'AIFECT',artwork:artwork(current)};
   if(native)call('setMetadata',data);else web.metadata=new MediaMetadata(data);
  }

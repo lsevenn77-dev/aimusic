@@ -16,7 +16,7 @@ test('deletion removes personal content and sessions, retaining anonymous transa
  assert.equal((await f.call('/api/me')).body.user,null);
  const u=f.sql.prepare("SELECT * FROM users WHERE id='owner'").get();assert.equal(u.provider,'deleted');assert.equal(u.password,null);assert.equal(u.subject,null);assert.equal(u.name,'탈퇴한 회원');
  assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,0);
- assert.equal(f.sql.prepare('SELECT count(*) n FROM direct_messages').get().n,0);
+ assert.equal(f.sql.prepare('SELECT body FROM direct_messages').get().body,'삭제된 메시지입니다.');
  assert.equal(f.sql.prepare('SELECT count(*) n FROM gold_purchases').get().n,1);
  assert.equal(f.sql.prepare("SELECT count(*) n FROM tracks WHERE status!='deleted'").get().n,0);
  assert.equal(f.sql.prepare('SELECT count(*) n FROM account_file_deletions').get().n,1);
@@ -31,6 +31,70 @@ test('deleting a crew owner transfers ownership and removes their chat history',
  assert.equal(f.sql.prepare('SELECT owner_id FROM crews WHERE id=?').get(c).owner_id,'other');
  assert.equal(f.sql.prepare("SELECT count(*) n FROM crew_messages WHERE user_id='owner'").get().n,0);
 });
+test('withdrawal refreshes earlier crew messages even after the author left the crew',async t=>{
+ const f=await fixture(t);const c=(await f.call('/api/crews','POST',{name:'Old Crew'})).body.crew.id;
+ const root='/api/crews/'+c;await f.call(root+'/join','POST',{},'other');
+ const sent=await f.call(root+'/messages','POST',{body:'past crew chat',request_id:crypto.randomUUID()},'other');assert.ok(sent.status<300);
+ f.sql.prepare("DELETE FROM crew_members WHERE crew_id=? AND user_id='other'").run(c);
+ const before=(await f.call(root+'/messages')).body;
+ assert.ok(before.messages.some(m=>m.body==='past crew chat'));
+ await f.call('/api/account/delete','POST',{confirmation:'DELETE'},'other');
+ const updated=(await f.call(root+'/messages')).body;
+ assert.ok(updated.membership.crew_revision>before.membership.crew_revision);
+ assert.deepEqual(updated.member_roles,before.member_roles);
+ assert.ok(updated.messages.some(m=>m.withdrawn&&m.body==='삭제된 메시지입니다.'));
+ assert.doesNotMatch(JSON.stringify(updated.messages),/past crew chat/);
+});
+
+test('withdrawal preserves replies, the peer’s text and image, and unpaid streaming earnings',async t=>{
+ const f=await fixture(t);
+ await f.call('/api/me/profile','PUT',{name:'Second'},'other');
+ f.sql.exec(`INSERT INTO comments(id,track_id,user_id,parent_id,body,created) VALUES
+  ('root','one','other',NULL,'personal original',1),('reply','one','owner','root','surviving reply',2);
+  INSERT INTO chat_images(id,sender_id,recipient_id,object_key,created,expires) VALUES
+  ('outgoing','other','owner','former.webp',1,9999999999),('incoming','owner','other','preserved.webp',1,9999999999);
+  INSERT INTO direct_messages(id,sender_id,recipient_id,body,request_id,created,image_id) VALUES
+  ('sent','other','owner','personal caption','out',1,'outgoing'),('received','owner','other','my reply','in',2,'incoming');
+  INSERT INTO payout_accounts VALUES('other','holder','bank','1234','sealed-account','hint','sealed-tax',1,1);
+  INSERT INTO diamond_ledger(id,user_id,kind,source_key,amount_mw,eligible_mw,period,created) VALUES('earn','other','stream','stream:qa',3000,3000,'2026-09',1)`);
+ const pid=f.sql.prepare("SELECT id FROM producers WHERE user_id='other'").get().id;
+ assert.equal((await f.call('/api/account/delete','POST',{confirmation:'DELETE'},'other')).status,200);
+ const comments=(await f.call('/api/tracks/one/comments')).body.comments;
+ assert.equal(comments.find(x=>x.id==='root').name,'탈퇴한 회원');
+ assert.equal(comments.find(x=>x.id==='root').profile_id,null);
+ assert.equal(comments.find(x=>x.id==='reply').parent_id,'root');
+ assert.doesNotMatch(JSON.stringify(comments),/personal original/);
+ const path='/api/dm/'+pid;
+ const room=await f.call(path);assert.equal(room.status,200);assert.equal(room.body.peer.withdrawn,true);
+ assert.equal(room.body.messages[0].body,'삭제된 메시지입니다.');assert.ok(!room.body.messages[0].image_id);
+ assert.equal(room.body.messages[1].body,'my reply');assert.equal(room.body.messages[1].image_id,'incoming');
+ assert.equal((await f.call('/api/dm')).body.conversations.find(c=>c.id===pid).withdrawn,true);
+ assert.equal((await f.call(path,'POST',{body:'new',request_id:crypto.randomUUID()})).status,404);
+ assert.equal((await f.call(path+'/images','PUT',{})).status,404);
+ assert.equal((await f.call('/api/producers/'+pid)).status,404);
+ assert.equal((await f.call('/api/producers/'+pid+'/preview')).status,404);
+ assert.equal((await f.call(path,'DELETE')).status,200);
+ assert.ok(!(await f.call('/api/dm')).body.conversations.some(c=>c.id===pid));
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM payout_accounts').get().n,1);
+ assert.equal(f.sql.prepare('SELECT SUM(amount_mw) amount FROM diamond_ledger').get().amount,3000);
+ assert.doesNotMatch(f.sql.prepare('SELECT targets FROM account_file_deletions').get().targets,/preserved.webp/);
+ assert.deepEqual(f.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('legacy account deletion leaves orphan replies visible and actor snapshots blind',async t=>{
+ const f=await fixture(t);await f.call('/api/me/profile','PUT',{name:'Old nickname'},'other');
+ const fan='/api/artists/artist/fanpage/posts';const post=await f.call(fan,'POST',{kind:'lounge',body:'old private fan text',request_id:'legacy-fan'},'other');assert.equal(post.status,201);
+ f.sql.exec(`UPDATE users SET provider='deleted' WHERE id='other';
+  INSERT INTO comments(id,track_id,user_id,parent_id,body,created) VALUES('orphan','one','owner','missing-root','still here',1);
+  INSERT INTO activity_notifications(id,recipient,actor_id,kind,target,source_title,detail,created) VALUES('legacy','owner',NULL,'comment','one','personal title','quoted private text',1)`);
+ const c=(await f.call('/api/tracks/one/comments')).body.comments.find(x=>x.id==='orphan');
+ assert.equal(c.parent_id,null);assert.equal(c.body,'still here');
+ const n=(await f.call('/api/notifications')).body.items.find(x=>x.id==='legacy');
+ assert.equal(n.actor_name,'탈퇴한 회원');assert.equal(n.actor_profile_id,null);
+ const direct=(await f.call(fan+'/'+post.body.id)).body.post;assert.equal(direct.withdrawn,true);assert.equal(direct.user_id,null);assert.equal(direct.body,'');
+ assert.doesNotMatch(JSON.stringify(n),/personal title|quoted private text/);
+});
+
 test('a block hides content and prevents messages in both directions, and can be undone',async t=>{
  const f=await fixture(t);const other=(await f.call('/api/me/profile','PUT',{name:'Second'},'other')).body.profile.id;
  assert.equal((await f.call('/api/blocks/owner','PUT',{},'other')).status,200);

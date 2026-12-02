@@ -5,6 +5,7 @@ import {one,query,now,id,fail,str,json,rate} from './db.js';
 import {hash,requireUser} from './auth.js';
 import {VISIBLE} from './catalog.js';
 import {MAX_AUDIO} from './storage.js';
+import {requireVoiceConsent,duetConsentWrites} from './voice-consent.js';
 import {duetSource,otherPart} from './duets.js';
 import {coverEditMetadata,coverEditLyrics,coverEditWords,readCoverEdit} from './cover-edit.js';
 import {cropDuetGuide} from '../shared/recording-window.js';
@@ -37,6 +38,7 @@ export async function coverRoute(req,env,path,user){
   if(b.duet_slot==='second')part=otherPart(first.duet_part);
   if(b.original_id!==duet.original.id||part!==otherPart(first.duet_part))fail(400,'원곡과 듀엣의 빈 파트가 일치하지 않습니다.');
  }else if(mode==='duet'&&b.duet_consent!==true)fail(400,'다른 사람이 이 녹음에 목소리를 더하는 것에 동의해 주세요.');
+ if(mode==='duet')requireVoiceConsent(b);
  if(b.own_voice!==true||b.rights!==true)fail(400,'직접 부른 녹음이고 공개할 권리가 있는지 확인해 주세요.');
  if(!['wav','flac','mp3'].includes(b.extension)||!Number.isInteger(b.bytes)||b.bytes<100||b.bytes>MAX_AUDIO)fail(400,'80MB 이하 WAV·FLAC·MP3 파일을 선택해 주세요.');
  const original=await one(env,`SELECT t.* FROM tracks t WHERE t.id=? AND t.kind='original' AND t.karaoke_at>0 AND ${VISIBLE()}`,str(b.original_id,80));
@@ -77,14 +79,15 @@ export async function coverRoute(req,env,path,user){
   if(existing.recording_edit!==recordingEdit)fail(409,'편집 범위가 변경되었습니다. 게시 설정을 다시 열어 주세요.');
   if(existing.status!=='uploading')return result();
   const listening=await prepareListening(env,'cover',existing,user,b);
-  const updated=await query(env,`UPDATE tracks SET original_bytes=?,original_ext=?,description=?,cover_mode=?,duet_parent_id=?,duet_part=?,duet_open=?,duet_guide=?,lyrics=?,lyrics_mode=?,listening_template=COALESCE(?,listening_template) WHERE id=? AND kind='cover' AND original_id=? AND user_id=? AND status='uploading' AND recording_edit=? AND listening_template IS ?`,b.bytes,b.extension,description,mode,parent,part,mode==='duet'&&!first?1:0,guide,lyrics,lyricsMode,listening,tid,original.id,user.id,recordingEdit,existing.listening_template).run();
+  const update=query(env,`UPDATE tracks SET original_bytes=?,original_ext=?,description=?,cover_mode=?,duet_parent_id=?,duet_part=?,duet_open=?,duet_guide=?,lyrics=?,lyrics_mode=?,listening_template=COALESCE(?,listening_template) WHERE id=? AND kind='cover' AND original_id=? AND user_id=? AND status='uploading' AND recording_edit=? AND listening_template IS ?`,b.bytes,b.extension,description,mode,parent,part,mode==='duet'&&!first?1:0,guide,lyrics,lyricsMode,listening,tid,original.id,user.id,recordingEdit,existing.listening_template);
+  const [updated]=await env.DB.batch([update,...duetConsentWrites(env,tid,user,mode,first)]);
   if(!updated.meta.changes)fail(409,'게시 설정이 변경되었습니다. 다시 시도해 주세요.');
   return result();
  }
  const listening=await prepareListening(env,'cover',{id:tid,user_id:user.id},user,b,first);
  writes.push(query(env,`INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,description,ai_tool,is_ai,participation,rights_accepted,original_ext,original_bytes,created,kind,original_id,cover_mode,duet_parent_id,duet_part,duet_open,duet_guide,recording_edit,lyrics,lyrics_mode,listening_template)
-  VALUES(?,?,?,?,?,?,?,'',0,'보컬',?,?,?,?,'cover',?,?,?,?,?,?,?,?,?,?)`,tid,user.id,original.artist_id,profile.id,original.title,original.genre,description,now(),b.extension,b.bytes,now(),original.id,mode,parent,part,mode==='duet'&&!first?1:0,guide,recordingEdit,lyrics,lyricsMode,listening));
- try{await env.DB.batch([...writes,...coverClassificationWrites(env,{trackId:tid})]);}
+  VALUES(?,?,(SELECT artist_id FROM tracks WHERE id=?),?,?,?,?,'',0,'보컬',?,?,?,?,'cover',?,?,?,?,?,?,?,?,?,?)`,tid,user.id,original.id,profile.id,original.title,original.genre,description,now(),b.extension,b.bytes,now(),original.id,mode,parent,part,mode==='duet'&&!first?1:0,guide,recordingEdit,lyrics,lyricsMode,listening));
+ try{await env.DB.batch([...writes,...(mode==='duet'?duetConsentWrites(env,tid,user,mode,first):[]),...coverClassificationWrites(env,{trackId:tid})]);}
  catch(error){if(!b.request_id||!await one(env,'SELECT id FROM tracks WHERE id=? AND user_id=?',tid,user.id))throw error;}
  return result();
 }

@@ -3,7 +3,7 @@ import {validGenre,MOODS,genreFilterSQL} from '../shared/genres.js';
 import {VISIBLE,trackList} from './catalog.js';
 import {publicPlaylistSQL} from './playlist-visibility.js';
 import {playlistSummaries} from './discovery.js';
-import {namedArtistSQL} from './artist-identity.js';
+import {publicArtistSQL} from './artist-identity.js';
 import {publicNameSQL} from './identity.js';
 import {activePlaylistSQL} from './membership.js';
 import {one,rows,fail,json} from './db.js';
@@ -30,7 +30,7 @@ export async function unifiedSearch(env,user,params){
  const artistFields=['artist.name','artist.bio'],producerFields=[publicNameSQL(),'m.code'],playlistFields=['p.name','p.description',publicNameSQL()];
  let artistRank=searchRank(q,artistFields,'',false),producerRank=searchRank(q,producerFields,'',false),playlistRank=searchRank(q,playlistFields,'',false);
  const artistBlock=artistBlockScope(env,'artist.id','(SELECT ap.user_id FROM producers ap WHERE ap.id=artist.producer_id)');
- const artistBase=`${namedArtistSQL('artist.name')}${artistBlock.sql} AND EXISTS(SELECT 1 FROM tracks t WHERE t.artist_id=artist.id AND ${VISIBLE()} AND t.kind='original')`;
+ const artistBase=`${publicArtistSQL('artist')}${artistBlock.sql} AND EXISTS(SELECT 1 FROM tracks t WHERE t.artist_id=artist.id AND ${VISIBLE()} AND t.kind='original')`;
  const producerFrom='FROM users u JOIN public_profile_ids m ON m.user_id=u.id LEFT JOIN producers p ON p.user_id=u.id';
  const producerBase=`u.provider!='deleted'${blocked.length?' AND u.id NOT IN ('+blocked.map(()=>'?').join(',')+')':''}`;
  const playlistBase=`${publicPlaylistSQL()} AND ${activePlaylistSQL()}${blocked.length?' AND p.user_id NOT IN ('+blocked.map(()=>'?').join(',')+')':''}`;
@@ -42,7 +42,7 @@ export async function unifiedSearch(env,user,params){
  if(!artistLimit.n)artistRank=searchRank(q,artistFields);
  if(!producerLimit.n)producerRank=searchRank(q,producerFields);
  if(!playlistLimit.n)playlistRank=searchRank(q,playlistFields);
- const artistWhere=classified?`${namedArtistSQL('artist.name')} AND artist.id IN (SELECT t.artist_id ${from} WHERE ${where})`:`${artistBase} AND ${artistRank.sql}<${artistLimit.n===0?7:6}`;
+ const artistWhere=classified?`${publicArtistSQL('artist')} AND artist.id IN (SELECT t.artist_id ${from} WHERE ${where})`:`${artistBase} AND ${artistRank.sql}<${artistLimit.n===0?7:6}`;
  const artistArgs=classified?args:[...artistBlock.args,artistRank.plan];
  const producerWhere=`${producerBase} AND `+(classified?`p.id IN (SELECT t.producer_id ${from} WHERE ${where})`:`${producerRank.sql}<${producerLimit.n===0?7:6}`);
  const producerArgs=classified?[...blocked,...args]:[...blocked,producerRank.plan];

@@ -156,7 +156,7 @@ test('duet invitations carry their cropped clock and retain inherited part assig
  f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'; UPDATE users SET premium_until=unixepoch()+60 WHERE id='owner'");
  const aligned=words.map(line=>({...line,w:line.w.map(word=>({...word,s:line.s}))}));
  f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words_state,words,created,updated) VALUES('one','crop-duet','ready',1,'ready',?,0,0)").run(JSON.stringify(aligned));
- const base={original_id:'one',extension:'mp3',bytes:300,own_voice:true,rights:true,cover_mode:'duet'};
+ const base={original_id:'one',extension:'mp3',bytes:300,own_voice:true,rights:true,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1'};
  const create=await f.call('/api/covers','POST',{...base,publish_as:'duet_invitation',duet_slot:'first',duet_consent:true,
   duet_guide:{mode:'lyrics',version:1,lines:['A','A','B']},recording_edit:{crop:{start:6,end:14,duration:20}}});
  assert.equal(create.status,201,JSON.stringify(create.body));

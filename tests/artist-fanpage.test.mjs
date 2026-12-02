@@ -47,6 +47,9 @@ test('fanpage owner settings, bounds, cross-artist access and legacy data preser
  assert.equal((await f.call(base,'PUT',{...settings,focus_x:101})).status,400);
  assert.equal((await f.call(base,'PUT',settings)).status,200);
  const d=(await f.call('/api/artists/artist','GET',null,null)).body;
+ f.sql.prepare('UPDATE artists SET bio=? WHERE id=?').run('기존 상단 소개','artist');
+ const merged=(await f.call('/api/artists/artist')).body.fanpage.settings;
+ assert.equal(merged.introduction,'소개');assert.equal(merged.full_introduction,'기존 상단 소개\n\n소개');
  assert.equal(d.fanpage.settings.mobile_x,80);assert.equal(d.fanpage.producer.id,'producer');assert.equal(d.tracks.length,3);assert.equal(d.can_manage,false);
  assert.equal(f.sql.prepare('SELECT count(*) n FROM tracks').get().n,4);
 });
@@ -109,16 +112,12 @@ test('banner upload uses existing R2 storage, enforces ownership, versions and d
  assert.equal((await f.call(base+'/banner','DELETE',null,'other')).status,403);assert.equal((await f.call(base+'/banner','DELETE')).status,200);
  assert.equal((await f.call(base)).body.settings.banner_version,'');
 });
-test('creator approves operators, badges and delegated rights; operators cannot grant rights',async t=>{
- const f=await fixture(t);f.sql.exec("INSERT INTO producers(id,user_id,name,created) VALUES('operator-profile','other','Operator',0)");
- assert.equal((await f.call(base+'/operators','PUT',{producer_id:'operator-profile'},'other')).status,403);
- assert.equal((await f.call(base+'/operators','PUT',{producer_id:'operator-profile'})).status,200);
- const page=(await f.call('/api/artists/artist','GET',null,'other')).body;assert.equal(page.can_manage,true);assert.equal(page.can_edit_portrait,false);assert.equal(page.fanpage.operators[0].name,'Operator');
- assert.equal((await f.call(base+'/posts','POST',{kind:'news',title:'공식 소식',body:'공식 운영자 소식',request_id:'operator'},'other')).status,201);
- assert.equal((await f.call(base+'/posts?kind=news')).body.items[0].operator,1);
- assert.equal((await f.call(base+'/operators','DELETE',{producer_id:'operator-profile'})).status,200);
- assert.equal((await f.call(base+'/posts','POST',{kind:'news',body:'권한 만료',request_id:'revoked'},'other')).status,403);
- assert.equal((await f.call('/api/artists/artist','GET',null,'other')).body.can_manage,false);
+test('stored former operators have visitor permissions and cannot delegate or post official news',async t=>{
+ const f=await fixture(t);f.sql.exec("INSERT INTO artist_fan_operators VALUES('artist','other','owner',0)");
+ assert.equal((await f.call(base+'/operators','PUT',{producer_id:'any'})).status,404);
+ const page=(await f.call('/api/artists/artist','GET',null,'other')).body;
+ assert.equal(page.can_manage,false);assert.deepEqual(page.fanpage.operators,[]);
+ assert.equal((await f.call(base+'/posts','POST',{kind:'news',body:'일반 방문자',request_id:'retired'},'other')).status,403);
 });
 function fanCarouselFixture({reduced=false,count=3}={}){
  const animations=[];const finishAnimations=()=>{for(const animation of animations.splice(0)){if(animation.cancelled||animation.finished)continue;if(animation.paused)animations.push(animation);else animation.finish();}};
@@ -255,8 +254,8 @@ test('header shares one action row and restricts settings without widening portr
  const c={esc:v=>String(v??''),number:String,portrait:()=>'<div class="artist-portrait"></div>',followed:()=>true,icon:name=>name,artistMusicList:()=>''};nicknameContext(c);vm.runInContext(readFileSync(new URL('../dist/artist-fanpage.js',import.meta.url),'utf8'),c);
  const data={profile:{name:'Artist'},tracks:[],gallery:[]};
  const visitor=c.artistFanpageHTML(data,'artist');assert.doesNotMatch(visitor,/data-fan-menu-toggle/);assert.match(visitor,/aria-pressed="true"><span data-follow-label>팔로우중<\/span><\/button>/);assert.doesNotMatch(visitor,/팔로잉/);
- const owner=c.artistFanpageHTML({...data,can_manage:true},'artist');assert.equal((owner.match(/data-follow=/g)||[]).length,1);assert.equal((owner.match(/data-share /g)||[]).length,1);assert.match(owner,/data-fan-menu-toggle/);assert.match(owner,/id="fan-header-menu"[^>]+hidden/);assert.doesNotMatch(owner,/fan-photo-entry|fan-manage-actions|artist-image-change/);
- const operator=c.artistFanpageHTML({...data,can_manage:true,can_edit_portrait:false},'artist');assert.match(operator,/data-artist-image-pick disabled/);assert.doesNotMatch(operator,/data-artist-image="/);assert.match(operator,/data-fan-banner/);
+ const owner=c.artistFanpageHTML({...data,can_manage:true},'artist');assert.equal((owner.match(/data-follow=/g)||[]).length,0);assert.equal((owner.match(/data-share /g)||[]).length,1);assert.match(owner,/data-fan-menu-toggle/);assert.match(owner,/id="fan-header-menu"[^>]+hidden/);assert.doesNotMatch(owner,/fan-photo-entry|fan-manage-actions|artist-image-change/);
+ const operator=c.artistFanpageHTML({...data,can_manage:true,can_edit_portrait:false},'artist');assert.doesNotMatch(operator,/data-directory-edit|data-fan-banner/);
 });
 
 test('fan post and reply APIs expose only public avatar metadata and refresh versions',async t=>{

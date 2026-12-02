@@ -21,7 +21,7 @@ export async function artistGalleryRoute(req,env,path,user){
  const photo=(media||edit?.[2])?await one(env,'SELECT * FROM artist_photos WHERE id=?',media?.[1]||edit[2]):null;
  if((media||edit?.[2])&&!photo)fail(404,'사진을 찾을 수 없습니다.');
  const aid=edit?.[1]||photo.artist_id;
- const artist=await one(env,'SELECT a.*,p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE a.id=?',aid);
+ const artist=await one(env,"SELECT a.*,p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id JOIN users u ON u.id=p.user_id WHERE a.id=? AND u.provider!='deleted'",aid);
  if(photo&&(media||edit?.[3]==='like')&&!await one(env,`SELECT 1 WHERE ${reportVisibleSQL('artist_photo','?')}`,photo.id))fail(404,'사진을 찾을 수 없습니다.');
  if(!artist||!hasArtistName(artist.name)||photo&&photo.artist_id!==aid)fail(404,'AI 가수를 찾을 수 없습니다.');
  assertUnblocked(env,artist.user_id);await assertArtistInteraction(env,aid,user?.id);

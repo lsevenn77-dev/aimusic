@@ -1,11 +1,12 @@
 import * as AifectMessages from '../shared/system-messages.js';
-import {dubbingVisibleSQL} from './dubbing-access.js';
+import {dubbingVisibleSQL,retainedDubbingSQL} from './dubbing-access.js';
 import {one,rows,query,run,now,id,json,fail,rate} from './db.js';
 import {requireUser} from './auth.js';
 import {objectResponse} from './storage.js';
 import {dubbingRecordingWindows,validateDubbingTake} from '../shared/dubbing-recording.js';
 import {dubbingSoundStatus} from './dubbing-sound.js';
 import {dubbingTimeline} from '../shared/dubbing.js';
+import {requireVoiceConsent,dubbingConsentWrite} from './voice-consent.js';
 import {submitCastingRecording,castingLines} from './dubbing-casting.js';
 import officialEditions from './dubbing-original-editions.json' with {type:'json'};
 
@@ -18,7 +19,7 @@ async function audioResponse(req,env,key,type='audio/wav'){
  return objectResponse(req,env,key,type);
 }
 export async function dubbingRecordingStatus(env,p,user){
- const recordings=await rows(env,`SELECT r.id,r.role_id,r.user_id,r.state,r.revision,(SELECT visibility FROM dubbing_recording_permissions v WHERE v.recording_id=r.id) casting_visibility,(SELECT COUNT(*) FROM dubbing_recording_lines l WHERE l.recording_id=r.id) saved FROM dubbing_recordings r JOIN users u ON u.id=r.user_id WHERE r.project_id=? AND u.provider!='deleted'`,p.id);
+ const recordings=await rows(env,`SELECT r.id,r.role_id,r.user_id,r.state,r.revision,(SELECT visibility FROM dubbing_recording_permissions v WHERE v.recording_id=r.id) casting_visibility,(SELECT COUNT(*) FROM dubbing_recording_lines l WHERE l.recording_id=r.id) saved FROM dubbing_recordings r JOIN users u ON u.id=r.user_id WHERE r.project_id=? AND (u.provider!='deleted' OR (r.state='submitted' AND EXISTS(SELECT 1 FROM dubbing_projects p WHERE p.id=r.project_id AND ${retainedDubbingSQL()})))`,p.id);
  const final=p.final_visible===0?null:await one(env,'SELECT state,error,manifest_json FROM dubbing_final_jobs WHERE project_id=? AND script_key=?',p.id,p.script_key);
  const allSubmitted=recordings.length===p.role_count&&recordings.every(r=>r.state==='submitted');
  const blocked=recordings.some(r=>env.AIFECT_BLOCKED?.includes(r.user_id));
@@ -75,7 +76,7 @@ export async function queueDubbingFinal(env,p){
  const offsets=JSON.parse(combo?.offsets_json||'{}');
  const manifest={duration:timeline.duration,background:bg.output_key,lines:timeline.lines.map(l=>{const take=lines.find(t=>t.line_id===l.id),delta=offsets[l.id]||0;return {id:l.id,start:Math.max(0,l.start+delta),end:Math.min(timeline.duration,l.recordEnd+delta),key:take.audio_key,takeId:take.take_id,userId:take.user_id};})};
  await query(env,`INSERT INTO dubbing_final_jobs(id,project_id,script_key,manifest_json,created,updated)
-  SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM dubbing_recordings r JOIN users u ON u.id=r.user_id WHERE r.project_id=? AND r.state='submitted' AND u.provider!='deleted')=? AND EXISTS(SELECT 1 FROM dubbing_projects p WHERE p.id=? AND ${dubbingVisibleSQL()})
+  SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM dubbing_recordings r JOIN users u ON u.id=r.user_id WHERE r.project_id=? AND r.state='submitted' AND (u.provider!='deleted' OR EXISTS(SELECT 1 FROM dubbing_projects p WHERE p.id=r.project_id AND ${retainedDubbingSQL()})))=? AND EXISTS(SELECT 1 FROM dubbing_projects p WHERE p.id=? AND ${dubbingVisibleSQL()})
   ON CONFLICT(project_id,script_key) DO UPDATE SET id=excluded.id,state='queued',manifest_json=excluded.manifest_json,attempts=0,lease_token=NULL,lease_until=0,output_key=NULL,output_meta=NULL,error='',updated=excluded.updated WHERE dubbing_final_jobs.state='invalidated'`,id(),p.id,p.script_key,JSON.stringify(manifest),now(),now(),p.id,p.role_count,p.id).run();
 }
 export async function dubbingRecordingRoute(req,env,p,user,action,rest=''){
@@ -171,9 +172,11 @@ export async function dubbingRecordingRoute(req,env,p,user,action,rest=''){
   if(body.rightsAccepted!==true)fail(400,'내 음성의 공동 작품 공개에 동의해 주세요.');
   if(record.state==='submitted'){await queueDubbingFinal(env,p);return json(await recordingView(env,p,user));}
   const count=JSON.parse(p.script_json).lines.filter(l=>l.roleId===role).length;
-  const saved=await query(env,`UPDATE dubbing_recordings SET state='submitted',revision=revision+1,rights_at=?,updated=? WHERE id=? AND revision=? AND state='draft'
-   AND (SELECT COUNT(*) FROM dubbing_recording_lines WHERE recording_id=?)=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND provider!='deleted') AND EXISTS(SELECT 1 FROM dubbing_projects p WHERE p.id=dubbing_recordings.project_id AND ${dubbingVisibleSQL()}) RETURNING id`,now(),now(),record.id,body.revision,record.id,count,user.id).first();
-  if(!saved)fail(409,'모든 대사를 저장하고 최신 녹음 상태에서 제출해 주세요.');
+  if(p.role_count>1)requireVoiceConsent(body);
+  const update=query(env,`UPDATE dubbing_recordings SET state='submitted',revision=revision+1,rights_at=?,updated=? WHERE id=? AND revision=? AND state='draft'
+   AND (SELECT COUNT(*) FROM dubbing_recording_lines WHERE recording_id=?)=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND provider!='deleted') AND EXISTS(SELECT 1 FROM dubbing_projects p WHERE p.id=dubbing_recordings.project_id AND ${dubbingVisibleSQL()}) RETURNING id`,now(),now(),record.id,body.revision,record.id,count,user.id);
+  const [saved]=await env.DB.batch([update,...(p.role_count>1?[dubbingConsentWrite(env,record.id,user.id,'AND changes()=1')]:[])]);
+  if(!saved.results.length)fail(409,'모든 대사를 저장하고 최신 녹음 상태에서 제출해 주세요.');
   await queueDubbingFinal(env,p);return json(await recordingView(env,p,user));
  }
  fail(405,'지원하지 않는 녹음 요청입니다.');

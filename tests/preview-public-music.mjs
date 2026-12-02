@@ -68,11 +68,17 @@ const playlistRequest=async(path,method='GET',body,user='other')=>{
  const response=await mf.dispatchFetch('http://localhost'+path,{method,headers:{Origin:'http://localhost',Cookie:'aifect_session='+user,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
  const result=await response.json();assert.ok(response.ok,JSON.stringify(result));return result;
 };
+await db.prepare("INSERT INTO dubbing_projects(id,owner_id,title,options_json,script_json,script_key,creation_hash,state,visibility,role_count,duration,write_token,created,updated) VALUES('qa-dub','owner','Dubbing','{}','{}','script','hash','complete','public',2,30,'token',0,0)").run();
+const mixed=await playlistRequest('/api/playlists','POST',{name:'Local mixed verification',is_public:false,items:[{kind:'original',content_id:'one'},{kind:'dubbing',content_id:'qa-dub'}]},'owner');
+assert.ok(mixed.id);
 const createdPlaylist=await playlistRequest('/api/playlists','POST',{name:'Local playlist verification',is_public:true,track_ids:['three','one','two']},'owner');
 const playlistPath='/api/playlists/'+createdPlaylist.id;
 const playlistList=await playlistRequest('/api/playlists?sort=popular');
 assert.deepEqual(playlistList.playlists[0].covers.map(t=>t.id),['three','one','two']);
 assert.equal(playlistList.playlists[0].covers[0].artist,'로컬 검증 아티스트');
+assert.equal((await playlistRequest('/api/playlists?q=Local%20playlist')).playlists[0].id,createdPlaylist.id);
+assert.ok((await playlistRequest('/api/library','GET',null,'owner')).playlists.some(p=>p.id===createdPlaylist.id));
+assert.ok((await playlistRequest('/api/me/works','GET',null,'owner')).items.some(work=>work.id==='one'));
 for(const method of ['PUT','DELETE']){
  const response=await mf.dispatchFetch('http://localhost'+playlistPath+'/save',{method,headers:{Origin:'http://localhost',Cookie:'aifect_session=other'}});
  assert.equal(response.status,200);
@@ -103,7 +109,14 @@ const tokens=await mf.dispatchFetch('http://localhost/design-system.css');assert
 assert.match(await tokens.text(),/--ds-text:#F8FAFC/);
 assert.equal((await mf.dispatchFetch('http://localhost/music?page=500')).status,404);
 console.log('Verified asset-first homepage GET/HEAD/navigation, index alias, fresh visibility, client bundle, ads.txt, media HEAD and hidden-track denial.');
-if(process.argv.includes('--check'))await stop();
+if(process.argv.includes('--check')){
+ const withdrawal=await mf.dispatchFetch('http://localhost/api/account/delete',{method:'POST',headers:{Origin:'http://localhost','Content-Type':'application/json',Cookie:'aifect_session=other'},body:JSON.stringify({confirmation:'DELETE'})});
+ const result=await withdrawal.text();
+ assert.equal(withdrawal.status,200,result);
+ assert.equal((await db.prepare("SELECT provider FROM users WHERE id='other'").first()).provider,'deleted');
+ console.log('Verified account withdrawal transaction on local D1.');
+ await stop();
+}
 else{
  console.log('Local preview: '+(await mf.ready).href+'music/one');
  process.on('SIGINT',()=>stop().then(()=>process.exit(0)));process.on('SIGTERM',()=>stop().then(()=>process.exit(0)));

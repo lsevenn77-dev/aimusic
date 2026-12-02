@@ -61,7 +61,7 @@ test('draft voice is private; submitted voice becomes available to the next part
  assert.equal((await f.raw(f.path+'/recording/role_1/lines/line_1','GET',undefined,'other')).status,404);
  assert.equal((await f.raw(f.path+'/recording/role_1/lines/line_1','GET',undefined,null)).status,401);
  assert.equal((await f.save('role_2','line_2',1,wav(),crypto.randomUUID(),'owner')).status,403);
- const submit=await f.call(f.path+'/recording/role_1/submit','POST',{revision:2,rightsAccepted:true});assert.equal(submit.status,200,JSON.stringify(submit.body));
+ const submit=await f.call(f.path+'/recording/role_1/submit','POST',{revision:2,rightsAccepted:true,collaboration_voice_consent:'collaboration-voice-v1'});assert.equal(submit.status,200,JSON.stringify(submit.body));
  const theirs=(await f.call(f.path+'/recording','GET',null,'other')).body;
  assert.ok(theirs.lines.find(l=>l.id==='line_1').audioUrl);
  assert.equal((await f.raw(f.path+'/recording/role_1/lines/line_1','GET',undefined,'other')).status,200);
@@ -80,12 +80,12 @@ test('concurrent retakes use CAS, preserve committed audio and replay without ad
 });
 test('all roles must submit before one final job is queued; worker leases and completion are validated',async t=>{
  const f=await setup(t);await f.call(f.path+'/recording/role_1/start','POST',{soundId:f.soundId});
- assert.equal((await f.call(f.path+'/recording/role_1/submit','POST',{revision:1,rightsAccepted:true})).status,409);
- await f.save('role_1','line_1');await f.call(f.path+'/recording/role_1/submit','POST',{revision:2,rightsAccepted:true});
+ assert.equal((await f.call(f.path+'/recording/role_1/submit','POST',{revision:1,rightsAccepted:true,collaboration_voice_consent:'collaboration-voice-v1'})).status,409);
+ await f.save('role_1','line_1');await f.call(f.path+'/recording/role_1/submit','POST',{revision:2,rightsAccepted:true,collaboration_voice_consent:'collaboration-voice-v1'});
  assert.equal((await f.internal('claim')).body.job,null);
  const p=(await f.call(f.path)).body.project;await f.call(f.path+'/claims/role_2','POST',{revision:p.revision},'other');
  await f.call(f.path+'/recording/role_2/start','POST',{soundId:f.soundId},'other');await f.save('role_2','line_2',1,wav(),crypto.randomUUID(),'other');
- await Promise.all([f.call(f.path+'/recording/role_2/submit','POST',{revision:2,rightsAccepted:true},'other'),f.call(f.path+'/recording/role_2/submit','POST',{revision:2,rightsAccepted:true},'other')]);
+ await Promise.all([f.call(f.path+'/recording/role_2/submit','POST',{revision:2,rightsAccepted:true,collaboration_voice_consent:'collaboration-voice-v1'},'other'),f.call(f.path+'/recording/role_2/submit','POST',{revision:2,rightsAccepted:true,collaboration_voice_consent:'collaboration-voice-v1'},'other')]);
  assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM dubbing_final_jobs').get().n,1);
  const job=(await f.internal('claim')).body.job;assert.ok(job);
  assert.equal((await f.internal('claim')).body.job,null);
@@ -114,20 +114,12 @@ test('all roles must submit before one final job is queued; worker leases and co
  assert.equal((await discover()).body.projects.find(p=>p.id===f.p.id)?.plays,1);
  assert.equal((await f.call(f.path+'/plays','POST',{requestId:'invalid'})).status,400);
  assert.equal((await f.call('/api/account/delete','POST',{confirmation:'DELETE'},'other')).status,200);
- assert.equal((await f.raw(f.path+'/final')).status,404,'removed participant voice cannot stay publicly playable');
- assert.equal(f.sql.prepare('SELECT state FROM dubbing_final_jobs').get().state,'invalidated');
- const cleanup=f.sql.prepare('SELECT targets FROM account_file_deletions').get();
- assert.ok(cleanup.targets.includes('/final/'+job.id+'-'),'deleted voice is removed from the old final object');
- f.sql.prepare("INSERT INTO users(id,email,name,created) VALUES('replacement','replacement@example.test','새 배역',0)").run();
- f.sql.prepare('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)').run(await hash('replacement'),'replacement',Math.floor(Date.now()/1000)+3600);
- const refreshed=(await f.call(f.path)).body.project;
- assert.equal((await f.call(f.path+'/claims/role_2','POST',{revision:refreshed.revision},'replacement')).status,200);
- await f.call(f.path+'/recording/role_2/start','POST',{soundId:f.soundId},'replacement');
- assert.equal((await f.save('role_2','line_2',1,wav(),crypto.randomUUID(),'replacement')).status,200);
- assert.equal((await f.call(f.path+'/recording/role_2/submit','POST',{revision:2,rightsAccepted:true},'replacement')).status,200);
- const replacement=f.sql.prepare('SELECT id,state,manifest_json FROM dubbing_final_jobs').get();
- assert.notEqual(replacement.id,job.id);assert.equal(replacement.state,'queued');assert.ok(!replacement.manifest_json.includes('"userId":"other"'));
- assert.equal((await f.raw(f.path+'/final')).status,404,'old final remains unavailable during replacement mix');
+ assert.equal((await f.raw(f.path+'/final')).status,200,'the exact licensed final stays available');
+ const archived=(await f.call(f.path)).body.project;
+ assert.equal(archived.state,'complete');
+ assert.equal(archived.collaboration.participants.length,2);
+ assert.equal(archived.collaboration.participants.find(person=>person.withdrawn).roles.length,1);
+ assert.equal((await f.call(f.path+'/claims/role_2','POST',{revision:archived.revision},'owner')).status,404);
  assert.deepEqual(f.sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
 
@@ -149,7 +141,7 @@ test('official producer can record every role in one child edition while other m
   assert.equal((await call(rec+'/start','POST',{soundId:p.sound.id})).status,200);
   const result=await f.raw(path+rec+'/lines/line_'+(i+1)+'?revision=1&take='+crypto.randomUUID(),'PUT',wav(),uid,{'content-type':'audio/wav'});
   assert.equal(result.status,200);
-  assert.equal((await call(rec+'/submit','POST',{revision:2,rightsAccepted:true,visibility:'public',licenseVersion:'casting-2026-11-01'})).status,200);
+  assert.equal((await call(rec+'/submit','POST',{revision:2,rightsAccepted:true,collaboration_voice_consent:'collaboration-voice-v1',visibility:'public',licenseVersion:'casting-2026-11-01'})).status,200);
  }
  assert.equal((await call('')).body.project.recording.final.state,'queued');
  assert.equal((await f.call(f.path)).body.project.state,'recruiting');

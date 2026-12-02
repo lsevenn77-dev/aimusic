@@ -1,5 +1,5 @@
 import {rows,now} from './db.js';
-import {dubbingVisibleSQL,dubbingPartSQL} from './dubbing-access.js';
+import {dubbingOwnerVisibleSQL,dubbingVisibleSQL,dubbingPartSQL} from './dubbing-access.js';
 import {rankingPeriod} from './ranking-period.js';
 import {CASTING_TTL} from './dubbing-casting.js';
 
@@ -20,7 +20,7 @@ export async function dubbingDiscoveryCounts(env,projects,user){
    ${eligibleDubFinal('v')} finished
   FROM dubbing_projects v JOIN users u ON u.id=v.owner_id
   LEFT JOIN dubbing_combinations c ON c.project_id=v.id
-  WHERE COALESCE(v.root_id,v.id) IN (${roots.map(()=>'?').join(',')}) AND v.visibility='public' AND u.provider!='deleted' AND ${dubbingVisibleSQL('v')}
+  WHERE COALESCE(v.root_id,v.id) IN (${roots.map(()=>'?').join(',')}) AND v.visibility='public' AND ${dubbingOwnerVisibleSQL('v')} AND ${dubbingVisibleSQL('v')}
   AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=v.owner_id) OR (b.blocked_id=? AND b.user_id=v.owner_id))
   AND ${noBlockedDubCast('v')}
  ) SELECT rootId,SUM(active) activeCount,SUM(active AND created>=?) weeklyActiveCount,SUM(COALESCE(finished,0)) completedCount FROM versions GROUP BY rootId`,

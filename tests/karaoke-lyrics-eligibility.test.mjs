@@ -115,7 +115,7 @@ test('no-lyrics uploads and external cover permission remain available, while du
  assert.equal(upload.status,201,JSON.stringify(upload.body));
  const base={original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true};
  const complete=await f.call('/api/covers','POST',{...base,cover_mode:'solo'},'other');assert.equal(complete.status,201);
- const invite=await f.call('/api/covers','POST',{...base,cover_mode:'duet',duet_slot:'first',duet_consent:true},'other');assert.equal(invite.status,201);
+ const invite=await f.call('/api/covers','POST',{...base,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_slot:'first',duet_consent:true},'other');assert.equal(invite.status,201);
  for(const id of [complete.body.id,invite.body.id])f.sql.prepare("UPDATE tracks SET status='published' WHERE id=?").run(id);
  const before=f.sql.prepare("SELECT * FROM tracks WHERE kind='cover' ORDER BY id").all();
  assert.equal((await f.call('/api/tracks/'+complete.body.id)).status,200);
@@ -125,7 +125,7 @@ test('no-lyrics uploads and external cover permission remain available, while du
  assert.equal((await f.call('/api/tracks/'+invite.body.id)).body.track.duet_joinable,false);
  assert.deepEqual((await f.call('/api/duets')).body.tracks,[]);
  for(const suffix of ['','/instrument','/partner'])assert.equal((await f.raw('/api/duets/'+invite.body.id+suffix)).status,404);
- assert.equal((await f.call('/api/covers','POST',{...base,cover_mode:'duet',duet_slot:'second',duet_parent_id:invite.body.id})).status,404);
+ assert.equal((await f.call('/api/covers','POST',{...base,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_slot:'second',duet_parent_id:invite.body.id})).status,404);
  assert.deepEqual(f.sql.prepare("SELECT * FROM tracks WHERE kind='cover' ORDER BY id").all(),before);
 });
 

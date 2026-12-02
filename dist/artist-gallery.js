@@ -46,24 +46,3 @@ document.addEventListener('click',async e=>{
   const form=$('#gallery-delete-form');form.onsubmit=busyForm(form,async()=>{await api('/api/artists/'+aid+'/gallery/'+pid,'DELETE');$('#dialog').close();if(location.hash.startsWith('#artist/'+aid))await render();toast('사진을 삭제했습니다.');});
  }
 });
-
-// Keep the picker inside the trusted button click: mobile browsers require user
-// activation. Do not await a request, render, or timer before input.click().
-document.addEventListener('click',e=>{
- const button=e.target.closest('[data-artist-image-pick]');if(!button||button.disabled)return;
- const input=button.closest('.artist-image-editor')?.querySelector('[data-artist-image]');
- if(input&&!input.disabled)input.click();
-});
-
-document.addEventListener('change',async e=>{
- const input=e.target.closest('[data-artist-image]');if(!input||input.disabled)return;
- const file=input.files?.[0],aid=input.dataset.artistImage;if(!file)return;
- const button=input.closest('.artist-image-editor')?.querySelector('[data-artist-image-pick]');
- input.disabled=true;if(button)button.disabled=true;
- try{
-  await uploadFile('/api/studio/artists/'+encodeURIComponent(aid)+'/image',file);
-  if(location.hash.split('?')[0]==='#artist/'+aid)await render();
-  toast('대표 이미지를 변경했습니다.');
- }catch(error){toast(error.message||'사진을 변경하지 못했습니다.');}
- finally{input.disabled=false;input.value='';if(button)button.disabled=false;}
-});

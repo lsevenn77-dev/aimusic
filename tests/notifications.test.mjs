@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
+import {resolveNotification} from '../server/notifications.js';
 import {notificationData,dispatchPush} from '../server/push.js';
 import {generateKeyPair,exportPKCS8} from 'jose';
 
@@ -28,6 +29,24 @@ test('gold and silver gifts persist actor, quantity, value and date exactly once
  await f.call('/api/notifications/read','POST',{ids:[silverItem.id]});assert.equal((await f.call('/api/notifications/summary')).body.unread,1);
  f.sql.exec('DELETE FROM push_outbox');assert.equal((await f.call('/api/notifications')).body.items.length,2,'history survives push queue expiration');
  f.sql.exec("UPDATE tracks SET status='hidden' WHERE id='one'");assert.equal((await f.call('/api/notifications')).body.items.find(n=>n.id===goldItem.id).available,0);
+});
+
+test('retired artist gift history keeps the receipt and never opens the former artist',async t=>{
+ const f=await fixture(t);
+ f.sql.exec("UPDATE artists SET name='옛 아티스트' WHERE id='artist';INSERT INTO free_gift_wallets(user_id,balance) VALUES('other',100)");
+ const sent=await f.call('/api/producers/producer/gifts','POST',{artist_id:'artist',gift_type:'silver-letter',quantity:3,request_id:crypto.randomUUID()},'other');
+ assert.equal(sent.status,201);
+ const lookup=()=>resolveNotification({DB:f.DB},{kind:'gift',recipient:'other',source_type:'artist',source_id:'artist',gift_source_title:'옛 아티스트'});
+ assert.equal((await lookup()).href,'#artist/artist');
+ f.sql.exec("INSERT INTO user_blocks(user_id,blocked_id,created) VALUES('other','owner',0)");
+ const blocked=await lookup();assert.equal(blocked.href,'');assert.equal(blocked.gift_source_title,'');
+ f.sql.exec("DELETE FROM user_blocks;UPDATE artists SET name='' WHERE id='artist'");
+ const [receipt]=(await f.call('/api/gifts/sent','GET',null,'other')).body.items;
+ assert.equal(receipt.deleted_artist,1);assert.equal(receipt.withdrawn,0);assert.equal(receipt.target_id,null);
+ assert.equal(receipt.target_name,'삭제된 아티스트');assert.equal(receipt.quantity,3);
+ const [notice]=(await f.call('/api/notifications')).body.items;
+ assert.equal(notice.gift_source_title,'삭제된 아티스트');assert.equal(notice.source_title,'삭제된 아티스트');
+ assert.equal(notice.available,0);assert.equal(notice.href,'');assert.doesNotMatch(JSON.stringify(notice),/옛 아티스트/);
 });
 
 function seedCover(f,id,owner='other',parent=null){

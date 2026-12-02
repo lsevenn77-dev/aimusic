@@ -5,8 +5,15 @@ import {requireUser} from './auth.js';
 import {trackList,VISIBLE,SINGABLE} from './catalog.js';
 import {dubbingVisibleSQL} from './dubbing-access.js';
 import {assertUnblocked} from './account-safety.js';
+import {libraryTransaction} from './library-transactions.js';
 import {namedArtistSQL} from './artist-identity.js';
 
+export function artistPinUpdate(env,pid,ids){
+ if(!Array.isArray(ids)||ids.length>3||new Set(ids).size!==ids.length||ids.some(x=>typeof x!=='string'))fail(400,'서로 다른 아티스트를 최대 3명까지 고정해 주세요.');
+ const list=JSON.stringify(ids);
+ return {guard:[`(SELECT count(*) FROM artists a WHERE producer_id=? AND ${namedArtistSQL()} AND id IN (SELECT value FROM json_each(?)))=?`,[pid,list,ids.length]],
+  write:query(env,'INSERT INTO profile_artist_pins(producer_id,ids_json) VALUES(?,?) ON CONFLICT(producer_id) DO UPDATE SET ids_json=excluded.ids_json',pid,list)};
+}
 export async function profileCollectionsRoute(req,env,path,user){
  const m=path.match(/^\/api\/producers\/([\w-]+)\/(opportunities|originals|pinned-artists)$/);if(!m)return null;
  const [,pid,action]=m,p=await one(env,"SELECT p.* FROM producers p JOIN users u ON u.id=p.user_id WHERE p.id=? AND u.provider!='deleted'",pid);
@@ -14,10 +21,8 @@ export async function profileCollectionsRoute(req,env,path,user){
  if(action==='pinned-artists'){
   if(req.method==='PUT'){
    requireUser(user);if(user.id!==p.user_id)fail(403,'본인의 아티스트만 고정할 수 있습니다.');
-   const b=await req.json(),ids=b.ids;if(!Array.isArray(ids)||ids.length>3||new Set(ids).size!==ids.length||ids.some(x=>typeof x!=='string'))fail(400,'서로 다른 아티스트를 최대 3명까지 고정해 주세요.');
-   const owned=await rows(env,`SELECT a.id FROM artists a WHERE a.producer_id=? AND ${namedArtistSQL()}`,pid);
-   if(ids.some(x=>!owned.some(a=>a.id===x)))fail(403,'소속 아티스트만 고정할 수 있습니다.');
-   await query(env,'INSERT INTO profile_artist_pins(producer_id,ids_json) VALUES(?,?) ON CONFLICT(producer_id) DO UPDATE SET ids_json=excluded.ids_json',pid,JSON.stringify(ids)).run();
+   const {ids}=await req.json(),{guard,write}=artistPinUpdate(env,pid,ids);
+   try{await libraryTransaction(env,[guard],[write]);}catch(error){if(error.status===409)fail(403,'소속 아티스트만 고정할 수 있습니다.');throw error;}
   }else if(req.method!=='GET')fail(405,AifectMessages.unsupportedRequest);
   const saved=await one(env,'SELECT ids_json FROM profile_artist_pins WHERE producer_id=?',pid);
   return json({ids:JSON.parse(saved?.ids_json||'[]'),can_manage:user?.id===p.user_id});

@@ -647,3 +647,13 @@ export const dubbingPlays=sqliteTable('dubbing_plays',{
  requestId:text('request_id').notNull(),
  started:integer('started').notNull()
 },t=>[primaryKey({columns:[t.projectId,t.requestId]})]);
+
+// Versioned permission follows the exact submitted take, or one named existing work.
+export const collaborationVoiceConsents=sqliteTable('collaboration_voice_consents',{
+ kind:text('kind').notNull(),workId:text('work_id').notNull(),recordingId:text('recording_id').notNull(),
+ userId:text('user_id').notNull().references(()=>users.id),sourceWorkId:text('source_work_id').notNull(),
+ sourceRecordingId:text('source_recording_id').notNull(),scope:text('scope').notNull(),version:text('version').notNull(),
+ acceptedAt:integer('accepted_at').notNull(),retainedAt:integer('retained_at').notNull().default(0)
+},t=>[primaryKey({columns:[t.kind,t.workId,t.recordingId,t.userId,t.version]}),
+ check('collaboration_consent_kind',sql`kind IN ('duet','dubbing')`),
+ check('collaboration_consent_scope',sql`scope IN ('submitted','work')`)]);

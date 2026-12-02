@@ -473,3 +473,5 @@
  #main .artist-fanpage .fan-stats{margin-top:0;gap:0 calc(8px)}
  #main .artist-fanpage .fan-stats-group{gap:0 calc(4px)}
 }
+
+.fan-profile section>p,.fan-bio[data-expanded="true"]{white-space:pre-line;overflow-wrap:anywhere}

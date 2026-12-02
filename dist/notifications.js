@@ -33,7 +33,7 @@ function activityRowHTML(n){
   <div class="activity-avatar">${unreadDot}<img src="${esc(avatar)}" alt="" loading="lazy"></div>
   <div class="activity-copy">
    <div class="activity-meta"><span>${label}</span><span aria-hidden="true">·</span><time datetime="${created.toISOString()}">${esc(time)}</time></div>
-   <p><strong>${userNickname(n.actor_name,{profileId:n.actor_profile_id,userId:n.actor_user_id})}</strong>${n.kind==='work_status'?' · ':'님이 '}${action}</p><div class="activity-detail">${detail}</div>
+   <p><strong>${userNickname(n.actor_name,{profileId:n.actor_profile_id,userId:n.actor_user_id,withdrawn:n.actor_withdrawn})}</strong>${n.kind==='work_status'?' · ':'님이 '}${action}</p><div class="activity-detail">${detail}</div>
   </div>
  </${rowTag}>`;
 }

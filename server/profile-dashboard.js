@@ -3,11 +3,13 @@ import {one,rows,query,now} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {artistCardCountsSQL,VISIBLE} from './catalog.js';
 import {namedArtistSQL} from './artist-identity.js';
-import {dubbingVisibleSQL} from './dubbing-access.js';
+import {dubbingVisibleSQL,dubbingPartSQL,dubbingOwnerVisibleSQL,retainedDubbingSQL} from './dubbing-access.js';
 import {relationList} from './relations.js';
 import {CASTING_LICENSE,CASTING_TTL} from './dubbing-casting.js';
 import {dubAudioReadySQL,dubRecruitingSQL,finished,profileDubbingParticipation,dubbingParticipantCountSQL,dubbingSubmittedCountSQL,dubbingEditableSQL} from './profile-works.js';
 import {dubbingLikesSQL} from './play.js';
+import {dubbingHoldSQL} from './collaboration-withdrawal.js';
+import {attachWorkCollaborations} from './work-collaboration.js';
 import {dubbingCommentCountSQL} from './dubbing-community.js';
 import {dubbingPlayCountSQL} from './dubbing-plays.js';
 
@@ -41,14 +43,19 @@ export function profileDubbingQuery(env,{uid,viewer,own,profileWorks,feed=false,
    EXISTS(SELECT 1 FROM dubbing_casting_drafts draft WHERE draft.project_id=p.id) casting_draft,
    ${dubbingLikesSQL} likes,${dubbingPlayCountSQL()} plays,${dubbingCommentCountSQL('p.id','?1')} comments,
    ${dubbingParticipantCountSQL} participants,`:`(SELECT count(*) FROM dubbing_role_claims c WHERE c.project_id=p.id) participants,`;
- const select=count?'COUNT(*) total':`p.id,${dubbingPosterSQL} posterUrl,p.owner_id,p.title,p.duration,p.state,p.visibility,p.created,p.role_count,p.root_id,p.options_json,
+ const held=own?dubbingHoldSQL():'0';
+ const normalVisibility=`${dubbingOwnerVisibleSQL()} AND ${dubbingVisibleSQL()} AND (p.root_id IS NULL OR ${retainedDubbingSQL()} OR EXISTS(SELECT 1 FROM dubbing_projects root WHERE root.id=p.root_id AND root.deleted_at=0 AND ${dubbingVisibleSQL('root')}))`;
+ const historyVisibility=`${held} AND ${dubbingPartSQL('p','final')} AND NOT EXISTS(SELECT 1 FROM track_reports rr WHERE rr.dubbing_id IN (p.id,p.root_id) AND rr.status IN ('removed','appealed','upheld'))`;
+ const select=count?'COUNT(*) total':`p.id,${held} collaboration_unavailable,${dubbingPosterSQL} posterUrl,p.owner_id,p.title,p.duration,p.state,p.visibility,p.created,p.role_count,p.root_id,p.options_json,
    ${workProjection}${feedFields}${dubAudioReadySQL} audio_ready,(${dubRecruitingSQL()}) recruiting,${publicNameSQL('u')} owner_name,
    (p.visibility='public' AND EXISTS(SELECT 1 FROM dubbing_projects source JOIN dubbing_sound_jobs j ON j.project_id=source.id AND j.script_key=source.script_key WHERE source.id=COALESCE(p.root_id,p.id) AND source.visibility='public' AND ${dubbingVisibleSQL('source')} AND j.state='ready' AND j.output_key!='')) can_join`;
  return query(env,`SELECT ${select}
-   FROM dubbing_projects p JOIN users u ON u.id=p.owner_id WHERE u.provider!='deleted' AND p.deleted_at=0
-   AND (p.owner_id=?2 OR EXISTS(SELECT 1 FROM dubbing_role_claims c WHERE c.project_id=p.id AND c.user_id=?2) ${profileWorks?"OR EXISTS(SELECT 1 FROM dubbing_recordings r WHERE r.project_id=p.id AND r.user_id=?2 AND r.state='submitted')":''})
-   AND ${dubbingVisibleSQL()} AND (p.root_id IS NULL OR EXISTS(SELECT 1 FROM dubbing_projects root WHERE root.id=p.root_id AND root.deleted_at=0 AND ${dubbingVisibleSQL('root')}))
-   AND ${own?"(p.owner_id=?2 OR p.visibility='public')":profileWorks?`p.visibility='public' AND ((${finished}) OR ${openWork})`:"p.visibility='public' AND p.state='complete'"}
+   FROM dubbing_projects p JOIN users u ON u.id=p.owner_id WHERE p.deleted_at=0
+   AND (p.owner_id=?2 OR (p.state!='complete' AND EXISTS(SELECT 1 FROM dubbing_role_claims c WHERE c.project_id=p.id AND c.user_id=?2))
+    OR EXISTS(SELECT 1 FROM dubbing_recordings r WHERE r.project_id=p.id AND r.script_key=p.script_key AND r.user_id=?2 AND r.state='submitted'))
+   AND NOT EXISTS(SELECT 1 FROM dubbing_casting_drafts unfinished WHERE unfinished.project_id=p.id)
+   AND ((${normalVisibility})${own?` OR (${historyVisibility})`:''})
+   AND ${own?`(p.owner_id=?2 OR p.visibility='public' OR ${held})`:profileWorks?`p.visibility='public' AND ((${finished}) OR ${openWork})`:"p.visibility='public' AND p.state='complete'"}
    AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=?1 AND b.blocked_id=p.owner_id) OR (b.blocked_id=?1 AND b.user_id=p.owner_id))
    ${workBlocks}
    ${count?"AND p.state='complete' AND p.visibility='public'":''}
@@ -84,7 +91,7 @@ export async function profileDashboard(env,profile,user,profileWorks=false,feedS
   const {xp,highest_level,growth_started,...summary}=crewRow;
   crew={...summary,badge_url:crewBadgeUrl(crewLevel(xp,highest_level,growth_started).level)};
  }
- await profileDubbingParticipation(env,dubbings,user);
+ await Promise.all([profileDubbingParticipation(env,dubbings,user),attachWorkCollaborations(env,[],dubbings,user)]);
  for(const p of dubbings)p.can_join=!!user&&!!p.can_join&&(!profileWorks||(!!p.work_open&&p.owner_id!==user.id&&!p.viewer_claimed));
  const pin=pinResult.results[0],pinned=JSON.parse(pin?.ids_json||'[]');artists.sort((a,b)=>(pinned.includes(a.id)?pinned.indexOf(a.id):99)-(pinned.includes(b.id)?pinned.indexOf(b.id):99));
  const publicDubbings=feedShell?(dubbingsResult.results[0]?.total||0):dubbings.filter(p=>p.state==='complete'&&p.visibility==='public').length;

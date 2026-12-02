@@ -2,7 +2,7 @@ import {dubbingPosterSQL} from './dubbing-poster.js';
 import {dubbingPlayCountSQL} from './dubbing-plays.js';
 import {rows} from './db.js';
 import {VISIBLE,SINGABLE} from './catalog.js';
-import {dubbingVisibleSQL} from './dubbing-access.js';
+import {dubbingVisibleSQL,dubbingOwnerVisibleSQL} from './dubbing-access.js';
 import {publicNameSQL} from './identity.js';
 
 export const duetRecruitingSQL=(t='t')=>`${VISIBLE(t)} AND ${t}.kind='cover' AND ${t}.cover_mode='duet' AND ${t}.duet_parent_id IS NULL
@@ -36,7 +36,7 @@ export async function completedDubbingWorks(env,root,user,offset=0){
   (SELECT COUNT(*) FROM dubbing_role_claims c WHERE c.project_id=p.id) participants,
   (SELECT group_concat(CASE WHEN EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=cu.id) OR (b.blocked_id=? AND b.user_id=cu.id)) THEN '참여자' ELSE ${publicNameSQL('cu')} END, ' & ') FROM dubbing_role_claims c JOIN users cu ON cu.id=c.user_id WHERE c.project_id=p.id AND cu.provider!='deleted') performers
   FROM dubbing_projects p JOIN users u ON u.id=p.owner_id
-  WHERE p.root_id=? AND p.visibility='public' AND ${finished} AND u.provider!='deleted' AND ${dubbingVisibleSQL()}
+  WHERE p.root_id=? AND p.visibility='public' AND ${finished} AND ${dubbingOwnerVisibleSQL()} AND ${dubbingVisibleSQL()}
   AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=p.owner_id) OR (b.blocked_id=? AND b.user_id=p.owner_id))
   ORDER BY p.created DESC,p.id LIMIT 51 OFFSET ?`,uid,uid,root,uid,uid,offset);
 }
@@ -48,7 +48,7 @@ export async function profileDubbingParticipation(env,projects,user){
  for(let start=0;start<ids.length;start+=80){const batch=ids.slice(start,start+80);stats.push(...await rows(env,`SELECT p.root_id,COUNT(DISTINCT p.id) completions,COUNT(DISTINCT CASE WHEN c.user_id!=root.owner_id THEN c.user_id END) participants
   FROM dubbing_projects p JOIN dubbing_projects root ON root.id=p.root_id JOIN users u ON u.id=p.owner_id
   LEFT JOIN dubbing_role_claims c ON c.project_id=p.id
-  WHERE p.root_id IN (${batch.map(()=>'?').join(',')}) AND p.visibility='public' AND ${finished} AND u.provider!='deleted' AND ${dubbingVisibleSQL()}
+  WHERE p.root_id IN (${batch.map(()=>'?').join(',')}) AND p.visibility='public' AND ${finished} AND ${dubbingOwnerVisibleSQL()} AND ${dubbingVisibleSQL()}
   AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=p.owner_id) OR (b.blocked_id=? AND b.user_id=p.owner_id)) GROUP BY p.root_id`,...batch,uid,uid));}
  for(const p of projects){const s=stats.find(s=>s.root_id===p.id);p.completions=s?.completions||0;p.completed_participants=s?.participants||0;}
 }
@@ -59,8 +59,8 @@ export const dubRecruitingSQL=()=>`p.visibility='public' AND p.state IN ('recrui
 
 export const dubbingSubmittedCountSQL=(t='p')=>`(SELECT COUNT(*) FROM dubbing_recordings r
  WHERE r.project_id=${t}.id AND r.script_key=${t}.script_key AND r.state='submitted')`;
-export const dubbingParticipantCountSQL=`(SELECT COUNT(DISTINCT r.user_id) FROM dubbing_recordings r JOIN users ru ON ru.id=r.user_id
- WHERE r.project_id=p.id AND r.script_key=p.script_key AND r.state='submitted' AND ru.provider!='deleted')`;
+export const dubbingParticipantCountSQL=`(SELECT COUNT(DISTINCT r.user_id) FROM dubbing_recordings r
+ WHERE r.project_id=p.id AND r.script_key=p.script_key AND r.state='submitted')`;
 
 export const dubbingEditableSQL=`p.root_id IS NULL AND p.first_recorded_at=0 AND p.visibility='private'
  AND NOT EXISTS(SELECT 1 FROM dubbing_role_claims c JOIN users u ON u.id=c.user_id WHERE c.project_id=p.id AND u.provider!='deleted')

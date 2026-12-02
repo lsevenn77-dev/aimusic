@@ -8,10 +8,10 @@ import {libraryTransaction} from './library-transactions.js';
 import {objectResponse} from './storage.js';
 import {alignedLrc} from '../shared/alignment.js';
 
-export async function studioEditBatch(env,track,userId,revision,writes){
+export async function studioEditBatch(env,track,userId,revision,writes,conditions=[]){
  if(!Number.isSafeInteger(revision)||revision!==track.classification_revision)fail(409,'다른 화면에서 곡 정보가 변경되었습니다. 입력을 복사한 뒤 최신 내용을 확인해 주세요.');
  try{
-  return await libraryTransaction(env,[["EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND status!='deleted' AND classification_revision=?)",[track.id,userId,revision]]],writes);
+  return await libraryTransaction(env,[["EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND status!='deleted' AND classification_revision=?)",[track.id,userId,revision]],...conditions],writes);
  }catch(error){
   if(error.status===409)fail(409,'곡 정보나 수정 권한이 변경되었습니다. 현재 입력을 보관한 뒤 최신 내용을 확인해 주세요.');
   throw error;

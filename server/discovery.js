@@ -1,3 +1,5 @@
+import {profileDubbingQuery} from './profile-dashboard.js';
+import {attachWorkCollaborations} from './work-collaboration.js';
 import {pageParams,libraryTransaction} from './library-transactions.js';
 import {publicPlaylistSQL,restrictedSQL} from './playlist-visibility.js';
 import {playlistEligibleSQL} from '../shared/playlist-policy.js';
@@ -54,7 +56,14 @@ export async function discoveryRoute(req,env,path,user){
  const member=path.match(/^\/api\/members\/([A-Za-z]{3}[0-9]{4})$/);
  if(member&&method==='GET'){
   const profile=await one(env,`SELECT p.id,u.id user_id,m.code public_id,${publicNameSQL()} name,COALESCE(p.bio,'') bio,COALESCE(p.image_version,'') image_version FROM public_profile_ids m JOIN users u ON u.id=m.user_id LEFT JOIN producers p ON p.user_id=u.id WHERE m.code=? AND u.provider!='deleted'`,member[1].toUpperCase());
-  if(!profile)fail(404,'프로필을 찾을 수 없습니다.');assertUnblocked(env,profile.user_id);return json({profile,counts:await followCounts(env,profile.user_id,user?.id)});
+  if(!profile)fail(404,'프로필을 찾을 수 없습니다.');assertUnblocked(env,profile.user_id);
+  const counts=await followCounts(env,profile.user_id,user?.id);
+  if(profile.id)return json({profile,counts});
+  const own=user?.id===profile.user_id;
+  const result=await profileDubbingQuery(env,{uid:profile.user_id,viewer:user?.id||'',own,profileWorks:true,seek:"AND p.state='complete'"}).all();
+  const dubbings=result.results.map(({options_json,...p})=>({...p,kind:'dubbing',genres:JSON.parse(options_json).genres||[]}));
+  await attachWorkCollaborations(env,[],dubbings,user);
+  return json({profile,counts,dubbings});
  }
 
  if(path==='/api/discovery'&&method==='GET'){

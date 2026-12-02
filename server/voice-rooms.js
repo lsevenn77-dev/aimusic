@@ -1,5 +1,5 @@
 import {talkingRoomPage} from './talking-directory.js';
-import {roomThemeChoices,resolveRoomDecoration,decorateRoomResult} from './room-decorations.js';
+import {roomThemeChoices,resolveRoomDecoration,decorateRoomResult,currentRoomHistory} from './room-decorations.js';
 import {selectRoomEntitlement,themeApplicationReplay,commitRoomTheme} from './room-theme-application.js';
 import {voiceMusicRoute} from './voice-music.js';
 import {voiceKaraokeRoute} from './voice-karaoke.js';
@@ -102,14 +102,16 @@ export async function voiceRoomsRoute(req,env,path,user,ctx) {
  const [,room,action]=m;
  if(action==='socket'&&req.method==='GET') {
   if(req.headers.get('origin')!==new URL(req.url).origin||req.headers.get('upgrade')?.toLowerCase()!=='websocket')fail(403,'사이트에서 토킹룸에 다시 입장해 주세요.');
-  const generation=new URL(req.url).searchParams.get('generation');if(!generation)fail(409,'토킹룸에 다시 입장해 주세요.');return voiceCall(env,actor,room,'socket',{generation},true);
+  const generation=new URL(req.url).searchParams.get('generation');if(!generation)fail(409,'토킹룸에 다시 입장해 주세요.');
+  await currentRoomHistory(env,await result(await voiceCall(env,actor,room,'state',{generation})));
+  return voiceCall(env,actor,room,'socket',{generation},true);
  }
  if(action==='theme'&&req.method==='GET'){
   const data=await result(await voiceCall(env,actor,room,'state'));return json({theme:await resolveRoomDecoration(env,data.room)});
  }
  if(action==='state'&&req.method==='GET')return json(await decorateRoomResult(env,await result(await voiceCall(env,actor,room,'state'))));
- if(['karaoke-search','karaoke'].includes(action)){const b=req.method==='POST'?await req.json():{};await rate(env,'voice-karaoke:'+user.id,90,60);return voiceKaraokeRoute(req,env,room,action,b,async(a,input)=>{const data=await result(await voiceCall(env,actor,room,a,input));return ['state','karaoke-library'].includes(a)?data:decorateRoomResult(env,data);});}
- if(['music-search','music-stream','music-consent','music'].includes(action)){const b=req.method==='POST'?await req.json():{};await rate(env,'voice-music:'+user.id,90,60);return voiceMusicRoute(req,env,user,room,action,b,async(a,input)=>result(await voiceCall(env,actor,room,a,input)));}
+ if(['karaoke-search','karaoke'].includes(action)){const b=req.method==='POST'?await req.json():{};await rate(env,'voice-karaoke:'+user.id,90,60);return voiceKaraokeRoute(req,env,room,action,b,async(a,input)=>{const data=await result(await voiceCall(env,actor,room,a,input));return ['state','karaoke-library'].includes(a)?currentRoomHistory(env,data):decorateRoomResult(env,data);});}
+ if(['music-search','music-stream','music-consent','music'].includes(action)){const b=req.method==='POST'?await req.json():{};await rate(env,'voice-music:'+user.id,90,60);return voiceMusicRoute(req,env,user,room,action,b,async(a,input)=>currentRoomHistory(env,await result(await voiceCall(env,actor,room,a,input))));}
  if(req.method!=='POST')fail(405,'허용되지 않는 요청입니다.');
  await rate(env,'voice-api:'+user.id,180,60);
  const b=await req.json();
@@ -179,6 +181,7 @@ export async function voiceRoomsRoute(req,env,path,user,ctx) {
  if(response.ok&&action==='close')await run(env,'DELETE FROM room_decorations WHERE room_id=? AND host_id=?',room,user.id);
  // The transport service owns membership and audio, while the Site owns paid
  // theme/frame entitlement. Native listeners receive both on entry/refresh.
- if(response.ok&&['join','heartbeat'].includes(action))return json(await decorateRoomResult(env,await response.json()),response.status);
- return response;
+ if(!response.ok)return response;
+ const data=await response.json();
+ return json(await (['join','heartbeat'].includes(action)?decorateRoomResult(env,data):currentRoomHistory(env,data)),response.status);
 }

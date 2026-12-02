@@ -1,3 +1,4 @@
+import {removeRoomAccount,removeRoomMembers} from './account-withdrawal.js';
 import {talkingDirectoryCard} from './talking-directory.js';
 import {roomSettings,upgradeRoomBackground} from '../shared/voice-settings.js';
 import {DEFAULT_ROOM_THEME} from '../shared/decorations.js';
@@ -87,7 +88,7 @@ export class VoiceRoom {
   if(!media?.sessionId)return;
   if(!this.data.cleanup.some(c=>c.sessionId===media.sessionId))this.data.cleanup.push({sessionId:media.sessionId,owner:media.owner,kind:media.kind||'publish',mids:media.mids||[],uncertain:!!media.uncertain,expected:media.expected||1,after:Date.now()+2000,tries:0});
  }
- notice(p,body){this.data.notices.push({id:crypto.randomUUID(),kind:'system',user_id:p.id,name:p.name,body,created:Date.now(),sequence:++this.data.chatSequence});this.data.notices=this.data.notices.slice(-100);}
+ notice(p,body,subject_id=null){this.data.notices.push({subject_id,id:crypto.randomUUID(),kind:'system',user_id:p.id,name:p.name,body,created:Date.now(),sequence:++this.data.chatSequence});this.data.notices=this.data.notices.slice(-100);}
  startCleanup(job){
   if(this.cleaning.has(job.sessionId))return;this.cleaning.add(job.sessionId);
   const work=this.sfu.close(job.sessionId,job.mids,job).then(result=>({ok:result?.resolved!==false}),()=>({ok:false})).then(result=>this.serial(async()=>{const c=this.data.cleanup.find(c=>c.sessionId===job.sessionId);if(!c)return;if(result.ok)this.data.cleanup=this.data.cleanup.filter(c=>c!==job);else{c.tries++;c.after=Date.now()+Math.min(60000,2000*2**Math.min(c.tries,5));}this.cleaning.delete(job.sessionId);await this.save();})).finally(()=>this.cleaning.delete(job.sessionId));
@@ -117,14 +118,14 @@ export class VoiceRoom {
   if(room.visibility==='followers')for(const m of active)m.visibilityRetained=true;
   this.notice(next,next.name+'님이 새 방장이 되었습니다.');
  }
- async remove(p,temporary=false) {
+ async remove(p,temporary=false,announce=true) {
   const wasHost=p.id===this.data.config.host_id,talk=this.data.config.mode!=='karaoke';
   if(wasHost){this.clearRequests();this.data.seatInvites={};}
   delete this.data.seatInvites[p.id];
   if(temporary&&wasHost){this.data.hostReconnectUntil=Date.now()+300000;this.data.hostReconnectGeneration=p.generation;}
   if(wasHost&&talk&&this.data.music?.pendingStart!=null)this.data.music=changeRoomMusic(this.data.music,{operation:'ready',start_revision:this.data.music.pendingStart});
   if(wasHost&&!talk&&this.data.music?.playing)this.data.music=changeRoomMusic(this.data.music,{operation:'pause'});
-  this.notice(p,p.name+'님이 퇴장했습니다.');delete this.data.members[p.id];this.queueRetire(p.pub);this.queueRetire(p.sub);
+  if(announce)this.notice(p,p.name+'님이 퇴장했습니다.');delete this.data.members[p.id];this.queueRetire(p.pub);this.queueRetire(p.sub);
   if(wasHost&&!temporary&&!this.data.config.closed)this.electHost(Date.now());
   this.data.revision++;
   // Commit the removal and any succession before broadcasting or SFU cleanup.
@@ -179,6 +180,9 @@ export class VoiceRoom {
    await this.command('join',actor,{request_id:crypto.randomUUID()},roomId);return {room:config};
   }
   // Internal directory reconciliation also retires empty rooms left by an older release.
+  if(action==='withdrawal-history')return {gifts:d.chat.filter(m=>m.kind==='gift'&&!m.recipient_id&&!m.recipient_withdrawn).map(m=>m.gift?.id).filter(Boolean)};
+  if(action==='withdraw-account')return removeRoomAccount(this,actor.id,b.gifts);
+  if(action==='withdraw-members')return removeRoomMembers(this,actor,b.members);
   if(action==='directory-card')return talkingDirectoryCard(d,b.members,b.mode);
   if(action==='presence')return {active:!!d.config&&!d.config.closed&&Object.keys(d.members).length>0,host_id:d.config?.host_id,background:d.config?.background,theme_sku:d.config?.theme_sku,settings_revision:d.config?.settings_revision,mode:d.config?.mode,visibility:d.config?.visibility,member_count:Object.keys(d.members).length,host_name:d.members[d.config?.host_id]?.name||''};
   if(action==='leave'&&!d.members[actor.id]){
@@ -224,7 +228,7 @@ export class VoiceRoom {
   else if(action==='seat-invite'){
    this.moderator(actor);const t=d.members[identifier(b.target_id)];if(!t||t.seat!==null)fault(409,'현재 청취 중인 참여자를 선택해 주세요.');
    const seat=Number(b.seat);if(!Number.isInteger(seat)||seat<0||seat>7||Object.values(d.members).some(m=>m.seat===seat))fault(409,'빈 좌석을 다시 선택해 주세요.');
-   d.seatInvites[t.id]={id:crypto.randomUUID(),target:t.id,seat,expires:Date.now()+SEAT_REQUEST_TTL};this.notice(p,t.name+'님에게 좌석 초대를 보냈습니다.');
+   d.seatInvites[t.id]={id:crypto.randomUUID(),target:t.id,seat,expires:Date.now()+SEAT_REQUEST_TTL};this.notice(p,t.name+'님에게 좌석 초대를 보냈습니다.',t.id);
   }
   else if(action==='seat-answer'){
    const invitation=d.seatInvites[p.id];if(p.locked||!invitation||invitation.id!==b.invitation_id||invitation.expires<=Date.now())fault(409,'좌석 초대가 만료되었습니다.');
@@ -288,7 +292,7 @@ export class VoiceRoom {
    const receipt=b.receipt;if(!receipt?.id||!Number.isSafeInteger(receipt.gold)||receipt.gold<1||!Number.isInteger(receipt.quantity)||receipt.quantity<1||receipt.quantity>100)fault(400,'선물 영수증을 확인해 주세요.');
    const giftName=text(receipt.name,80),recipient=text(b.target_name,100);
    if(!d.gifts.includes(receipt.id)){
-    const message={id:'gift-'+receipt.id,kind:'gift',user_id:p.id,name:p.name,recipient_name:recipient,gift:{id:receipt.id,type:receipt.type,name:giftName,quantity:receipt.quantity},body:`${p.name}님이 ${recipient}님에게 ${giftName} ×${receipt.quantity}을 보냈습니다.`,created:Date.now(),sequence:++d.chatSequence};
+    const message={id:'gift-'+receipt.id,kind:'gift',user_id:p.id,name:p.name,recipient_name:recipient,recipient_id:receipt.target_id||null,gift:{id:receipt.id,type:receipt.type,name:giftName,quantity:receipt.quantity},body:`${p.name}님이 ${recipient}님에게 ${giftName} ×${receipt.quantity}을 보냈습니다.`,created:Date.now(),sequence:++d.chatSequence};
     d.gifts.push(receipt.id);d.gifts=d.gifts.slice(-500);d.chat.push(message);d.chat=d.chat.slice(-100);d.revision++;
     // Persist the receipt marker and chat notice together; retries cannot create a second notice.
     await this.save();this.notify({type:'gift',gift:receipt,from:p.name,to:recipient});

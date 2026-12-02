@@ -170,23 +170,10 @@ function myMoments(d){
 function myStudioBanner(){return `<section class="mp-card mp-studio"><h2>스튜디오</h2><p>나만의 음악과 더빙을<br>제작하고 관리해 보세요.</p><a class="primary-button" href="#studio">스튜디오 바로가기 ${icon('arrow')}</a></section>`;}
 function myArtists(d){
  const artists=d.artists||[],own=isMyProfile(d.profile);
- const slots=artists.slice(0,3).map(a=>`<a class="artist-ui-card mp-artist-card" href="#artist/${esc(a.id)}"><div class="artist-avatar-wrapper">${portrait(a,'artist')}</div><strong title="${esc(a.name)}">${esc(a.name)}</strong></a>`);
+ const slots=artists.slice(0,3).map(a=>`<div class="mp-artist-slot"><a class="artist-ui-card mp-artist-card" href="#artist/${esc(a.id)}"><div class="artist-avatar-wrapper">${portrait(a,'artist')}</div><strong title="${esc(a.name)}">${esc(a.name)}</strong></a>${own?`<button type="button" class="directory-card-action" data-directory-edit="${esc(a.id)}" aria-label="${esc(a.name)} 편집">편집</button>`:''}</div>`);
  while(own&&slots.length<3)slots.push(`<button type="button" class="artist-ui-card mp-artist-add" data-mp-artist-add aria-label="아티스트 추가">${icon('plus')}</button>`);
  return mySection('소속 아티스트',slots.length?`<div class="mp-artists">${slots.join('')}</div>`:myEmpty('등록된 아티스트가 없습니다.'),myAll('#profile-artists/'+encodeURIComponent(d.profile.id)),artists.length,'mp-artists-card');
 }
-function myArtistAddDialog(){
- if(!me||(!myPageState?.own&&!document.querySelector('.artist-directory[data-can-manage="true"]')))return;
- dialog(`<div class="mypage-dialog"><h2>아티스트 추가</h2><form id="mp-artist-create" class="upload-form">${formField('아티스트 이름','name','text','','required maxlength="60"')}${bioField('소개','bio')}${genreField()}${imageField('프로필 사진','image')}<button type="submit" class="primary-button">아티스트 추가</button><p class="form-error" role="alert"></p></form></div>`);
- bindImageInputs();
- const form=$('#mp-artist-create');
- form.onsubmit=busyForm(form,async fd=>{
-  await validateImage(fd.get('image'));
-  const {id}=await api('/api/studio/artists','POST',textFields(fd));
-  if(fd.get('image')?.size)await uploadFile('/api/studio/artists/'+id+'/image',fd.get('image'));
-  $('#dialog').close();await refreshMyPageProfile();toast('아티스트를 추가했습니다.');
- });
-}
-
 const profileWorkTypes={
  all:{label:'전체 유형',path:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'},
  original:{label:'제작곡',color:'#8EDDD2',path:'<path d="M9 18V6l11-3v12M9 9l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/>'},
@@ -252,13 +239,14 @@ function profileWorkCard({t,type,section,mine,nickname,key},{showManagement=fals
  const art=dub?`<img class="mp-dub-cover" loading="lazy" src="${esc(t.posterUrl||AifectDubbing.dubbingGenreArtwork(t.genres||[]))}" alt="">`:cover(t,'mp-track-cover');
  const privateWork=dub?t.visibility==='private':!!t.status&&t.status!=='published';
  const mark=privateWork?`<span class="mp-private-state" aria-label="비공개" title="비공개">${icon('lock',14)}</span>`:'';
- const join=profileWorkJoin({t,section,mine}),reasonId='mp-join-'+(dub?'dubbing-':'track-')+id;
- return `<article class="mp-catalog-card" data-work-kind="${type}"><div class="album-art-wrap mp-card-art"><a href="${detail}" aria-label="${title} 상세보기">${art}${mark}</a>
+ const inaccessible=!!t.collaboration_unavailable;
+ const join=inaccessible?null:profileWorkJoin({t,section,mine}),reasonId='mp-join-'+(dub?'dubbing-':'track-')+id;
+ return `<article class="mp-catalog-card" data-work-kind="${type}"><div class="album-art-wrap mp-card-art">${inaccessible?art+mark:`<a href="${detail}" aria-label="${title} 상세보기">${art}${mark}</a>`}
   ${canPlay?`<button type="button" class="card-play" ${dub?'data-mp-dubbing-play':'data-play'}="${esc(t.id)}" aria-label="${title} 재생">${icon('ui-play-action',36)}</button>`:''}</div>
-  <div class="mp-card-title">${profileWorkIcon(type,true)}<a href="${detail}" title="${title}">${title}</a>
+  <div class="mp-card-title">${profileWorkIcon(type,true)}${inaccessible?`<span>${title}</span>`:`<a href="${detail}" title="${title}">${title}</a>`}
   ${!dub&&canPlay&&(!mine||showManagement)?`<button type="button" class="card-more" data-track-menu="${esc(t.id)}" aria-label="${title} 더보기">${icon('ui-menu-action')}</button>`:''}</div>
   <small class="mp-card-nick" title="${esc(nickname||'')}">${dub?userNickname(nickname,{userId:t.owner_id}):trackPerformers(t)}</small>
-  <div class="mp-card-actions">${mine&&showManagement?`<a class="mp-card-action" href="${dub?detail:'#manage/'+id}">관리</a>`:''}
+  <div class="mp-card-actions">${mine&&showManagement&&!inaccessible?`<a class="mp-card-action" href="${dub?detail:'#manage/'+id}">관리</a>`:''}
   ${join?`<button type="button" class="mp-card-action mp-card-join" data-mp-work-join="${esc(key||(dub?'dubbing:':'track:')+t.id)}" ${join.reason?`disabled aria-describedby="${reasonId}"`:''}>참여하기</button><small id="${reasonId}" class="mp-join-reason" role="status">${esc(join.reason||'')}</small>`:''}</div></article>`;
 }
 function bindProfileWorkJoins(root,d){
@@ -358,8 +346,10 @@ function takeMyWorkReturnProfile(raw){
 }
 async function myPageView(base,param,raw,readApi=api){
  if(base==='member'){
-  const {profile}=await readApi('/api/members/'+encodeURIComponent(param));
-  return {memberHeader:profile,html:`<div class="mypage-layout mp-member-page">${myProfileHeader({profile})}<p class="field-help">아직 공개한 음악이 없습니다.</p></div>`};
+  const {profile,dubbings=[]}=await readApi('/api/members/'+encodeURIComponent(param));
+  if(profile.id)return myPageView('producer',profile.id,'producer/'+profile.id,readApi);
+  const catalog=profileWorkCatalog({profile,dubbings});
+  return {memberHeader:profile,html:`<div class="mypage-layout mp-member-page">${myProfileHeader({profile})}${catalog.length?mySection('공동작품','<div class="mp-catalog-grid">'+catalog.map(w=>profileWorkCard(w)).join('')+'</div>'):'<p class="field-help">아직 공개한 음악이 없습니다.</p>'}</div>`};
  }
  if(base==='profile-gallery')return myGalleryView(param,readApi);
  if(base==='relations')return myRelationsView(readApi);
@@ -374,6 +364,7 @@ async function myPageView(base,param,raw,readApi=api){
  if(!d&&base==='profile'){
   const self=me.profile_id?{profile:{id:me.profile_id}}:await readApi('/api/me/profile','GET',undefined,{fresh:true});
   d=self.profile.id?await readApi(myProfileDashboardPath(self.profile.id,useFeedShell),'GET',undefined,{fresh:true}):{profile:self.profile,followers:self.follower_count,following_count:self.following_count,tracks:[],covers:[],dubbings:[],artists:[],gallery:[]};
+  if(!self.profile.id&&full&&self.profile.public_id)d.dubbings=(await readApi('/api/members/'+encodeURIComponent(self.profile.public_id),'GET',undefined,{fresh:true})).dubbings||[];
  }else if(!d)d=await readApi(myProfileDashboardPath(param,useFeedShell&&param===me?.profile_id),'GET',undefined,{fresh:true});
  const own=isMyProfile(d.profile),tab=own&&['activity','library'].includes(q.get('view'))?q.get('view'):'works';
  if(full)return profileWorksPage(d,q);
@@ -561,8 +552,7 @@ document.addEventListener('keydown',e=>{
  const b=e.target.closest('[data-mp-tab]');if(!b||e.ctrlKey||e.metaKey||e.altKey||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=['works','library','activity'],i=tabs.indexOf(b.dataset.mpTab),key=tabs[e.key==='Home'?0:e.key==='End'?tabs.length-1:(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];myPendingTabFocus=key;$('[data-mp-tab="'+key+'"]').focus({preventScroll:true});void mySelectTab(key);
 });
 document.addEventListener('click',async e=>{
- const b=e.target.closest('[data-mp-artist-add],[data-mp-tab],[data-mp-retry],[data-mp-tab-retry],[data-mp-artists],[data-mp-recent],[data-mp-dubbing-play]');if(!b)return;e.preventDefault();
- if(b.hasAttribute('data-mp-artist-add')){myArtistAddDialog();return;}
+ const b=e.target.closest('[data-mp-tab],[data-mp-retry],[data-mp-tab-retry],[data-mp-artists],[data-mp-recent],[data-mp-dubbing-play]');if(!b)return;e.preventDefault();
  if(b.dataset.mpTab){void mySelectTab(b.dataset.mpTab);return;}
  if(b.dataset.mpTabRetry){void mySelectTab(b.dataset.mpTabRetry,false,api,true);return;}
  if(b.hasAttribute('data-mp-retry')){void mySelectTab('activity',false);return;}

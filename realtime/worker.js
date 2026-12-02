@@ -1,3 +1,4 @@
+import {withdrawalRooms} from './account-withdrawal.js';
 import {talkingDirectory} from './talking-directory.js';
 import {reply, fault, identifier, verifyRequest} from './protocol.js';
 export {VoiceRoom} from './room.js';
@@ -12,6 +13,7 @@ export default {async fetch(req, env) {
   const match=new URL(req.url).pathname.match(/^\/rooms\/([\w-]+)\/([a-z-]+)$/);
   if(!match)fault(404,'토킹룸을 찾을 수 없습니다.');
   const [,id,action]=match;
+  if(id==='directory'&&action==='withdrawal-rooms')return await withdrawalRooms(env,data.actor,data.input?.after,stamp);
   if(id==='directory'&&['candidates','cards'].includes(action))return await talkingDirectory(env,action,data.input,data.actor,stamp);
   if(id==='directory'&&action==='list') {
    const crews=(data.actor.crews||[]).slice(0,50),followed=(data.actor.followedHosts||[]);

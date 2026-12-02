@@ -1,6 +1,8 @@
 import {trackList,VISIBLE} from './catalog.js';
 import {one,query,fail} from './db.js';
 import {profileDubbingQuery,profileWorkCountsSQL} from './profile-dashboard.js';
+import {duetHoldSQL} from './collaboration-withdrawal.js';
+import {attachWorkCollaborations} from './work-collaboration.js';
 import {duetRecruitingSQL,profileCoverParticipation} from './profile-works.js';
 import {chartPublication} from './popular-chart.js';
 
@@ -33,15 +35,14 @@ export async function myWorksPage(env,user,params){
  if((filter!=='dubbing'&&!Object.hasOwn(trackFilters,filter))||(rawCursor&&!cursor)||keys.length>48||keys.some(key=>!key)||
     (keys.length&&(cursor||filter!=='all')))fail(400,'작품 목록 요청을 확인해 주세요.');
  const profile=await one(env,'SELECT id FROM producers WHERE user_id=?',user.id);
- if(!profile)return {items:[],next_cursor:null};
  const tracksScope=pageScope({keys,cursor,date:trackDate,alias:'t',kind:'track'});
  const dubsScope=pageScope({keys,cursor,date:'p.created',alias:'p',kind:'dubbing'});
  const dubbingOptions={uid:user.id,viewer:user.id,own:true,profileWorks:true};
  const limit=keys.length||pageSize+1;
  const [tracks,dubbings,totals]=await Promise.all([
-  filter==='dubbing'||!tracksScope?[]:trackList(env,`((t.user_id=? AND t.status!='deleted') OR ${VISIBLE()})
-   AND (t.producer_id=? OR (t.kind='cover' AND dt.producer_id=?)) ${filter==='recruit'?`AND (${duetRecruitingSQL()})`:trackFilters[filter]} ${tracksScope.sql}`,
-   [user.id,profile.id,profile.id,...tracksScope.args],`${trackDate} DESC,t.id`,limit,true,true),
+  filter==='dubbing'||!tracksScope?[]:trackList(env,`((t.user_id=? AND t.status!='deleted') OR ${duetHoldSQL()} OR ${VISIBLE()})
+   AND (t.producer_id=? OR (t.kind='cover' AND dt.producer_id=?)) AND (t.duet_parent_id IS NULL OR t.status IN ('published','hidden')) ${filter==='recruit'?`AND (${duetRecruitingSQL()})`:trackFilters[filter]} ${tracksScope.sql}`,
+   [user.id,profile?.id||'',profile?.id||'',...tracksScope.args],`${trackDate} DESC,t.id`,limit,true,true),
   !['all','dubbing','recruit'].includes(filter)||!dubsScope?[]:profileDubbingQuery(env,{
    ...dubbingOptions,feed:true,filter,seek:dubsScope.sql,args:dubsScope.args,limit
   }).all().then(result=>result.results),
@@ -56,7 +57,8 @@ export async function myWorksPage(env,user,params){
    owned:work.owner_id===user.id,genres:JSON.parse(options_json).genres||[],recruiting:!!work.work_open&&!work.work_finished}))
  ].sort((a,b)=>b.feed_date-a.feed_date||(a.key<b.key?-1:a.key>b.key?1:0));
  const page=keys.length?items:items.slice(0,pageSize);
- await profileCoverParticipation(env,page.filter(work=>work.kind==='cover'),user);
+ const covers=page.filter(work=>work.kind==='cover');
+ await Promise.all([profileCoverParticipation(env,covers,user),attachWorkCollaborations(env,covers,page.filter(work=>work.kind==='dubbing'),user)]);
  const last=page.at(-1),next_cursor=!keys.length&&items.length>pageSize?last.feed_date+':'+last.key:null;
  if(!totals)return {items:page,next_cursor};
  const counts=totals[0].results[0],dubbingCount=totals[1].results[0]?.total||0;

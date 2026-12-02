@@ -26,8 +26,8 @@ function sentGiftHistoryHTML(d){
  const rows=d.items||[],labels={artist:'AI 아티스트',work:'곡',profile:'유저',message:'유저',inventory:'유저',room:'방'};
  return `<section class="surface gift-history" aria-label="보낸 선물 내역">${rows.length?rows.map(g=>{
   const kind=g.target_type,label=kind==='work'&&g.work_kind==='dubbing'?'더빙':labels[kind]||'유저';
-  const route=kind==='artist'?'artist/'+g.target_id:kind==='work'?(g.work_kind==='dubbing'?'dubbing/':'song/')+g.target_id:g.recipient_profile_id?'producer/'+g.recipient_profile_id:'';
-  const name=kind==='inventory'?(g.recipient_name||'회원'):g.target_name;
+  const route=g.deleted_artist?'':kind==='artist'?'artist/'+g.target_id:kind==='work'?(g.work_kind==='dubbing'?'dubbing/':'song/')+g.target_id:g.recipient_profile_id?'producer/'+g.recipient_profile_id:'';
+  const name=g.deleted_artist||g.withdrawn&&['profile','message','inventory'].includes(kind)?blindProfileHTML(g,'name'):kind==='inventory'?(g.recipient_name||'회원'):g.target_name;
   return `<div class="gift-row"><span>${route?`<a href="#${esc(route)}">${esc(name)}</a>`:esc(name)}<small>${label} · ${esc(g.gift_name||'선물')} × ${number(g.quantity||1)}</small></span><strong>${shopPrice(g.value,g.currency==='gold'?'G':'S')}</strong><time datetime="${new Date(g.created*1000).toISOString()}">${new Date(g.created*1000).toLocaleString('ko-KR')}</time></div>`;
  }).join(''):'<p>아직 보낸 선물이 없습니다.</p>'}</section><nav class="gift-history-pages" aria-label="선물 내역 페이지">${d.offset?`<a class="small-button" href="#gold/history?offset=${Math.max(0,d.offset-50)}">이전</a>`:''}${d.next_offset!=null?`<a class="small-button" href="#gold/history?offset=${d.next_offset}">다음</a>`:''}</nav>`;
 }

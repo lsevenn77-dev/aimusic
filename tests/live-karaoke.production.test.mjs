@@ -46,6 +46,22 @@ test('current production Worker: one singer only, protected queue, finish and ne
  assert.equal((await h.call('karaoke',actor('bob'),{operation:'finish'})).status,200);
  assert.equal(h.room.data.karaoke.active,null);
 });
+test('a withdrawn live singer releases the microphone and the next reservation survives',async t=>{
+ const h=harness(t);await h.create();await h.join('alice');await h.join('bob');await h.join('carol');
+ await h.request('alice','one');await h.request('bob','two');await h.request('carol','three');await h.accept('alice');
+ const retiring=[];
+ h.room.sfu.close=async id=>{retiring.push(id);return {resolved:true};};
+ h.room.data.members.alice.pub={sessionId:'alice-mic',owner:'alice',kind:'publish',ready:true,mids:['0']};
+ h.room.data.members.alice.muted=false;
+ assert.equal((await h.call('karaoke',actor('alice'),{operation:'start'})).status,200);
+ assert.equal((await h.call('withdraw-account',actor('bob'),{gifts:[]})).status,200);
+ assert.ok(h.room.data.karaoke.queue.every(q=>q.user_id!=='bob'));
+ assert.equal((await h.call('withdraw-account',actor('alice'),{gifts:[]})).status,200);
+ assert.ok(!h.room.data.members.alice);assert.equal(h.room.data.karaoke.active.user_id,'carol');
+ assert.equal(h.room.data.karaoke.phase,'invited');assert.ok(retiring.includes('alice-mic'));
+ assert.equal((await h.call('publish',actor('alice'))).status,403);
+});
+
 test('existing talking rooms keep current free-seat behavior when editing other settings',async t=>{
  const h=harness(t,'talk');assert.equal((await h.create()).status,200);await h.join('alice');
  assert.equal((await h.call('karaoke',actor('host'),{operation:'request',request_id:crypto.randomUUID(),track:track('one')})).status,409);

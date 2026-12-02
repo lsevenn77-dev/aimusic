@@ -195,7 +195,7 @@ function studioWorksHTML(d){
    </div>
   </div>
   <div class="studio-bulk-bar"><label class="studio-select-all"><input type="checkbox" data-studio-select-all> <span>전체 선택</span></label><span class="studio-selected-count" aria-live="polite">0개 선택</span>
-   <div class="studio-bulk-actions" hidden><button type="button" class="studio-bulk-button" data-studio-bulk="hide" disabled>선택 비공개</button><button type="button" class="studio-bulk-button is-danger" data-studio-bulk="delete" disabled>선택 삭제</button><button type="button" class="studio-bulk-button is-danger studio-delete-all" data-studio-bulk="all-delete">전체 삭제</button></div>
+   <div class="studio-bulk-actions" hidden>${studioManage.type==='original'?'<button type="button" class="studio-bulk-button" data-studio-bulk="artist">아티스트 변경</button>':''}<button type="button" class="studio-bulk-button" data-studio-bulk="hide" disabled>선택 비공개</button><button type="button" class="studio-bulk-button is-danger" data-studio-bulk="delete" disabled>선택 삭제</button><button type="button" class="studio-bulk-button is-danger studio-delete-all" data-studio-bulk="all-delete">전체 삭제</button></div>
   </div>
   <div class="studio-list-area">${studioResultsHTML(d)}</div>
  </div>`;
@@ -269,6 +269,17 @@ async function studioBulkDialog(kind,singleId=null){
   const candidates=kind==='all-delete'?filtered:filtered.filter(t=>singleId?t.id===singleId:studioManage.selected.has(t.id));
   const targets=kind==='hide'?candidates.filter(t=>t.status==='published'):candidates;
   if(!targets.length){toast(kind==='hide'?'비공개로 변경할 공개 작품이 없습니다.':'처리할 작품이 없습니다.');return;}
+  if(kind==='artist'){
+   if(targets.some(t=>t.kind!=='original'))return;
+   dialog(`<h2>아티스트 변경</h2><form id="studio-credit-form" class="upload-form"><label class="form-field">선택한 제작곡 ${number(targets.length)}개의 명의<select name="artist_id"><option value="none">제작자 명의 · ${esc(studioData.producer?.name||me.name)}</option>${studioData.artists.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label><div class="inline-actions"><button type="button" class="small-button" data-close-dialog>취소</button><button type="submit" class="primary-button">변경</button></div><p class="form-error" role="alert"></p></form>`);
+   const form=document.getElementById('studio-credit-form');
+   form.onsubmit=busyForm(form,async fd=>{
+    if(!root.isConnected||me?.id!==owner)return;
+    await api('/api/studio/tracks/artists','PUT',{track_ids:targets.map(t=>t.id),artist_id:fd.get('artist_id')});
+    const a=studioData.artists.find(a=>a.id===fd.get('artist_id'));updateArtistCredits({tracks:targets.map(t=>t.id),assignedId:a?.id,name:a?.name,producer:studioData.producer?.name});
+    studioManage.selected.clear();document.getElementById('dialog').close();await render();toast('선택한 제작곡의 명의를 변경했습니다.');
+   });return;
+  }
   const deleting=kind!=='hide',all=kind==='all-delete';
   const originals=targets.filter(t=>t.kind==='original').length;
   const targetLabel=targets.length===1?'이 작품을':`${all?'현재 목록의':'선택한'} 작품 ${targets.length}개를`;

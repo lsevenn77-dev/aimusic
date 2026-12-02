@@ -40,7 +40,7 @@ test('HTTP worker pipeline generates a background, accepts two roles and publish
   const audio=encodeWav([Float32Array.from({length:48000},(_,n)=>.1*Math.sin(2*Math.PI*(220+i*110)*n/48000))],48000);
   const saved=await worker.fetch(new Request('https://aifect.test'+path+'/recording/'+role+'/lines/'+line+'?revision=1&take='+crypto.randomUUID(),{method:'PUT',headers:{origin:'https://aifect.test',cookie:'aifect_session='+user,'content-type':'audio/wav'},body:audio}),env,{waitUntil(){}});
   assert.equal(saved.status,200,await saved.text());
-  assert.equal((await f.call(path+'/recording/'+role+'/submit','POST',{revision:2,rightsAccepted:true},user)).status,200);
+  assert.equal((await f.call(path+'/recording/'+role+'/submit','POST',{revision:2,rightsAccepted:true,collaboration_voice_consent:'collaboration-voice-v1'},user)).status,200);
  }
  await runPython(true);
  const final=f.sql.prepare('SELECT * FROM dubbing_final_jobs').get();assert.equal(final.state,'ready');

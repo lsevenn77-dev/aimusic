@@ -1,3 +1,4 @@
+import {libraryTransaction} from './library-transactions.js';
 import {sceneFields,readScenePhoto} from './scene-photos.js';
 import {readCoverEdit} from './cover-edit.js';
 import * as AifectMessages from '../shared/system-messages.js';
@@ -14,13 +15,16 @@ import {profileCoverParticipation} from './profile-works.js';
 import {songCovers} from './song-covers.js';
 import {canManageSongCoverPick,coverPickRoute} from './song-cover-picks.js';
 import {trackArtworkSQL} from './track-artwork.js';
+import {voiceConsentVersion} from './voice-consent.js';
+import {duetHoldSQL} from './collaboration-withdrawal.js';
+import {attachWorkCollaborations} from './work-collaboration.js';
 import {profileGallery,PROFILE_GALLERY_LIMIT} from './profile-gallery.js';
 import {partnerBadgeSQL} from './partner-badges.js';
 import {playerIdentity,playerColumnsSQL} from './player.js';
 import {appearanceDeadlineSQL} from './premium-appearance.js';
 import {artistGallery,GALLERY_LIMIT} from './artist-gallery.js';
 import {assertUnblocked} from './account-safety.js';
-import {namedArtistSQL} from './artist-identity.js';
+import {namedArtistSQL,publicArtistSQL} from './artist-identity.js';
 import {publicNameSQL,producerNameSQL} from './identity.js';
 import {removeComment} from './comment-moderation.js';
 import {rows,one,run,query,now,id,fail,str,json,rate} from './db.js';
@@ -37,7 +41,18 @@ import {supportFollowCount} from './ai-support-follows.js';
 import {profileDiscovery} from './profile-discovery.js';
 export {GENRES};
 // A cover is public only while its original is public and still offered for karaoke (terms: hiding the original hides its covers).
-export const VISIBLE=(t='t')=>`(${t}.status='published' AND (${t}.original_id IS NULL OR EXISTS(SELECT 1 FROM tracks v WHERE v.id=${t}.original_id AND v.status='published' AND v.karaoke_at>0)) AND (${t}.duet_parent_id IS NULL OR EXISTS(SELECT 1 FROM tracks dp WHERE dp.id=${t}.duet_parent_id AND dp.status='published' AND dp.cover_mode='duet' AND dp.duet_parent_id IS NULL)))`;
+export const VISIBLE=(t='t')=>`(
+ ${t}.status='published'
+ AND (${t}.original_id IS NULL OR EXISTS(SELECT 1 FROM tracks v WHERE v.id=${t}.original_id AND v.status='published' AND v.karaoke_at>0))
+ AND (${t}.duet_parent_id IS NULL OR EXISTS(
+  SELECT 1 FROM tracks dp
+  LEFT JOIN users retired ON dp.status='deleted' AND retired.id=dp.user_id AND retired.provider='deleted'
+  LEFT JOIN collaboration_voice_consents kept ON kept.work_id=${t}.id AND kept.recording_id=dp.id
+   AND kept.user_id=retired.id AND kept.kind='duet' AND kept.version='${voiceConsentVersion}' AND kept.retained_at>0
+  WHERE dp.id=${t}.duet_parent_id AND dp.cover_mode='duet' AND dp.duet_parent_id IS NULL
+   AND dp.status IN ('published',CASE WHEN kept.work_id IS NOT NULL THEN 'deleted' END)
+ ))
+)`;
 // Artist pages credit original releases. A cover retains the source artist's
 // foreign key, but is performed by the cover uploader.
 const publicArtistSongs = () => `FROM tracks t WHERE t.artist_id=a.id AND t.kind='original' AND ${VISIBLE()}`;
@@ -58,7 +73,7 @@ import {hasKaraokeLyricsSQL} from './karaoke-eligibility.js';
 export const SINGABLE=(t='t')=>`(${t}.kind='original' AND ${t}.karaoke_at>0 AND ${t}.rights_accepted>0 AND ${hasKaraokeLyricsSQL(t)} AND EXISTS(SELECT 1 FROM karaoke_jobs k WHERE k.track_id=${t}.id AND ${readyMediaSQL('k')}))`;
 const trackCommentCountSQL="(SELECT count(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.track_id=t.id AND c.deleted_at=0 AND cu.account_type='human')";
 // Covers keep the original's AI artist in artist_id; their performer is the uploader's profile.
-const SELECT=`SELECT t.id,t.title,t.genre,t.genres_json,t.moods_json,t.classification_source,t.classification_updated,t.tags,t.description,CASE WHEN t.kind='cover' THEN o.lyrics_mode ELSE t.lyrics_mode END lyrics_mode,t.ai_tool,t.participation,t.duration,t.created,t.release_date,${trackArtworkSQL()},CASE WHEN ${namedArtistSQL()} THEN t.artist_id ELSE NULL END artist_id,(t.kind='original' AND ${namedArtistSQL()}) has_ai_artist,t.producer_id,p.image_version producer_image_version,${playerColumnsSQL('p.user_id')},(SELECT state FROM lyric_jobs WHERE track_id=t.id AND state!='cancelled') alignment_state,
+const SELECT=`SELECT t.id,t.title,t.genre,t.genres_json,t.moods_json,t.classification_source,t.classification_updated,t.tags,t.description,CASE WHEN t.kind='cover' THEN o.lyrics_mode ELSE t.lyrics_mode END lyrics_mode,t.ai_tool,t.participation,t.duration,t.created,t.release_date,${trackArtworkSQL()},CASE WHEN ${namedArtistSQL()} THEN a.id ELSE NULL END artist_id,(t.kind='original' AND ${namedArtistSQL()}) has_ai_artist,t.producer_id,p.image_version producer_image_version,${playerColumnsSQL('p.user_id')},(SELECT state FROM lyric_jobs WHERE track_id=t.id AND state!='cancelled') alignment_state,
  CASE WHEN t.cover_mode='duet' AND t.duet_parent_id IS NOT NULL THEN (${producerNameSQL('fp')})||' & '||(${producerNameSQL()})||' · 듀엣' WHEN t.kind='cover' THEN (${producerNameSQL()})||CASE WHEN t.cover_mode='duet' THEN ' · 듀엣' ELSE ' · 커버' END WHEN ${namedArtistSQL()} THEN a.name ELSE ${producerNameSQL()} END artist,${producerNameSQL()} producer,t.user_id,t.kind,t.original_id,CASE WHEN t.kind='cover' THEN o.performance_mode ELSE t.performance_mode END performance_mode,t.cover_mode,t.duet_parent_id,t.duet_part,t.duet_open,dt.producer_id duet_partner_id,${producerNameSQL("fp")} duet_partner,(t.kind='original' AND t.karaoke_at>0) accepts_covers,
  o.title original_title,o.has_cover original_has_cover,o.cover_version original_cover_version,CASE WHEN ${namedArtistSQL()} THEN a.name ELSE ${producerNameSQL('op')} END original_artist,o.producer_id original_producer_id,${producerNameSQL('op')} original_producer,
  (t.kind='cover' AND t.status='published' AND COALESCE(sp.cover_id=t.id,0)) is_composer_pick,COALESCE(sp.revision,0) cover_pick_revision,
@@ -68,10 +83,10 @@ const SELECT=`SELECT t.id,t.title,t.genre,t.genres_json,t.moods_json,t.classific
  (SELECT count(DISTINCT listener||day) FROM listens l WHERE l.track_id=t.id AND l.qualified=1) plays,
  (SELECT COALESCE(sum(g.gold),0) FROM gifts g WHERE g.track_id=t.id) gift_gold,
  (SELECT COALESCE(sum(g.silver),0) FROM free_gifts g WHERE g.track_id=t.id) gift_stars
- FROM tracks t JOIN artists a ON a.id=t.artist_id JOIN producers p ON p.id=t.producer_id LEFT JOIN tracks o ON o.id=t.original_id LEFT JOIN producers op ON op.id=o.producer_id LEFT JOIN tracks dt ON dt.id=t.duet_parent_id LEFT JOIN producers fp ON fp.id=dt.producer_id LEFT JOIN song_cover_picks sp ON t.kind='cover' AND sp.original_id=t.original_id`;
+ FROM tracks t LEFT JOIN tracks o ON o.id=t.original_id JOIN artists a ON a.id=coalesce(o.artist_id,t.artist_id) JOIN producers p ON p.id=t.producer_id LEFT JOIN producers op ON op.id=o.producer_id LEFT JOIN tracks dt ON dt.id=t.duet_parent_id LEFT JOIN producers fp ON fp.id=dt.producer_id LEFT JOIN song_cover_picks sp ON t.kind='cover' AND sp.original_id=t.original_id`;
 export const trackListQuery=(env,where=VISIBLE(),args=[],sort='t.created DESC',limit=100,includeStatus=false,profileWorks=false,offset=0)=>{
  const block=trackBlockScope(env);
- const fields=[includeStatus?'t.status':'',profileWorks?`${producerNameSQL()} work_nickname,${chartPublication()} published_at,${VISIBLE()} work_public`:''].filter(Boolean);
+ const fields=[includeStatus?'t.status':'',profileWorks?`${duetHoldSQL()} collaboration_unavailable,${producerNameSQL()} work_nickname,${chartPublication()} published_at,${VISIBLE()} work_public`:''].filter(Boolean);
  const select=fields.length?SELECT.replace('SELECT t.id,','SELECT t.id,'+fields.join(',')+','):SELECT;
  return query(env,`${select} WHERE ${where}${block.sql} ORDER BY ${sort} LIMIT ${limit}${offset?' OFFSET ?':''}`,...args,...block.args,...(offset?[offset]:[]));
 };
@@ -88,10 +103,10 @@ export async function rankedSongCovers(env,where,args,sort,offset,limit,pickId){
 export async function published(env,tid){const t=await one(env,`SELECT t.* FROM tracks t WHERE t.id=? AND ${VISIBLE()}`,tid);if(!t)fail(404,'공개된 곡을 찾을 수 없습니다.');if(!env.AIFECT_PUBLIC_CONTENT)assertUnblocked(env,t.user_id);return t;}
 async function trackComments(env,track,user,order='c.created DESC',commentId=null){
  const uid=user?.id||'',tid=track.id;
- const list=await rows(env,`SELECT u.account_type,c.id,c.track_id,c.user_id,c.parent_id,c.body,c.timestamp,c.created,c.edited,c.deleted_at,p.id profile_id,p.image_version,${publicNameSQL()} name,(c.user_id=t.user_id) creator,
+ const list=await rows(env,`SELECT u.account_type,u.provider='deleted' withdrawn,c.id,c.track_id,c.user_id,CASE WHEN EXISTS(SELECT 1 FROM comments parent WHERE parent.id=c.parent_id) THEN c.parent_id END parent_id,CASE WHEN u.provider='deleted' THEN '삭제된 댓글입니다.' ELSE c.body END body,c.timestamp,c.created,c.edited,c.deleted_at,CASE WHEN u.provider!='deleted' THEN p.id END profile_id,CASE WHEN u.provider!='deleted' THEN p.image_version ELSE '' END image_version,${publicNameSQL()} name,(c.user_id=t.user_id) creator,
  ${appearanceDeadlineSQL('u')} premium_style_until,
- (SELECT count(*) FROM comment_likes l WHERE l.comment_id=c.id) likes,(SELECT count(*) FROM comment_likes l WHERE l.comment_id=c.id AND l.user_id=?) liked,EXISTS(SELECT 1 FROM comment_reports r WHERE r.comment_id=c.id AND r.user_id=?) reported FROM comments c JOIN users u ON u.id=c.user_id JOIN tracks t ON t.id=c.track_id LEFT JOIN producers p ON p.user_id=c.user_id WHERE c.track_id=? AND c.deleted_at=0 AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=c.user_id) OR (b.blocked_id=? AND b.user_id=c.user_id)) ${commentId?'AND c.id=?':''} ORDER BY ${order} LIMIT 500`,uid,uid,tid,uid,uid,...(commentId?[commentId]:[]));
- return list.map(c=>({...c,can_delete:!!user&&(c.user_id===uid||track.user_id===uid),can_report:!!user&&c.user_id!==uid&&!c.reported}));
+ (SELECT count(*) FROM comment_likes l WHERE l.comment_id=c.id) likes,(SELECT count(*) FROM comment_likes l WHERE l.comment_id=c.id AND l.user_id=?) liked,EXISTS(SELECT 1 FROM comment_reports r WHERE r.comment_id=c.id AND r.user_id=?) reported FROM comments c JOIN users u ON u.id=c.user_id JOIN tracks t ON t.id=c.track_id LEFT JOIN producers p ON p.user_id=c.user_id WHERE c.track_id=? AND ((c.deleted_at=0 AND u.provider!='deleted') OR (u.provider='deleted' AND EXISTS(SELECT 1 FROM comments child JOIN users cu ON cu.id=child.user_id WHERE child.parent_id=c.id AND child.deleted_at=0 AND cu.provider!='deleted'))) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=c.user_id) OR (b.blocked_id=? AND b.user_id=c.user_id)) ${commentId?'AND c.id=?':''} ORDER BY ${order} LIMIT 500`,uid,uid,tid,uid,uid,...(commentId?[commentId]:[]));
+ return list.map(c=>({...c,user_id:c.withdrawn?null:c.user_id,can_delete:!c.withdrawn&&!!user&&(c.user_id===uid||track.user_id===uid),can_report:!c.withdrawn&&!!user&&c.user_id!==uid&&!c.reported}));
 }
 export const COVER_SORTS={popular:'likes DESC,plays DESC,t.created DESC',gifts:'(gift_gold+gift_stars) DESC,likes DESC,t.created DESC',plays:'plays DESC,likes DESC,t.created DESC',recent:'t.created DESC'};
 export async function catalogRoute(req,env,path,user){
@@ -113,7 +128,7 @@ export async function catalogRoute(req,env,path,user){
   if(url.searchParams.get('section')==='artists'&&url.searchParams.get('directory')==='1'){
    const sort=url.searchParams.get('sort')==='recent'?'recent':'popular',offset=Math.max(0,Math.floor(Number(url.searchParams.get('offset'))||0)),size=50;
    const block=artistBlockScope(env);
-   const where=`${namedArtistSQL()} AND EXISTS(SELECT 1 ${publicArtistSongs()})${block.sql}`;
+   const where=`${publicArtistSQL()} AND EXISTS(SELECT 1 ${publicArtistSongs()})${block.sql}`;
    const [artists,count]=await Promise.all([
     rows(env,`SELECT a.*,${producerNameSQL()} producer_name,${artistCardCountsSQL()}
      FROM artists a JOIN producers p ON p.id=a.producer_id WHERE ${where}
@@ -159,8 +174,8 @@ export async function catalogRoute(req,env,path,user){
     const selected=daily.tracks.filter(s=>byId.has(s.id));
     return (url.searchParams.get('full')==='1'?selected:selected.slice(0,limit)).map(s=>({...byId.get(s.id),...s,covers:s.chart_covers??byId.get(s.id).covers}));
    },
-   artists:()=>rows(env,`SELECT a.*, (SELECT count(*) FROM follows f WHERE f.kind='artist' AND f.target_id=a.id) followers FROM artists a WHERE ${namedArtistSQL()}${artistScope.sql} AND EXISTS(SELECT 1 FROM tracks t WHERE t.artist_id=a.id AND t.kind='original' AND t.status='published') ORDER BY created DESC LIMIT ${limit}`,...artistScope.args),
-   producers:()=>rows(env,`SELECT p.id,${playerColumnsSQL('p.user_id')},${producerNameSQL()} name,p.bio,p.created,p.image_version,(SELECT count(*) FROM follows f WHERE f.kind='producer' AND f.target_id=p.id) followers FROM producers p WHERE 1${producerScope.sql} AND EXISTS(SELECT 1 FROM tracks t WHERE t.producer_id=p.id AND ${VISIBLE()}) ORDER BY created DESC LIMIT ${limit}`,...producerScope.args)
+   artists:()=>rows(env,`SELECT a.*, (SELECT count(*) FROM follows f WHERE f.kind='artist' AND f.target_id=a.id) followers FROM artists a WHERE ${publicArtistSQL()}${artistScope.sql} AND EXISTS(SELECT 1 FROM tracks t WHERE t.artist_id=a.id AND t.kind='original' AND t.status='published') ORDER BY created DESC LIMIT ${limit}`,...artistScope.args),
+   producers:()=>rows(env,`SELECT p.id,${playerColumnsSQL('p.user_id')},${producerNameSQL()} name,p.bio,p.created,p.image_version,(SELECT count(*) FROM follows f WHERE f.kind='producer' AND f.target_id=p.id) followers FROM producers p WHERE EXISTS(SELECT 1 FROM users au WHERE au.id=p.user_id AND au.provider!='deleted')${producerScope.sql} AND EXISTS(SELECT 1 FROM tracks t WHERE t.producer_id=p.id AND ${VISIBLE()}) ORDER BY created DESC LIMIT ${limit}`,...producerScope.args)
   };
   const sections=section==='all'?Object.keys(loaders):[section];
   const result=Object.fromEntries(await Promise.all(sections.map(async key=>[key,await loaders[key]()])));
@@ -187,6 +202,7 @@ export async function catalogRoute(req,env,path,user){
      ?canManageSongCoverPick(env,detail.original_id,user):false
    ]);
    const track=tracks[0];
+   await attachWorkCollaborations(env,tracks,[],user);
    let creatorDescription=track?.description??'';
    // The 0078 audit records the exact replacement and the preceding creator text.
    if(editorial?.generated_description?.replaceAll('\r\n','\n')===creatorDescription.replaceAll('\r\n','\n')){
@@ -270,7 +286,7 @@ export async function catalogRoute(req,env,path,user){
  m=path.match(/^\/api\/(artists|producers)\/([\w-]+)(\/follow)?$/);
  if(m){
   const kind=m[1]==='artists'?'artist':'producer';
-  const entity=await one(env,`SELECT id,${kind==='producer'?producerNameSQL('producers'):'name'} name,bio,created,image_version${kind==='producer'?',banner_version,user_id,(SELECT account_type FROM users WHERE id=producers.user_id) account_type,'+partnerBadgeSQL('producers.user_id')+' partner_eligible,'+producerNameSQL('producers')+' display_name':''} FROM ${m[1]} WHERE id=?${kind==='artist'?' AND '+namedArtistSQL('name'):''}`,m[2]);if(!entity)fail(404,'프로필을 찾을 수 없습니다.');
+  const entity=await one(env,`SELECT id,${kind==='producer'?producerNameSQL('producers'):'name'} name,bio,created,image_version${kind==='producer'?',banner_version,user_id,(SELECT account_type FROM users WHERE id=producers.user_id) account_type,'+partnerBadgeSQL('producers.user_id')+' partner_eligible,'+producerNameSQL('producers')+' display_name':''} FROM ${m[1]} WHERE id=?${kind==='artist'?' AND '+publicArtistSQL('artists'):" AND EXISTS(SELECT 1 FROM users pu WHERE pu.id=producers.user_id AND pu.provider!='deleted')"}`,m[2]);if(!entity)fail(404,'프로필을 찾을 수 없습니다.');
   const partnerBadge=entity.partner_eligible?'공식 파트너':null;delete entity.partner_eligible;
   const owner=kind==='producer'?entity:await one(env,'SELECT p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE a.id=?',entity.id);assertUnblocked(env,owner?.user_id);
   if(kind==='artist')await assertArtistInteraction(env,entity.id,user?.id);
@@ -282,7 +298,7 @@ export async function catalogRoute(req,env,path,user){
    const [count,tracks,covers,gifts,identity,gallery,inviteCrew,dashboard,ai,followsViewer]=await Promise.all([
     followCounts(env,owner.user_id,user?.id,kind==='artist'?entity.id:''),
     feedShell?[]:trackList(env,`${manage?"((t.user_id=? AND t.status!='deleted') OR "+VISIBLE()+')':VISIBLE()} AND t.kind='original' AND t.${kind}_id=?`,[...(manage?[user.id]:[]),entity.id], 't.created DESC',workLimit,manage,profileWorks),
-    kind==='producer'?(feedShell?[]:trackList(env,`${manage?"((t.user_id=? AND t.status!='deleted') OR "+VISIBLE()+')':VISIBLE()} AND t.kind='cover' AND (t.producer_id=? OR dt.producer_id=? OR EXISTS(SELECT 1 FROM tracks child WHERE child.duet_parent_id=t.id AND child.producer_id=? AND ${VISIBLE('child')}))`,[...(manage?[user.id]:[]),entity.id,entity.id,entity.id], 't.created DESC',workLimit,manage,profileWorks)):null,
+    kind==='producer'?(feedShell?[]:trackList(env,`${manage?"((t.user_id=? AND t.status!='deleted') OR "+duetHoldSQL()+' OR '+VISIBLE()+')':VISIBLE()} AND t.kind='cover' AND (t.producer_id=? OR dt.producer_id=? OR EXISTS(SELECT 1 FROM tracks child WHERE child.duet_parent_id=t.id AND child.producer_id=? AND ${VISIBLE('child')}))`,[...(manage?[user.id]:[]),entity.id,entity.id,entity.id], 't.created DESC',workLimit,manage,profileWorks||manage)):null,
     kind==='producer'&&!dashboardRequested&&url.searchParams.get('gift_summary')!=='0'?profileGifts(env,entity.id):null,
     own||dashboardRequested?playerIdentity(env,entity.user_id):null,
     kind==='producer'?profileGallery(env,entity.id,own):artistGallery(env,entity.id,user),
@@ -292,13 +308,18 @@ export async function catalogRoute(req,env,path,user){
     kind==='producer'?producerFollowsViewer(env,entity.user_id,user?.id):false
    ]);
    if(dashboardRequested)await profileCoverParticipation(env,covers,user);
+   if(covers?.length)await attachWorkCollaborations(env,covers,[],user);
    const profileIdentity=identity&&!own?{premium_style_until:identity.premium_style_until,premium_default_frame:identity.premium_default_frame,profile_frame:identity.profile_frame,profile_frame_artwork:identity.profile_frame_artwork}:identity;
    // Profile visitors receive public works, never their owner's private XP totals.
    if(!own)for(const track of [...tracks,...(covers||[])])delete track.player_xp;
    return json({profile:kind==='producer'?{...entity,partner_badge:partnerBadge,...profileIdentity,public_number:dashboard.public_number,public_id:dashboard.public_id}:entity,tracks,followers:count.followers,human_followers:Math.max(0,count.followers-ai),ai_followers:ai,follows_viewer:followsViewer,gallery,...(kind==='producer'?{...dashboard,following_count:count.following,covers,gifts,invite_crew:inviteCrew,gallery_limit:PROFILE_GALLERY_LIMIT}:{can_manage:await canManageArtist(env,entity.id,user),can_edit_portrait:user?.id===owner?.user_id,gallery_limit:GALLERY_LIMIT,fanpage:await fanpageData(env,entity.id)})});
   }
   requireUser(user);
-  if(method==='PUT')await run(env,'INSERT OR IGNORE INTO follows(user_id,kind,target_id,created) VALUES(?,?,?,?)',user.id,kind,entity.id,now());
+  if(method==='PUT'){
+   const add=query(env,'INSERT OR IGNORE INTO follows(user_id,kind,target_id,created) VALUES(?,?,?,?)',user.id,kind,entity.id,now());
+   if(kind==='artist')await libraryTransaction(env,[[`EXISTS(SELECT 1 FROM artists a WHERE id=? AND ${publicArtistSQL()})`,[entity.id]]],[add]);
+   else await add.run();
+  }
   else if(method==='DELETE')await run(env,'DELETE FROM follows WHERE user_id=? AND kind=? AND target_id=?',user.id,kind,entity.id);else fail(405,AifectMessages.unsupportedRequest);
   const [ai,counts,followsViewer]=await Promise.all([
    kind==='producer'?supportFollowCount(env,entity.user_id,user.id):0,

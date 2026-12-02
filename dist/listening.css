@@ -206,6 +206,15 @@
 .listening-author { font-weight: 600; }
 .listening-author img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
 .listening-original { justify-self: start; width: fit-content; color: var(--ds-body); font-size: 13px; }
+.listening-credit.collaboration-cast { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: start; }
+.collaboration-profile { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+.collaboration-cast .collaboration-profile { min-height: 44px; }
+.collaboration-profile img { width: 28px; height: 28px; flex: none; border-radius: 50%; object-fit: cover; }
+.collaboration-identity { min-width: 0; overflow-wrap: anywhere; }
+.collaboration-identity small { display: block; font-size: var(--pc-font-meta,13px); color: var(--ds-muted); }
+@container listening-page (max-width: 300px) {
+ .listening-credit.collaboration-cast { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
 .listening-note { margin: 0; white-space: pre-wrap; line-height: 1.7; }
 .listening-participation { justify-content: flex-start; }
 .listening-participation > span { color: var(--ds-body); font-size: 13px; }

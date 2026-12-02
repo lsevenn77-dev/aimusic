@@ -42,17 +42,17 @@ export async function chatStreamRoute(req,env,path,user){
  const session='s.token=? AND s.user_id=? AND s.expires>?';
  let readState;
  if(crew){
-  readState=()=>one(env,'SELECT cm.role,cm.joined_sequence,COALESCE((SELECT rowid FROM crew_messages WHERE crew_id=cm.crew_id AND rowid>=cm.joined_sequence ORDER BY rowid DESC LIMIT 1),0) sequence FROM sessions s JOIN crew_members cm ON cm.user_id=s.user_id AND cm.crew_id=? WHERE '+session,crew,token,user.id,now());
+  readState=()=>one(env,'SELECT cm.role,cm.joined_sequence,(SELECT version FROM crews WHERE id=cm.crew_id) crew_revision,COALESCE((SELECT rowid FROM crew_messages WHERE crew_id=cm.crew_id AND rowid>=cm.joined_sequence ORDER BY rowid DESC LIMIT 1),0) sequence FROM sessions s JOIN crew_members cm ON cm.user_id=s.user_id AND cm.crew_id=? WHERE '+session,crew,token,user.id,now());
  }else if(isOfficialNoticePeer(peer)){
   // Official channels have no member profile. Every legacy alias follows the
   // same recipient-scoped receipts without creating a DM or acknowledging it.
   readState=()=>one(env,`SELECT ${noticeRevision} FROM sessions s JOIN users u ON u.id=s.user_id
    WHERE ${session} AND u.account_type='human' AND u.provider!='deleted'`,token,user.id,now());
  }else{
-  const p=peer?await one(env,'SELECT user_id FROM producers WHERE id=?',peer):null;
+  const p=peer?await one(env,"SELECT p.user_id FROM producers p JOIN users u ON u.id=p.user_id WHERE p.id=? AND (u.provider!='deleted' OR EXISTS(SELECT 1 FROM direct_messages d WHERE (d.sender_id=? AND d.recipient_id=u.id) OR (d.sender_id=u.id AND d.recipient_id=?)))",peer,user.id,user.id):null;
   if(peer&&(!p||p.user_id===user.id))fail(404,'대화 상대를 찾을 수 없습니다.');
   // Separate indexed directions avoid sorting the entire DM history.
-  readState=()=>one(env,'SELECT COALESCE((SELECT rowid FROM direct_messages WHERE sender_id=s.user_id'+(p?' AND recipient_id=?':'')+' ORDER BY rowid DESC LIMIT 1),0) sent,COALESCE((SELECT rowid FROM direct_messages WHERE recipient_id=s.user_id'+(p?' AND sender_id=?':'')+' ORDER BY rowid DESC LIMIT 1),0) received'+(p?',(SELECT count(*) FROM direct_messages WHERE sender_id=s.user_id AND recipient_id=? AND read_at=0) awaiting_read':',(SELECT count(*) FROM direct_messages WHERE recipient_id=s.user_id AND read_at=0) unread,'+noticeRevision)+' FROM sessions s WHERE '+session,...(p?[p.user_id,p.user_id,p.user_id]:[]),token,user.id,now());
+  readState=()=>one(env,'SELECT COALESCE((SELECT rowid FROM direct_messages WHERE sender_id=s.user_id'+(p?' AND recipient_id=?':'')+' ORDER BY rowid DESC LIMIT 1),0) sent,COALESCE((SELECT rowid FROM direct_messages WHERE recipient_id=s.user_id'+(p?' AND sender_id=?':'')+' ORDER BY rowid DESC LIMIT 1),0) received'+(p?',(SELECT count(*) FROM direct_messages WHERE sender_id=s.user_id AND recipient_id=? AND read_at=0) awaiting_read':',(SELECT count(*) FROM direct_messages WHERE recipient_id=s.user_id AND read_at=0) unread,'+noticeRevision)+",(SELECT count(*) FROM dm_settings ds JOIN users peer ON peer.id=ds.peer_id WHERE ds.user_id=s.user_id AND peer.provider='deleted') withdrawn_peers FROM sessions s WHERE "+session,...(p?[p.user_id,p.user_id,p.user_id]:[]),token,user.id,now());
  }
  if(!await readState())fail(403,'로그인 또는 크루 가입 상태를 다시 확인해 주세요.');
  return chatEventStream(req,readState);

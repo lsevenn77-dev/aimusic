@@ -4,7 +4,7 @@ import {dubbingPosterSQL} from './dubbing-poster.js';
 import {rows,json,fail} from './db.js';
 import {requireUser} from './auth.js';
 import {trackList,VISIBLE,SINGABLE} from './catalog.js';
-import {dubbingVisibleSQL} from './dubbing-access.js';
+import {dubbingVisibleSQL,dubbingOwnerVisibleSQL} from './dubbing-access.js';
 import {publicNameSQL} from './identity.js';
 import {karaokeSearchMatch} from './search-match.js';
 import {chartPublication} from './popular-chart.js';
@@ -38,7 +38,7 @@ async function dubbings(env,user,{tab='latest',type='all',offset=0,limit=25,q=''
   ${publicNameSQL('u')} ownerName,p.options_json,p.role_count roleCount,${count} participants,${dubbingLikesSQL} likes,
   (SELECT id FROM producers WHERE user_id=p.owner_id LIMIT 1) producer_id
   FROM dubbing_projects p JOIN users u ON u.id=p.owner_id
-  WHERE u.provider!='deleted' AND ${dubbingVisibleSQL()} AND ${unblocked} AND ${where}
+  WHERE ${dubbingOwnerVisibleSQL()} AND ${dubbingVisibleSQL()} AND ${unblocked} AND ${where}
   ORDER BY ${sort},p.id LIMIT ? OFFSET ?`,...args,limit,offset);
 }
 

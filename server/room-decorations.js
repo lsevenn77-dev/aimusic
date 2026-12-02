@@ -3,6 +3,7 @@ import {FREE_ROOM_THEMES,DEFAULT_ROOM_SKIN,DEFAULT_ROOM_THEME,isRetiredRoomTheme
 import {archivedGiftImages,catalog,catalogRoomTheme,giftRuntime,publishedThemeVersions} from './product-catalog.js';
 import {activeDecorationSQL,decorationInventory} from './decorations.js';
 import {playerColumnsSQL} from './player.js';
+import {voiceCall} from './voice-bridge.js';
 export async function roomThemeChoices(env,uid){
  const owned=(await decorationInventory(env,uid)).filter(i=>i.available&&i.product.kind==='TALKING_ROOM_THEME');
  const paid=owned.sort((a,b)=>(a.stored-b.stored)||(b.activated_at||0)-(a.activated_at||0)).map(i=>({...i.product,paid:true,selectable:true,inventory_id:i.id,status:i.status,applied:i.applied,period_code:i.period_code,expires_at:i.expires_at,activated_at:i.activated_at,reward_deadline:i.reward_deadline,season_ends_at:i.season_ends_at}));
@@ -51,7 +52,24 @@ export async function resolveRoomDecoration(env,room){
 export function withRoomTheme(room,theme){
  return {...room,background:theme.sku,theme_sku:theme.sku,theme};
 }
+// Room snapshots can predate account cleanup. The signed bridge reconciles only stable
+// member IDs and authenticated ledger receipts before returning a snapshot or socket.
+export async function currentRoomHistory(env,data){
+ if(!data?.self||!data.room?.id||!Array.isArray(data.chat))return data;
+ const memberIds=new Set([data.room.host_id,...(data.members||[]).map(m=>m.id),...(data.notices||[]).flatMap(n=>[n.user_id,n.subject_id]),...data.chat.flatMap(m=>[m.user_id,m.recipient_id]),
+  ...(data.karaoke?.queue||[]).map(q=>q.user_id),data.karaoke?.active?.user_id].filter(Boolean));
+ const gifts=data.chat.filter(m=>m.gift?.id&&!m.recipient_id&&!m.recipient_withdrawn).map(m=>m.gift.id);
+ const stale=await rows(env,`SELECT id,NULL gift FROM users WHERE provider='deleted' AND id IN (SELECT value FROM json_each(?))
+  UNION ALL SELECT p.user_id,g.id FROM gifts g JOIN producers p ON p.id=COALESCE(g.singer_profile_id,g.creator_profile_id) JOIN users u ON u.id=p.user_id
+  WHERE u.provider='deleted' AND g.id IN (SELECT value FROM json_each(?))`,JSON.stringify([...memberIds]),JSON.stringify(gifts));
+ if(!stale.length)return data;
+ const members=new Map();for(const row of stale){if(!members.has(row.id))members.set(row.id,[]);if(row.gift)members.get(row.id).push(row.gift);}
+ const response=await voiceCall(env,{id:data.self},data.room.id,'withdraw-members',{members:[...members].map(([id,gifts])=>({id,gifts}))});
+ if(!response.ok)fail(503,'탈퇴 회원의 방 기록을 정리하고 있습니다. 잠시 뒤 다시 입장해 주세요.');
+ return response.json();
+}
 export async function decorateRoomResult(env,data){
+ data=await currentRoomHistory(env,data);
  if(data.room)data={...data,room:withRoomTheme(data.room,await resolveRoomDecoration(env,data.room))};
  if(data.rooms)data={...data,rooms:await Promise.all(data.rooms.map(async r=>withRoomTheme(r,await resolveRoomDecoration(env,r))))};
  if(Array.isArray(data.members)&&data.members.length){

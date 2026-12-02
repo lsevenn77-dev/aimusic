@@ -12,7 +12,7 @@ function dubbingRecordingHTML(p,data,mine=p.roles.find(r=>r.mine)){
  <details class="dubbing-record-help"><summary>녹음은 이렇게 진행합니다</summary><p>효과음을 듣고 3, 2, 1 안내에 맞춰 대사를 시작하세요. 녹음한 내 대사는 체크로 표시됩니다. 다른 대사로 이동해도 녹음은 이 화면에 모아두며, 임시 저장을 누르면 지금까지 녹음한 대사를 모두 저장합니다. 저장 전에는 화면을 닫지 마세요.</p></details></aside></div>
  <section class="surface listening-record-settings" data-dubbing-publish-settings hidden><h2 tabindex="-1">게시 설정</h2>
  ${p.isOwner?dubbingListeningSettingsHTML(p,{recorder:true}):""}
- <div class="dubbing-record-submit"><fieldset class="dc-privacy"><legend><h3>내 더빙 녹음 공개 설정</h3></legend><label><input type="radio" name="dubbing-visibility" value="public"> 공개 캐스팅 허용</label><label><input type="radio" name="dubbing-visibility" value="private"> 비공개 보관</label><p>공개하면 이 대본의 선택한 조합에 내 음성이 포함되며, 참여자가 대사를 미리 듣고 공동 작품으로 합성·저장·게시할 수 있습니다. 원작자 녹음은 기본 조합으로 유지되어 이 대본의 새 조합에 사용됩니다. 다른 대본에 자동 재사용하지 않습니다.</p><p>비공개 보관은 공개 조합에 참여하지 않고 내 작업에만 저장합니다. 공개 후 삭제 요청은 작품 관리·고객센터에서 접수하며, 이미 완성된 공동 작품의 처리 범위는 별도 안내합니다. 미완성 조합은 신규 녹음 참여 없이 30일이 지나면 삭제되며, 그 조합에만 쓰인 음성도 삭제됩니다.</p><label class="dubbing-consent"><input type="checkbox" id="dubbing-record-rights"> 공개 캐스팅을 선택한 경우 위 음성 이용 범위에 동의합니다.</label></fieldset>
+ <div class="dubbing-record-submit"><fieldset class="dc-privacy"><legend><h3>내 더빙 녹음 공개 설정</h3></legend><label><input type="radio" name="dubbing-visibility" value="public"> 공개 캐스팅 허용</label><label><input type="radio" name="dubbing-visibility" value="private"> 비공개 보관</label><p>공개하면 이 대본의 선택한 조합에 내 음성이 포함되며, 참여자가 대사를 미리 듣고 공동 작품으로 합성·저장·게시할 수 있습니다. 원작자 녹음은 기본 조합으로 유지되어 이 대본의 새 조합에 사용됩니다. 다른 대본에 자동 재사용하지 않습니다.</p><p>비공개 보관은 공개 조합에 참여하지 않고 내 작업에만 저장합니다. 공개 후 삭제 요청은 작품 관리·고객센터에서 접수하며, 이미 완성된 공동 작품의 처리 범위는 별도 안내합니다. 미완성 조합은 신규 녹음 참여 없이 30일이 지나면 삭제되며, 그 조합에만 쓰인 음성도 삭제됩니다.</p><label class="dubbing-consent"><input type="checkbox" id="dubbing-record-rights"> 공개 캐스팅을 선택한 경우 위 음성 이용 범위에 동의합니다.</label>${p.roles.length>1?collaborationConsentField():''}</fieldset>
  <small>모든 대사를 저장한 뒤 게시해 주세요. 공개 제출된 목소리는 다른 참여자의 녹음을 보호하기 위해 덮어쓰지 않습니다.</small>
  <div class="dubbing-form-actions"><button type="button" class="small-button" data-dubbing-back-to-record>녹음 편집</button><button type="button" class="small-button" data-dubbing-listening-draft>초안 저장</button><button type="button" class="primary-button" id="dubbing-record-submit">게시하기</button></div>
  <p class="dubbing-feedback" role="status"></p><div id="dc-record-result" role="status"></div></div></section>`;
@@ -170,11 +170,13 @@ function bindDubbingRecorder(view,root){
  root.querySelector('#dubbing-record-submit').onclick=async()=>{
   const visibility=root.querySelector('[name="dubbing-visibility"]:checked')?.value,rights=root.querySelector('#dubbing-record-rights').checked;
   if(!visibility){dubbingRecordMessage(s,'내 더빙 녹음 공개 설정을 선택해 주세요.');return;}
+  const consent=root.querySelector('[name=collaboration_voice_consent]');
+  if(visibility==='public'&&consent&&!consent.checked){dubbingRecordMessage(s,'완성 공동작품의 탈퇴 후 음성 이용에 별도로 동의해 주세요.');return;}
   if(visibility==='public'&&!rights){dubbingRecordMessage(s,'공개 캐스팅의 음성 이용 범위를 확인해 주세요.');return;}
   if(s.busy||s.run||s.dirty)return;s.busy=true;dubbingStopGuide(s);dubbingRecordDraw(s);
   try{
    await s.saveListening();
-   s.data=await api(`/api/dubbing/projects/${s.p.id}/recording/${s.role}/submit`,'POST',{revision:dubbingRecordState(s).revision,visibility,rightsAccepted:rights,licenseVersion:'casting-2026-11-01'});
+   s.data=await api(`/api/dubbing/projects/${s.p.id}/recording/${s.role}/submit`,'POST',{revision:dubbingRecordState(s).revision,visibility,...(visibility==='public'&&consent?.checked?{collaboration_voice_consent:consent.value}:{}),rightsAccepted:rights,licenseVersion:'casting-2026-11-01'});
    const result=s.data.casting,box=root.querySelector('#dc-record-result');
    dubbingRecordMessage(s,result?.private?'내 작업에 비공개로 보관했습니다. 공개 조합에는 참여하지 않았습니다.':result?.base?'원작자의 기본 녹음을 공개했습니다. 다른 배역이 이 목소리에서 새 조합을 시작할 수 있습니다.':'배역 녹음을 제출했습니다. 모든 배역이 모이면 완성작으로 이동합니다.');
    box.innerHTML=result?.combinationId?`<a class="small-button" href="#dubbing/${esc(result.combinationId)}">참여한 작품 확인</a>`:`<a class="small-button" href="#karaoke/dubbing?tab=${result?.private?'mine&kind=recording':'discover'}">${result?.private?'내 녹음 보기':'작품찾기로'}</a>`;

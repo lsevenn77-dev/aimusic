@@ -1,3 +1,4 @@
+import {duetHoldSQL,withdrawalReason} from './collaboration-withdrawal.js';
 import {readCoverEdit} from './cover-edit.js';
 import {MIN_COVER_SECONDS,MAX_COVER_SECONDS} from '../shared/recording-window.js';
 import * as AifectMessages from '../shared/system-messages.js';
@@ -5,7 +6,7 @@ import {trackArtworkSQL} from './track-artwork.js';
 import {productionCreditFields} from '../shared/production-credits.js';
 import {queueClassification,classificationFields} from './music-classification.js';
 import {nickname,nicknameBatch} from './nicknames.js';
-import {chooseArtist,namedArtistSQL} from './artist-identity.js';
+import {chooseArtist,namedArtistSQL,artistSelectionGuard} from './artist-identity.js';
 import {isPremium} from './membership.js';
 import {uploadQuotaQuery,uploadQuotaResult,requireUploadQuota,completeUpload} from './upload-limits.js';
 import {canonicalGenre,genreIdentity,parseList,validGenre} from '../shared/genres.js';
@@ -116,13 +117,13 @@ export async function mediaRoute(req,env,path,user){
   const revision=b.expected_revision;
   if(!Number.isSafeInteger(revision))fail(409,'등록 정보가 변경되었습니다. 스튜디오에서 확인해 주세요.');
   const guard="EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND kind='original' AND status='uploading' AND classification_revision=? AND original_ext=? AND original_bytes=?)";
-  await libraryTransaction(env,[[guard,[tid,user.id,revision,b.extension,b.bytes]]],[
+  await libraryTransaction(env,[[guard,[tid,user.id,revision,b.extension,b.bytes]],artistSelectionGuard(artist,producer.id)],[
    query(env,`UPDATE tracks SET artist_id=?,title=?,genre=?,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,lyrics=?,lyrics_mode=?,lyrics_input=?,performance_mode=?,genres_json=?,moods_json=?,classification_source=?,classification_revision=classification_revision+1 WHERE id=?`,
     artist.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),lyricData.lyrics,lyricData.mode,lyricData.input||'',performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',tid),...jobWrites]);
   return json({id:tid,artist_id:artist.selected?artist.id:null,producer_id:producer.id,revision:revision+1});
  }
   try{
-   await env.DB.batch([query(env,'INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,tags,description,ai_tool,is_ai,participation,rights_accepted,original_ext,original_bytes,created,lyrics,lyrics_mode,karaoke_terms,karaoke_at,performance_mode,genres_json,moods_json,classification_source,lyrics_input) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',tid,user.id,artist.id,producer.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),now(),b.extension,b.bytes,now(),lyricData.lyrics,lyricData.mode,termsVersion,now(),performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',lyricData.input||''),...jobWrites]);
+   await libraryTransaction(env,[artistSelectionGuard(artist,producer.id)],[query(env,'INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,tags,description,ai_tool,is_ai,participation,rights_accepted,original_ext,original_bytes,created,lyrics,lyrics_mode,karaoke_terms,karaoke_at,performance_mode,genres_json,moods_json,classification_source,lyrics_input) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',tid,user.id,artist.id,producer.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),now(),b.extension,b.bytes,now(),lyricData.lyrics,lyricData.mode,termsVersion,now(),performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',lyricData.input||''),...jobWrites]);
   }catch(error){const duplicate=await existing();if(!duplicate||duplicate.status==='deleted')throw error;return json(duplicate);}
   return json({id:tid,artist_id:artist.selected?artist.id:null,producer_id:producer.id},201);
  }
@@ -140,7 +141,9 @@ export async function mediaRoute(req,env,path,user){
  let m=path.match(/^\/api\/uploads\/([\w-]+)\/(audio|cover|duet-instrument|duet-partner|complete|retry|unpublish|karaoke)$/);
  if(m){
   requireUser(user);const t=await one(env,'SELECT * FROM tracks WHERE id=? AND user_id=?',m[1],user.id);if(!t)fail(404,'내 업로드를 찾을 수 없습니다.');
-  if(t.status==='deleted')fail(404,'삭제된 곡입니다.');const action=m[2];
+  if(t.status==='deleted')fail(404,'삭제된 곡입니다.');
+  if(t.error===withdrawalReason)fail(409,withdrawalReason);
+  const action=m[2];
   if(action==='karaoke'&&method==='POST'){
    if(t.kind==='cover')fail(400,'커버곡은 노래방 MR 대상이 아닙니다.');
    // Tracks uploaded before the clause existed opt in here; an existing consent keeps its original version and time.
@@ -155,7 +158,7 @@ export async function mediaRoute(req,env,path,user){
   if(action==='retry'&&method==='POST'){
    if(t.status==='hidden'){
     // Hiding changes visibility only. Reuse the existing playable rendition, even if the source was archived.
-    const restored=await query(env,"UPDATE tracks SET status='published' WHERE id=? AND user_id=? AND status='hidden' RETURNING id",t.id,user.id).first();
+    const restored=await query(env,`UPDATE tracks SET status='published' WHERE id=? AND user_id=? AND status='hidden' AND NOT ${duetHoldSQL('tracks')} RETURNING id`,t.id,user.id).first();
     if(!restored)fail(409,'곡의 상태가 변경되었습니다.');return json({ok:true,status:'published'});
    }
    if(t.status!=='failed'||!await env.BUCKET.head(originalKey(t)))fail(409,'다시 처리할 원본이 없습니다.');
@@ -205,7 +208,7 @@ export async function mediaRoute(req,env,path,user){
  }
  m=path.match(/^\/media\/(artist|producer|banner)\/([\w-]+)$/);
  if(m&&['GET','HEAD'].includes(method)){
-  const kind=m[1],owner=kind==='artist'?'artist':'producer',p=await one(env,kind==='artist'?'SELECT a.*,p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE a.id=?':'SELECT * FROM producers WHERE id=?',m[2]);
+  const kind=m[1],owner=kind==='artist'?'artist':'producer',p=await one(env,kind==='artist'?`SELECT a.*,p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id JOIN users u ON u.id=p.user_id WHERE a.id=? AND u.provider!='deleted' AND ${namedArtistSQL()}`:"SELECT p.* FROM producers p JOIN users u ON u.id=p.user_id WHERE p.id=? AND u.provider!='deleted'",m[2]);
   const version=kind==='banner'?p?.banner_version:p?.image_version;
   if(!version)fail(404,'프로필 이미지를 찾을 수 없습니다.');
   const isPublic=kind==='producer'||!!await one(env,`SELECT t.id FROM tracks t WHERE t.${owner}_id=? AND ${VISIBLE()} LIMIT 1`,p.id);

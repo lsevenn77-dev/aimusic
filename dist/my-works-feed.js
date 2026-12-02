@@ -5,6 +5,11 @@ function myWorkFeedItem(work){
 }
 
 function myWorkFeedCredit({work}){
+ if(work.collaboration){
+  const {participants,recruiter}=work.collaboration,mine=participants.find(p=>p.user_id===me?.id);
+  return collaborationProfile(recruiter)+'의 작품'+(mine?' · '+esc(mine.roles.join(' · '))+' 참여':'')+
+   (work.collaboration_unavailable?' · 공개 중단':'');
+ }
  if(work.kind==='original'&&hasArtist(work))return esc(work.artist);
  if(work.cover_mode!=='duet'||!work.duet_partner_id)return '';
  if(work.owned)return userNickname(work.duet_partner,{profileId:work.duet_partner_id});
@@ -12,7 +17,7 @@ function myWorkFeedCredit({work}){
 }
 
 function myWorkFeedMenuButton({work}){
- return work.owned?`<button class="icon-button work-feed-menu" type="button" data-work-feed-action
+ return work.owned&&!work.collaboration_unavailable?`<button class="icon-button work-feed-menu" type="button" data-work-feed-action
   aria-haspopup="dialog" aria-label="${esc(work.title)} 더보기">${icon('ui-menu-action',22)}</button>`:'';
 }
 

@@ -25,7 +25,7 @@ import {trackList,trackListQuery,VISIBLE} from './catalog.js';
 import {trackClassification} from '../shared/genres.js';
 import {DM_BODY_LIMIT} from '../shared/chat-sticker-body.js';
 import {CREW_LEVELS,CREW_REWARDS,CREW_ROLES,crewBadgeUrl,crewLevel} from '../shared/crews.js';
-import {chatSummary} from './chat-features.js';
+import {chatPeer,chatSummary} from './chat-features.js';
 import {assertDmBody} from './dm-body.js';
 import {giftDay} from '../shared/gifts.js';
 
@@ -41,8 +41,8 @@ const requestId=b=>{if(typeof b.request_id!=='string'||!/^[\w-]{16,64}$/.test(b.
 const dmSongShareLabel='곡을 공유했습니다.';
 // Only this server creates DM IDs. The namespace keeps typed shares distinct
 // from user text while existing clients can still read the plain message body.
-const sharedSongId=message=>/^song-share:[a-f0-9-]{36}:([\w-]{1,128})$/.exec(message.id)?.[1]||null;
-const sharedDubbingId=message=>/^dubbing-share:[a-f0-9-]{36}:([\w-]{1,128})$/.exec(message.id)?.[1]||null;
+const sharedSongId=message=>message.withdrawn?null:/^song-share:[a-f0-9-]{36}:([\w-]{1,128})$/.exec(message.id)?.[1]||null;
+const sharedDubbingId=message=>message.withdrawn?null:/^dubbing-share:[a-f0-9-]{36}:([\w-]{1,128})$/.exec(message.id)?.[1]||null;
 const dubbingShareVisible=`p.visibility='public' AND u.provider!='deleted' AND ${dubbingVisibleSQL()}
  AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=p.owner_id) OR (b.blocked_id=? AND b.user_id=p.owner_id))
  AND ${castingUnblockedSQL()}`;
@@ -78,7 +78,7 @@ const dmRecipientSuggestionsSQL=`WITH recent AS (
  UNION SELECT p.id FROM follows f JOIN producers p ON p.user_id=f.user_id
   WHERE f.kind='producer' AND f.target_id=(SELECT id FROM producers WHERE user_id=?1)
 )`;
-async function member(env,crewId,user){requireUser(user);const m=await one(env,'SELECT m.*,c.name crew_name,c.image_version crew_image_version FROM crew_members m JOIN crews c ON c.id=m.crew_id WHERE m.crew_id=? AND m.user_id=?',crewId,user.id);if(!m)fail(403,'크루에 가입한 멤버만 이용할 수 있습니다.');return m;}
+async function member(env,crewId,user){requireUser(user);const m=await one(env,'SELECT m.*,c.name crew_name,c.image_version crew_image_version,c.version crew_revision FROM crew_members m JOIN crews c ON c.id=m.crew_id WHERE m.crew_id=? AND m.user_id=?',crewId,user.id);if(!m)fail(403,'크루에 가입한 멤버만 이용할 수 있습니다.');return m;}
 async function syncXp(env,crewId){await syncCrewGrowth(env,crewId);}
 function crewNotice(env,cid,userId,body){return query(env,"INSERT INTO crew_messages(id,crew_id,user_id,body,request_id,created,kind) VALUES(?,?,?,?,?,?,'system')",id(),cid,userId,body,'system:'+id(),now());}
 async function memberName(env,userId){return (await one(env,`SELECT ${producerNameSQL()} name FROM producers p WHERE p.user_id=?`,userId))?.name||'크루원';}
@@ -91,10 +91,10 @@ async function crewHistory(env,cid,url,membership){
  if((before&&after)||[before,after].some(v=>v!==null&&!/^[1-9]\d{0,14}$/.test(v)))fail(400,'대화 위치를 확인해 주세요.');
  const direction=after?'ASC':'DESC',cursor=before||after;
  const [messages,member_roles]=await Promise.all([
- rows(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,${legacyCrewNoticeDisplaySQL('m')} display_body,m.created,m.user_id,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname,COALESCE(cm.role,m.author_role) role FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id LEFT JOIN crew_members cm ON cm.crew_id=m.crew_id AND cm.user_id=m.user_id WHERE m.crew_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=viewer.user_id AND b.blocked_id=m.user_id) OR (b.blocked_id=viewer.user_id AND b.user_id=m.user_id))${cursor?` AND m.rowid${before?'<':'>'}?`:''} ORDER BY m.rowid ${direction} LIMIT 101`,membership.user_id,cid,...(cursor?[Number(cursor)]:[])),
+ rows(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,${legacyCrewNoticeDisplaySQL('m')} display_body,m.created,m.user_id,u.provider='deleted' withdrawn,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname,COALESCE(cm.role,m.author_role) role FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id LEFT JOIN crew_members cm ON cm.crew_id=m.crew_id AND cm.user_id=m.user_id WHERE m.crew_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=viewer.user_id AND b.blocked_id=m.user_id) OR (b.blocked_id=viewer.user_id AND b.user_id=m.user_id))${cursor?` AND m.rowid${before?'<':'>'}?`:''} ORDER BY m.rowid ${direction} LIMIT 101`,membership.user_id,cid,...(cursor?[Number(cursor)]:[])),
  rows(env,'SELECT p.id profile_id,m.role FROM crew_members m JOIN producers p ON p.user_id=m.user_id WHERE m.crew_id=?',cid)]);
  const has_more=messages.length>100;messages.length=Math.min(messages.length,100);if(!after)messages.reverse();
- return json({messages,has_more,membership,member_roles,roles:CREW_ROLES,crew:{id:cid,name:membership.crew_name,image_version:membership.crew_image_version}});
+ return json({messages:messages.map(m=>m.withdrawn?{id:m.id,sequence:m.sequence,withdrawn:true,created:m.created,kind:'message',name:'탈퇴한 회원',chat_nickname:'탈퇴한 회원',image_version:'',body:'삭제된 메시지입니다.'}:m),has_more,membership,member_roles,roles:CREW_ROLES,crew:{id:cid,name:membership.crew_name,image_version:membership.crew_image_version}});
 }
 function crewDubbingQuery(env,cid,uid,webWorks){
  const activeCasting=`EXISTS(SELECT 1 FROM dubbing_combinations combo
@@ -152,7 +152,6 @@ async function crewDetail(env,cid,user,webWorks=false){
  const otherCrew=!membership&&user?result[7].results[0]:null;
  return {other_crew:!!otherCrew,...(webWorks?{application_pending:!membership&&!!result[8]?.results[0]}:{}),growth:crewGrowthSnapshot(c,result[6].results),dubbings,crew:present(c),membership:membership?{...membership,fishing_preview:true,game_catalog:await crewGameCatalog(env,cid),canonical_role:CREW_ROLE_ALIAS[membership.role]}:null,members:members.map(m=>({...m,canonical_role:CREW_ROLE_ALIAS[m.role]})),tracks,banned,rules:{levels:CREW_LEVELS,...CREW_REWARDS},roles:CREW_ROLES};
 }
-async function peer(env,pid,user,withSettings=false){requireUser(user);const p=await one(env,`SELECT p.id,p.user_id,${playerColumnsSQL('p.user_id')},${producerNameSQL()} name,${producerNameSQL()} chat_nickname,p.image_version${withSettings?',COALESCE((SELECT muted FROM dm_settings WHERE user_id=? AND peer_id=p.user_id),0) muted,COALESCE((SELECT cleared_sequence FROM dm_settings WHERE user_id=? AND peer_id=p.user_id),0) cleared_sequence':''} FROM producers p WHERE p.id=?`,...(withSettings?[user.id,user.id,pid]:[pid]));if(!p)fail(404,'프로필을 찾을 수 없습니다.');assertUnblocked(env,p.user_id);if(p.user_id===user.id)fail(400,'다른 이용자에게 메시지를 보내 주세요.');return p;}
 export async function socialRoute(req,env,path,user){
  const inquiry=path==='/api/dm/support/inquiry';
  if(!path.startsWith('/api/crews')&&!path.startsWith('/api/dm'))return null;
@@ -293,7 +292,7 @@ export async function socialRoute(req,env,path,user){
     const sent=await env.DB.batch([
      query(env,'INSERT OR IGNORE INTO crew_messages(id,crew_id,user_id,body,request_id,created,author_role,image_id) SELECT ?,?,?,?,?,?,role,? FROM crew_members WHERE crew_id=? AND user_id=?',id(),cid,user.id,body,rid,now(),imageId,cid,user.id),
      query(env,'SELECT 1'),
-     query(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,m.created,m.user_id,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,m.author_role role,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id WHERE m.user_id=? AND m.request_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence`,user.id,user.id,rid)
+     query(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,m.created,m.user_id,u.provider='deleted' withdrawn,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,m.author_role role,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id WHERE m.user_id=? AND m.request_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence`,user.id,user.id,rid)
     ]);
     const message=sent[2].results[0];
     if(!message)fail(403,'크루에 가입한 멤버만 전송할 수 있습니다.');
@@ -306,7 +305,7 @@ export async function socialRoute(req,env,path,user){
  m=path.match(/^\/api\/dm\/([\w-]+)\/crew-invite$/);
  if(m){
   if(method!=='POST')fail(405,AifectMessages.unsupportedRequest);
-  const p=await peer(env,m[1],user),b=await req.json(),rid=requestId(b),cid=str(b.crew_id,80);
+  const p=await chatPeer(env,m[1],user,{messaging:true}),b=await req.json(),rid=requestId(b),cid=str(b.crew_id,80);
   const previous=await one(env,'SELECT id,recipient_id,crew_invite_id FROM direct_messages WHERE sender_id=? AND request_id=?',user.id,rid);
   if(previous){
    if(previous.recipient_id!==p.user_id||previous.crew_invite_id!==cid)fail(409,'이미 다른 메시지에 사용된 전송 요청입니다.');
@@ -321,7 +320,7 @@ export async function socialRoute(req,env,path,user){
   await ensureSocialProfile(env,user);
   await rate(env,'dm:'+user.id,30,60);
   const body=`「${c.name}」 크루에 초대합니다! 함께 음악을 듣고 이야기합니다.\n크루 둘러보기: https://aifect.co.kr/#crew/${cid}`;
-  await run(env,`INSERT OR IGNORE INTO direct_messages(id,sender_id,recipient_id,body,request_id,created,crew_invite_id) SELECT ?,?,?,?,?,?,c.id FROM crews c JOIN crew_members cm ON cm.crew_id=c.id AND cm.user_id=? WHERE c.id=? AND c.recruiting=1 AND NOT EXISTS(SELECT 1 FROM crew_bans WHERE crew_id=c.id AND user_id=?) AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?))`,id(),user.id,p.user_id,body,rid,now(),user.id,cid,p.user_id,user.id,p.user_id,p.user_id,user.id);
+  await run(env,`INSERT OR IGNORE INTO direct_messages(id,sender_id,recipient_id,body,request_id,created,crew_invite_id) SELECT ?,?,?,?,?,?,c.id FROM crews c JOIN crew_members cm ON cm.crew_id=c.id AND cm.user_id=? WHERE c.id=? AND c.recruiting=1 AND EXISTS(SELECT 1 FROM users WHERE id=? AND provider!='deleted') AND NOT EXISTS(SELECT 1 FROM crew_bans WHERE crew_id=c.id AND user_id=?) AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?))`,id(),user.id,p.user_id,body,rid,now(),user.id,cid,p.user_id,p.user_id,user.id,p.user_id,p.user_id,user.id);
   const sent=await one(env,'SELECT id,recipient_id,crew_invite_id FROM direct_messages WHERE sender_id=? AND request_id=?',user.id,rid);
   if(!sent)fail(409,'초대할 수 없는 상태로 변경되었습니다. 크루와 대화 상대를 다시 확인해 주세요.');
   if(sent.recipient_id!==p.user_id||sent.crew_invite_id!==cid)fail(409,'이미 다른 메시지에 사용된 전송 요청입니다.');
@@ -342,7 +341,7 @@ export async function socialRoute(req,env,path,user){
  }
  if(path==='/api/dm'&&method==='GET'){
   const summary=await chatSummary(env,user);
-  const conversations=(await rows(env,`WITH mine AS (SELECT rowid sequence,d.*,CASE WHEN sender_id=? THEN recipient_id ELSE sender_id END peer_id FROM direct_messages d WHERE ${reportVisibleSQL('dm','d.id')} AND (sender_id=? OR recipient_id=?) AND d.rowid>COALESCE((SELECT cleared_sequence FROM dm_settings WHERE user_id=? AND peer_id=CASE WHEN d.sender_id=? THEN d.recipient_id ELSE d.sender_id END),0)),latest AS (SELECT *,row_number() OVER(PARTITION BY peer_id ORDER BY sequence DESC) position,sum(CASE WHEN recipient_id=? AND read_at=0 THEN 1 ELSE 0 END) OVER(PARTITION BY peer_id) unread FROM mine) SELECT p.id,p.user_id,${playerColumnsSQL('p.user_id')},${producerNameSQL()} name,${producerNameSQL()} chat_nickname,p.image_version,COALESCE(s.muted,0) muted,d.body last_message,d.created updated,d.unread FROM latest d JOIN producers p ON p.user_id=d.peer_id LEFT JOIN dm_settings s ON s.user_id=? AND s.peer_id=d.peer_id WHERE d.position=1 ORDER BY d.sequence DESC LIMIT 100`,user.id,user.id,user.id,user.id,user.id,user.id,user.id)).map(p=>({...p,is_notice:isAdmin(env,{id:p.user_id})}));
+  const conversations=(await rows(env,`WITH mine AS (SELECT rowid sequence,d.*,CASE WHEN sender_id=? THEN recipient_id ELSE sender_id END peer_id FROM direct_messages d WHERE ${reportVisibleSQL('dm','d.id')} AND (sender_id=? OR recipient_id=?) AND d.rowid>COALESCE((SELECT cleared_sequence FROM dm_settings WHERE user_id=? AND peer_id=CASE WHEN d.sender_id=? THEN d.recipient_id ELSE d.sender_id END),0)),latest AS (SELECT *,row_number() OVER(PARTITION BY peer_id ORDER BY sequence DESC) position,sum(CASE WHEN recipient_id=? AND read_at=0 THEN 1 ELSE 0 END) OVER(PARTITION BY peer_id) unread FROM mine) SELECT p.id,p.user_id,u.provider='deleted' withdrawn,${playerColumnsSQL('p.user_id')},${producerNameSQL()} name,${producerNameSQL()} chat_nickname,p.image_version,COALESCE(s.muted,0) muted,CASE WHEN u.provider='deleted' AND d.sender_id=u.id THEN '삭제된 메시지입니다.' ELSE d.body END last_message,d.created updated,d.unread FROM latest d JOIN producers p ON p.user_id=d.peer_id JOIN users u ON u.id=p.user_id LEFT JOIN dm_settings s ON s.user_id=? AND s.peer_id=d.peer_id WHERE d.position=1 ORDER BY d.sequence DESC LIMIT 100`,user.id,user.id,user.id,user.id,user.id,user.id,user.id)).map(p=>p.withdrawn?{id:p.id,withdrawn:true,name:'탈퇴한 회원',chat_nickname:'탈퇴한 회원',image_version:'',updated:p.updated,last_message:p.last_message,unread:p.unread}:{...p,is_notice:isAdmin(env,{id:p.user_id})});
   if(url.searchParams.get('notices')==='unified'){
    const notice=await officialNoticeChannel(env,user.id);
    return json({...summary,conversations:[notice,...conversations.filter(p=>!p.is_notice)]});
@@ -361,7 +360,7 @@ export async function socialRoute(req,env,path,user){
     ORDER BY staff.key LIMIT 1`,JSON.stringify(recipients),user.id);
    if(!p)fail(503,'운영자 메시지를 이용할 수 없습니다. 이메일로 문의해 주세요.');
    assertUnblocked(env,p.user_id);
-  }else p=await peer(env,m[1],user,true);
+  }else p=await chatPeer(env,m[1],user,{history:method==='GET'||method==='PATCH',settings:true,messaging:true});
   const settings={muted:p.muted,cleared_sequence:p.cleared_sequence};
   if(method==='GET'){
    const before=url.searchParams.get('before'),after=url.searchParams.get('after'),cursor=before||after;
@@ -370,7 +369,9 @@ export async function socialRoute(req,env,path,user){
    const [history,receipt]=await env.DB.batch([historyQuery,query(env,'SELECT rowid sequence,read_at FROM direct_messages WHERE sender_id=? AND recipient_id=? AND read_at>0 ORDER BY rowid DESC LIMIT 1',user.id,p.user_id)]);
    const messages=history.results,read_receipt=receipt.results[0]||{sequence:0,read_at:0};
    const has_more=messages.length>100;messages.length=Math.min(messages.length,100);if(!after)messages.reverse();
-   return json({peer:{id:p.id,user_id:p.user_id,name:p.name,chat_nickname:p.chat_nickname,image_version:p.image_version,premium_style_until:p.premium_style_until,premium_default_frame:p.premium_default_frame},settings,messages:await resolveDmSongCards(env,messages,user.id),has_more,read_receipt});
+   const peer=p.withdrawn?{id:p.id,withdrawn:true,name:'탈퇴한 회원',chat_nickname:'탈퇴한 회원',image_version:''}:{id:p.id,user_id:p.user_id,name:p.name,chat_nickname:p.chat_nickname,image_version:p.image_version,premium_style_until:p.premium_style_until,premium_default_frame:p.premium_default_frame};
+   const historyMessages=p.withdrawn?messages.map(m=>m.sender_id===p.user_id?{id:m.id,sequence:m.sequence,withdrawn:true,body:'삭제된 메시지입니다.',created:m.created,read_at:m.read_at}:m):messages;
+   return json({peer,settings,messages:await resolveDmSongCards(env,historyMessages,user.id),has_more,read_receipt});
   }
   if(method==='PATCH'){
    // Bound acknowledgements to history the client actually received. A message
@@ -423,7 +424,7 @@ export async function socialRoute(req,env,path,user){
    const messageId=trackId?(dubbing?'dubbing-share:':'song-share:')+id()+':'+trackId:(inquiry?SUPPORT_MESSAGE_PREFIX:'')+id();
    const result=await env.DB.batch([
     query(env,`INSERT OR IGNORE INTO direct_messages(id,sender_id,recipient_id,body,request_id,created,image_id)
-     SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?))${shareGuard}`,messageId,user.id,p.user_id,body,rid,now(),imageId,user.id,p.user_id,p.user_id,user.id,...shareArgs),
+     SELECT ?,?,?,?,?,?,? WHERE (SELECT count(*) FROM users WHERE id IN (?,?) AND provider!='deleted')=2 AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?))${shareGuard}`,messageId,user.id,p.user_id,body,rid,now(),imageId,user.id,p.user_id,user.id,p.user_id,p.user_id,user.id,...shareArgs),
     query(env,`SELECT rowid sequence,id,request_id,sender_id,recipient_id,body,created,read_at,crew_invite_id,image_id,(SELECT expires FROM chat_images WHERE id=direct_messages.image_id) image_expires FROM direct_messages WHERE ${reportVisibleSQL('dm','direct_messages.id')} AND sender_id=? AND request_id=?`,user.id,rid)
    ]);
    const message=result[1].results[0];

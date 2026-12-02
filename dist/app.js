@@ -109,8 +109,9 @@ async function api(path,method='GET',body,options={}){
  if(read&&!options.fresh&&prior&&!prior.stale&&prior.revision===revision&&(prior.pending?!prior.signal?.aborted&&prior.signal===options.signal:prior.until>Date.now()))return structuredClone(await prior.promise);
  const entry={revision,pending:true,until:0,signal:options.signal};
  if(walletRead)entry.value=prior?.value;
+ const multipart=typeof FormData!=='undefined'&&body instanceof FormData;
  const request=(async()=>{
-  try{const r=await fetch(path,{method,credentials:'same-origin',signal:options.signal,headers:body?{'content-type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});let data;try{data=await r.json();}catch{throw Object.assign(new Error('서버 응답을 확인하지 못했습니다. 다시 시도해 주세요.'),{status:r.ok?undefined:r.status});}if(!r.ok){if((r.status===401||r.status===403&&!transaction)&&account===(me?.id||'guest')&&revision===apiRevision)invalidateReads();throw Object.assign(new Error(data.error||AifectMessages.retry),{status:r.status,lyricTip:data.lyricTip});}return data;}
+  try{const r=await fetch(path,{method,credentials:'same-origin',signal:options.signal,headers:body&&!multipart?{'content-type':'application/json'}:undefined,body:multipart?body:body?JSON.stringify(body):undefined});let data;try{data=await r.json();}catch{throw Object.assign(new Error('서버 응답을 확인하지 못했습니다. 다시 시도해 주세요.'),{status:r.ok?undefined:r.status});}if(!r.ok){if((r.status===401||r.status===403&&!transaction)&&account===(me?.id||'guest')&&revision===apiRevision)invalidateReads();throw Object.assign(new Error(data.error||AifectMessages.retry),{status:r.status,lyricTip:data.lyricTip});}return data;}
   finally{if(mutates)invalidate();}
  })();
  if(read){entry.promise=request;apiReads.set(key,entry);request.then(value=>{
@@ -220,6 +221,7 @@ async function toggleFollow(button){
 }
 const DEFAULT_AVATAR='/assets/default-avatar.webp?v=20261130-gray-headphones';
 function avatarImage(p={},kind='producer',allowPreview=true,decorate=true){
+ if(p.withdrawn||p.deleted_artist)return blindProfileHTML(p,'photo');
  const id=p.profile_id||p.id,src=id&&p.image_version?'/media/'+kind+'/'+encodeURIComponent(id)+'?v='+encodeURIComponent(p.image_version):DEFAULT_AVATAR;
  const self=typeof me!=='undefined'&&p===me;
  const memberId=p.user_id||(self?p.id:null);
@@ -342,7 +344,7 @@ async function resumeAfterLogin(){
 async function report(){if(!playSession||heard<1||reportBusy)return;reportBusy=true;try{await api('/api/listens/'+playSession,'PATCH',{seconds:Math.floor(heard)});}catch{}finally{reportBusy=false;}}
 async function nextTrack(delta,automatic=false){if(typeof typedPlaylistPlayback!=='undefined'&&typedPlaylistPlayback)return advanceTypedPlaylist(delta,automatic);if(current?.kind==='dubbing'){if(delta<0)audio.currentTime=0;return;}if(!queue.length){if(automatic)setPlayerVisible(false);return;}let i=queue.indexOf(current?.id);if(shuffle&&queue.length>1){const choices=queue.filter(id=>id!==current?.id);await play(choices[Math.floor(Math.random()*choices.length)]);return;}i+=delta;if(automatic&&i>=queue.length&&!repeatMode){setPlayerVisible(false);return;}i=(i+queue.length)%queue.length;await play(queue[i]);}
 
-function portrait(p,kind){return '<div class="artist-portrait cover cover-custom profile-avatar'+(kind==='producer'?playerAvatarClass(p):'')+'">'+avatarImage(p,kind)+(kind==='producer'?playerBadgeHTML(p):'')+'</div>';}
+function portrait(p,kind){if(p.withdrawn||p.deleted_artist)return '<div class="artist-portrait cover cover-custom profile-avatar">'+blindProfileHTML(p,'photo')+'</div>';return '<div class="artist-portrait cover cover-custom profile-avatar'+(kind==='producer'?playerAvatarClass(p):'')+'">'+avatarImage(p,kind)+(kind==='producer'?playerBadgeHTML(p):'')+'</div>';}
 
 function trackStats(t,cls='card-stats'){return '<div class="public-track-stats '+cls+'" data-stat-track="'+t.id+'" aria-label="곡 활동">'+(t.kind!=='original'?'<span aria-label="재생 '+number(t.plays)+'회">'+icon('ui-plays')+'<span>'+number(t.plays)+'</span></span>':'')+'<span data-stat-likes aria-label="좋아요 '+number(t.likes)+'개">'+icon('ui-heart')+'<span>'+number(t.likes)+'</span></span><a href="#song/'+t.id+'?comments=1" aria-label="댓글 '+number(t.comments)+'개 보기">'+icon('ui-comment')+'<span>'+number(t.comments)+'</span></a></div>';}
 

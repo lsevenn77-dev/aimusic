@@ -36,13 +36,13 @@ function conversationCopyHTML(p,name,emptyPreview,pinned=false){
 
  const mute=p.muted?'<span class="conversation-muted" role="img" aria-label="알림 끔" title="알림 끔">'+icon('bellOff')+'</span>':'';
 
- return '<div class="conversation-copy"><div class="dm-name-line"><strong title="'+esc(name)+'">'+(pinned?esc(name):userNickname(name,{profileId:p.id,userId:p.user_id}))+'</strong>'+mute+'</div><p>'+esc(preview?.includes('[aifect:')?AifectStickers.preview(preview):preview||emptyPreview)+'</p></div>';
+ return '<div class="conversation-copy"><div class="dm-name-line"><strong title="'+esc(name)+'">'+(pinned?esc(name):userNickname(name,{profileId:p.id,userId:p.user_id,withdrawn:p.withdrawn}))+'</strong>'+mute+'</div><p>'+esc(preview?.includes('[aifect:')?AifectStickers.preview(preview):preview||emptyPreview)+'</p></div>';
 }
 function conversationMetaHTML(p){
  const count=Number(p.unread)||0;
  return '<div class="conversation-meta"><time>'+inboxTime(p.updated)+'</time>'+(count>0?'<span class="unread-badge" aria-label="안 읽은 메시지 '+count+'개">'+count+'</span>':'')+'</div>';
 }
-function dmProfileLink(p,content,cls='dm-profile-link'){return '<a class="'+cls+'" href="#producer/'+esc(p.id)+'" aria-label="'+esc(chatNickname(p))+' 프로필 보기">'+content+'</a>';}
+function dmProfileLink(p,content,cls='dm-profile-link'){if(p.withdrawn)return '<span class="'+cls+'">'+content+'</span>';return '<a class="'+cls+'" href="#producer/'+esc(p.id)+'" aria-label="'+esc(chatNickname(p))+' 프로필 보기">'+content+'</a>';}
 let dmInboxQuery='';
 let dmInboxSnapshot=null;
 const officialNoticeChannelId='aifect-official-notice';
@@ -84,25 +84,25 @@ function chatHTML(messages,peer=null,crew=null){
   const failed=mine&&m.delivery==='failed'&&String(m.id).startsWith('pending:');
   const delivery=m.delivery==='sending'?'<small class="chat-delivery">전송 중…</small>':'';
   const actions=failed?'<div class="chat-failed-actions" role="group" aria-label="전송 실패 메시지 작업"><button type="button" class="chat-ui-icon chat-ui-plain chat-delivery-action chat-discard" data-chat-discard="'+esc(m.id)+'" aria-label="전송 실패 메시지 삭제" title="전송 실패 메시지 삭제">'+voiceGlyph('close')+'</button><button type="button" class="chat-ui-icon chat-ui-plain chat-delivery-action chat-retry" data-chat-retry="'+esc(m.id)+'" aria-label="다시 보내기" title="다시 보내기">'+icon('restart')+'</button></div>':'';
-  const person=peer||{id:m.profile_id,name:label,image_version:m.image_version,player_xp:m.player_xp,profile_frame:m.profile_frame,profile_frame_artwork:m.profile_frame_artwork};
-  const grouped=!separator&&previous?.sender===(m.sender_id||m.user_id)&&m.created-previous.created<300;
+  const person=peer||{id:m.profile_id,withdrawn:m.withdrawn,name:label,image_version:m.image_version,player_xp:m.player_xp,profile_frame:m.profile_frame,profile_frame_artwork:m.profile_frame_artwork};
+  const grouped=!m.withdrawn&&!separator&&previous?.sender===(m.sender_id||m.user_id)&&m.created-previous.created<300;
   previous={sender:m.sender_id||m.user_id,created:m.created};
   const linked=!!person.id,face=portrait(person,'producer');
   const avatar=!mine&&!grouped?(linked?dmProfileLink(person,face):'<span class="dm-profile-link">'+face+'</span>'):'';
-  const author=mine||grouped?'':'<span class="dm-author">'+userNickname(label,{profileId:person.id,userId:m.user_id||m.sender_id})+'</span>'+(crew?.owner&&m.profile_id?'<button type="button" class="icon-button chat-author-menu" data-crew-member="'+esc(m.profile_id)+'" data-crew="'+esc(crew.id)+'" aria-label="'+esc(label)+' 관리">'+icon('ui-menu-action')+'</button>':'');
+  const author=mine||grouped?'':'<span class="dm-author">'+userNickname(label,{profileId:person.id,userId:m.user_id||m.sender_id,withdrawn:person.withdrawn})+'</span>'+(crew?.owner&&m.profile_id?'<button type="button" class="icon-button chat-author-menu" data-crew-member="'+esc(m.profile_id)+'" data-crew="'+esc(crew.id)+'" aria-label="'+esc(label)+' 관리">'+icon('ui-menu-action')+'</button>':'');
   const stamp=new Date(m.created*1000).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Seoul'});
   const invitation=!crew&&m.crew_invite_id?'<a class="small-button dm-crew-invite" href="#crew/'+esc(m.crew_invite_id)+'">'+icon('users')+' 초대받은 크루 보기 '+icon('chevron')+'</a>':'';
   const body=invitation?m.body.replace('\n크루 둘러보기: https://aifect.co.kr/#crew/'+m.crew_invite_id,''):m.body;
   const songShare=!crew&&Object.hasOwn(m,'shared_track')&&(typeof inApp==='undefined'||!inApp);
   const content=songShare?dmSongShareHTML(m.shared_track):m.image_id?chatImageHTML(m,!!crew):chatBodyHTML(body);
-  return separator+'<article class="dm-message '+(mine?'mine':'')+(grouped?' is-grouped':'')+(failed?' is-failed':'')+'" data-message="'+esc(m.id)+'">'+avatar+'<div class="dm-message-content">'+author+'<div class="dm-message-line"><div class="dm-bubble"><span class="chat-body">'+content+'</span>'+invitation+'</div><div class="chat-message-meta">'+actions+(mine||failed?'':globalThis.AifectSupport?.reportMenu(crew?'crew_message':'dm',m.id,m.user_id||m.sender_id)||'')+'<time>'+stamp+'</time>'+delivery+'</div></div></div></article>';
+  return separator+'<article class="dm-message '+(mine?'mine':'')+(grouped?' is-grouped':'')+(failed?' is-failed':'')+'" data-message="'+esc(m.id)+'">'+avatar+'<div class="dm-message-content">'+author+'<div class="dm-message-line"><div class="dm-bubble"><span class="chat-body">'+content+'</span>'+invitation+'</div><div class="chat-message-meta">'+actions+(mine||failed||m.withdrawn?'':globalThis.AifectSupport?.reportMenu(crew?'crew_message':'dm',m.id,m.user_id||m.sender_id)||'')+'<time>'+stamp+'</time>'+delivery+'</div></div></div></article>';
  }).join('')||'<div class="chat-empty"><span>'+icon('message')+'</span><strong>음악에서 시작되는 대화</strong><p>반가운 인사나 좋았던 음악을 나눠 보세요.</p></div>';
 }
 function chatPanelHTML(label,initial=null,peer=null,dm=!!peer){
  // The message workspace also enables the rich editor for crew channels.
  const direct=!!peer?.id;
  const composer=(dm?dmEmojiPickerHTML():'')+chatComposer(dm,direct);
- const controls=chatAttachmentTools(peer,composer);
+ const controls=peer?.withdrawn?'<p class="quiet">탈퇴한 회원과의 대화입니다.</p><div hidden inert>'+composer+'</div>':chatAttachmentTools(peer,composer);
  return '<section class="surface chat-panel dm-chat-panel '+(direct?'dm-direct-thread':peer?'':'crew-chat-panel')+'"><button class="small-button chat-earlier" id="chat-earlier" '+(initial?.has_more?'':'hidden')+'>이전 대화 보기</button><div id="chat-log" role="log" aria-label="'+label+'">'+(initial?chatHTML(initial.messages,peer):'')+'</div><p id="chat-connection" class="quiet" role="status"></p><p id="chat-error" role="status"></p>'+controls+'</section>';
 }
 let socialCleanup=null;
@@ -209,7 +209,7 @@ async function readDmPanel(path,cache,signal){
   let data=await read(cursor?path+'?after='+cursor:path);
   signal.throwIfAborted();
   if(cursor){
-   if(data.has_more){data=await read(path);signal.throwIfAborted();}
+   if(data.has_more||data.peer?.withdrawn&&!cached.peer?.withdrawn){data=await read(path);signal.throwIfAborted();}
    else{
     const cutoff=data.settings?.cleared_sequence||0;
     const prior=cached.messages.filter(m=>m.sequence>cutoff);
@@ -428,6 +428,7 @@ function bindChatThread(view,workspace=null){
  // Only a history read advances the cursor. A POST can return a newer message
  // before intervening messages from another member have arrived.
  let latestSequence=Math.max(0,...(initial?.messages||[]).map(m=>m.sequence||0)),joinedSequence=crew?(initial?.membership?.joined_sequence??null):null;
+ let crewRevision=initial?.membership?.crew_revision??null;
  const receipt=workspace?.receipts.get(path)||{through:0,pending:null};
  workspace?.receipts.set(path,receipt);
  const acknowledge=async()=>{
@@ -458,9 +459,11 @@ function bindChatThread(view,workspace=null){
   try{do{again=false;const list=sorted().filter(m=>m.sequence),cursor=older?list[0]?.sequence:latestSequence;
    const d=await api(path+(cursor?'?'+(older?'before':'after')+'='+cursor:''));if(!current()||denied)return;
    if(crew){const boundary=Number(d.membership?.joined_sequence)||0;
-    if(joinedSequence!==null&&joinedSequence!==boundary){chatGeneration++;messages.clear();latestSequence=0;initialized=false;lastHTML=null;joinedSequence=boundary;paint(false,true);if(cursor){again=true;older=false;continue;}}
+    const revised=crewRevision!==null&&d.membership?.crew_revision!==crewRevision;crewRevision=d.membership?.crew_revision??null;
+    if(revised||(joinedSequence!==null&&joinedSequence!==boundary)){chatGeneration++;messages.clear();latestSequence=0;initialized=false;lastHTML=null;joinedSequence=boundary;paint(false,true);if(cursor){again=true;older=false;continue;}}
     joinedSequence=boundary;
    }
+   if(d.peer?.withdrawn&&!peer?.withdrawn){if(dmSession)void dmSession.select(location.hash.slice(1));else void render();return;}
    if(peer){const cutoff=Number(d.settings?.cleared_sequence)||0;messages.forEach((m,id)=>{if(m.sequence&&m.sequence<=cutoff)messages.delete(id);});}
    merge(d.messages);
    if(!older)latestSequence=Math.max(latestSequence,...d.messages.map(m=>m.sequence||0));
@@ -483,7 +486,7 @@ function bindChatThread(view,workspace=null){
  });
  const send=async pending=>{
   const generation=chatGeneration;
-  if(sending||unsent.sending||denied||!current())return;sending=true;unsent.sending=true;sendButton.disabled=true;pending.delivery='sending';unsent.pending.set(pending.id,pending);messages.set(pending.id,pending);paint(false,true);$('#chat-error').textContent='';
+  if(peer?.withdrawn||sending||unsent.sending||denied||!current())return;sending=true;unsent.sending=true;sendButton.disabled=true;pending.delivery='sending';unsent.pending.set(pending.id,pending);messages.set(pending.id,pending);paint(false,true);$('#chat-error').textContent='';
   const persisted=saveChatPending(uid,path,pending);
   try{const result=await api(path,'POST',{body:pending.body,request_id:pending.request_id,...(pending.image_id?{image_id:pending.image_id}:{})});unsent.pending.delete(pending.id);removeChatPending(uid,path,pending.id);if(!current()||generation!==chatGeneration)return;
    if(result.message){messages.delete(pending.id);merge([result.message]);paint(false,true);}else await load();

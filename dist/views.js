@@ -67,6 +67,7 @@ function bindRenderedRoute(base,param,explorer,ticket){
  if(explorer?.accountPaymentHistory)bindAccountPayments(region.querySelector('.ac-payment-history'));
  if(explorer?.followPage)bindFollowManagement(explorer.followPage);
  if(base==='artist'&&typeof bindArtistFanpage==='function')bindArtistFanpage();
+ if((base==='profile-artists'||base==='artist')&&typeof artistEditIntent==='function')artistEditIntent(base,param);
  if(typeof bindShopShelves==='function')bindShopShelves();
  if(base==='gifts'&&param!=='rewards'&&typeof paintWalletBalances==='function')paintWalletBalances();
  if(typeof bindPlay==='function')bindPlay(explorer);
@@ -355,7 +356,13 @@ async function renderRoute(showCachedRoute){
   if(explorer?.play&&typeof canRefreshPlayRoute==='function'&&canRefreshPlayRoute(raw))paintPlayRoute(explorer,raw);
   else if(!keepVisible){routeTracks=nextTracks;main.innerHTML=html;if(!restored&&typeof AifectMotion!=='undefined')AifectMotion.enter(main,base+'/'+(param||''));bindRenderedRoute(base,param,explorer,ticket);window.scrollTo({top:restored?scroll:0,behavior:'instant'});}
   main.removeAttribute('aria-busy');window.AifectUploadAds?.routeReady(base);if(base==='song'&&paramQuery?.includes('comments=1'))$('.comments-panel')?.scrollIntoView({block:'start'});
- }catch(e){if(ticket!==renderId||account!==(me?.id||'guest'))return;refreshWatch?.cleanup();if(restored&&e.status!==401&&e.status!==403){main.removeAttribute('aria-busy');return;}main.innerHTML=heading('다시 연결해 주세요')+`<div class="surface empty-design"><p>${esc(e.message)}</p><button class="primary-button" id="reload-page">다시 시도</button></div>`;$('#reload-page').onclick=render;main.removeAttribute('aria-busy');}
+ }catch(e){if(ticket!==renderId||account!==(me?.id||'guest'))return;refreshWatch?.cleanup();if(restored&&![401,403,404,410].includes(e.status)){main.removeAttribute('aria-busy');return;}
+  if([403,404,410].includes(e.status))navigationSnapshots.delete(navigationKey(raw));
+  if(base==='artist'&&[404,410].includes(e.status)){
+   main.innerHTML=heading('아티스트 팬페이지를 이용할 수 없습니다')+'<div class="surface empty-design"><p>삭제되었거나 찾을 수 없는 아티스트입니다.</p><a class="primary-button" href="#artists">아티스트 둘러보기</a></div>';
+   main.removeAttribute('aria-busy');return;
+  }
+  main.innerHTML=heading('다시 연결해 주세요')+`<div class="surface empty-design"><p>${esc(e.message)}</p><button class="primary-button" id="reload-page">다시 시도</button></div>`;$('#reload-page').onclick=render;main.removeAttribute('aria-busy');}
 }
 function accountHTML(data){
  if(location.hash==='#account/delete'){
@@ -367,7 +374,7 @@ function accountHTML(data){
  }
  if(me)return accountSettingsHTML(data);
  const error=location.hash.includes('?error=')?decodeURIComponent(location.hash.split('?error=')[1]):'';
- return `<section class="login-layout account-guest"><div class="login-story"><span class="eyebrow">AIFECT · AI + EFFECT</span><h1>새로운 취향의 시작.<br><em>마음껏, 무료로.</em></h1><p>회원이 되면 모든 곡을 끝까지 들을 수 있습니다.<br> 좋아하는 음악을 모으고 창작자와 이야기를 나눠 보세요.</p><div class="login-perks"><span>${icon('play')} 전체곡 무료 스트리밍</span><span>${icon('heart')} 좋아요와 나만의 플레이리스트</span><span>${icon('users')} 아티스트 · 제작자 팔로우</span></div></div><div class="surface login-card account-login-panel"><span class="eyebrow">WELCOME TO AIFECT</span><h2 id="auth-title">이메일로 로그인</h2><p>새로운 음악이 기다리고 있습니다.</p>${error?`<p class="form-error">${esc(error)}</p>`:''}<form id="auth-form" data-mode="login"><div id="signup-name" hidden>${formField('닉네임','name','text','','maxlength="8" autocomplete="nickname" disabled')}</div>${formField('이메일','email','email','','required autocomplete="email"')}${formField('비밀번호','password','password','','required minlength="12" maxlength="128" autocomplete="current-password" placeholder="12자 이상"')}<button class="primary-button full-width" id="auth-submit">로그인</button><p class="form-error" role="alert"></p></form><p><a class="text-link account-recovery-link" href="/account/recovery">비밀번호를 잊으셨나요?</a></p><button class="text-link auth-switch" id="auth-switch">처음 오셨나요? 무료 회원가입</button><div class="login-divider">소셜 계정으로 계속하기</div>${inApp&&authConfig.providers?.includes('google')?'<p class="login-note">앱에서는 Google 로그인을 준비 중입니다. 이메일 · 카카오 · Apple로 계속해 주세요.</p>':''}${[['google','Google'],['kakao','카카오'],['apple','Apple']].filter(([p])=>!(inApp&&p==='google')).map(([p,n])=>authConfig.providers?.includes(p)?`<a class="social-login ${p}" href="/api/auth/${p}" data-oauth>${n}로 계속하기</a>`:`<button class="social-login ${p}" disabled>${n} · 연결 준비 중</button>`).join('')}<p class="login-note">회원은 모든 곡을 무료로 감상할 수 있습니다.</p><p class="policy-note"><a href="/terms" target="_blank" rel="noopener">이용약관</a> · <a href="/privacy" target="_blank" rel="noopener">개인정보처리방침</a> · <a href="/contact" target="_blank" rel="noopener">고객센터</a></p></div></section>`;
+ return `<section class="login-layout account-guest"><div class="login-story"><span class="eyebrow">AIFECT · AI + EFFECT</span><h1>새로운 취향의 시작.<br><em>마음껏, 무료로.</em></h1><p>회원이 되면 모든 곡을 끝까지 들을 수 있습니다.<br> 좋아하는 음악을 모으고 창작자와 이야기를 나눠 보세요.</p><div class="login-perks"><span>${icon('play')} 전체곡 무료 스트리밍</span><span>${icon('heart')} 좋아요와 나만의 플레이리스트</span><span>${icon('users')} 아티스트 · 제작자 팔로우</span></div></div><div class="surface login-card account-login-panel"><span class="eyebrow">WELCOME TO AIFECT</span><h2 id="auth-title">이메일로 로그인</h2><p>새로운 음악이 기다리고 있습니다.</p>${error?`<p class="form-error">${esc(error)}</p>`:''}<p class="login-note">내가 먼저 올린 듀엣·공동 더빙에 다른 회원이 참여해 완성된 작품은 탈퇴 후에도 남을 수 있습니다. <a href="/terms#collaboration-voice" target="_blank" rel="noopener">공동작품 녹음 이용 기준</a></p><form id="auth-form" data-mode="login"><div id="signup-name" hidden>${formField('닉네임','name','text','','maxlength="8" autocomplete="nickname" disabled')}</div>${formField('이메일','email','email','','required autocomplete="email"')}${formField('비밀번호','password','password','','required minlength="12" maxlength="128" autocomplete="current-password" placeholder="12자 이상"')}<button class="primary-button full-width" id="auth-submit">로그인</button><p class="form-error" role="alert"></p></form><p><a class="text-link account-recovery-link" href="/account/recovery">비밀번호를 잊으셨나요?</a></p><button class="text-link auth-switch" id="auth-switch">처음 오셨나요? 무료 회원가입</button><div class="login-divider">소셜 계정으로 계속하기</div>${inApp&&authConfig.providers?.includes('google')?'<p class="login-note">앱에서는 Google 로그인을 준비 중입니다. 이메일 · 카카오 · Apple로 계속해 주세요.</p>':''}${[['google','Google'],['kakao','카카오'],['apple','Apple']].filter(([p])=>!(inApp&&p==='google')).map(([p,n])=>authConfig.providers?.includes(p)?`<a class="social-login ${p}" href="/api/auth/${p}" data-oauth>${n}로 계속하기</a>`:`<button class="social-login ${p}" disabled>${n} · 연결 준비 중</button>`).join('')}<p class="login-note">회원은 모든 곡을 무료로 감상할 수 있습니다.</p><p class="policy-note"><a href="/terms" target="_blank" rel="noopener">이용약관</a> · <a href="/privacy" target="_blank" rel="noopener">개인정보처리방침</a> · <a href="/contact" target="_blank" rel="noopener">고객센터</a></p></div></section>`;
 }
 function playlistsHTML(items){return `<div class="playlist-grid">${items.map(p=>`<a class="playlist-card surface" href="#playlist/${p.id}"><div class="playlist-art cover-lime">${icon('list')}</div><h2>${esc(p.name)}</h2><p>${playlistOwnerNickname(p)} · ${p.tracks}곡 · ${p.is_public?'공개':'비공개'}</p></a>`).join('')}</div>`;}
 function songCommentComposerHTML(){
@@ -377,6 +384,7 @@ function songCommentComposerHTML(){
 }
 function songCommentRowHTML(c,t){
  const inline=typeof inApp==='undefined'||!inApp;
+ if(c.withdrawn)return `<article class="live-comment" data-comment-id="${esc(c.id)}" data-comment-created="${c.created}"><span class="comment-avatar profile-avatar">${blindProfileHTML(c,'photo')}</span><div><strong class="comment-author">${blindProfileHTML(c,'name')}</strong><p class="song-comment-body">삭제된 댓글입니다.</p></div></article>`;
  const replyLabel=c.parent_id?(inline?'<span class="song-reply-icon" aria-hidden="true">'+icon('corner-down-right')+'</span>':'<span class="comment-reply-label">답글</span>'):'';
  return `<article data-comment-card tabindex="0" aria-label="${inline&&c.parent_id?'대댓글':'댓글'}" data-comment-id="${esc(c.id)}" data-comment-created="${c.created}" class="live-comment ${c.parent_id?'is-reply':''}">
  ${inline?replyLabel:''}<div class="comment-avatar profile-avatar" data-profile-preview="${esc(c.profile_id||'member:'+c.user_id)}" role="button" tabindex="0" aria-haspopup="dialog">${avatarImage({name:c.name,profile_id:c.profile_id,user_id:c.user_id,image_version:c.image_version},'producer',false)}</div>
@@ -393,7 +401,7 @@ function songCommentRowHTML(c,t){
 function songCommentThreads(comments){
  const roots=[],replies=new Map();
  for(const c of comments){
-  if(c.deleted_at)continue;
+  if(c.deleted_at&&!c.withdrawn)continue;
   if(!c.parent_id){roots.push(c);continue;}
   if(!replies.has(c.parent_id))replies.set(c.parent_id,[]);
   replies.get(c.parent_id).push(c);

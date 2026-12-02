@@ -30,7 +30,7 @@ test('scene photos save, load, reorder and inherit without sharing mutable work 
  assert.equal((await upload(env,'other','turntable')).id,a.id);
  sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,words,words_state,created,updated) VALUES('one','scene-job','ready',1,'[]','ready',0,0)");
  const body={original_id:'one',extension:'wav',bytes:128,own_voice:true,rights:true};
- const duet={...body,cover_mode:'duet',duet_consent:true,listening_template:'scene-v1',scene_photos:[a,b]};
+ const duet={...body,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_consent:true,listening_template:'scene-v1',scene_photos:[a,b]};
  const create=await call('/api/covers','POST',duet,'other');assert.equal(create.status,201,JSON.stringify(create.body));
  const parent=create.body.id;
  const publish=id=>sql.prepare("UPDATE tracks SET status='published' WHERE id=?").run(id);
@@ -42,7 +42,7 @@ test('scene photos save, load, reorder and inherit without sharing mutable work 
  assert.equal((await read(view.scene_photos[0].url)).status,200);
  const inherited=(await call('/api/duets/'+parent)).body.duet.partner;assert.deepEqual(inherited.scene_photos,view.scene_photos);
  assert.deepEqual(inherited.scene_photos[0].crop,crop);
- const child=(await call('/api/covers','POST',{...body,cover_mode:'duet',duet_parent_id:parent,duet_part:'female'})).body.id;publish(child);
+ const child=(await call('/api/covers','POST',{...body,cover_mode:'duet',collaboration_voice_consent:'collaboration-voice-v1',duet_parent_id:parent,duet_part:'female'})).body.id;publish(child);
  const changed=await edit(parent,{scene_photos:[b,a],description:'새 한마디'});assert.equal(changed.status,200);
  assert.deepEqual((await detail(child)).scene_photos.map(p=>p.id),[a.id,b.id]);
  assert.deepEqual((await detail(parent)).scene_photos.map(p=>p.id),[b.id,a.id]);

@@ -1,7 +1,10 @@
+import {sharedDuetSQL,sharedDubbingsSQL,closeDubbingParticipation,recordDuetWithdrawal,withdrawalReason} from './collaboration-withdrawal.js';
+import {retainedDubbingSQL} from './dubbing-access.js';
 import {reportRows} from './support-report-queue.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {one,rows,query,run,now,id,fail,json,rate} from './db.js';
 import {requireUser,appleClientSecret,viewerBlockedIds,viewerBlockedArtists} from './auth.js';
+import {voiceCall,voiceConfigured} from './voice-bridge.js';
 import {cancelSubscription} from './billing.js';
 import {closeDeletedContentReports} from './deleted-content-reports.js';
 
@@ -58,14 +61,18 @@ async function storageTargets(env,uid,hasDubbing=false){
  const targets=[];
  if(hasDubbing)targets.push({prefix:`dubbing/${uid}/`});
  if(hasDubbing&&await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='dubbing_final_jobs'")){
-  const owned=await rows(env,'SELECT r.id,r.user_id,r.project_id FROM dubbing_recordings r JOIN dubbing_projects p ON p.id=r.project_id WHERE p.owner_id=?',uid);
+  const owned=await rows(env,`SELECT r.id,r.user_id,r.project_id FROM dubbing_recordings r JOIN dubbing_projects p ON p.id=r.project_id WHERE p.owner_id=? AND p.id NOT IN (${sharedDubbingsSQL})`,uid);
   for(const r of owned)targets.push({prefix:`dubbing/${r.user_id}/${r.project_id}/voices/${r.id}/`});
-  const shared=await rows(env,'SELECT DISTINCT p.owner_id,p.id,j.id job_id FROM dubbing_recordings r JOIN dubbing_projects p ON p.id=r.project_id JOIN dubbing_final_jobs j ON j.project_id=p.id WHERE r.user_id=?',uid);
+  const shared=await rows(env,`SELECT DISTINCT p.owner_id,p.id,j.id job_id FROM dubbing_projects p JOIN dubbing_final_jobs j ON j.project_id=p.id
+   WHERE p.owner_id=?1 OR EXISTS(SELECT 1 FROM dubbing_recordings r WHERE r.project_id=p.id AND r.user_id=?1)
+   OR EXISTS(SELECT 1 FROM dubbing_projects root WHERE root.id=p.root_id AND root.owner_id=?1)`,uid);
   for(const p of shared)targets.push({prefix:`dubbing/${p.owner_id}/${p.id}/final/${p.job_id}-`});
  }
- const tracks=await rows(env,'SELECT id,original_key,original_ext FROM tracks WHERE user_id=?',uid);
+ const tracks=await rows(env,`SELECT t.id,t.original_key,t.user_id FROM tracks t WHERE t.user_id=?1 OR
+  (t.kind='cover' AND t.duet_parent_id IN (SELECT id FROM tracks WHERE user_id=?1))`,uid);
  for(const t of tracks){
-  for(const prefix of [`original/${t.id}.`,`cover/${t.id}.`,`stream/${t.id}.`,`preview/${t.id}.`,`karaoke/${t.id}/`,`archive/${t.id}/`,`premium/${t.id}/`,`images/track/${t.id}/`])targets.push({prefix});
+  for(const prefix of [`original/${t.id}.`,`stream/${t.id}.`,`preview/${t.id}.`,`karaoke/${t.id}/`,`archive/${t.id}/`,`premium/${t.id}/`])targets.push({prefix});
+  if(t.user_id===uid)targets.push({prefix:`cover/${t.id}.`},{prefix:`images/track/${t.id}/`});
   targets.push({key:`cover-source/${t.id}`});if(t.original_key)targets.push({key:t.original_key});
  }
  for(const p of await rows(env,'SELECT id FROM producers WHERE user_id=?',uid)){
@@ -73,25 +80,62 @@ async function storageTargets(env,uid,hasDubbing=false){
   for(const a of await rows(env,'SELECT id FROM artists WHERE producer_id=?',p.id))targets.push({prefix:`images/artist/${a.id}/`});
  }
  for(const image of await rows(env,'SELECT object_key FROM crew_chat_images WHERE sender_id=?',uid))targets.push({key:image.object_key});
- for(const image of await rows(env,'SELECT object_key FROM chat_images WHERE sender_id=? OR recipient_id=?',uid,uid))targets.push({key:image.object_key});
+ for(const image of await rows(env,'SELECT object_key FROM chat_images WHERE sender_id=?',uid))targets.push({key:image.object_key});
  return targets;
+}
+async function drainRoomWithdrawal(env,job,task){
+ const actor={id:task.user};
+ const page=await voiceCall(env,actor,'directory','withdrawal-rooms',{after:task.after});
+ if(!page.ok)throw Error('Room directory unavailable');
+ const {rooms,next}=await page.json();
+ const receiptIds=[...new Set(rooms.flatMap(room=>room.gifts))];
+ const receipts=receiptIds.length?await rows(env,`SELECT g.id FROM gifts g JOIN producers p ON p.id=COALESCE(g.singer_profile_id,g.creator_profile_id)
+  WHERE g.id IN (SELECT value FROM json_each(?)) AND p.user_id=?`,JSON.stringify(receiptIds),task.user):[];
+ const owned=new Set(receipts.map(r=>r.id));
+ await Promise.all(rooms.map(async room=>{
+  const result=await voiceCall(env,actor,room.id,'withdraw-account',{gifts:room.gifts.filter(id=>owned.has(id))});
+  if(!result.ok)throw Error('Room cleanup pending');
+ }));
+ if(!next&&job.pass>0){
+  await run(env,'DELETE FROM account_file_deletions WHERE id=? AND targets=? AND pass=?',job.id,job.targets,job.pass);
+ }else{
+  // The second sweep catches room admissions that were already in flight at withdrawal.
+  await run(env,'UPDATE account_file_deletions SET targets=?,pass=?,ready_at=? WHERE id=? AND targets=? AND pass=?',
+   JSON.stringify({...task,after:next||''}),next?job.pass:1,now()+(next?0:90),job.id,job.targets,job.pass);
+ }
 }
 export async function drainDeletedFiles(env){
  if(!env.BUCKET)return;
  for(const job of await rows(env,'SELECT * FROM account_file_deletions WHERE ready_at<=? ORDER BY ready_at LIMIT 2',now())){
   try{
    const targets=JSON.parse(job.targets);
+   if(targets.type==='withdraw-rooms'){await drainRoomWithdrawal(env,job,targets);continue;}
+   const dubs=await rows(env,`SELECT j.output_key key FROM dubbing_final_jobs j JOIN dubbing_projects p ON p.id=j.project_id
+    WHERE j.output_key IS NOT NULL AND ${retainedDubbingSQL()}`);
+   const pending=await rows(env,`WITH pending AS (SELECT p.id FROM dubbing_projects p WHERE ${retainedDubbingSQL()}
+    AND NOT EXISTS(SELECT 1 FROM dubbing_final_jobs j WHERE j.project_id=p.id AND j.script_key=p.script_key AND j.state='ready' AND j.output_key!=''))
+    SELECT l.audio_key key FROM pending p JOIN dubbing_recordings r ON r.project_id=p.id JOIN dubbing_recording_lines l ON l.recording_id=r.id
+    UNION SELECT j.output_key FROM pending p JOIN dubbing_sound_jobs j ON j.project_id=p.id WHERE j.output_key IS NOT NULL`);
+   const finalKeys=new Set([...dubs,...pending].map(row=>row.key));
+   const duets=new Set((await rows(env,"SELECT DISTINCT work_id FROM collaboration_voice_consents WHERE kind='duet' AND retained_at>0")).map(row=>row.work_id));
+   const kept=key=>finalKeys.has(key)||duets.has(key.match(/^(?:stream|preview)\/([\w-]+)\.m4a$/)?.[1])||duets.has(key.match(/^premium\/([\w-]+)\//)?.[1]);
+   let paused=false;
    for(const target of targets){
-    if(target.key){await env.BUCKET.delete(target.key);continue;}
-    // Deleting while listing always starts at the beginning, so no page cursor can skip keys.
+    if(target.key){if(!kept(target.key))await env.BUCKET.delete(target.key);continue;}
     for(let page=0;page<10;page++){
-     const result=await env.BUCKET.list({prefix:target.prefix,limit:100});
-     if(result.objects.length)await env.BUCKET.delete(result.objects.map(o=>o.key));
-     if(!result.truncated)break;if(page===9)throw Error('More files remain');
+     const result=await env.BUCKET.list({prefix:target.prefix,limit:100,...(target.cursor?{cursor:target.cursor}:{})});
+     const removable=result.objects.map(object=>object.key).filter(key=>!kept(key));
+     if(removable.length)await env.BUCKET.delete(removable);
+     if(!result.truncated){delete target.cursor;break;}
+     if(result.cursor)target.cursor=result.cursor;
+     if(page===9){paused=true;break;}
     }
+    if(paused)break;
    }
+   if(paused){await run(env,'UPDATE account_file_deletions SET targets=?,ready_at=? WHERE id=?',JSON.stringify(targets),now()+60,job.id);continue;}
    // A second sweep also removes an upload already in flight when deletion began.
-   if(job.pass===0)await run(env,'UPDATE account_file_deletions SET pass=1,ready_at=? WHERE id=?',now()+3600,job.id);
+   const awaitingFinal=pending.some(row=>targets.some(target=>target.key===row.key||target.prefix&&row.key.startsWith(target.prefix)));
+   if(job.pass===0||awaitingFinal)await run(env,'UPDATE account_file_deletions SET targets=?,pass=1,ready_at=? WHERE id=?',JSON.stringify(targets),now()+3600,job.id);
    else await run(env,'DELETE FROM account_file_deletions WHERE id=?',job.id);
   }catch{await run(env,'UPDATE account_file_deletions SET ready_at=? WHERE id=?',now()+60,job.id);}
  }
@@ -111,17 +155,19 @@ export async function deleteAccount(env,user){
     (SELECT c.id FROM comments c JOIN tracks t ON t.id=c.track_id WHERE t.user_id=?1)))`,uid));
 
  if(await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='crew_participation_requests'"))writes.push(q('DELETE FROM crew_participation_requests WHERE sender=? OR recipient=?',uid,uid),q('DELETE FROM notification_digests WHERE recipient=?',uid));
- if(hasDubbing)writes.push(q('DELETE FROM dubbing_role_claims WHERE user_id=?',uid),q('DELETE FROM dubbing_generations WHERE user_id=?',uid),q('DELETE FROM dubbing_projects WHERE owner_id=?',uid));
+ if(hasDubbing)writes.push(...closeDubbingParticipation(env,uid));
  if(await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='dubbing_script_rewards'"))writes.push(q('DELETE FROM dubbing_script_rewards WHERE user_id=?',uid));
  if(await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='dubbing_ad_sessions'"))writes.push(q('DELETE FROM dubbing_ad_sessions WHERE user_id=?',uid));
- if(await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='dubbing_recordings'"))writes.push(q("UPDATE dubbing_projects SET state='recording' WHERE id IN (SELECT project_id FROM dubbing_recordings WHERE user_id=?) AND state='complete'",uid),q("UPDATE dubbing_final_jobs SET state='invalidated',lease_token=NULL,lease_until=0,output_key=NULL WHERE project_id IN (SELECT project_id FROM dubbing_recordings WHERE user_id=?)",uid),q('DELETE FROM dubbing_recordings WHERE user_id=?',uid));
- writes.push(q('DELETE FROM activity_notifications WHERE recipient=?',uid),q('UPDATE activity_notifications SET actor_id=NULL WHERE actor_id=?',uid));
+ writes.push(q('DELETE FROM activity_notifications WHERE recipient=?',uid),q("UPDATE activity_notifications SET detail='',source_title=CASE WHEN kind IN ('comment','fan_post','fan_comment','follow','artist_follower') THEN '' ELSE source_title END WHERE actor_id=?",uid));
+ // A former crew member can still be present in the chat history of a crew they left.
+ writes.push(q('UPDATE crews SET version=version+1 WHERE id IN (SELECT crew_id FROM crew_messages WHERE user_id=? UNION SELECT crew_id FROM crew_members WHERE user_id=?)',uid,uid));
  for(const crew of await rows(env,'SELECT id FROM crews WHERE owner_id=?',uid)){
   const next=await one(env,'SELECT user_id FROM crew_members WHERE crew_id=? AND user_id!=? ORDER BY joined,user_id LIMIT 1',crew.id,uid);
   if(next)writes.push(q('UPDATE crews SET owner_id=? WHERE id=?',next.user_id,crew.id),q("UPDATE crew_members SET role='owner' WHERE crew_id=? AND user_id=?",crew.id,next.user_id));
   else writes.push(q('DELETE FROM crews WHERE id=?',crew.id));
  }
- const ownTracks='SELECT id FROM tracks WHERE user_id=?';
+ writes.push(recordDuetWithdrawal(env,uid));
+ const ownTracks=`SELECT t.id FROM tracks t WHERE t.user_id=? AND NOT ${sharedDuetSQL()}`;
  // Remove playback references as before, while retaining an unavailable typed
  // slot in another user's private mix if the departing user supplied a cover.
  // Otherwise account deletion can turn duplicate mixed titles into AI-only lists.
@@ -133,27 +179,44 @@ export async function deleteAccount(env,user){
   WHERE is_public=1 AND EXISTS(SELECT 1 FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=playlists.id AND t.user_id=?)
   AND NOT EXISTS(SELECT 1 FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=playlists.id AND t.user_id!=?)`,uid,uid));
 
- for(const table of ['lyric_jobs','karaoke_jobs','premium_audio_jobs','original_archives','playlist_tracks','likes','free_gifts','comments'])writes.push(q(`DELETE FROM ${table} WHERE track_id IN (${ownTracks})`,uid));
- for(const table of ['welcome_receipts','notice_signup_deliveries','player_equipment','player_inventory','player_xp','sessions','account_handles','apple_login_tokens','push_devices','push_preferences','user_blocks','comment_reports','comment_likes','comments','likes','follows','playlist_saves','playlist_preferences','playlists','listens','free_gift_claims','free_gift_wallets','crew_bans','crew_xp','crew_messages','crew_members'])writes.push(q(`DELETE FROM ${table} WHERE user_id=?`,uid));
+ for(const table of ['lyric_jobs','karaoke_jobs','premium_audio_jobs','original_archives','playlist_tracks','likes'])writes.push(q(`DELETE FROM ${table} WHERE track_id IN (${ownTracks})`,uid));
+ for(const table of ['welcome_receipts','notice_signup_deliveries','player_equipment','player_inventory','player_xp','sessions','account_handles','apple_login_tokens','push_devices','push_preferences','user_blocks','comment_reports','comment_likes','likes','follows','playlist_saves','playlist_preferences','playlists','listens','free_gift_claims','free_gift_wallets','crew_bans','crew_xp','crew_members'])writes.push(q(`DELETE FROM ${table} WHERE user_id=?`,uid));
  writes.push(q("UPDATE track_reports SET rightsholder='',contact='',details='',evidence_json='[]' WHERE user_id=?",uid));
- writes.push(q('DELETE FROM user_blocks WHERE blocked_id=?',uid),q('DELETE FROM direct_messages WHERE sender_id=? OR recipient_id=?',uid,uid),q('DELETE FROM push_outbox WHERE recipient=?',uid),q('DELETE FROM free_gifts WHERE sender_id=?',uid),q("DELETE FROM oauth_states WHERE provider='mobile' AND nonce=?",uid));
- writes.push(q("DELETE FROM follows WHERE (kind='producer' AND target_id IN (SELECT id FROM producers WHERE user_id=?)) OR (kind='artist' AND target_id IN (SELECT a.id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE p.user_id=?))",uid,uid));
- writes.push(q('DELETE FROM crew_chat_images WHERE sender_id=?',uid));
- writes.push(q('DELETE FROM dm_settings WHERE user_id=? OR peer_id=?',uid,uid),q('DELETE FROM chat_images WHERE sender_id=? OR recipient_id=?',uid,uid));
+ writes.push(q('DELETE FROM user_blocks WHERE blocked_id=?',uid),q("UPDATE direct_messages SET body='삭제된 메시지입니다.',image_id=NULL,crew_invite_id=NULL WHERE sender_id=?",uid),q('DELETE FROM push_outbox WHERE recipient=?',uid),q("DELETE FROM oauth_states WHERE provider='mobile' AND nonce=?",uid));
+ writes.push(q("DELETE FROM follows WHERE (kind='member' AND target_id=?) OR (kind='producer' AND target_id IN (SELECT id FROM producers WHERE user_id=?)) OR (kind='artist' AND target_id IN (SELECT a.id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE p.user_id=?))",uid,uid,uid));
+ // Retain only an anonymous root where a different member's visible reply needs its parent.
+ writes.push(q('DELETE FROM comments WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM comments child WHERE child.parent_id=comments.id AND child.deleted_at=0 AND child.user_id!=?)',uid,uid),
+  q("UPDATE comments SET body='',timestamp=NULL,edited=NULL,deleted_at=MAX(deleted_at,?),deleted_by=NULL WHERE user_id=?",now(),uid),
+  q("UPDATE crew_messages SET body='삭제된 메시지입니다.',image_id=NULL,author_role='member' WHERE user_id=? AND kind!='system'",uid),
+  q("DELETE FROM crew_messages WHERE user_id=? AND kind='system'",uid),
+  q("UPDATE crew_messages SET body='탈퇴한 회원에 대한 크루 운영 안내입니다.' WHERE kind='system' AND EXISTS(SELECT 1 FROM crew_audit a WHERE a.crew_id=crew_messages.crew_id AND a.actor_id=crew_messages.user_id AND a.created=crew_messages.created AND ((a.action='member_removed' AND a.detail=? AND crew_messages.body LIKE '%님이 크루에서 내보내졌습니다.') OR (a.action='role_changed' AND substr(a.detail,1,instr(a.detail,':')-1)=? AND crew_messages.body LIKE '%님의 직책이 %')))",uid,uid),
+  q('DELETE FROM crew_chat_images WHERE sender_id=?',uid));
+ writes.push(q(`INSERT INTO dm_settings(user_id,peer_id,muted) SELECT peer,?,1 FROM (SELECT sender_id peer FROM direct_messages WHERE recipient_id=? UNION SELECT recipient_id FROM direct_messages WHERE sender_id=?) WHERE peer!=? ON CONFLICT(user_id,peer_id) DO UPDATE SET muted=1`,uid,uid,uid,uid),q('DELETE FROM dm_settings WHERE user_id=?',uid),q('DELETE FROM chat_images WHERE sender_id=?',uid));
  writes.push(q('DELETE FROM profile_photos WHERE producer_id IN (SELECT id FROM producers WHERE user_id=?)',uid));
  writes.push(q("UPDATE artist_fan_posts SET body='',title='',deleted=1,pinned=0 WHERE user_id=?",uid),q('DELETE FROM artist_fan_likes WHERE user_id=?',uid),q('DELETE FROM artist_fan_reports WHERE user_id=?',uid));
  writes.push(q('DELETE FROM artist_fan_operators WHERE user_id=? OR approved_by=?',uid,uid));
  writes.push(q('DELETE FROM artist_fan_settings WHERE artist_id IN (SELECT a.id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE p.user_id=?)',uid));
  // Minimal anonymous keys remain only where accounting rows require stable foreign keys.
- writes.push(q("UPDATE tracks SET status='deleted',title='삭제된 음악',genre='',tags='',description='',lyrics='',lyrics_mode='none',ai_tool='',participation='',original_key='',original_bytes=0,duration=0,has_cover=0,cover_version='',cover_type='',error=NULL,lease_token=NULL,lease_until=0,karaoke_terms='',karaoke_at=0,duet_guide='' WHERE user_id=?",uid));
- writes.push(...closeDeletedContentReports(env,'track','t.user_id=?',[uid],uid,now()));
+ writes.push(q("UPDATE tracks SET status='deleted',title='삭제된 음악',genre='',tags='',description='',lyrics='',lyrics_mode='none',ai_tool='',participation='',original_key='',original_bytes=0,duration=0,has_cover=0,cover_version='',cover_type='',error=NULL,lease_token=NULL,lease_until=0,karaoke_terms='',karaoke_at=0,duet_guide='' WHERE id IN ("+ownTracks+")",uid));
+ writes.push(q(`UPDATE tracks AS t SET status='hidden',error=?2,duet_open=0,original_key='',original_bytes=0,lease_token=NULL,lease_until=0,
+  description=CASE WHEN user_id=?1 THEN '' ELSE description END,has_cover=CASE WHEN user_id=?1 THEN 0 ELSE has_cover END,
+  cover_version=CASE WHEN user_id=?1 THEN '' ELSE cover_version END
+  WHERE ${sharedDuetSQL()} AND (t.user_id=?1 OR t.duet_parent_id IN (SELECT id FROM tracks WHERE user_id=?1))
+  AND NOT EXISTS(SELECT 1 FROM collaboration_voice_consents vc WHERE vc.kind='duet' AND vc.work_id=t.id AND vc.user_id=?1 AND vc.retained_at>0)`,uid,withdrawalReason));
+ writes.push(q(`UPDATE collaboration_voice_consents SET retained_at=0 WHERE kind='duet' AND retained_at>0 AND work_id IN (
+  SELECT t.id FROM tracks t WHERE t.error=? AND t.status='hidden')`,withdrawalReason));
+ writes.push(...closeDeletedContentReports(env,'track',`t.user_id=? AND NOT ${sharedDuetSQL()}`,[uid],uid,now()));
  writes.push(q("UPDATE artists SET name='삭제된 아티스트',bio='',genre='',image_version='',image_type='' WHERE producer_id IN (SELECT id FROM producers WHERE user_id=?)",uid));
  writes.push(q("UPDATE producers SET name='탈퇴한 회원',bio='',image_version='',image_type='',banner_version='',banner_type='',nickname_confirmed=1 WHERE user_id=?",uid));
  writes.push(q("UPDATE users SET email=?||'@deleted.aifect.invalid',name='탈퇴한 회원',password=NULL,provider='deleted',subject=NULL,premium_until=0,apple_premium_until=0,playlist_selection='[]' WHERE id=?",uid,uid));
  // Unused payout enrollment is removed; earned payout/tax records follow the published retention policy.
- writes.push(q('DELETE FROM payout_accounts WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM payout_statements WHERE user_id=?) AND NOT EXISTS(SELECT 1 FROM gifts WHERE creator_profile_id IN (SELECT id FROM producers WHERE user_id=?) OR singer_profile_id IN (SELECT id FROM producers WHERE user_id=?))',uid,uid,uid,uid));
+ writes.push(q('DELETE FROM payout_accounts WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM payout_statements WHERE user_id=?) AND NOT EXISTS(SELECT 1 FROM gifts WHERE creator_profile_id IN (SELECT id FROM producers WHERE user_id=?) OR singer_profile_id IN (SELECT id FROM producers WHERE user_id=?)) AND NOT EXISTS(SELECT 1 FROM diamond_ledger WHERE user_id=? GROUP BY user_id HAVING SUM(amount_mw)>0 OR SUM(eligible_mw)>0)',uid,uid,uid,uid,uid));
  writes.push(q('INSERT INTO account_file_deletions(id,targets,ready_at,pass) VALUES(?,?,?,0)',id(),JSON.stringify(targets),now()));
+ const roomTask=voiceConfigured(env)?{type:'withdraw-rooms',user:uid,after:''}:null;
+ const roomJob=roomTask?{id:id(),targets:JSON.stringify(roomTask),pass:0}:null;
+ if(roomJob)writes.push(q('INSERT INTO account_file_deletions(id,targets,ready_at,pass) VALUES(?,?,?,0)',roomJob.id,roomJob.targets,now()));
  await env.DB.batch(writes);
+ if(roomJob)try{await drainRoomWithdrawal(env,roomJob,roomTask);}catch{ /* The committed cleanup job retries independently of file deletion. */ }
 }
 
 export async function accountSafetyRoute(req,env,path,user){

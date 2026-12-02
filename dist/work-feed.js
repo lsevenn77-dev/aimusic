@@ -26,7 +26,7 @@ function workFeedLink(work){
 
 function workFeedPlay(work){
  const dub=work.kind==='dubbing',playable=dub?work.audio_ready&&work.state==='complete':work.work_public!==false&&work.work_public!==0;
- if(!playable)return '';
+ if(!playable||work.collaboration_unavailable)return '';
  const action=dub?'data-mp-dubbing-play':'data-play';
  return `<button type="button" class="icon-button work-feed-play" ${action}="${esc(work.id)}" data-work-feed-play
   ${dub?'':'data-community-toggle'} aria-label="${esc(work.title)} 재생" aria-pressed="false">${icon('ui-play-action',32)}</button>`;
@@ -55,17 +55,20 @@ function workFeedRow(item,{metadata,actions,metrics=false}){
  const {work,kind,key,date}=item,dub=kind==='dubbing',title=esc(work.title),href=workFeedLink(work);
  const picture=dub?`<img class="work-feed-photo" loading="lazy" decoding="async" alt="" src="${esc(work.posterUrl||AifectDubbing.dubbingGenreArtwork(work.genres||[]))}">`:
   cover(work,'work-feed-photo');
- const people=dub&&work.role_count>0&&work.participants!=null?
+ const people=work.collaboration?`<span class="work-feed-participants">참여자 ${number(work.collaboration.participants.length)}명</span>`:dub&&work.role_count>0&&work.participants!=null?
   `<span class="work-feed-participants" aria-label="참여 인원 ${number(work.participants)}명, 정원 ${number(work.role_count)}명">${number(work.participants)}/${number(work.role_count)}</span>`:'';
+ const myPart=work.collaboration?.participants.some(person=>person.user_id&&person.user_id===me?.id&&!person.recruiter);
+ const label=(dub&&work.collaboration?'공동 더빙':workFeedLabels.get(kind))+(myPart?' · 내 참여':'');
+ const link=(cls,body,attrs='')=>work.collaboration_unavailable?`<span class="${cls}">${body}</span>`:`<a class="${cls}" href="${href}"${attrs}>${body}</a>`;
  const privateWork=item.privateWork?`<span class="work-feed-private" aria-label="비공개" title="비공개">${icon('lock',13)}</span>`:'';
  const meta=metadata(item),note=kind==='cover'&&work.description?.trim();
  const buttons=actions(item)+workFeedPlay(work);
  const versions=item.versions||[];
  return `<article class="work-feed-row" data-feed-key="${esc(key)}" data-work-kind="${kind}">
-  <a class="work-feed-art" href="${href}" aria-label="${title} 상세보기">${picture}</a>
+  ${link('work-feed-art',picture,' aria-label="'+title+' 상세보기"')}
   <div class="work-feed-copy">
-   <div class="work-feed-labels"><span class="work-feed-type">${workFeedLabels.get(kind)}</span>${people}${privateWork}</div>
-   <a class="work-feed-title" href="${href}" title="${title}">${AifectCoverPick.titleHTML(work,title)}</a>
+   <div class="work-feed-labels"><span class="work-feed-type">${label}</span>${people}${privateWork}</div>
+   ${link('work-feed-title',AifectCoverPick.titleHTML(work,title),' title="'+title+'"')}
    <div class="work-feed-meta">${meta?'<span class="work-feed-credit">'+meta+'</span>':''}${workFeedDate(date)}${metrics?workFeedMetrics(work):''}</div>
    ${note?'<p class="work-feed-note">'+esc(note)+'</p>':''}
   </div>

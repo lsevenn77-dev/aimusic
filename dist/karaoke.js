@@ -661,7 +661,7 @@ function bindReview(){
  form.elements.description.value=s.description||'';
  form.elements.description.oninput=()=>{s.description=form.elements.description.value;queueSingDraft(s);};
  const select=form.querySelector('select[name=publish_as]');
- if(select){select.value=s.mobilePublication||'';select.onchange=()=>{s.mobilePublication=select.value;queueSingDraft(s);};}
+ if(select){select.value=s.mobilePublication||'';select.onchange=()=>{s.mobilePublication=select.value;syncTakeLayout(s);queueSingDraft(s);};}
  const all=form.querySelector('[data-consent-all]'),items=[...form.querySelectorAll('.rights-check input')];
  const paint=()=>{const visible=items.filter(box=>!box.disabled),count=visible.filter(box=>box.checked).length;all.checked=count>0&&count===visible.length;all.indeterminate=count>0&&!all.checked;};
  form._paintConsents=paint;
@@ -764,10 +764,11 @@ function coverPublicationHTML(s){
 function coverPublication(s,fd){
  const kind=desktopTakeEditor()?recordedPublicationKind(s):fd.get('publish_as');
  if(!['solo','duet_invitation','duet_complete'].includes(kind)||Boolean(s.parent)!==(kind==='duet_complete'))throw new Error('공개할 종류를 선택해 주세요. 다른 사람의 녹음에 참여한 작품은 완성 듀엣으로 공개합니다.');
+ if(kind!=='solo'&&fd.get('collaboration_voice_consent')!=='collaboration-voice-v1')throw new Error('완성 공동작품의 탈퇴 후 음성 이용에 별도로 동의해 주세요.');
  if(kind==='duet_invitation'&&!fd.has('duet_consent'))throw new Error('듀엣 참여 모집은 다른 사람이 이어 부르는 것에 동의해 주세요.');
  const mode=kind==='solo'?'solo':'duet',guide=kind==='duet_invitation'?(s.mode==='duet'?s.duetGuide:{version:1,mode:'free',lines:[]}):undefined;
  if(guide?.mode==='free'&&s.voice)guide.activity=AifectDuetGuide.detectVocalActivity(s.voice.getChannelData(0),s.voice.sampleRate,s.mix.offset,s.mr?.duration||s.data.track.duration);
- return {publish_as:kind,cover_mode:mode,duet_slot:kind==='solo'?'':s.parent?'second':'first',duet_parent_id:s.parent||null,duet_consent:desktopTakeEditor()?fd.has('duet_consent'):kind==='duet_invitation',duet_guide:guide};
+ return {...(mode==='duet'?{collaboration_voice_consent:fd.get('collaboration_voice_consent')}:{}),publish_as:kind,cover_mode:mode,duet_slot:kind==='solo'?'':s.parent?'second':'first',duet_parent_id:s.parent||null,duet_consent:desktopTakeEditor()?fd.has('duet_consent'):kind==='duet_invitation',duet_guide:guide};
 }
 async function uploadSung(fd){
  const s=sing;if(!s?.voice||singBusy(s)||singLive(s))return;const publication=coverPublication(s,fd),form=$('#sing-upload-form');
@@ -944,6 +945,12 @@ function syncTakeLayout(s){
  root.querySelector('[data-publish-badge]').textContent={solo:'솔로 커버',duet_invitation:'듀엣 모집',duet_complete:'완성 듀엣'}[recordedPublicationKind(s)];
  root.querySelector('[data-take-duration]').textContent=time(reviewDuration(s));
  root.querySelector('.studio-edit-tools').setAttribute('aria-orientation',desktop?'vertical':'horizontal');
+ const voiceConsent=form.querySelector('[data-voice-consent]');
+ if(voiceConsent){
+  const mode=desktop?recordedPublicationKind(s):form.elements.publish_as?.value;
+  voiceConsent.hidden=!mode||mode==='solo';
+  voiceConsent.querySelector('input').disabled=voiceConsent.hidden;
+ }
  const joined=form.querySelector('[data-joined-consent]');
  if(joined){joined.hidden=!desktop;joined.querySelector('input').disabled=!desktop;}
  form._paintConsents?.();

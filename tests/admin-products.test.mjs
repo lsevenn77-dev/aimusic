@@ -466,7 +466,8 @@ test('multipart draft creation keeps sources, deduplicates retries and leaves th
  const metadata=bodyFor({distribution:'grant',value:null,options:{}});
  const request=key();
  const [a,b]=await Promise.all([send(root,metadata,request),send(root,metadata,request)]);
- for(const result of [a,b])assert.equal(result.status,201,JSON.stringify(result.body));
+ assert.ok([a,b].some(result=>result.status===201),'one request creates the draft');
+ for(const result of [a,b])assert.ok(result.status===201||(result.status===200&&result.body.replayed===true),JSON.stringify(result.body));
  assert.equal(a.body.id,b.body.id);
  const [version]=table(f,'product_asset_versions');
  assert.equal(version.id,request);

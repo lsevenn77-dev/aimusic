@@ -444,6 +444,7 @@ function listeningBackHTML(fallback){
 function bindListeningPage(region,work){
  const panel=region.querySelector('.work-listening');
  if(!panel)return;
+ bindCollaborationConsent(panel,work);
  const back=panel.querySelector('[data-listening-back]');
  back.onclick=event=>{
   const previous=window.navigation?.entries().find(entry=>entry.index===window.navigation.currentEntry.index-1);
@@ -507,6 +508,41 @@ function listeningActionHTML({label,symbol,attributes,extra='',cls=''}) {
   songActionIcon(symbol)+'<span>'+label+'</span>'+extra+'</button>';
 }
 
+const collaborationVoiceVersion='collaboration-voice-v1';
+const collaborationVoiceText='내 녹음이 포함된 완성 공동작품을 회원 탈퇴 후에도 AIFECT 웹·앱에서 계속 재생하도록 허용합니다.';
+function collaborationConsentField(){
+ return '<label class="checkbox-line" data-voice-consent><input type="checkbox" name="collaboration_voice_consent" value="'+collaborationVoiceVersion+'"><span>'+collaborationVoiceText+'</span></label>';
+}
+function collaborationConsentButton(work){
+ return work.collaboration?.can_consent?'<button type="button" class="text-link" data-existing-voice-consent>이 작품의 탈퇴 후 음성 이용 동의</button>':'';
+}
+function bindCollaborationConsent(panel,work){
+ const button=panel.querySelector('[data-existing-voice-consent]');
+ if(!button)return;
+ button.onclick=async()=>{
+  if(!confirm('「'+work.title+'」 작품에 한해 동의하시겠습니까?\n'+collaborationVoiceText))return;
+  button.disabled=true;
+  try{
+   await api('/api/collaborations/'+(work.kind==='dubbing'?'dubbing':'duet')+'/'+encodeURIComponent(work.id)+'/voice-consent','PUT',{version:collaborationVoiceVersion});
+   work.collaboration.can_consent=false;
+   button.remove();toast('이 작품에 대한 동의를 저장했습니다.');
+  }catch(error){button.disabled=false;toast(error.message);}
+ };
+}
+function collaborationProfile(person,photo=false,caption=''){
+ const withdrawn=person.withdrawn,href=person.profile_id?'#producer/'+encodeURIComponent(person.profile_id):
+  person.public_id?'#member/'+encodeURIComponent(person.public_id):'';
+ const image=photo?(withdrawn?blindProfileHTML(person,'photo'):avatarImage(person,'producer',false,!!href)):'';
+ const name=withdrawn?blindProfileHTML(person,'name'):'<span'+(href?premiumNameAttribute(person.profile_id,person.user_id):'')+'>'+esc(person.name)+'</span>';
+ const body=image+'<span class="collaboration-identity">'+name+(caption?'<small>'+esc(caption)+'</small>':'')+'</span>';
+ return href?'<a class="collaboration-profile" href="'+esc(href)+'">'+body+'</a>':'<span class="collaboration-profile">'+body+'</span>';
+}
+function collaborationCast(collaboration){
+ const {participants,recruiter}=collaboration;
+ const cast=participants.map(p=>collaborationProfile(p,true,[p.recruiter?'모집자':'',...p.roles].filter(Boolean).join(' · '))).join('');
+ return '<div class="listening-credit collaboration-cast">'+cast+'</div>'+
+  (participants.some(p=>p.recruiter)?'':'<div class="listening-credit">모집자 '+collaborationProfile(recruiter)+'</div>');
+}
 function coverListeningHTML(t,comments,gifts){
  const id=esc(t.id),on=liked(t.id);
  const type=t.cover_mode==='duet'?'듀엣':'커버';
@@ -521,11 +557,9 @@ function coverListeningHTML(t,comments,gifts){
  return '<article class="work-listening" data-listening-track="'+id+'">'+listeningBackHTML('#play')+'<section class="listening-hero">'+
   listeningSceneHTML(t.listening_template,trackArtworkPath(t),t.duration)+
   '<div class="listening-work-info"><div class="listening-title"><h1>'+esc(t.title)+'</h1><span>'+type+'</span></div>'+
-  '<div class="listening-credit"><a class="listening-author" href="#producer/'+esc(t.producer_id)+'">'+
-  avatarImage({profile_id:t.producer_id,name:t.producer,image_version:t.producer_image_version},'producer',false)+userNickname(t.producer,{profileId:t.producer_id})+'</a>'+
-  (t.duet_partner_id?' &amp; <a href="#producer/'+esc(t.duet_partner_id)+'">'+userNickname(t.duet_partner,{profileId:t.duet_partner_id})+'</a>':'')+'</div>'+
-  '<a class="text-link listening-original" href="#song/'+esc(t.original_id)+'">원곡 듣기 '+icon('chevron',14)+'</a>'+
-  (t.description?.trim()?'<p class="listening-note">'+esc(t.description)+'</p>':'')+
+  (t.collaboration?collaborationCast(t.collaboration):'<div class="listening-credit"><a class="listening-author" href="#producer/'+esc(t.producer_id)+'">'+
+   avatarImage({profile_id:t.producer_id,name:t.producer,image_version:t.producer_image_version},'producer',false)+userNickname(t.producer,{profileId:t.producer_id})+'</a></div>')+
+  collaborationConsentButton(t)+(t.description?.trim()?'<p class="listening-note">'+esc(t.description)+'</p>':'')+
   (t.duet_joinable?'<div class="listening-participation"><button type="button" class="small-button" data-listening-join>참여하기</button></div>':'')+
   '<div class="listening-actions">'+buttons.join('')+'</div>'+(globalThis.AifectSupport?.reportButton('track',t.id,t.user_id)||'')+'</div></section>'+
   '<div class="listening-detail"><div class="song-main-column">'+songDetailLyricsHTML()+
@@ -706,12 +740,12 @@ function dubbingListeningHTML(p,gifts){
  const occupied=p.roles.filter(role=>role.claimed||role.participant).length;
  const participation=p.canParticipate?'<div class="listening-participation"><span>참여 '+occupied+'/'+p.roles.length+'개 배역</span>'+
   '<button type="button" class="small-button" data-listening-join>참여하기</button></div>':'';
- const cast='<span>'+userNickname(p.ownerName,{userId:p.ownerId})+'</span>';
+ const cast=p.collaboration?collaborationCast(p.collaboration):'<div class="listening-credit">'+userNickname(p.ownerName,{userId:p.ownerId})+'</div>';
  const manage='#dubbing/'+id+'?manage=1';
  return '<article class="work-listening">'+listeningBackHTML('#karaoke/dubbing?tab=discover')+
   '<section class="listening-hero">'+listeningSceneHTML(p.listening_template,dubbingListeningArtwork(p),p.duration,canPlay)+
   '<div class="listening-work-info"><div class="listening-title"><h1>'+esc(p.title)+'</h1><span>더빙</span></div>'+
-  '<div class="listening-credit">'+cast+'</div>'+(p.listening_description?.trim()?'<p class="listening-note">'+esc(p.listening_description)+'</p>':'')+
+  cast+collaborationConsentButton(p)+(p.listening_description?.trim()?'<p class="listening-note">'+esc(p.listening_description)+'</p>':'')+
   participation+'<div class="listening-actions">'+actions.join('')+'</div><div class="inline-actions listening-work-links">'+
   (p.isOwner?'<a class="text-link" href="'+manage+'">작품 관리</a>':'<button type="button" class="text-link support-report-button" data-support-type="dub_final" data-support-target="'+id+'">신고하기</button>')+
   '<a class="text-link listening-mobile-action" href="'+manage+'">대본 보기</a></div></div></section>'+
@@ -723,6 +757,7 @@ function dubbingListeningHTML(p,gifts){
 function bindDubbingListeningPage(region,p){
  const panel=region.querySelector('.work-listening');
  if(!panel)return;
+ bindCollaborationConsent(panel,p);
  const share=panel.querySelector('[data-dubbing-listening-share]');
  share.onclick=()=>shareWorkByMessage({...p,kind:'dubbing',genres:p.script.genres,artist:p.ownerName});
  const gift=panel.querySelector('[data-dubbing-listening-gift]');
