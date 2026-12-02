@@ -5,7 +5,7 @@ const routes=new Set(['/checkout/toss','/checkout/toss/success','/checkout/toss/
 const number=value=>value.toLocaleString('ko-KR');
 const policyNavigation=()=>policyLinks.map(([url,label])=>`<a href="${url}">${label}</a>`).join('');
 
-function paymentPage(){
+function paymentPage(checkoutRoot='/checkout/toss'){
  return `<!doctype html>
 <html lang="ko">
 <head>
@@ -73,7 +73,7 @@ function paymentPage(){
    <p id="result-copy">테스트 카드 등록 인증 후 돌아온 요청을 확인하고 있습니다.</p>
    <dl class="checkout-result-details"><div><dt>테스트 요청번호</dt><dd id="result-order-id">—</dd></div><div><dt>실제 청구 금액</dt><dd id="result-amount">0원</dd></div></dl>
    <p class="checkout-field-help">실제 청구·자동결제·Premium 이용권 지급은 발생하지 않습니다.</p>
-   <div class="checkout-result-actions"><button class="checkout-primary" id="result-retry" type="button" hidden>테스트 결과 다시 확인</button><a class="checkout-secondary" href="/checkout/toss">새 카드 등록 테스트</a><a href="/#home">음악으로 돌아가기</a></div>
+   <div class="checkout-result-actions"><button class="checkout-primary" id="result-retry" type="button" hidden>테스트 결과 다시 확인</button><a class="checkout-secondary" href="${checkoutRoot}">새 카드 등록 테스트</a><a href="/#home">음악으로 돌아가기</a></div>
   </section>
   <noscript><p class="checkout-error">테스트 결제를 확인하려면 브라우저의 JavaScript를 켜 주세요.</p></noscript>
   <section class="checkout-information" aria-labelledby="checkout-info-title">
@@ -90,10 +90,11 @@ function paymentPage(){
 </html>`;
 }
 
-export function paymentPageRoute(req,path){
- if(!['GET','HEAD'].includes(req.method)||!routes.has(path.replace(/\/$/,'')))return null;
- if(PREMIUM.catalogVisible===false&&path.replace(/\/$/,'')==='/checkout/toss')return new Response(null,{status:302,headers:{location:'/checkout/toss/gold','cache-control':'no-store, max-age=0'}});
- return new Response(req.method==='HEAD'?null:paymentPage(),{headers:{
+export function paymentPageRoute(req,path,reviewRoot=null){
+ const logical=reviewRoot?path.replace(reviewRoot.replace(/\/$/,''),'/checkout/toss'):path;
+ if(!['GET','HEAD'].includes(req.method)||!routes.has(logical.replace(/\/$/,'')))return null;
+ if(!reviewRoot&&PREMIUM.catalogVisible===false&&path.replace(/\/$/,'')==='/checkout/toss')return new Response(null,{status:302,headers:{location:'/checkout/toss/gold','cache-control':'no-store, max-age=0'}});
+ return new Response(req.method==='HEAD'?null:paymentPage(reviewRoot||undefined),{headers:{
   'content-type':'text/html; charset=utf-8',
   'cache-control':'no-store, max-age=0',
   'pragma':'no-cache',

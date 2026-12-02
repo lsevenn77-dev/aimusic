@@ -102,6 +102,7 @@ import {accountPageRoute} from './account-pages.js';
 import {checkoutEnabled} from './nicepay.js';
 import {publicPageRoute} from './public-pages.js';
 import {paymentPageRoute} from './payment-page.js';
+import {premiumReviewRoute} from './premium-review.js';
 import {tossTestCheckoutRoute} from './toss-test-checkout.js';
 import {tossGoldTestCheckoutRoute} from './toss-gold-test-checkout.js';
 import {goldPaymentPageRoute,tossGoldLiveReturnPage} from './gold-payment-page.js';
@@ -130,6 +131,7 @@ async function fetchRequest(req,env,ctx){
    if(!asset.ok)return asset;
    return new Response(req.method==='HEAD'?null:asset.body,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store','content-security-policy':"frame-ancestors 'self'",'x-content-type-options':'nosniff','referrer-policy':'same-origin','x-robots-tag':'noindex, nofollow'}});
   }
+  const premiumReview=await premiumReviewRoute(req,env,path);if(premiumReview)return premiumReview;
   const tossTestResponse=await tossTestCheckoutRoute(req,env,path);if(tossTestResponse)return tossTestResponse;
   const tossGoldTestResponse=await tossGoldTestCheckoutRoute(req,env,path);if(tossGoldTestResponse)return tossGoldTestResponse;
   // Google sign-in is registered for the public domain, not the legacy Sites

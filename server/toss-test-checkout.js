@@ -52,12 +52,12 @@ async function mutationBody(req){
  return body;
 }
 function orderSummary(order){return {id:order.orderId,amount:order.amount,currency:order.currency,interval:order.interval,expires_at:order.expiresAt};}
-async function createOrder(req,env,body){
+async function createOrder(req,env,body,returnRoot){
  if(body.consent!==true||Object.keys(body).some(k=>k!=='consent'))fail(400,'Premium 월 이용료와 심사용 카드 등록 화면 안내를 확인해 주세요.');
  const key=await signingKey(env),session=sessionCookie(req)||base64url(crypto.getRandomValues(new Uint8Array(32))),created=now();
  const order={v:1,test_only:true,flow:FLOW,merchantId:env.TOSS_TEST_MID,orderId:'abt_'+crypto.randomUUID().replaceAll('-',''),amount:PREMIUM.price,currency:'KRW',interval:'month',customerKey:'abp_'+crypto.randomUUID().replaceAll('-',''),issuedAt:created,expiresAt:created+ORDER_SECONDS,origin:new URL(req.url).origin,binding:await binding(key,session)};
  const payload=base64url(encoder.encode(JSON.stringify(order))),order_token=payload+'.'+await sign(key,'AIFECT:TOSS-TEST:BILLING-AUTH-PREVIEW:ORDER:v1:'+payload);
- const payment={clientKey:env.TOSS_TEST_CLIENT_KEY,customerKey:order.customerKey,method:'CARD',successUrl:order.origin+'/checkout/toss/success',failUrl:order.origin+'/checkout/toss/fail'};
+ const payment={clientKey:env.TOSS_TEST_CLIENT_KEY,customerKey:order.customerKey,method:'CARD',successUrl:order.origin+returnRoot+'/success',failUrl:order.origin+returnRoot+'/fail'};
  return json({test_only:true,flow:FLOW,order:orderSummary(order),order_token,payment},201,{'set-cookie':`${COOKIE}=${session}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_SECONDS}`,'referrer-policy':'no-referrer'});
 }
 async function boundOrder(req,env,body){
@@ -84,7 +84,7 @@ async function authReturn(req,env,body){
  // registration; provider_verified must remain false on every accepted return.
  return json({test_only:true,flow:FLOW,status:'AUTH_RETURNED',provider_verified:false,entitlements_granted:false,order:orderSummary(order)},200,{'referrer-policy':'no-referrer'});
 }
-export async function tossTestCheckoutRoute(req,env,path=new URL(req.url).pathname){
+export async function tossTestCheckoutRoute(req,env,path=new URL(req.url).pathname,returnRoot='/checkout/toss'){
  if(path!==ROOT&&!path.startsWith(ROOT+'/'))return null;
  try{
   if(path===ROOT+'/config'){
@@ -95,6 +95,6 @@ export async function tossTestCheckoutRoute(req,env,path=new URL(req.url).pathna
   if(req.method!=='POST')fail(405,'POST 요청만 지원합니다.');
   if(!ready(env))fail(503,'심사용 카드 등록 화면 연결을 준비하고 있습니다.');
   const body=await mutationBody(req);
-  return path===ROOT+'/orders'?await createOrder(req,env,body):await authReturn(req,env,body);
+  return path===ROOT+'/orders'?await createOrder(req,env,body,returnRoot):await authReturn(req,env,body);
  }catch(e){return json({error:e.status?e.message:'심사용 요청을 처리하지 못했습니다.'},e.status||503);}
 }

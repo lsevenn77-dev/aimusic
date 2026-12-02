@@ -1,5 +1,6 @@
 // Screen-only Toss TEST billing authentication. No billing keys or payments are issued.
-const API='/api/payments/toss-test',STORAGE='aifect:toss:billing-test:v1';
+const billingReview=location.pathname.startsWith('/checkout/toss-review/');
+const API=billingReview?'/checkout/toss-review/api':'/api/payments/toss-test',STORAGE=billingReview?'aifect:toss:billing-review:v1':'aifect:toss:billing-test:v1';
 const byId=id=>document.getElementById(id);
 const form=byId('checkout-form'),submit=byId('checkout-submit'),consent=byId('checkout-consent');
 const status=byId('checkout-status'),error=byId('checkout-error'),retry=byId('result-retry');
