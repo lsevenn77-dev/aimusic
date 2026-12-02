@@ -1,5 +1,4 @@
 import {fail,json} from './db.js';
-import {equalSecret} from './nicepay.js';
 
 const API='https://api.tosspayments.com';
 const PRODUCTION_ORIGIN='https://aifect.co.kr';
@@ -13,7 +12,8 @@ export function tossApprovedCards(env){
  if(codes.length>9||new Set(codes).size!==codes.length||codes.some(code=>!Object.hasOwn(CARD_LABELS,code)))return [];
  return codes.map(code=>({code,label:CARD_LABELS[code]}));
 }
-export const tossGoldEnabled=env=>env.TOSS_GOLD_ENABLED==='true'&&tossGoldCredentials(env)&&tossFeeBasis(env)!==null&&tossApprovedCards(env).length>0&&/^[\w-]{43,100}$/.test(env.TOSS_GOLD_WEBHOOK_TOKEN||'');
+const hasTossWebhookKey=env=>typeof env.TOSS_GOLD_WEBHOOK_SECURITY_KEY==='string'&&/^[!-~]{16,200}$/.test(env.TOSS_GOLD_WEBHOOK_SECURITY_KEY);
+export const tossGoldEnabled=env=>env.TOSS_GOLD_ENABLED==='true'&&tossGoldCredentials(env)&&tossFeeBasis(env)!==null&&tossApprovedCards(env).length>0&&hasTossWebhookKey(env);
 export const isTossOrigin=req=>new URL(req.url).origin===PRODUCTION_ORIGIN;
 export const isTossKey=k=>typeof k==='string'&&k.length>0&&k.length<=200&&/^[!-~]+$/.test(k);
 
@@ -39,17 +39,33 @@ export function checkedTossPayment(env,o,p,key=o.tid){
  if(!p||p.mId!==env.TOSS_GOLD_MID||p.orderId!==o.id||!isTossKey(p.paymentKey)||(key&&p.paymentKey!==key)||p.currency!=='KRW'||p.totalAmount!==o.price_krw||p.type!=='NORMAL'||p.method!=='카드'||!Number.isSafeInteger(p.balanceAmount)||p.balanceAmount<0||p.balanceAmount>p.totalAmount)fail(502,'토스 결제 정보가 일치하지 않습니다. 고객센터로 문의해 주세요.');
  return p;
 }
-export async function smallJson(req,limit=4096){
+async function smallJsonBytes(req,limit){
  if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))fail(415,'JSON 요청이 필요합니다.');
  const reader=req.body?.getReader(),chunks=[];let length=0;
  if(!reader)fail(400,'결제 정보가 필요합니다.');
  for(;;){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>limit){await reader.cancel();fail(413,'결제 정보가 너무 큽니다.');}chunks.push(value);}
  const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+ return bytes;
+}
+function parseJsonBytes(bytes){
  let b;try{b=JSON.parse(new TextDecoder().decode(bytes));}catch{fail(400,'결제 정보를 확인할 수 없습니다.');}
  if(!b||Array.isArray(b)||typeof b!=='object')fail(400,'결제 정보를 확인할 수 없습니다.');return b;
 }
-export const tossHookAuthorized=(req,env)=>{
- const token=env.TOSS_GOLD_WEBHOOK_TOKEN||'',candidate=new URL(req.url).pathname.split('/').at(-1);
- return isTossOrigin(req)&&/^[\w-]{43,100}$/.test(token)&&candidate.length===token.length&&equalSecret(token,candidate);
-};
+export async function smallJson(req,limit=4096){
+ return parseJsonBytes(await smallJsonBytes(req,limit));
+}
+export async function signedTossWebhookJson(req,env){
+ const stamp=req.headers.get('tosspayments-webhook-transmission-time')||'';
+ const header=req.headers.get('tosspayments-webhook-signature')||'';
+ const sent=/^\d{10}$/.test(stamp)?Number(stamp)*1000:/^\d{13}$/.test(stamp)?Number(stamp):/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(stamp)?Date.parse(stamp):NaN;
+ if(!hasTossWebhookKey(env)||!Number.isFinite(sent)||Math.abs(Date.now()-sent)>300000||!header||header.length>2048)fail(404,'결제 알림을 확인할 수 없습니다.');
+ const signatures=header.split(',').map(x=>x.trim()).filter(x=>/^v1:[A-Za-z0-9+/]{43}=$/.test(x));
+ if(!signatures.length)fail(404,'결제 알림을 확인할 수 없습니다.');
+ const bytes=await smallJsonBytes(req,32768),enc=new TextEncoder(),suffix=enc.encode(':'+stamp);
+ const signed=new Uint8Array(bytes.length+suffix.length);signed.set(bytes);signed.set(suffix,bytes.length);
+ const key=await crypto.subtle.importKey('raw',enc.encode(env.TOSS_GOLD_WEBHOOK_SECURITY_KEY),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+ const valid=await Promise.all(signatures.map(x=>crypto.subtle.verify('HMAC',key,Uint8Array.from(atob(x.slice(3)),c=>c.charCodeAt(0)),signed)));
+ if(!valid.some(Boolean))fail(404,'결제 알림을 확인할 수 없습니다.');
+ return parseJsonBytes(bytes);
+}
 export const tossPaymentResult=()=>json({ok:true},200,{'referrer-policy':'no-referrer'});

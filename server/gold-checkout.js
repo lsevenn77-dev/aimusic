@@ -6,7 +6,7 @@ import {niceRequest,digest,equalSecret,verifyNiceSignature,findPayment} from './
 import {reviewAccount,reviewAvailable} from './billing-review.js';
 import {tossGoldTestCheckoutReady} from './toss-gold-test-checkout.js';
 
-import {checkedTossPayment,isTossKey,isTossOrigin,smallJson,tossApprovedCards,TOSS_GOLD_CHANNEL,tossConfirm,tossFeeBasis,tossGoldCredentials,tossGoldEnabled,tossHookAuthorized,tossLookup,tossPaymentResult} from './toss-gold-live.js';
+import {checkedTossPayment,isTossKey,isTossOrigin,signedTossWebhookJson,smallJson,tossApprovedCards,TOSS_GOLD_CHANNEL,tossConfirm,tossFeeBasis,tossGoldCredentials,tossGoldEnabled,tossLookup,tossPaymentResult} from './toss-gold-live.js';
 
 const SELECT='SELECT o.*,p.channel,p.gold,p.price_krw,p.fee_krw,p.used,p.status purchase_status FROM gold_orders o JOIN gold_purchases p ON p.id=o.id';
 const readOrder=(env,oid)=>one(env,SELECT+' WHERE o.id=?',oid);
@@ -191,8 +191,8 @@ export async function tossGoldConfirmRoute(req,env,user){
  return json({order:safeOrder(result)},['created','approving','checking'].includes(result.state)?202:200,{'referrer-policy':'no-referrer'});
 }
 export async function tossGoldWebhook(req,env){
- if(req.method!=='POST'||!tossHookAuthorized(req,env))fail(404,AifectMessages.notFound);
- const b=await smallJson(req,32768);
+ if(req.method!=='POST'||!isTossOrigin(req))fail(404,AifectMessages.notFound);
+ const b=await signedTossWebhookJson(req,env);
  if(b.eventType!=='PAYMENT_STATUS_CHANGED'||typeof b.data?.orderId!=='string'||!/^ag_t_[\da-f]{32}$/.test(b.data.orderId))return tossPaymentResult();
  const o=await readOrder(env,b.data.orderId);
  if(!o||o.channel!==TOSS_GOLD_CHANNEL||o.review_only||!o.tid||b.data.paymentKey!==o.tid)return tossPaymentResult();

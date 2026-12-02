@@ -147,7 +147,7 @@ async function fetchRequest(req,env,ctx){
   if(path.startsWith('/api/')||path.startsWith('/internal/'))queueChatImageCleanup(env,ctx);
   if(path==='/api/apple/notifications')return await appleNotification(req,env);
   if(path==='/api/play/notifications')return await playWebhook(req,env);
-  if(path.startsWith('/api/gold/toss/webhook/'))return await tossGoldWebhook(req,env);
+  if(path==='/api/gold/toss/webhook')return await tossGoldWebhook(req,env);
   if(path==='/api/gold/nicepay/callback')return await goldCallback(req,env);
   if(path==='/api/billing/nicepay/webhook')return await billingWebhook(req,env);
   if(path==='/internal/billing/tick')return await billingTick(req,env);

@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
 import {fixture} from './fixture.mjs';
 import worker from '../server/index.js';
 
-const origin='https://aifect.co.kr',mid='aifect8u3v',token='test_webhook_path_token_not_real_AIFECT_123456789';
-const valid={TOSS_GOLD_ENABLED:'true',TOSS_GOLD_CLIENT_KEY:'live_ck_mock_fixture',TOSS_GOLD_SECRET_KEY:'live_sk_mock_fixture',TOSS_GOLD_MID:mid,TOSS_GOLD_FEE_BP:'374',TOSS_GOLD_WEBHOOK_TOKEN:token,TOSS_GOLD_CARD_COMPANIES:'11,21,31,41,61,71,91,33'};
+const origin='https://aifect.co.kr',mid='aifect8u3v';
+const valid={TOSS_GOLD_ENABLED:'true',TOSS_GOLD_CLIENT_KEY:'live_ck_mock_fixture',TOSS_GOLD_SECRET_KEY:'live_sk_mock_fixture',TOSS_GOLD_MID:mid,TOSS_GOLD_FEE_BP:'374',TOSS_GOLD_WEBHOOK_SECURITY_KEY:'fixture_only_toss_signing_key',TOSS_GOLD_CARD_COMPANIES:'11,21,31,41,61,71,91,33'};
 async function setup(t,overrides={}){
  const f=await fixture(t),payments=new Map(),requests=[];
  let transform=p=>p,afterApproval=()=>{},lookupAllowed=true;
@@ -23,13 +24,19 @@ async function setup(t,overrides={}){
  }};
  const call=async(path,method='GET',body,user='owner',other={})=>{
   const address=other.origin??origin;
-  const r=await worker.fetch(new Request(address+path,{method,headers:{...(user?{Cookie:'aifect_session='+user}:{}),Origin:other.headerOrigin??address,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}),env,{waitUntil(){}});
+  const r=await worker.fetch(new Request(address+path,{method,headers:{...(user?{Cookie:'aifect_session='+user}:{}),Origin:other.headerOrigin??address,'Content-Type':'application/json',...other.headers},body:body?(other.raw??JSON.stringify(body)):undefined}),env,{waitUntil(){}});
   return {status:r.status,headers:r.headers,body:r.headers.get('content-type')?.includes('application/json')?await r.json():await r.text()};
  };
  const create=(overrides={},user='owner',opts)=>call('/api/gold/checkout','POST',{gold:500,request_id:crypto.randomUUID(),consent:true,provider:'toss_payments',card_company:'11',...overrides},user,opts);
  const input=o=>({orderId:o.body.order.id,paymentKey:'return_key_'+o.body.order.id,amount:o.body.order.price});
  const confirm=(o,changes={},user='owner',opts)=>call('/api/gold/toss/confirm','POST',{...input(o),...changes},user,opts);
- const hook=(o,changes={},hookToken=token)=>call('/api/gold/toss/webhook/'+hookToken,'POST',{eventType:'PAYMENT_STATUS_CHANGED',data:{...input(o),...changes}},null);
+ const hook=(o,changes={},hookPath='/api/gold/toss/webhook',options={})=>{
+  const body={eventType:'PAYMENT_STATUS_CHANGED',data:{...input(o),...changes}};
+  const raw=JSON.stringify(body,null,2);
+  const stamp=options.stamp??new Date().toISOString();
+  const sig='v1:'+createHmac('sha256',options.wrong?'different_fixture_key':valid.TOSS_GOLD_WEBHOOK_SECURITY_KEY).update(raw+':'+stamp).digest('base64');
+  return call(hookPath,'POST',body,null,{raw:options.tamper?JSON.stringify(body):raw,headers:options.unsigned?{}:{'tosspayments-webhook-transmission-time':stamp,'tosspayments-webhook-signature':options.rotate?'v1:'+Buffer.alloc(32).toString('base64')+', '+sig:sig}});
+ };
  const wallet=async()=> (await call('/api/gold')).body.balance;
  return {...f,env,requests,payments,call,create,confirm,input,hook,wallet,modify:(fn)=>{transform=fn;},changeAfter:(fn)=>{afterApproval=fn;},lookup:(b)=>{lookupAllowed=b;}};
 }
@@ -63,7 +70,7 @@ test('live only with complete isolated config, approved cards, production origin
  assert.equal(a.body.payment.card.flowMode,'DIRECT');
  assert.equal((await f.create({card_company:'51'})).status,400);
  assert.equal(a.body.payment.card.cardInstallmentPlan,0);
- assert.doesNotMatch(JSON.stringify(a.body),/live_sk|webhook_path_token/);
+ assert.doesNotMatch(JSON.stringify(a.body),/live_sk|fixture_only_toss_signing_key/);
  assert.equal(await f.wallet(),0);assert.equal(f.requests.length,0);
 });
 test('rejects wrong user, amount and origin before gateway; confirms concurrent and repeated returns only once',async t=>{
@@ -96,7 +103,7 @@ test('timeout after approval uses authenticated lookup; invalid provider metadat
 test('untrusted refund body cannot freeze lots without verified provider status; refund never resurrects',async t=>{
  const f=await setup(t),a=await f.create();await f.confirm(a);
  const p=f.payments.get(a.body.order.id);
- assert.equal((await f.hook(a,{},'wrong')).status,404);
+ assert.equal((await f.hook(a,{},'/api/gold/toss/webhook/wrong')).status,404);
  await f.hook(a,{status:'CANCELED'});assert.equal(await f.wallet(),525);
  p.status='CANCELED';p.balanceAmount=0;
  assert.equal((await f.hook(a)).status,200);assert.equal(await f.wallet(),0);
@@ -115,4 +122,21 @@ test('Toss orders never traverse NICE callback; reviewer and old test flows stay
  assert.equal(f.requests.length,0);
  const r=await f.call('/checkout/toss/gold-live/success?paymentKey=never-reflect');assert.equal(r.status,200);assert.equal(r.headers.get('referrer-policy'),'no-referrer');assert.doesNotMatch(r.body,/never-reflect|tosspayments\.com/);
  assert.match((await f.call('/checkout/toss/gold')).body,/TEST ONLY/);
+});
+
+test('only signed fresh notices are accepted, and repeated return plus notices credit once',async t=>{
+ const f=await setup(t),o=await f.create();
+ let inFlight;f.changeAfter(async()=>{inFlight=await f.hook(o,{},undefined,{rotate:true});});
+ assert.equal((await f.confirm(o)).body.order.state,'paid');
+ assert.equal(inFlight.status,503);
+ const n=f.requests.length;
+ for(const options of [{unsigned:true},{wrong:true},{tamper:true},{stamp:new Date(Date.now()-301000).toISOString()}]){
+  assert.equal((await f.hook(o,{},undefined,options)).status,404);
+ }
+ assert.equal(f.requests.length,n);
+ for(let i=0;i<3;i++)assert.equal((await f.hook(o,{},undefined,{rotate:true})).status,200);
+ assert.equal((await f.confirm(o)).body.order.state,'paid');
+ assert.equal(await f.wallet(),525);
+ assert.equal(f.requests.filter(x=>x.options.method==='POST').length,1);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM gold_purchases WHERE id=? AND status='paid'").get(o.body.order.id).n,1);
 });
