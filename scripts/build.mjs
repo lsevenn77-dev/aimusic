@@ -99,6 +99,7 @@ for(const file of ['diamonds.js','player-progress.css','player-progress.js','des
 for(const file of ['web-ads.js','web-ads.css','sing-tune.js'])await rm(`dist/client/${file}`,{force:true});
 await cp('dist/billing.js','dist/client/billing.js');
 await cp('dist/gold-checkout.js','dist/client/gold-checkout.js');
+await cp('dist/toss-gold-live-return.js','dist/client/toss-gold-live-return.js');
 for(const file of ['payment-checkout.js','payment-checkout.css'])await cp('dist/'+file,'dist/client/'+file);
 for(const file of ['gold-payment-checkout.js','gold-payment-checkout.css'])await cp('dist/'+file,'dist/client/'+file);
 await cp('dist/motion.js','dist/client/motion.js');

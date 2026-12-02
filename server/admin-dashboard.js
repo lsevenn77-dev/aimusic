@@ -114,7 +114,8 @@ export async function adminDashboardRoute(req,env,path,user){
    FROM billing_payments WHERE created>=?`,cutoff),
   one(env,`SELECT COALESCE(sum(price_krw),0) gross_krw,COALESCE(sum(fee_krw),0) fee_krw,
    COALESCE(sum(tax_krw),0) tax_krw,count(*) orders
-   FROM gold_purchases WHERE status='paid' AND channel IN ('web','apple','google_play') AND price_krw>0 AND paid_at>=?`,cutoff),
+   FROM gold_purchases WHERE status='paid' AND channel IN ('web','toss_payments','apple','google_play') AND price_krw>0 AND paid_at>=?
+    AND (channel!='toss_payments' OR EXISTS(SELECT 1 FROM gold_orders o WHERE o.id=gold_purchases.id AND o.state='paid'))`,cutoff),
   one(env,`SELECT COALESCE(sum(platform_mw),0) platform_mw,
    COALESCE(sum(creator_mw+singer_mw),0) creator_mw,count(*) gifts
    FROM gifts WHERE created>=?`,cutoff),
@@ -140,7 +141,8 @@ export async function adminDashboardRoute(req,env,path,user){
   rows(env,`SELECT state,cancel_requested,count(*) n FROM billing_subscriptions GROUP BY state,cancel_requested ORDER BY n DESC`),
   rows(env,`SELECT gp.id,gp.gold,gp.price_krw,gp.channel,gp.paid_at,u.name
    FROM gold_purchases gp JOIN users u ON u.id=gp.user_id
-   WHERE gp.status='paid' AND gp.channel IN ('web','apple','google_play') AND gp.price_krw>0 ORDER BY gp.paid_at DESC LIMIT 6`),
+   WHERE gp.status='paid' AND gp.channel IN ('web','toss_payments','apple','google_play') AND gp.price_krw>0
+    AND (gp.channel!='toss_payments' OR EXISTS(SELECT 1 FROM gold_orders o WHERE o.id=gp.id AND o.state='paid')) ORDER BY gp.paid_at DESC LIMIT 6`),
   one(env,`SELECT count(*) n,COALESCE(sum(net_krw),0) krw
    FROM payout_statements WHERE status IN ('scheduled','held')`),
   reviewCounts(env,at)

@@ -103,9 +103,9 @@ import {publicPageRoute} from './public-pages.js';
 import {paymentPageRoute} from './payment-page.js';
 import {tossTestCheckoutRoute} from './toss-test-checkout.js';
 import {tossGoldTestCheckoutRoute} from './toss-gold-test-checkout.js';
-import {goldPaymentPageRoute} from './gold-payment-page.js';
+import {goldPaymentPageRoute,tossGoldLiveReturnPage} from './gold-payment-page.js';
 import {publicMusicRoute} from './public-music.js';
-import {goldCallback,goldOrderRoute} from './gold-checkout.js';
+import {goldCallback,goldOrderRoute,tossGoldConfirmRoute,tossGoldTick,tossGoldWebhook} from './gold-checkout.js';
 import {billingRoute,billingWebhook,billingTick} from './billing.js';
 import {accountOverviewRoute} from './account-overview.js';
 import {observeReadRequest} from './request-timing.js';
@@ -146,6 +146,7 @@ async function fetchRequest(req,env,ctx){
   if(path.startsWith('/api/')||path.startsWith('/internal/'))queueChatImageCleanup(env,ctx);
   if(path==='/api/apple/notifications')return await appleNotification(req,env);
   if(path==='/api/play/notifications')return await playWebhook(req,env);
+  if(path.startsWith('/api/gold/toss/webhook/'))return await tossGoldWebhook(req,env);
   if(path==='/api/gold/nicepay/callback')return await goldCallback(req,env);
   if(path==='/api/billing/nicepay/webhook')return await billingWebhook(req,env);
   if(path==='/internal/billing/tick')return await billingTick(req,env);
@@ -191,7 +192,7 @@ async function fetchRequest(req,env,ctx){
   }
   if(publicResponse)return publicResponse;
   const paymentResponse=paymentPageRoute(req,path);if(paymentResponse)return paymentResponse;
-  const goldPaymentResponse=goldPaymentPageRoute(req,path);if(goldPaymentResponse)return goldPaymentResponse;
+  const goldPaymentResponse=tossGoldLiveReturnPage(req,path)||goldPaymentPageRoute(req,path);if(goldPaymentResponse)return goldPaymentResponse;
   if(!path.startsWith('/api/')&&!path.startsWith('/media/')){
    if(!['GET','HEAD'].includes(req.method))return json({error:'허용되지 않는 요청입니다.'},405);
    const bundle=path.match(/^\/cached-(aifect-app-[a-f0-9]{16}\.(?:js|css))$/);
@@ -239,6 +240,7 @@ async function fetchRequest(req,env,ctx){
   const adminSession=await adminSessionRoute(req,env,path);if(adminSession)return adminSession;
   const user=(path.startsWith('/api/admin/')?await consoleViewer(req,env):null)||await viewer(req,env);
   const inquiry=await inquiryRoute(req,env,path,user);if(inquiry)return inquiry;
+  if(path==='/api/gold/toss/confirm')return await tossGoldConfirmRoute(req,env,user);
   if(path==='/api/account/summary'||path==='/api/account/payments')return await accountOverviewRoute(req,env,path,user);
   if(path==='/api/admin/product-native-review')return await createNativeProductReview(req,env,user);
   if(path.startsWith('/api/admin/product-')||path.startsWith('/api/admin/products')){
@@ -327,7 +329,7 @@ async function fetchRequest(req,env,ctx){
   return json({error:AifectMessages.notFound},404);
  }catch(e){
   const nativeReview=path.startsWith('/api/product-review/');
-  if(!e.status)console.error(JSON.stringify({path:nativeReview?'/api/product-review/':path,error:e.name,...((nativeReview||path.includes('/billing/')||path.includes('/gold/')||path.includes('/play/')||path.includes('/apple/'))?{}:{message:String(e.message).slice(0,300)})}));
+  if(!e.status)console.error(JSON.stringify({path:nativeReview?'/api/product-review/':path.startsWith('/api/gold/toss/webhook/')?'/api/gold/toss/webhook/':path,error:e.name,...((nativeReview||path.includes('/billing/')||path.includes('/gold/')||path.includes('/play/')||path.includes('/apple/'))?{}:{message:String(e.message).slice(0,300)})}));
   const status=e.status||500,message=e.status?e.message:'잠시 연결이 원활하지 않습니다. 입력 내용은 유지되니 다시 시도해 주세요.';
   if(path.includes('/auth/')&&path.endsWith('/callback'))return new Response(null,{status:303,headers:{location:'/#account?error='+encodeURIComponent(message),'cache-control':'no-store'}});
   return json({error:message,...(e.lyricTip?{lyricTip:e.lyricTip}:{})},status);
@@ -393,6 +395,7 @@ function recheckProductDeletions(env,ctx,item){
 export default {fetch:serve,async scheduled(event,env,ctx){
  ctx.waitUntil(pruneVisits(env));ctx.waitUntil(runLyricBatch(env));ctx.waitUntil(dispatchScheduledPush(env));ctx.waitUntil(runBotEngine(env));
  ctx.waitUntil(cleanScenePhotos(env));ctx.waitUntil(cleanKaraokeFiles(env));ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
+ ctx.waitUntil(tossGoldTick(env));
  ctx.waitUntil(runNoticeJobs(env));ctx.waitUntil(retrySignupWelcomes(env));
  ctx.waitUntil(checkPendingDeletions(env));ctx.waitUntil(runProductPurgeJobs(env));
 }};

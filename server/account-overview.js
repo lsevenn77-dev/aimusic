@@ -95,7 +95,7 @@ const appleLedger=`SELECT a.id sort_id,'premium' kind,'app_store' source,'프리
  NULL amount,NULL refunded,a.purchased date,CASE WHEN a.revoked>0 THEN 'refunded' ELSE 'verified' END state
  FROM apple_transactions a WHERE a.user_id=? AND a.environment='Production' AND a.product_id=?`;
 const goldLedger=`SELECT g.id sort_id,'gold' kind,
- CASE g.channel WHEN 'nicepay' THEN 'web' WHEN 'apple' THEN 'app_store' ELSE 'google_play' END source,
+ CASE g.channel WHEN 'nicepay' THEN 'web' WHEN 'toss_payments' THEN 'web' WHEN 'apple' THEN 'app_store' ELSE 'google_play' END source,
  '골드 '||g.gold||'G' product,
  CASE WHEN g.channel='google_play' AND pp.kind!='inapp_verified' THEN NULL
   WHEN g.paid_at>0 OR g.status IN ('paid','refunded') OR o.refunded>0 THEN g.price_krw END amount,
@@ -107,10 +107,10 @@ const goldLedger=`SELECT g.id sort_id,'gold' kind,
   WHEN o.state IN ('paid','cancelled','expired','failed') THEN o.state
   WHEN g.status IN ('paid','failed','refunded') THEN g.status ELSE 'unknown' END state
  FROM gold_purchases g
- LEFT JOIN gold_orders o ON g.channel='nicepay' AND o.id=g.id AND o.user_id=g.user_id
+ LEFT JOIN gold_orders o ON g.channel IN ('nicepay','toss_payments') AND o.id=g.id AND o.user_id=g.user_id
  LEFT JOIN play_purchases pp ON g.channel='google_play' AND pp.token_hash=substr(g.id,6) AND pp.user_id=g.user_id
  LEFT JOIN apple_transactions a ON g.channel='apple' AND a.id=g.id AND a.user_id=g.user_id
- WHERE g.user_id=? AND g.channel IN ('nicepay','google_play','apple') AND g.price_krw>0
+ WHERE g.user_id=? AND g.channel IN ('nicepay','toss_payments','google_play','apple') AND g.price_krw>0
  AND COALESCE(o.review_only,0)=0 AND (o.state IS NULL OR o.state!='created' OR o.tid IS NOT NULL)
  AND (g.channel!='apple' OR a.environment='Production')
  AND (g.channel!='google_play' OR pp.kind IN ('inapp_verified','inapp_unpriced'))`;

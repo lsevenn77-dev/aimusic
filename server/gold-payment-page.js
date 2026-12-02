@@ -48,3 +48,11 @@ export function goldPaymentPageRoute(req,path){
   'content-security-policy':"default-src 'none'; script-src 'self' https://*.tosspayments.com; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https://*.tosspayments.com; frame-src https://*.tosspayments.com; object-src 'none'; base-uri 'none'; form-action 'self' https://*.tosspayments.com; frame-ancestors 'none'"
  }});
 }
+
+const liveReturnRoutes=new Set(['/checkout/toss/gold-live/success','/checkout/toss/gold-live/fail']);
+export function tossGoldLiveReturnPage(req,path){
+ if(!['GET','HEAD'].includes(req.method)||!liveReturnRoutes.has(path))return null;
+ const success=path.endsWith('/success');
+ const html=`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>골드 결제 결과 | AIFECT</title><link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/policies.css"><link rel="stylesheet" href="/payment-checkout.css"><script type="module" src="/toss-gold-live-return.js"></script></head><body class="checkout-site"><main class="checkout-main"><section class="checkout-result"><h1>골드 결제 결과</h1><p id="gold-result" role="status" aria-live="polite">${success?'결제 결과를 확인하고 있습니다.':'결제가 완료되지 않았습니다.'}</p><a id="gold-history" href="/#gold">골드 충전 내역으로 돌아가기</a><noscript><p>결제 결과를 확인하려면 JavaScript를 켜 주세요.</p></noscript></section></main></body></html>`;
+ return new Response(req.method==='HEAD'?null:html,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-robots-tag':'noindex,nofollow','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+}

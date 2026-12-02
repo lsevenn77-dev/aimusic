@@ -4,7 +4,7 @@ import {PREMIUM,POLICY_VERSION,SUBSCRIPTION_REVENUE_POLICY} from '../shared/site
 import {checkoutEnabled,niceConfigured,niceRequest,cardCredentials,issueBillingKey,expireBillingKey,sealBillingKey,openBillingKey,findPayment,chargeBillingKey,verifyNiceSignature,digest,equalSecret,nextBillingMonth} from './nicepay.js';
 
 import {reviewAccount,reviewAvailable} from './billing-review.js';
-import {goldWebhook,goldTick} from './gold-checkout.js';
+import {goldWebhook,goldTick,tossGoldTick} from './gold-checkout.js';
 const TERMS=['ElectronicFinancialTransactions','CollectPersonalInfo','SharingPersonalInformation'];
 const ACK=()=>new Response('OK',{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store'}});
 const pendingSQL="('created','processing','review')";
@@ -184,6 +184,7 @@ export async function billingWebhook(req,env){
 }
 export async function billingTick(req,env){
  if(req.method!=='POST'||!env.BILLING_WORKER_TOKEN||!equalSecret(req.headers.get('Authorization')||'','Bearer '+env.BILLING_WORKER_TOKEN))fail(401,'인증이 필요합니다.');
+ await tossGoldTick(env);
  if(!niceConfigured(env))fail(503,'결제 설정이 필요합니다.');
  await run(env,"INSERT INTO billing_worker(id,last_seen) VALUES('runner',?) ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen",now());
  const todo=await rows(env,`SELECT DISTINCT s.id FROM billing_subscriptions s LEFT JOIN billing_payments p ON p.subscription_id=s.id WHERE (s.state='active' AND s.cancel_requested=0 AND s.period_end<=?) OR (p.status IN ${pendingSQL} AND p.last_checked<?) OR (p.status IN ('paid','partialCancelled') AND p.period_end>? AND p.last_checked<?) OR (s.state IN ('cancelled','failed') AND s.bid_cipher IS NOT NULL AND s.updated<?) OR (s.state='registering' AND s.updated<?) ORDER BY s.updated LIMIT 5`,now(),now()-60,now(),now()-3600,now()-300,now()-180);
