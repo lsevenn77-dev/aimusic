@@ -794,6 +794,14 @@ class DesignCaptureTest {
 
  }
 
+ @Test fun signupDisplaysCollaborativeRecordingPolicy(){
+  act{it.user=null;it.emailEnabled=true;it.showLogin=true}
+  ui.onNodeWithText("이메일로 회원가입").performScrollTo().performClick()
+  ui.onNodeWithText(CollaborationVoice.SIGNUP_NOTICE).performScrollTo().assertIsDisplayed()
+  ui.onNodeWithText("공동작품 녹음 이용 기준").performScrollTo().assertHasClickAction()
+  assertEquals("/terms#collaboration-voice",CollaborationVoice.TERMS_PATH)
+ }
+
  @Test fun artistStudioBulkSelectionAndSharedProfile(){
   val endpoint="/api/studio/tracks/artists"
   act{it.openStudio()}

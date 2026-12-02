@@ -433,6 +433,8 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
     BrandButton(onClick={m.login(email,password,name,register)},enabled=!m.busy&&email.contains("@")&&password.length>=12&&(!register||name.isNotBlank()),modifier=Modifier.fillMaxWidth().padding(top=18.dp).height(50.dp)){if(m.busy)CircularProgressIndicator(Modifier.size(20.dp),color=Ink,strokeWidth=2.dp) else Text(if(register)"가입하고 시작하기" else "이메일로 로그인")}
     TextButton(onClick={register=!register},modifier=Modifier.align(Alignment.CenterHorizontally)){Text(if(register)"이미 계정이 있어요" else "이메일로 회원가입")}
    }
+   Text(CollaborationVoice.SIGNUP_NOTICE,color=Muted,fontSize=13.sp,modifier=Modifier.padding(top=12.dp))
+   TextButton(onClick={browser(Endpoint.url(CollaborationVoice.TERMS_PATH))}){Text("공동작품 녹음 이용 기준")}
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){TextButton(onClick={browser(Endpoint.url("/terms"))}){Text("이용약관",fontSize=12.sp)};TextButton(onClick={browser(Endpoint.url("/privacy"))}){Text("개인정보처리방침",fontSize=12.sp)}}
    Spacer(Modifier.height(20.dp))
   }

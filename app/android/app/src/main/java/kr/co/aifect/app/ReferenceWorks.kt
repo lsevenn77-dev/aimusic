@@ -31,6 +31,8 @@ private fun JSONObject.rolesText()=optJSONArray("roles")?.let{roles->(0 until ro
 
 object CollaborationVoice {
  const val VERSION="collaboration-voice-v1"
+ const val SIGNUP_NOTICE="내가 먼저 올린 듀엣·공동 더빙에 다른 회원이 참여해 완성된 작품은 녹음별 이용허락에 따라 탈퇴 후에도 남을 수 있습니다."
+ const val TERMS_PATH="/terms#collaboration-voice"
  const val TEXT="내 녹음이 포함된 완성 공동작품을 회원 탈퇴 후에도 AIFECT 웹·앱에서 계속 재생하도록 허용합니다."
 }
 @Composable internal fun CollaborationCredits(m:MusicModel,credits:JSONObject,kind:String,id:String){

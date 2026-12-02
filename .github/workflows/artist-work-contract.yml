@@ -59,7 +59,7 @@ jobs:
             tests: rosterKeepsRolesAndSuppressesWithdrawnProfile
           - case: Studio and messages
             suite: DesignCaptureTest
-            tests: artistStudioBulkSelectionAndSharedProfile withdrawnPeerShowsHistoryWithoutComposerOrProfile
+            tests: artistStudioBulkSelectionAndSharedProfile withdrawnPeerShowsHistoryWithoutComposerOrProfile signupDisplaysCollaborativeRecordingPolicy
     runs-on: ubuntu-24.04
     timeout-minutes: 28
     env:
