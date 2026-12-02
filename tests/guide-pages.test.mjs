@@ -30,6 +30,27 @@ test('terms and refunds retain every byte of the effective notice and policy bod
     }
   }
 });
+test('withdrawal guidance links to pre-deletion payouts and distinguishes statutory retention from account deletion',async t=>{
+  const {DB}=await fixture(t);
+  for(const [session,isMember] of [['',false],['other',true]]){
+    const page=await worker.fetch(new Request('https://aifect.test/account/delete',{headers:{cookie:'aifect_session='+session}}),{DB});
+    assert.equal(page.status,200);
+    assert.match(page.headers.get('cache-control'),/no-store/);
+    const html=await page.text();
+    assert.match(html,/id="before-withdrawal"/);
+    assert.match(html,/탈퇴 후에는 계정에서 새 현금 정산을 신청할 수 없습니다/);
+    assert.match(html,/href="\/#studio\/payouts"/);
+    assert.equal(html.includes('id="delete-account"'),isMember);
+    if(isMember)assert.ok(html.indexOf('id="before-withdrawal"')<html.indexOf('id="delete-account"'));
+  }
+  const terms=render('/terms'),privacy=render('/privacy');
+  assert.match(terms,/href="\/account\/delete#before-withdrawal"/);
+  assert.match(terms,/탈퇴를 이유로 법정 환불 권리가 사라지지 않습니다/);
+  assert.match(privacy,/계약·청약철회 기록[^<]*<\/td><td>5년/);
+  assert.match(privacy,/소비자 불만·분쟁 처리 기록<\/td><td>3년/);
+  assert.match(privacy,/표시·광고 기록<\/td><td>6개월/);
+  assert.match(privacy,/법정신고기한이 지난 날부터 5년/);
+});
 test('five branded documents retain SEO, shared links and canonical current tabs; other routes keep their original',()=>{
   for(const path of ['/privacy','/contact','/pricing','/terms','/refund']){
     const src=original(path),html=guidePresentation(src,path+'/');
