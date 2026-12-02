@@ -1091,7 +1091,7 @@ final class StreamingUITests: XCTestCase {
         let signup = app.buttons["이메일로 가입하기"]; XCTAssertTrue(signup.waitForExistence(timeout: 10)); signup.tap()
         XCTAssertTrue(app.navigationBars["회원가입"].exists)
         let notice = app.staticTexts["auth.collaboration-notice"]
-        if !notice.isHittable { app.swipeUp() }
+        if !notice.isHittable { app.swipeDown() }
         XCTAssertTrue(notice.waitForExistence(timeout: 8)); XCTAssertTrue(notice.label.contains("탈퇴 후에도 남을 수 있습니다"))
         let terms = app.descendants(matching: .any).matching(identifier: "auth.collaboration-terms").firstMatch
         XCTAssertTrue(terms.exists); XCTAssertEqual(terms.label, "공동작품 녹음 이용 기준")

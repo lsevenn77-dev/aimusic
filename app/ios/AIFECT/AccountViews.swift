@@ -19,6 +19,12 @@ struct LoginView: View {
                     Text("나의 음악, 나의 목소리").font(.title2.bold())
                     Text("기존 AIFECT 계정으로 이어서 이용하세요.").foregroundStyle(.secondary)
                 }
+                Section {
+                    Text(WorkCollaboration.signupNotice).font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("auth.collaboration-notice")
+                    Link("공동작품 녹음 이용 기준", destination: WorkCollaboration.termsURL)
+                        .accessibilityIdentifier("auth.collaboration-terms")
+                }
                 if loadingMethods && !model.emailEnabled && model.providers.isEmpty {
                     Section { ProgressView("로그인 방법을 불러오는 중") }
                 }
@@ -75,12 +81,6 @@ struct LoginView: View {
 
                     }
                     .disabled(model.authBusy)
-                }
-                Section {
-                    Text(WorkCollaboration.signupNotice).font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("auth.collaboration-notice")
-                    Link("공동작품 녹음 이용 기준", destination: WorkCollaboration.termsURL)
-                        .accessibilityIdentifier("auth.collaboration-terms")
                 }
                 if model.authBusy { ProgressView("로그인 중") }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
