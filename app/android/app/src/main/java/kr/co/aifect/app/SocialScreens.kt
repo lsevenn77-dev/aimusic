@@ -447,6 +447,7 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
   }
   hydrated=true
   lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+   synced=false
    try{
     try{
      val historyWasCached=latestSequence>0L
@@ -457,6 +458,7 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
     m.api.watchChat(peerId?.let{"?peer=$it"}?:"",{if(current(peerId))connection=it}){load();if(current(peerId))error=null}
    }
    catch(e:Exception){if(e is CancellationException)throw e;if(current(peerId))error=e.message}
+   finally{if(current(peerId))synced=false}
   }
  }
  val content:@Composable ()->Unit={
