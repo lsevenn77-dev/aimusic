@@ -63,8 +63,25 @@ function loadGoldSDK(){
  if(niceGoldSdk)return niceGoldSdk;
  niceGoldSdk=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://pay.nicepay.co.kr/v1/js/';script.onload=()=>window.AUTHNICE?resolve():reject(new Error('결제창을 불러오지 못했습니다.'));script.onerror=()=>{niceGoldSdk=null;script.remove();reject(new Error('결제창 연결을 확인해 주세요.'));};document.head.append(script);});return niceGoldSdk;
 }
+async function handoffGoldToToss(modal,form,stillCurrent,start){
+ // A showModal() dialog is in the browser top layer, above provider iframes
+ // regardless of z-index. Release the native modal before the SDK opens.
+ if(!stillCurrent()||!modal?.open||!form.isConnected)return;
+ const roomModal=modal.classList.contains('room-popup');
+ modal.close();
+ try{await start();}
+ catch(error){
+  if(stillCurrent()&&form.isConnected&&!modal.open&&!document.querySelector('dialog[open]')){
+   if(roomModal&&typeof voiceController!=='undefined'&&voiceController?.joined&&!voiceController.closed&&voiceController.host?.isConnected)voiceController.adoptRoomPopup(modal);
+   else if(!roomModal)modal.showModal();
+  }
+  if(!modal.open||!stillCurrent())return;
+  if(['USER_CANCEL','PAY_PROCESS_CANCELED'].includes(error?.code))throw new Error('카드사 결제창을 닫았습니다. 다시 선택하거나 결제를 계속할 수 있습니다.');
+  throw new Error('카드사 결제창을 열지 못했습니다. 충전 내역을 확인한 뒤 다시 시도해 주세요.');
+ }
+}
 async function openGoldCheckout(gold,view=null){
- const ticket=renderId;
+ const ticket=renderId,account=me?.id;
  if(!me){returnRoute='#gold';return askLogin();}
  if(inApp)throw new Error('앱 내 골드 결제는 준비 중입니다.');
  const d=await api('/api/gold'),pack=(d.web_packs||[]).find(p=>p.gold===gold);if(!pack||(!d.checkout_available&&!d.review_only&&!d.test_checkout_available))throw new Error('골드 충전 준비 중입니다.');
@@ -74,14 +91,16 @@ async function openGoldCheckout(gold,view=null){
  if(d.review_only||(!d.checkout_available&&d.test_checkout_available)){if(view)view.review();else location.assign('/checkout/toss/gold?gold='+pack.gold);return;}
  const requestId=crypto.randomUUID(),tossCards=Array.isArray(d.toss_card_companies)?d.toss_card_companies:[];
  const chooseProvider=tossCards.length>0&&d.nice_checkout_available===true;
- const providers=chooseProvider?'<label>결제 서비스 <select name="provider"><option value="toss_payments">토스페이먼츠</option><option value="nicepay">나이스페이</option></select></label>':'';
- const cardForm=tossCards.length?'<label data-toss-card-company>결제할 카드사 <select name="card_company" required><option value="">선택</option>'+tossCards.map(card=>'<option value="'+esc(card.code)+'">'+esc(card.label)+'</option>').join('')+'</select></label>':'';
+ const providers=chooseProvider?'<label class="gold-checkout-provider">결제 서비스 <select name="provider"><option value="toss_payments">토스페이먼츠</option><option value="nicepay">나이스페이</option></select></label>':'';
+ const cardForm=tossCards.length?'<fieldset class="gold-card-picker" data-toss-card-company><legend>결제할 카드사</legend><div class="gold-card-options">'+tossCards.map(card=>'<label class="gold-card-option"><input type="radio" name="card_company" value="'+esc(card.code)+'" required><span>'+esc(card.label)+'</span></label>').join('')+'</div></fieldset>':'';
  if(ticket!==renderId)return;
- (view?.render||dialog)(`<h2>골드 충전 · 결제</h2><div class="billing-checkout-summary"><strong>${shopPrice(pack.total_gold??pack.gold,'G',26)}</strong>${pack.bonus_gold?`<p class="gold-bonus">기본 ${number(pack.gold)} g + 추가 ${number(pack.bonus_gold)} g (5%)</p>`:''}<p>이번 결제금액 <b>${number(pack.price)}원</b> (부가세 포함)</p><p>결제 승인 후 로그인한 계정에 지급됩니다.<br>신용카드 일시불로 한 번만 결제합니다.<br>카드를 등록하거나 다음 달 자동결제하지 않습니다.</p></div><p>골드는 선물에 사용하며, 받은 창작자의 수익은 세금·결제 수수료와 배분 기준을 반영해 별도로 계산합니다.</p><form id="gold-checkout-form">${d.review_only?'<p class="billing-notice">심사 전용입니다. 실제 카드 인증을 진행하지 마세요. 서버에서 결제 승인을 차단합니다.</p>':'<label class="checkbox-line"><input type="checkbox" name="consent" required> <span>충전 금액과 제공 수량, <a href="/terms#gold" target="_blank" rel="noopener">이용약관</a> 및 <a href="/refund#gold" target="_blank" rel="noopener">환불 정책</a>을 확인하고 이번 단건 구매에 동의합니다.</span></label>'}${providers}${cardForm}<button class="primary-button">${d.review_only?'토스 TEST 주문서 열기':number(pack.price)+'원 결제'}</button><p class="form-error" role="alert"></p></form>`);
+ (view?.render||dialog)(`<h2>골드 충전 · 결제</h2><div class="billing-checkout-summary"><strong>${shopPrice(pack.total_gold??pack.gold,'G',26)}</strong>${pack.bonus_gold?`<p class="gold-bonus">기본 ${number(pack.gold)} g + 추가 ${number(pack.bonus_gold)} g (5%)</p>`:''}<p>이번 결제금액 <b>${number(pack.price)}원</b> (부가세 포함)</p><p>결제 승인 후 로그인한 계정에 지급됩니다.<br>신용카드 일시불로 한 번만 결제합니다.<br>카드를 등록하거나 다음 달 자동결제하지 않습니다.</p></div><p>골드는 선물에 사용하며, 받은 창작자의 수익은 세금·결제 수수료와 배분 기준을 반영해 별도로 계산합니다.</p><form id="gold-checkout-form">${providers}${cardForm}${d.review_only?'<p class="billing-notice">심사 전용입니다. 실제 카드 인증을 진행하지 마세요. 서버에서 결제 승인을 차단합니다.</p>':'<label class="checkbox-line"><input type="checkbox" name="consent" required> <span>충전 금액과 제공 수량, <a href="/terms#gold" target="_blank" rel="noopener">이용약관</a> 및 <a href="/refund#gold" target="_blank" rel="noopener">환불 정책</a>을 확인하고 이번 단건 구매에 동의합니다.</span></label>'}<button type="submit" class="primary-button">${d.review_only?'토스 TEST 주문서 열기':number(pack.price)+'원 결제'}</button><p class="form-error" role="alert"></p></form>`);
  const form=$('#gold-checkout-form');
+ if(!form)return;
+ const modal=form.closest('dialog'),stillCurrent=()=>renderId===ticket&&me?.id===account;
  if(chooseProvider){
-  const picker=form.elements.namedItem('provider'),card=form.elements.namedItem('card_company');
-  picker.addEventListener('change',()=>{const selectedToss=picker.value==='toss_payments';card.required=selectedToss;card.disabled=!selectedToss;card.closest('[data-toss-card-company]').hidden=!selectedToss;});
+  const picker=form.elements.namedItem('provider'),cards=form.querySelector('[data-toss-card-company]');
+  picker.addEventListener('change',()=>{const selectedToss=picker.value==='toss_payments';cards.disabled=!selectedToss;cards.hidden=!selectedToss;});
  }
  form.onsubmit=busyForm(form,async fd=>{
   const provider=chooseProvider?fd.get('provider'):tossCards.length?'toss_payments':'nicepay';
@@ -89,8 +108,7 @@ async function openGoldCheckout(gold,view=null){
   const result=await api('/api/gold/checkout','POST',{gold,request_id:requestId,consent:fd.has('consent'),provider,...(provider==='toss_payments'?{card_company:fd.get('card_company')}:{})});
   if(result.provider==='toss_payments'){
    const {clientKey,customerKey,...params}=result.payment,TossPayments=await loadTossLiveGoldSDK();
-   // Keep the existing form and request ID intact on cancellation or SDK errors.
-   await TossPayments(clientKey).payment({customerKey}).requestPayment(params);
+   await handoffGoldToToss(modal,form,stillCurrent,()=>TossPayments(clientKey).payment({customerKey}).requestPayment(params));
    return;
   }
   await loadGoldSDK();

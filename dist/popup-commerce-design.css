@@ -478,3 +478,90 @@ dialog.crew-action-dialog #crew-settings-form > .form-field > :is(input:not([typ
     font-size: 16px;
   }
 }
+
+/* Web Gold only. Native radios make the full card label a keyboard/touch target. */
+#dialog.compact-popup:not(.room-popup):has(#gold-checkout-form) {
+  width: min(520px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
+}
+#gold-checkout-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  text-align: start;
+}
+#gold-checkout-form :is(.gold-card-picker, .gold-checkout-provider) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#gold-checkout-form .gold-card-picker[hidden] { display: none; }
+#gold-checkout-form .gold-card-picker legend,
+#gold-checkout-form .gold-checkout-provider {
+  color: var(--ds-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+#gold-checkout-form .gold-card-picker legend { margin: 0 0 8px; padding: 0; }
+#gold-checkout-form .gold-card-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+#gold-checkout-form label.gold-card-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 46px;
+  padding: 7px 10px;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-panel);
+  color: var(--ds-text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#gold-checkout-form .gold-card-option input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ds-selected);
+}
+#gold-checkout-form .gold-card-option:has(input:checked) {
+  border-color: var(--ds-selected);
+  background: var(--ds-soft);
+}
+#gold-checkout-form .gold-card-option:focus-within {
+  outline: 2px solid var(--ds-selected);
+  outline-offset: 2px;
+}
+#gold-checkout-form .gold-checkout-provider select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding-inline: 10px;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-panel);
+  color: var(--ds-text);
+  color-scheme: dark;
+}
+#gold-checkout-form label.checkbox-line { margin: 0; min-height: 44px; }
+#dialog.compact-popup #gold-checkout-form > button.primary-button,
+#gold-checkout-form > button.primary-button {
+  width: 100%;
+  min-height: 46px;
+  margin: 0;
+}
+#gold-checkout-form > .form-error { margin: 0; }
+@media (max-width: 560px) {
+  #gold-checkout-form .gold-card-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.room-wallet-view #gold-checkout-form .gold-card-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
