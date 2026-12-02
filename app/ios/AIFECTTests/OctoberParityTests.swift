@@ -189,6 +189,8 @@ final class OctoberParityTests: XCTestCase {
         withdrawn = true; await room.load(); XCTAssertTrue(room.messages.isEmpty)
         await room.load(); XCTAssertEqual(room.messages.first?.string("name"), "탈퇴한 회원")
         room.text = "전송 전"; await room.send(); XCTAssertEqual(writes, 0)
+        room.stop(retainComposition: true); XCTAssertFalse(room.loaded); XCTAssertTrue(room.peer.isEmpty)
+        room.start(); await room.send(); XCTAssertEqual(writes, 0)
     }
     @MainActor func testCrewReadBoundaryAndSettings() async throws {
         let room = ChatRoom(owner: "crew-test", path: "/api/crews/c/messages", crew: true, api: api())

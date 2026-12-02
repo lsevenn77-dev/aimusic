@@ -76,7 +76,7 @@ enum ChatHistory {
     }
     func start() { active = true; unavailable = false }
     func stop(retainComposition: Bool = false) {
-        active = false; revision += 1; messages = []
+        active = false; revision += 1; messages = []; peer = [:]; loaded = false; more = false
         // Navigating to gifts must not discard an ambiguous send's request ID.
         if !retainComposition { text = ""; pending = nil }
     }
@@ -132,7 +132,7 @@ enum ChatHistory {
         } catch {
             guard valid(version) else { return }
             if let status = (error as? APIError)?.status, [401, 403, 404].contains(status) {
-                unavailable = true; messages = []; pending = nil; text = ""; ChatCache.remove(owner: owner, path: path)
+                unavailable = true; loaded = false; peer = [:]; messages = []; pending = nil; text = ""; ChatCache.remove(owner: owner, path: path)
             }
             self.error = error.localizedDescription
         }
