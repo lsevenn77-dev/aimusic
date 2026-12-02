@@ -15,6 +15,7 @@ final class AIFECTTests: XCTestCase {
         let credit = try XCTUnwrap(song.collaboration?.participants.first)
         XCTAssertEqual(credit.name, "탈퇴한 회원"); XCTAssertNil(credit.profileID); XCTAssertEqual(credit.imageVersion, ""); XCTAssertEqual(credit.roles, ["기관사"])
         XCTAssertFalse(OwnedWork(song: song, dubbing: nil).canManage("participant"))
+        XCTAssertEqual(WorkCollaboration.termsURL.absoluteString, "https://aifect.co.kr/terms#collaboration-voice")
         XCTAssertTrue(song.collaboration?.canConsent == true)
         XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(song)).collaboration, song.collaboration)
     }

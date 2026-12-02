@@ -78,7 +78,7 @@ enum StreamingUIFixture {
         case "/api/decorations/inventory/fixture-stock/use" where args.contains("-shop-parity"):
             guard !body.string("request_id").isEmpty, shopStoredFrame else { return (400, "application/json", Data()) }
             shopFrameUsed = true; result = ["ok": true]
-        case "/api/me": result = ["user": args.contains("-streaming-guest") ? NSNull() : ["id": "fixture-user", "name": "검증 계정"], "providers": ["google", "apple", "kakao"]]
+        case "/api/me": result = ["user": args.contains("-streaming-guest") ? NSNull() : ["id": "fixture-user", "name": "검증 계정"], "providers": ["google", "apple", "kakao"], "emailEnabled": args.contains("-signup-notice")]
         case "/api/catalog", "/api/search":
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
             if args.contains("-chart-swipe"), query.contains(where: { $0.name == "period" && $0.value == "week" }) {

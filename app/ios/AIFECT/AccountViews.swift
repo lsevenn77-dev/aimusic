@@ -76,6 +76,12 @@ struct LoginView: View {
                     }
                     .disabled(model.authBusy)
                 }
+                Section {
+                    Text(WorkCollaboration.signupNotice).font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("auth.collaboration-notice")
+                    Link("공동작품 녹음 이용 기준", destination: WorkCollaboration.termsURL)
+                        .accessibilityIdentifier("auth.collaboration-terms")
+                }
                 if model.authBusy { ProgressView("로그인 중") }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
             }.navigationTitle(register ? "회원가입" : "로그인").navigationBarTitleDisplayMode(.inline)

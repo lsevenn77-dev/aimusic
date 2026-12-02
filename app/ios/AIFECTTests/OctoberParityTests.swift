@@ -173,6 +173,23 @@ final class OctoberParityTests: XCTestCase {
         XCTAssertTrue(methods.contains("PATCH /api/dm/peer")); XCTAssertTrue(methods.contains("DELETE /api/dm/peer"))
         XCTAssertTrue(methods.contains("PUT /api/dm/peer/settings"))
     }
+    @MainActor func testWithdrawnPeerReloadsHistoryAndDisablesWrites() async throws {
+        let owner = "artist-privacy-test"
+        let room = ChatRoom(owner: owner, path: "/api/dm/peer", crew: false, api: api())
+        var withdrawn = false, writes = 0
+        MockURLProtocol.handler = { request in
+            if request.httpMethod == "POST" { writes += 1 }
+            if request.httpMethod != "GET" { return (200, Data("{}".utf8)) }
+            let peer: [String: Any] = ["id": "thread", "name": withdrawn ? "탈퇴한 회원" : "회원", "withdrawn": withdrawn]
+            let message = ["id": "old", "sequence": 1, "name": peer["name"]!, "body": "지난 대화"] as [String: Any]
+            return (200, try self.json(["settings": [:], "peer": peer, "messages": [message]]))
+        }
+        room.start(); defer { room.stop(); ChatCache.removeAll(owner: owner) }
+        await room.load(); XCTAssertEqual(room.messages.first?.string("name"), "회원")
+        withdrawn = true; await room.load(); XCTAssertTrue(room.messages.isEmpty)
+        await room.load(); XCTAssertEqual(room.messages.first?.string("name"), "탈퇴한 회원")
+        room.text = "전송 전"; await room.send(); XCTAssertEqual(writes, 0)
+    }
     @MainActor func testCrewReadBoundaryAndSettings() async throws {
         let room = ChatRoom(owner: "crew-test", path: "/api/crews/c/messages", crew: true, api: api())
         var boundary = 10, reads: [Int] = []

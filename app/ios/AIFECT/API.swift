@@ -235,6 +235,8 @@ struct WorkCredit: Codable, Hashable {
 }
 struct WorkCollaboration: Codable, Hashable {
     static let consentVersion = "collaboration-voice-v1"
+    static let signupNotice = "내가 먼저 올린 듀엣·공동 더빙에 다른 회원이 참여해 완성된 작품은 녹음별 이용허락에 따라 탈퇴 후에도 남을 수 있습니다."
+    static let termsURL = URL(string: "/terms#collaboration-voice", relativeTo: Endpoint.origin)!.absoluteURL
     static let consentText = "내 녹음이 포함된 완성 공동작품을 회원 탈퇴 후에도 AIFECT 웹·앱에서 계속 재생하도록 허용합니다."
     let recruiter: WorkCredit
     let participants: [WorkCredit]

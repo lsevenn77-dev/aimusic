@@ -1084,6 +1084,18 @@ final class StreamingUITests: XCTestCase {
         XCTAssertTrue(shortcut.isHittable); shortcut.tap()
         XCTAssertTrue(app.buttons["my-playlist-create"].waitForExistence(timeout: 8)); capture(app, "12b-large-playlist")
     }
+    @MainActor func testSignupDisplaysCollaborativeRecordingPolicy() {
+        let app = launch(["-streaming-guest", "-signup-notice"])
+        app.buttons["main-tab-4"].tap()
+        let login = app.buttons["로그인"]; XCTAssertTrue(login.waitForExistence(timeout: 10)); login.tap()
+        let signup = app.buttons["이메일로 가입하기"]; XCTAssertTrue(signup.waitForExistence(timeout: 10)); signup.tap()
+        XCTAssertTrue(app.navigationBars["회원가입"].exists)
+        let notice = app.staticTexts["auth.collaboration-notice"]
+        if !notice.isHittable { app.swipeUp() }
+        XCTAssertTrue(notice.waitForExistence(timeout: 8)); XCTAssertTrue(notice.label.contains("탈퇴 후에도 남을 수 있습니다"))
+        let terms = app.descendants(matching: .any).matching(identifier: "auth.collaboration-terms").firstMatch
+        XCTAssertTrue(terms.exists); XCTAssertEqual(terms.label, "공동작품 녹음 이용 기준")
+    }
     @MainActor func testSignedOutAndDuetFailureAreNotFakeContent() {
         let app = launch(["-streaming-guest", "-streaming-error"])
         app.buttons["main-tab-4"].tap()

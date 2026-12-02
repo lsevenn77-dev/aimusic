@@ -159,8 +159,12 @@ enum ChatHistory {
             }
         }
     }
+    private func canSend() async -> Bool {
+        if active && !loaded { await load() }
+        return active && loaded && !unavailable && !withdrawn && !busy
+    }
     func send() async {
-        guard active, loaded, !withdrawn, !busy else { return }
+        guard await canSend() else { return }
         if pending == nil {
             let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !body.isEmpty else { return }
@@ -179,7 +183,7 @@ enum ChatHistory {
         if valid(version), self.pending == nil { await load() }
     }
     func sendPhoto(_ bytes: Data) async {
-        guard active, loaded, !withdrawn, !busy, pending == nil else { return }
+        guard await canSend(), pending == nil else { return }
         let version = revision; busy = true
         do {
             let webp = try await Task.detached(priority: .userInitiated) { try ChatImageEncoder.encode(bytes) }.value
