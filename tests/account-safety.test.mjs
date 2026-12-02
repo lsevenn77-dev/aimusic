@@ -12,7 +12,20 @@ test('deletion requires an authenticated session and an explicit confirmation',a
 test('deletion removes personal content and sessions, retaining anonymous transaction keys',async t=>{
  const f=await fixture(t);
  f.sql.exec("INSERT INTO comments(id,track_id,user_id,body,created) VALUES('comment','one','owner','private content',0); INSERT INTO direct_messages(id,sender_id,recipient_id,body,request_id,created) VALUES('dm','owner','other','message','request',0); INSERT INTO gold_purchases(id,user_id,channel,gold,price_krw,created,status) VALUES('paid','owner','apple',100,1000,0,'paid')");
+ f.sql.exec("UPDATE tracks SET lyrics_input='original lyric draft',recording_edit='{}',duet_open=1 WHERE id='one'; INSERT INTO follows VALUES('other','member','owner',1)");
  const r=await f.call('/api/account/delete','POST',{confirmation:'DELETE'});assert.equal(r.status,200,JSON.stringify(r.body));
+ const draft=f.sql.prepare("SELECT lyrics_input,recording_edit,duet_open FROM tracks WHERE id='one'").get();
+ assert.deepEqual({...draft},{lyrics_input:'',recording_edit:'',duet_open:0});
+ for(const path of ['/api/member-preview/owner','/api/producers/producer/preview','/api/producers/producer','/api/artists/artist','/api/artists/artist/gallery']){
+  assert.equal((await f.call(path,'GET',null,'other')).status,404,path);
+ }
+ const room=await f.call('/api/dm/producer','GET',null,'other');
+ assert.equal(room.status,200);
+ assert.equal(room.body.peer.withdrawn,true);
+ assert.deepEqual(room.body.messages.map(m=>m.body),['삭제된 메시지입니다.']);
+ assert.equal((await f.call('/api/dm/producer','POST',{body:'new',request_id:crypto.randomUUID()},'other')).status,404);
+ assert.equal((await f.call('/api/producers/producer/follow','PUT',{},'other')).status,404);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM follows WHERE target_id IN ('owner','producer')").get().n,0);
  assert.equal((await f.call('/api/me')).body.user,null);
  const u=f.sql.prepare("SELECT * FROM users WHERE id='owner'").get();assert.equal(u.provider,'deleted');assert.equal(u.password,null);assert.equal(u.subject,null);assert.equal(u.name,'탈퇴한 회원');
  assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,0);
@@ -22,6 +35,16 @@ test('deletion removes personal content and sessions, retaining anonymous transa
  assert.equal(f.sql.prepare('SELECT count(*) n FROM account_file_deletions').get().n,1);
  assert.equal((await f.call('/api/catalog','GET',null,'other')).body.tracks.length,0);
  assert.deepEqual(f.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+test('withdrawal removes search derivatives and schedules only the departing member’s playlist artwork',async t=>{
+ const f=await fixture(t);
+ f.sql.exec("INSERT INTO playlists(id,user_id,name,created) VALUES('mine','owner','My mix',0),('theirs','other','Other mix',0); INSERT INTO lyric_search_terms(track_id,term) VALUES('one','sample term'); UPDATE lyric_analysis_jobs SET result_json='sample analysis' WHERE track_id='one'; INSERT INTO lyric_search_tags(track_id,tag_id,confidence,role) VALUES('one','qa',1,'main'); INSERT INTO lyric_tag_overrides(track_id,tag_id,mode,operator_id,updated) VALUES('one','qa','include','other',1)");
+ assert.equal((await f.call('/api/account/delete','POST',{confirmation:'DELETE'})).status,200);
+ for(const table of ['lyric_analysis_jobs','lyric_search_terms','lyric_search_tags','lyric_tag_overrides'])assert.equal(f.sql.prepare(`SELECT count(*) n FROM ${table} WHERE track_id='one'`).get().n,0,table);
+ const {targets}=f.sql.prepare('SELECT targets FROM account_file_deletions').get();
+ const playlists=JSON.parse(targets).filter(t=>t.prefix?.startsWith('images/playlist/'));
+ assert.deepEqual(playlists,[{prefix:'images/playlist/mine/'}]);
+ assert.ok(f.sql.prepare("SELECT id FROM playlists WHERE id='theirs'").get());
 });
 test('deleting a crew owner transfers ownership and removes their chat history',async t=>{
  const f=await fixture(t);const p=await f.call('/api/me/profile','PUT',{name:'Second'},'other');assert.equal(p.status,200);

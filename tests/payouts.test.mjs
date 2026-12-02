@@ -74,7 +74,13 @@ test('month close credits diamonds; requested cash preserves account privacy and
  const reveal=(await f.call(`/api/admin/payouts/${sid}/account`,'GET',undefined,'admin')).body;
  assert.deepEqual(reveal,{holder:'홍길동',bank:'KB국민',account:'123456789015678',resident_number:'9001011234567'});
  assert.equal(f.sql.prepare("SELECT count(*) n FROM admin_audit WHERE action='payout_account_view'").get().n,1);
- assert.equal((await f.call(`/api/admin/payouts/${sid}/paid`,'POST',{ref:'국민 이체 0315'},'admin')).status,200);
+ const paid=()=>f.call(`/api/admin/payouts/${sid}/paid`,'POST',{ref:'검수 이체'},'admin');
+ f.sql.exec("CREATE TEMP TRIGGER offline_audit BEFORE INSERT ON admin_audit WHEN NEW.action='payout_paid' BEGIN SELECT RAISE(ABORT,'test unavailable'); END");
+ assert.equal((await paid()).status,500);
+ assert.equal(f.sql.prepare('SELECT status FROM payout_statements WHERE id=?').get(sid).status,'scheduled');
+ f.sql.exec('DROP TRIGGER offline_audit');
+ assert.deepEqual((await Promise.all([paid(),paid()])).map(r=>r.status).sort(),[200,409]);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM admin_audit WHERE target=? AND action='payout_paid'").get(sid).n,1);
  assert.equal((await f.call(`/api/admin/payouts/${sid}/paid`,'POST',{ref:'again'},'admin')).status,409);
  const studio=(await f.call('/api/studio/earnings')).body;
  assert.equal(studio.payout.statements[0].status,'paid');

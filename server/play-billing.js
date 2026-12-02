@@ -65,7 +65,7 @@ async function applySubscription(env,user,token,product,data){
  await env.DB.batch([
   query(env,`INSERT INTO play_purchases(token_hash,purchase_token,user_id,product_id,kind,state,expiry,baseline_until,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)
    ON CONFLICT(token_hash) DO UPDATE SET state=excluded.state,expiry=excluded.expiry,baseline_until=MAX(play_purchases.baseline_until,excluded.baseline_until),updated=excluded.updated WHERE play_purchases.state!='refunded' AND play_purchases.user_id=excluded.user_id AND play_purchases.product_id=excluded.product_id AND play_purchases.kind='subs'`,tokenHash,token,user.id,product.id,'subs',verified.test?'test:'+verified.state:verified.state,verified.expiry,baseline,at,at),
-  query(env,`UPDATE users SET premium_until=MAX(?,COALESCE((SELECT MAX(expiry) FROM play_purchases WHERE user_id=? AND kind='subs'),0),COALESCE((SELECT MAX(p.entitlement_end) FROM billing_payments p JOIN billing_subscriptions s ON s.id=p.subscription_id WHERE s.user_id=?),0)) WHERE id=?`,baseline,user.id,user.id,user.id),
+  query(env,`UPDATE users SET premium_until=MAX(?,COALESCE((SELECT MAX(expiry) FROM play_purchases WHERE user_id=? AND kind='subs'),0),COALESCE((SELECT MAX(p.entitlement_end) FROM billing_payments p JOIN billing_subscriptions s ON s.id=p.subscription_id WHERE s.user_id=?),0)) WHERE id=? AND provider!='deleted'`,baseline,user.id,user.id,user.id),
   query(env,"UPDATE play_purchases SET last_granted=(SELECT premium_until FROM users WHERE id=?) WHERE user_id=? AND kind='subs'",user.id,user.id),
  ]);
  const applied=await one(env,"SELECT p.state,p.expiry,u.premium_until FROM play_purchases p JOIN users u ON p.user_id=u.id WHERE p.token_hash=? AND p.user_id=? AND p.product_id=? AND p.kind='subs'",tokenHash,user.id,product.id);
@@ -148,7 +148,7 @@ export async function playWebhook(req,env){
  if(notification.voidedPurchaseNotification){
   await run(env,"UPDATE play_purchases SET state='refunded',expiry=0,updated=? WHERE token_hash=?",now(),saved.token_hash);
   if(saved.kind==='subs')await env.DB.batch([
-   query(env,`UPDATE users SET premium_until=MAX(?,COALESCE((SELECT MAX(expiry) FROM play_purchases WHERE user_id=? AND kind='subs'),0),COALESCE((SELECT MAX(p.entitlement_end) FROM billing_payments p JOIN billing_subscriptions s ON s.id=p.subscription_id WHERE s.user_id=?),0)) WHERE id=?`,saved.baseline_until,saved.user_id,saved.user_id,saved.user_id),
+   query(env,`UPDATE users SET premium_until=MAX(?,COALESCE((SELECT MAX(expiry) FROM play_purchases WHERE user_id=? AND kind='subs'),0),COALESCE((SELECT MAX(p.entitlement_end) FROM billing_payments p JOIN billing_subscriptions s ON s.id=p.subscription_id WHERE s.user_id=?),0)) WHERE id=? AND provider!='deleted'`,saved.baseline_until,saved.user_id,saved.user_id,saved.user_id),
    query(env,"UPDATE play_purchases SET last_granted=(SELECT premium_until FROM users WHERE id=?) WHERE user_id=? AND kind='subs'",saved.user_id,saved.user_id),
   ]);
   return json({ok:true});

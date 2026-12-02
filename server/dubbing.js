@@ -38,7 +38,7 @@ const conflict=()=>fail(409,'다른 변경이 먼저 저장되었습니다. 최�
 const activeOwner="EXISTS(SELECT 1 FROM users u WHERE u.id=dubbing_projects.owner_id AND u.provider!='deleted')";
 const unblocked=`NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=p.owner_id) OR (b.blocked_id=? AND b.user_id=p.owner_id))`;
 async function project(env,pid,user){
- const p=await one(env,`SELECT p.*,${retainedDubbingSQL()} retained_voice,${dubbingPartSQL('p','script')} script_visible,${dubbingPartSQL('p','final')} final_visible,
+ const p=await one(env,`SELECT p.*,${retainedDubbingSQL()} retained_voice,(p.source='ai' OR EXISTS(SELECT 1 FROM dubbing_projects original WHERE original.id=p.root_id AND original.script_key=p.script_key AND original.source='ai')) ai_script,${dubbingPartSQL('p','script')} script_visible,${dubbingPartSQL('p','final')} final_visible,
   COALESCE((SELECT root.owner_id FROM dubbing_projects root WHERE root.id=p.root_id),p.owner_id) script_owner,${dubbingPosterSQL} posterUrl,${publicNameSQL('u')} owner_name FROM dubbing_projects p JOIN users u ON u.id=p.owner_id
   WHERE p.id=? AND ${dubbingOwnerVisibleSQL()} AND NOT ${dubbingHoldSQL()} AND (p.visibility='public' OR p.owner_id=? OR EXISTS(SELECT 1 FROM dubbing_role_claims c WHERE c.project_id=p.id AND c.user_id=?)) AND ${unblocked}`,pid,user?.id||'',user?.id||'',user?.id||'',user?.id||'');
  if(!p||p.deleted_at||(!p.script_visible&&(!p.final_visible||p.state!=='complete'))||(p.root_id&&p.state==='complete'&&!p.final_visible))fail(404,'더빙 작품을 찾을 수 없습니다.');
@@ -59,7 +59,7 @@ async function dto(env,p,user){
  if(p.state==='complete')await attachWorkCollaborations(env,[],[p],user);
  return {...(p.collaboration?{collaboration:p.collaboration}:{}),posterUrl:p.posterUrl,canEditPoster:!p.removed&&p.owner_id===user?.id,canRecordMultipleRoles:user?.id===officialDubbingProducerId,removed:!!p.removed,community:await dubbingCommunityStatus(env,p,user),reports:p.owner_id===user?.id?await dubbingOwnerReports(env,p):[],id:p.id,title:p.title,ownerName:p.owner_name,ownerId:p.owner_id,isOwner:p.owner_id===user?.id,options:p.script_visible?JSON.parse(p.options_json):{genres:[]},script,scriptAvailable:!!p.script_visible,isScriptOwner:p.script_owner===user?.id,
   ...sceneFields('dubbing',p),listening_description:p.listening_description||'',canParticipate,
-  source:p.source,rootId:p.root_id||p.id,versions:await dubbingVersions(env,p,user),state:p.state,visibility:p.visibility,revision:p.revision,duration:p.duration,created:p.created,updated:p.updated,
+  source:p.source,aiScript:!!(p.script_visible&&p.ai_script),rootId:p.root_id||p.id,versions:await dubbingVersions(env,p,user),state:p.state,visibility:p.visibility,revision:p.revision,duration:p.duration,created:p.created,updated:p.updated,
   roles,
   canEdit:!p.removed&&!p.root_id&&p.owner_id===user?.id&&!p.first_recorded_at&&claims.length===0&&p.visibility==='private'&&!await one(env,'SELECT id FROM dubbing_projects WHERE root_id=? LIMIT 1',p.id),recordingAvailable:recordingEnabled(env),recording:await dubbingRecordingStatus(env,p,user),
   casting,sound:p.script_visible&&!p.retained_voice?await dubbingSoundStatus(env,p):{state:'unavailable'}};

@@ -79,6 +79,7 @@ async function storageTargets(env,uid,hasDubbing=false){
   targets.push({prefix:`images/producer/${p.id}/`},{prefix:`images/banner/${p.id}/`});
   for(const a of await rows(env,'SELECT id FROM artists WHERE producer_id=?',p.id))targets.push({prefix:`images/artist/${a.id}/`});
  }
+ for(const list of await rows(env,'SELECT id FROM playlists WHERE user_id=?',uid))targets.push({prefix:`images/playlist/${list.id}/`});
  for(const image of await rows(env,'SELECT object_key FROM crew_chat_images WHERE sender_id=?',uid))targets.push({key:image.object_key});
  for(const image of await rows(env,'SELECT object_key FROM chat_images WHERE sender_id=?',uid))targets.push({key:image.object_key});
  return targets;
@@ -147,12 +148,12 @@ export async function deleteAccount(env,user){
  const hasDubbing=!!await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='dubbing_projects'");
  const targets=await storageTargets(env,user.id,hasDubbing),q=(sql,...args)=>query(env,sql,...args),uid=user.id;
  const writes=[];
- // Preserve legacy cases before account removal cascades through comments and fan posts.
+ // Keep the case number and disposition when its source row is removed, without making a new copy of the member's text.
  writes.push(q(`INSERT INTO support_reports(id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,status,decision,version,created,resolved,request_hash)
-  SELECT id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,status,decision,version,created,resolved,'legacy'
-  FROM (${reportRows}) c WHERE instr(c.id,':')>0 AND NOT EXISTS(SELECT 1 FROM support_reports s WHERE s.id=c.id)
-   AND (owner_id=?1 OR reporter_id=?1 OR (target_kind='comment' AND target_id IN
-    (SELECT c.id FROM comments c JOIN tracks t ON t.id=c.track_id WHERE t.user_id=?1)))`,uid));
+  SELECT id,target_kind,target_id,owner_id,reporter_id,reason,CASE target_kind WHEN 'comment' THEN '댓글' ELSE '팬 게시물' END,'','{}',status,'',version,created,resolved,'legacy'
+  FROM (${reportRows}) c WHERE (id LIKE 'comment:%' OR id LIKE 'fan:%') AND NOT EXISTS(SELECT 1 FROM support_reports s WHERE s.id=c.id)
+   AND (reporter_id=?1 OR (target_kind='comment' AND (owner_id=?1 OR target_id IN
+    (SELECT c.id FROM comments c JOIN tracks t ON t.id=c.track_id WHERE t.user_id=?1))))`,uid));
 
  if(await one(env,"SELECT name FROM sqlite_master WHERE type='table' AND name='crew_participation_requests'"))writes.push(q('DELETE FROM crew_participation_requests WHERE sender=? OR recipient=?',uid,uid),q('DELETE FROM notification_digests WHERE recipient=?',uid));
  if(hasDubbing)writes.push(...closeDubbingParticipation(env,uid));
@@ -179,7 +180,7 @@ export async function deleteAccount(env,user){
   WHERE is_public=1 AND EXISTS(SELECT 1 FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=playlists.id AND t.user_id=?)
   AND NOT EXISTS(SELECT 1 FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=playlists.id AND t.user_id!=?)`,uid,uid));
 
- for(const table of ['lyric_jobs','karaoke_jobs','premium_audio_jobs','original_archives','playlist_tracks','likes'])writes.push(q(`DELETE FROM ${table} WHERE track_id IN (${ownTracks})`,uid));
+ for(const table of ['lyric_jobs','lyric_search_tags','lyric_search_terms','lyric_tag_overrides','karaoke_jobs','premium_audio_jobs','original_archives','playlist_tracks','likes'])writes.push(q(`DELETE FROM ${table} WHERE track_id IN (${ownTracks})`,uid));
  for(const table of ['welcome_receipts','notice_signup_deliveries','player_equipment','player_inventory','player_xp','sessions','account_handles','apple_login_tokens','push_devices','push_preferences','user_blocks','comment_reports','comment_likes','likes','follows','playlist_saves','playlist_preferences','playlists','listens','free_gift_claims','free_gift_wallets','crew_bans','crew_xp','crew_members'])writes.push(q(`DELETE FROM ${table} WHERE user_id=?`,uid));
  writes.push(q("UPDATE track_reports SET rightsholder='',contact='',details='',evidence_json='[]' WHERE user_id=?",uid));
  writes.push(q('DELETE FROM user_blocks WHERE blocked_id=?',uid),q("UPDATE direct_messages SET body='삭제된 메시지입니다.',image_id=NULL,crew_invite_id=NULL WHERE sender_id=?",uid),q('DELETE FROM push_outbox WHERE recipient=?',uid),q("DELETE FROM oauth_states WHERE provider='mobile' AND nonce=?",uid));
@@ -197,7 +198,7 @@ export async function deleteAccount(env,user){
  writes.push(q('DELETE FROM artist_fan_operators WHERE user_id=? OR approved_by=?',uid,uid));
  writes.push(q('DELETE FROM artist_fan_settings WHERE artist_id IN (SELECT a.id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE p.user_id=?)',uid));
  // Minimal anonymous keys remain only where accounting rows require stable foreign keys.
- writes.push(q("UPDATE tracks SET status='deleted',title='삭제된 음악',genre='',tags='',description='',lyrics='',lyrics_mode='none',ai_tool='',participation='',original_key='',original_bytes=0,duration=0,has_cover=0,cover_version='',cover_type='',error=NULL,lease_token=NULL,lease_until=0,karaoke_terms='',karaoke_at=0,duet_guide='' WHERE id IN ("+ownTracks+")",uid));
+ writes.push(q("UPDATE tracks SET status='deleted',title='삭제된 음악',genre='',tags='',description='',lyrics='',lyrics_input='',lyrics_mode='none',ai_tool='',participation='',original_key='',original_bytes=0,duration=0,has_cover=0,cover_version='',cover_type='',error=NULL,lease_token=NULL,lease_until=0,karaoke_terms='',karaoke_at=0,duet_open=0,duet_guide='',recording_edit='' WHERE id IN ("+ownTracks+")",uid));
  writes.push(q(`UPDATE tracks AS t SET status='hidden',error=?2,duet_open=0,original_key='',original_bytes=0,lease_token=NULL,lease_until=0,
   description=CASE WHEN user_id=?1 THEN '' ELSE description END,has_cover=CASE WHEN user_id=?1 THEN 0 ELSE has_cover END,
   cover_version=CASE WHEN user_id=?1 THEN '' ELSE cover_version END
@@ -205,6 +206,7 @@ export async function deleteAccount(env,user){
   AND NOT EXISTS(SELECT 1 FROM collaboration_voice_consents vc WHERE vc.kind='duet' AND vc.work_id=t.id AND vc.user_id=?1 AND vc.retained_at>0)`,uid,withdrawalReason));
  writes.push(q(`UPDATE collaboration_voice_consents SET retained_at=0 WHERE kind='duet' AND retained_at>0 AND work_id IN (
   SELECT t.id FROM tracks t WHERE t.error=? AND t.status='hidden')`,withdrawalReason));
+ writes.push(q(`DELETE FROM lyric_analysis_jobs WHERE track_id IN (${ownTracks})`,uid));
  writes.push(...closeDeletedContentReports(env,'track',`t.user_id=? AND NOT ${sharedDuetSQL()}`,[uid],uid,now()));
  writes.push(q("UPDATE artists SET name='삭제된 아티스트',bio='',genre='',image_version='',image_type='' WHERE producer_id IN (SELECT id FROM producers WHERE user_id=?)",uid));
  writes.push(q("UPDATE producers SET name='탈퇴한 회원',bio='',image_version='',image_type='',banner_version='',banner_type='',nickname_confirmed=1 WHERE user_id=?",uid));

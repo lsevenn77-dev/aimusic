@@ -21,6 +21,7 @@ import {brandAliases,brandPublicDocument} from '../shared/web-brand.js';
 import {publicDiscoveryRoute} from './public-discovery.js';
 import {appDownloadRoute} from './app-download.js';
 import {aboutPresentation} from './about-presentation.js';
+import {eventEnd} from './premium-event.js';
 import {guidePresentation,isGuidePath} from './guide-pages.js';
 import {queueLyricAnalysis,runLyricBatch,lyricAnalysisAdmin} from './lyric-analysis.js';
 import {followManagement} from './follow-management.js';
@@ -350,6 +351,10 @@ async function serve(req,env,ctx){
   headers.set('content-security-policy-report-only',"default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https: wss:; worker-src 'self' blob:; frame-src 'self' https:; object-src 'none'; base-uri 'self'; report-uri /security/csp-report");
  }
  const url=new URL(req.url),guide=isGuidePath(url.pathname)&&response.status===200;
+ if(/^\/pricing(?:\/app)?\/?$/.test(url.pathname)){
+  const remaining=eventEnd-Math.floor(Date.now()/1000);
+  if(remaining>=0&&remaining<=60)headers.set('cache-control','no-store');
+ }
  const contact=guide&&url.pathname.replace(/\/$/,'')==='/contact';
  const accountGuide=contact||(guide && url.pathname.replace(/\/$/,'')==='/pricing');
  if(accountGuide){headers.set('cache-control','private, no-store');headers.append('vary','Cookie');}

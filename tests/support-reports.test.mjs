@@ -31,6 +31,16 @@ const read=(f,path,user='operator')=>f.call(path,'GET',null,user);
 const current=(f,id)=>f.sql.prepare('SELECT status FROM tracks WHERE id=?').get(id).status;
 const receipts=(f,user)=>f.sql.prepare("SELECT kind,target FROM activity_notifications WHERE target_kind='report' AND recipient=? ORDER BY kind,target").all(user).map(n=>[n.kind,n.target]);
 
+test('older apps may leave other comment reports blank while the integrated form still requires details',async t=>{
+ const f=await setup(t);
+ for(const [cid,body] of [['ios-comment',{reason:'other'}],['android-comment',{reason:'other',details:'',request_id:crypto.randomUUID()}]]){
+  f.sql.prepare('INSERT INTO comments(id,track_id,user_id,body,created) VALUES(?,?,?,?,1)').run(cid,'one','owner','검수 댓글');
+  assert.equal((await f.call('/api/comments/'+cid+'/report','POST',body,'other')).status,201);
+  const count=await read(f,adminAPI+'/group?kind=comment&target='+cid);
+  assert.equal(count.body.reports.length,1);assert.equal(count.body.reports[0].reason,'other');
+ }
+ assert.equal((await f.call(memberAPI,'POST',request('other',{type:'comment',target_id:'ios-comment'}),'other')).status,400);
+});
 test('one open report per target, reporter and reason; filters and selected closure retain the other pending cases',async t=>{
   const f=await setup(t,'third');
   const quality=request('low_quality');
@@ -446,6 +456,7 @@ test('account removal keeps pre-integration comment reports when the original co
  const g=await read(f,adminAPI+'/group?kind=comment&target=archived-comment');
  assert.equal(g.body.reports[0].id,'comment:historical');
  assert.equal(g.body.reports[0].status,'pending');
- assert.equal(JSON.parse(g.body.reports[0].snapshot).excerpt,'접수 당시 댓글');
+ assert.deepEqual(JSON.parse(g.body.reports[0].snapshot),{});
+ assert.equal(g.body.reports[0].body,'');
  assert.equal((await decide(f,decision([selected('comment:historical')],'dismissed'))).status,200);
 });

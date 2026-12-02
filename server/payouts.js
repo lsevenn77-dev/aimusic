@@ -1,5 +1,5 @@
 import * as AifectMessages from '../shared/system-messages.js';
-import {finalizeGiftDiamonds,assertDiamondReady} from './diamonds.js';
+import {finalizeGiftDiamonds,assertDiamondReady,refundReviewSQL} from './diamonds.js';
 import {one,rows,run,query,now,id,fail,str,json,rate} from './db.js';
 import {requireUser,isAdmin} from './auth.js';
 import {MIN_PAYOUT_KRW,PAYOUT_DAY,BANKS,withholding,giftMonth,wonFromMw} from '../shared/gifts.js';
@@ -103,8 +103,13 @@ export async function payoutRoute(req,env,path,user){
   await assertDiamondReady(env);if((await one(env,'SELECT COALESCE(sum(amount_mw),0) mw FROM diamond_ledger WHERE user_id=?',s.user_id)).mw<0)fail(409,'제외된 수익을 먼저 조정해 주세요.');
   if(s.status!=='scheduled')fail(409,'지급 예정인 정산서만 지급 완료로 바꿀 수 있습니다.');
   const b=await req.json(),ref=str(b.ref||'',100,false);
-  await run(env,"UPDATE payout_statements SET status='paid',paid_at=?,paid_ref=?,paid_by=?,account_snapshot=? WHERE id=? AND status='scheduled'",now(),ref,user.id,`${s.bank} ****${s.account_last4} ${s.holder}`,s.id);
-  await audit(env,user,'payout_paid',s.id);
+  const at=now();
+  const [updated]=await env.DB.batch([
+   query(env,`UPDATE payout_statements SET status='paid',paid_at=?,paid_ref=?,paid_by=?,account_snapshot=? WHERE id=? AND status='scheduled'
+    AND NOT EXISTS(${refundReviewSQL}) AND (SELECT COALESCE(sum(amount_mw),0) FROM diamond_ledger WHERE user_id=payout_statements.user_id)>=0 RETURNING id`,at,ref,user.id,`${s.bank} ****${s.account_last4} ${s.holder}`,s.id),
+   query(env,"INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,'payout_paid',?,? WHERE changes()=1",id(),user.id,s.id,at)
+  ]);
+  if(!updated.results.length)fail(409,'정산 상태가 변경되었습니다. 지급 내역을 다시 확인해 주세요.');
   return json({ok:true});
  }
  fail(405,AifectMessages.unsupportedRequest);

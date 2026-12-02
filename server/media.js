@@ -30,6 +30,7 @@ import {premiumGrantInternalRoute} from './premium-grant.js';
 import {karaokeQueue,karaokeInternalRoute} from './karaoke.js';
 import {closeDeletedContentReports} from './deleted-content-reports.js';
 import {coverCompressionInternal} from './cover-compression.js';
+import {playbackTransport,playbackTransportViewer} from './playback-transport.js';
 // Released clients still show the previous AI-only wording. It grants the same
 // rights for AI tracks, but must not be recorded as the current consent.
 const AI_ONLY_UPLOAD_TERMS_VERSION = '2026-11-02.1';
@@ -188,7 +189,12 @@ export async function mediaRoute(req,env,path,user){
  }
  m=path.match(/^\/media\/([\w-]+)\/(cover|preview|stream|premium)$/);
  if(m&&['GET','HEAD'].includes(method)){
-  const kind=m[2],t=kind==='cover'?await one(env,`SELECT t.id,${VISIBLE()} visible,${trackArtworkSQL()},t.cover_type,o.cover_type original_cover_type FROM tracks t LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=? AND t.status!='deleted' AND (${VISIBLE()} OR t.user_id=?)`,m[1],user?.id||''):await published(env,m[1]);if(!t)fail(404,'커버를 찾을 수 없습니다.');if(kind==='stream')requireUser(user);
+  const kind=m[2];
+  if(!user&&(kind==='stream'||kind==='premium')){
+   const grant=new URL(req.url).searchParams.get('transport');
+   if(grant)user=await playbackTransportViewer(req,env,path,grant);
+  }
+  const t=kind==='cover'?await one(env,`SELECT t.id,${VISIBLE()} visible,${trackArtworkSQL()},t.cover_type,o.cover_type original_cover_type FROM tracks t LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=? AND t.status!='deleted' AND (${VISIBLE()} OR t.user_id=?)`,m[1],user?.id||''):await published(env,m[1]);if(!t)fail(404,'커버를 찾을 수 없습니다.');if(kind==='stream')requireUser(user);
   if(kind==='premium'){
    requireUser(user);if(!isPremium(user))fail(403,'AAC 256 감상은 Premium 이용권이 필요합니다.');
    const high=await premiumAudio(env,t,user);if(!high)fail(404,'고음질 파일을 준비하고 있습니다.');
@@ -215,8 +221,9 @@ export async function mediaRoute(req,env,path,user){
   if(!isPublic&&p.user_id!==user?.id)fail(404,'프로필 이미지를 찾을 수 없습니다.');
   return objectResponse(req,env,`images/${kind}/${p.id}/${version}`,kind==='banner'?p.banner_type:p.image_type,isPublic,{imageVersion:version});
  }
- m=path.match(/^\/api\/playback\/([\w-]+)$/);
+ m=path.match(/^\/api\/playback\/([\w-]+)(\/transport)?$/);
  if(m&&method==='POST'){
+  if(m[2])return playbackTransport(req,env,await published(env,m[1]),user);
   const t=await published(env,m[1]),lid=id(),who=await listener(req,user);await rate(env,'play:'+who,150,3600);
   await run(env,'INSERT INTO listens(id,track_id,listener,user_id,started,day) VALUES(?,?,?,?,?,?)',lid,t.id,who,user?.id||null,now(),new Date().toISOString().slice(0,10));
   const high=await premiumAudio(env,t,user);

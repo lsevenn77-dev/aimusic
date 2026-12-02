@@ -46,6 +46,13 @@ test('Apple premium refund preserves web entitlement and unlimited playlists',as
  assert.equal((await f.call('/api/membership')).body.membership.playlist_limit,null);
  assert.equal((await f.call('/api/playlists','POST',{name:'After expiry'})).status,201);
 });
+test('a verified renewal after withdrawal keeps the transaction without reopening the account entitlement',async t=>{
+ const f=await setup(t);
+ assert.equal((await f.call('/api/account/delete','POST',{confirmation:'DELETE'})).status,200);
+ await fulfillApple({DB:f.DB},{...f.transaction,productId:premium,type:'Auto-Renewable Subscription',expiresDate:Date.now()+86400000},null);
+ assert.ok(f.sql.prepare('SELECT expires FROM apple_transactions WHERE user_id=?').get('owner').expires>0);
+ assert.equal(f.sql.prepare('SELECT apple_premium_until FROM users WHERE id=?').get('owner').apple_premium_until,0);
+});
 test('new renewal survives older revocation and sandbox premium never unlocks production',async t=>{
  const f=await setup(t),tx={...f.transaction,productId:premium,type:'Auto-Renewable Subscription',expiresDate:Date.now()+86400000};
  await f.fulfill({...tx,environment:'Sandbox'});assert.equal((await f.call('/api/membership')).body.membership.plan,'free');

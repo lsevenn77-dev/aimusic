@@ -64,6 +64,35 @@ test('five branded documents retain SEO, shared links and canonical current tabs
   assert.ok(app.includes('href="/pricing" aria-current="location"'));
   for(const href of links(original('/pricing/app')))assert.ok(links(app).includes(href),href);
 });
+test('app prices use the shared guide with local fonts and official purchase and refund routes',async t=>{
+ const {DB}=await fixture(t);
+ for(const method of ['GET','HEAD']){
+  const response=await worker.fetch(new Request('https://aifect.test/pricing/app/',{method}),{DB});
+  assert.equal(response.status,200);
+  const csp=response.headers.get('content-security-policy');
+  assert.ok(csp.includes("default-src 'none'"));
+  assert.ok(csp.includes('script-src https://aifect.test/guide-pages.js'));
+  if(method==='GET'){
+   const html=await response.text();
+   assert.ok(html.includes('src="/guide-pages.js'));
+   assert.ok(!html.includes('src="/scroll-top.js"')&&!html.includes('src="/footer-layout.js"'));
+   assert.doesNotMatch(html,/fonts\.googleapis\.com|fonts\.gstatic\.com/);
+   assert.match(html,/앱 상품 설정가/);
+   assert.ok(html.includes('https://reportaproblem.apple.com/'));
+   assert.ok(html.includes('https://support.google.com/googleplay/answer/2479637'));
+  }
+ }
+});
+test('both channel guides display free Premium only through the final KST second',t=>{
+ const cutoff=Date.parse('2027-01-01T00:00:00+09:00');
+ const clock=t.mock.method(Date,'now',()=>cutoff-1);
+ for(const path of ['/pricing','/pricing/app']){
+  const html=render(path);assert.equal(html.split('id="premium-event"').length,2);
+  assert.match(html,/카드 등록은 필요하지 않습니다/);assert.match(html,/기존 유료 구독은 원래 계약/);
+ }
+ clock.mock.mockImplementation(()=>cutoff);
+ for(const path of ['/pricing','/pricing/app'])assert.doesNotMatch(render(path),/id="premium-event"/);
+});
 test('comparison discloses both channel prices without enabling recurring sales; review links are separate from real products',()=>{
   const html=render('/pricing');
   assert.ok(html.includes(PREMIUM.price.toLocaleString('ko-KR')));assert.ok(html.includes(APP_PREMIUM.price.toLocaleString('ko-KR')));

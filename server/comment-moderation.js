@@ -39,7 +39,7 @@ export async function commentModerationRoute(req,env,path,user){
   if(c.deleted_at)fail(409,'이미 삭제된 댓글입니다.');
   if(c.user_id===user.id)fail(400,'내 댓글은 신고할 수 없습니다.');
   const b=await req.json();if(!REPORT_REASONS.includes(b.reason))fail(400,'신고 사유를 선택해 주세요.');
-  const details=str(b.details||'',500,b.reason==='other');
+  const details=str(b.details||'',500,false);
   return acceptLegacyReport(env,user,'comment',c.id,{reason:b.reason,details,request_id:b.request_id},{
    table:'comment_reports',prefix:'comment',
    insert:(row,at,pending,args)=>query(env,`INSERT INTO comment_reports(id,comment_id,user_id,reason,details,body_snapshot,created)

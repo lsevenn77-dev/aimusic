@@ -23,9 +23,10 @@ async function accessible(env,pid,user){
  AND (p.visibility='public' OR p.owner_id=?) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=p.owner_id) OR (b.blocked_id=? AND b.user_id=p.owner_id)) AND ${blockSQL}`,pid,uid,uid,uid,uid,uid);
  if(!p)fail(404,'더빙 작품을 찾을 수 없습니다.');return p;
 }
+const permittedTake = "v.visibility='public' AND v.license_version=? AND v.accepted_at>0";
 // The published owner take occupies one role in each new casting combination.
 export function baseRecordingSQL(columns,project,owner){
- return `SELECT ${columns} FROM dubbing_recordings r JOIN dubbing_recording_permissions v ON v.recording_id=r.id WHERE r.project_id=${project} AND r.user_id=${owner} AND r.state='submitted' AND v.visibility='public' AND v.license_version=? ORDER BY r.created LIMIT 1`;
+ return `SELECT ${columns} FROM dubbing_recordings r JOIN dubbing_recording_permissions v ON v.recording_id=r.id WHERE r.project_id=${project} AND r.user_id=${owner} AND r.state='submitted' AND ${permittedTake} ORDER BY r.created LIMIT 1`;
 }
 async function baseRecording(env,root){
  return one(env,baseRecordingSQL('r.*','?','?'),root.id,root.owner_id,CASTING_LICENSE);
@@ -99,7 +100,7 @@ function copyTake(env,recordId,pid,token){
  query(env,`INSERT INTO dubbing_role_claims(project_id,role_id,user_id,created) SELECT ?,role_id,user_id,? FROM dubbing_recordings WHERE id=? AND EXISTS(SELECT 1 FROM dubbing_projects WHERE id=? AND write_token=?)`,pid,now(),recordId,pid,token),
  query(env,`INSERT INTO dubbing_recordings(id,project_id,role_id,user_id,script_key,state,write_token,rights_at,created,updated) SELECT ?,?,role_id,user_id,script_key,'submitted',?,rights_at,?,? FROM dubbing_recordings WHERE id=? AND EXISTS(SELECT 1 FROM dubbing_projects WHERE id=? AND write_token=?)`,rid,pid,token,now(),now(),recordId,pid,token),
  query(env,`INSERT INTO dubbing_recording_lines(recording_id,line_id,take_id,audio_key,audio_hash,duration,bytes,updated) SELECT ?,line_id,?||':'||line_id,audio_key,audio_hash,duration,bytes,updated FROM dubbing_recording_lines WHERE recording_id=? AND EXISTS(SELECT 1 FROM dubbing_recordings WHERE id=?)`,rid,rid,recordId,rid),
- query(env,`INSERT INTO dubbing_recording_permissions(recording_id,visibility,license_version,accepted_at) SELECT ?,'public',?,? WHERE EXISTS(SELECT 1 FROM dubbing_recordings WHERE id=?)`,rid,CASTING_LICENSE,now(),rid),copiedDubbingConsent(env,pid,recordId,rid)];
+ query(env,`INSERT INTO dubbing_recording_permissions(recording_id,visibility,license_version,accepted_at) SELECT ?,visibility,license_version,accepted_at FROM dubbing_recording_permissions WHERE recording_id=? AND EXISTS(SELECT 1 FROM dubbing_recordings WHERE id=?)`,rid,recordId,rid),copiedDubbingConsent(env,pid,recordId,rid)];
 }
 // Return null only for legacy clients. New clients always choose visibility explicitly.
 export async function submitCastingRecording(env,p,user,record,body){
@@ -141,11 +142,17 @@ export async function submitCastingRecording(env,p,user,record,body){
  // The destination is locked only if the submitting draft still has the exact
  // revision and complete line set checked by the caller. All following writes
  // require this fresh token, making a losing submission a no-op transaction.
- const sourceGuard=`EXISTS(SELECT 1 FROM dubbing_recordings sr JOIN dubbing_casting_drafts sd ON sd.project_id=sr.project_id WHERE sr.id=? AND sr.revision=? AND sr.state='draft' AND sd.committed_id IS NULL AND sd.destination_id=? AND (SELECT COUNT(*) FROM dubbing_recording_lines sl WHERE sl.recording_id=sr.id)=?)`;
+ let sourceGuard=`EXISTS(SELECT 1 FROM dubbing_recordings sr JOIN dubbing_casting_drafts sd ON sd.project_id=sr.project_id WHERE sr.id=? AND sr.revision=? AND sr.state='draft' AND sd.committed_id IS NULL AND sd.destination_id=? AND (SELECT COUNT(*) FROM dubbing_recording_lines sl WHERE sl.recording_id=sr.id)=?)`;
  const sourceArgs=[record.id,body.revision,draft.destination_id,expected];
+ if(base){
+  sourceGuard+=` AND ?=(${baseRecordingSQL('r.id','?','?')})`;
+  sourceArgs.push(base.id,root.id,root.owner_id,CASTING_LICENSE);
+ }
  const targetCanJoin=`EXISTS(SELECT 1 FROM dubbing_combinations c WHERE c.project_id=? AND c.root_id=? AND c.expired_at=0 AND c.last_participation>?)
-  AND NOT EXISTS(SELECT 1 FROM dubbing_recordings WHERE project_id=? AND (role_id=? OR user_id=?))`;
- const targetArgs=target?[target.id,root.id,stamp-CASTING_TTL,target.id,record.role_id,user.id]:[];
+  AND NOT EXISTS(SELECT 1 FROM dubbing_recordings WHERE project_id=? AND (role_id=? OR user_id=?))
+  AND NOT EXISTS(SELECT 1 FROM dubbing_recordings tr WHERE tr.project_id=? AND tr.state='submitted' AND NOT EXISTS(
+   SELECT 1 FROM dubbing_recording_permissions v JOIN users u ON u.id=tr.user_id WHERE v.recording_id=tr.id AND ${permittedTake} AND u.provider!='deleted'))`;
+ const targetArgs=target?[target.id,root.id,stamp-CASTING_TTL,target.id,record.role_id,user.id,target.id,CASTING_LICENSE]:[];
  if(target&&!ownEdition){
   statements.push(query(env,`UPDATE dubbing_projects SET write_token=?,revision=revision+1,updated=? WHERE id=? AND state!='complete' AND visibility='public' AND ${dubbingVisibleSQL('dubbing_projects')}
    AND revision=? AND ${targetCanJoin} AND ${sourceGuard} RETURNING id`,token,stamp,target.id,target.revision,...targetArgs,...sourceArgs));
@@ -178,7 +185,7 @@ export async function castingLines(env,pid,user){
  const p=await accessible(env,pid,user),combo=await one(env,'SELECT * FROM dubbing_combinations WHERE project_id=?',pid);
  if(combo&&(combo.expired_at||p.state!=='complete'&&combo.last_participation<=now()-CASTING_TTL))fail(404,'만료된 조합입니다.');
  const base=!p.root_id?await baseRecording(env,p):null;
- const takes=await rows(env,`SELECT r.role_id,l.line_id,l.duration,l.take_id FROM dubbing_recordings r JOIN dubbing_recording_lines l ON l.recording_id=r.id WHERE r.project_id=? AND r.state='submitted' ${base?'AND r.id=?':!combo?'AND 0=1':''}`,pid,...(base?[base.id]:[]));
+ const takes=await rows(env,`SELECT r.role_id,l.line_id,l.duration,l.take_id FROM dubbing_recordings r JOIN dubbing_recording_lines l ON l.recording_id=r.id JOIN dubbing_recording_permissions v ON v.recording_id=r.id JOIN users u ON u.id=r.user_id WHERE ${permittedTake} AND u.provider!='deleted' AND r.project_id=? AND r.state='submitted' ${base?'AND r.id=?':!combo?'AND 0=1':''}`,CASTING_LICENSE,pid,...(base?[base.id]:[]));
  const script=JSON.parse(p.script_json),bg=await one(env,"SELECT timeline_json FROM dubbing_sound_jobs WHERE project_id=? AND script_key=? AND state='ready'",pid,p.script_key),timeline=dubbingRecordingWindows(script,bg?JSON.parse(bg.timeline_json):null),offsets=JSON.parse(combo?.offsets_json||'{}');
  return {projectId:pid,complete:p.state==='complete',canRender:p.state==='complete'&&p.owner_id===user?.id&&!!combo,offsets,members:combo||base?await members(env,pid,base?.id):[],duration:timeline.duration,backgroundUrl:`/api/dubbing/projects/${pid}/background`,lines:timeline.lines.map(l=>{const t=takes.find(t=>t.line_id===l.id);const text=script.lines.find(t=>t.id===l.id);return {...l,text:text.text,roleName:script.roles.find(r=>r.id===l.roleId)?.name,...(t?{duration:t.duration,audioUrl:`/api/dubbing/casting/${pid}/audio/${t.role_id}/${l.id}`}:{})};})};
 }

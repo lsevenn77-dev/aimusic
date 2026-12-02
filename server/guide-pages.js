@@ -50,6 +50,10 @@ function planComparison(signedIn) {
     <a class="guide-btn" data-plan-cta data-sales="${PREMIUM.catalogVisible}" href="${signedIn?'/#membership':'/#account'}">${signedIn?'내 구독 확인':'로그인하고 이용권 확인'}${arrow}</a></div>`;
 }
 
+function premiumEventBanner(){
+  return Date.now()<eventEnd*1000 ? `<aside id="premium-event" class="guide-event" data-event-end="${eventEnd}"><strong>2026년 12월 31일까지 Premium 무료</strong><p>2026년 12월 31일 23시 59분 59초(한국시간)까지 가입을 마친 기존·신규 회원은 그 시각까지 무료로 이용할 수 있습니다. 카드 등록은 필요하지 않습니다. 2027년 1월 1일 0시에 이벤트가 종료되며 자동 결제되지 않습니다. 기존 유료 구독은 원래 계약을 따릅니다.</p></aside>` : '';
+}
+
 function pricing(body,signedIn) {
   // Keep the origin's full disclosures, merchant review routes, and fragment IDs.
   const parts = [...body.matchAll(/<section id="([\w-]+)"><h2>([^<]+)<\/h2>([\s\S]*?)<\/section>/g)];
@@ -61,8 +65,7 @@ function pricing(body,signedIn) {
   const creator=byId.get('creator-policy');
   const renew=byId.get('subscription-revenue'),cancel=byId.get('cancel'),review=byId.get('toss-test');
   const extra = parts.filter(p=>!['gold-products','creator-policy','subscription-revenue','app-pricing','cancel','toss-test'].includes(p[1])).map(p=>more(p[2],`<div id="${p[1]}">${p[3]}</div>`)).join('');
-  const event=Date.now()<eventEnd*1000 ? `<aside class="guide-event" data-event-end="${eventEnd}"><strong>2026년 12월 31일까지 Premium 무료</strong><p>기존 회원과 연말까지 가입을 마친 신규 회원 모두 별도 신청이나 결제 없이 이용하실 수 있습니다. 한국 시간 1월 1일 0시에 종료되며, 이벤트 종료로 요금이 청구되지 않습니다.</p></aside>` : '';
-  return {title:'AIFECT 이용권 안내',label:'이용권 · 가격',lead:'감상과 창작에 필요한 혜택을 비교해 보세요.',body:`${event}${planComparison(signedIn)}
+  return {title:'AIFECT 이용권 안내',label:'이용권 · 가격',lead:'감상과 창작에 필요한 혜택을 비교해 보세요.',body:`${premiumEventBanner()}${planComparison(signedIn)}
     <section class="guide-common"><h2>모든 회원의 공통 혜택</h2><p>로그인하면 공개 음악 전체를 듣고 등록된 전체 가사를 볼 수 있습니다. 플레이리스트 만들기와 커버곡 업로드는 무제한입니다. 좋아요, 팔로우, 댓글도 이용하실 수 있습니다.</p></section>
     ${block('gold-products',`<div class="guide-block-head"><h2>골드 충전</h2>${tag(`웹 +${WEB_GOLD_BONUS_PERCENT}%`)}</div><p>공개 음악·회원에게 선물하거나 AI 더빙 음향을 제작할 때 사용합니다. 웹 충전은 한 번에 ${money(WEB_GOLD_MAX_KRW)}원까지이며 선택한 금액만 한 번 결제됩니다.</p>${packs}<p id="app-pricing">앱에는 웹 추가 골드가 적용되지 않습니다. ${link('/pricing/app','앱마켓 상품 · 가격 안내')}</p>${more('골드 지급과 AI 음향 제작 비용','<p>결제 승인 후 계정에 골드를 지급합니다. AI 음향 제작은 표시된 비용에 동의하면 시작되며, 실패하면 차감한 골드가 환급됩니다.</p><p><a href="/#gold">골드 충전 상품 보기</a></p>')}`)}
     ${block('creator-policy',`<h2>창작자 수익 및 정산</h2><p>Premium 구독 순매출의 ${SUBSCRIPTION_REVENUE_POLICY.creatorBP/100}%를 창작자 수익풀에 배분합니다. ${GIFT_SETTLEMENT_NOTICE}</p><dl class="guide-diamonds"><div><dt>골드 전환</dt><dd>확정 1다이아 → ${DIAMOND_GOLD}골드</dd></div><div><dt>현금 정산</dt><dd>1다이아 = 세전 ${DIAMOND_KRW}원 · ${MIN_PAYOUT_KRW/DIAMOND_KRW}다이아부터 월 1회</dd></div></dl>${more('수익 배분·파트너 승급 및 정산 조건',creator[3])}<div id="subscription-revenue">${more(renew[2],renew[3])}</div>`)}
@@ -81,7 +84,7 @@ function support(signedIn) {
     `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><a class="guide-btn" ${signedIn?'aria-haspopup="dialog"':''} aria-label="${esc(title)} 문의하기" href="${mail(subject)}">문의하기</a></article>`).join('');
   return {title:'무엇을 도와드릴까요?',label:'고객센터',lead:'문의 유형을 선택해 주세요. 로그인 회원은 알림함에서 고객센터 답변을 확인할 수 있습니다.',body:`<div class="guide-support"><section><h2>문의 유형 선택</h2><div class="guide-requests">${cards}</div></section>
     <aside class="guide-help"><h2>자주 찾는 도움말</h2>${help.map(([url,label])=>link(url,label)).join('')}</aside></div>
-    <section class="guide-block"><h2>문의 전 준비해 주세요</h2><p>관련 곡이나 페이지, 오류 발생 시각을 알면 함께 보내 주세요. 비밀번호, 인증 코드, 카드번호, 주민등록번호는 보내지 마세요.</p><p>콘텐츠 자체를 신고하려면 해당 작품의 더보기에서 신고를 선택해 주세요. 계정에 로그인하기 어렵거나 외부 권리자로 문의하시면 이메일로 접수됩니다. 로그인 회원도 이메일을 선택할 수 있습니다. 이전에 메시지로 주고받은 문의는 <a href="/#dm">메시지함</a>에 보관됩니다.</p><p>법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>`};
+    <section class="guide-block"><h2>문의 전 준비해 주세요</h2><p>관련 곡이나 페이지, 오류 발생 시각을 알면 함께 보내 주세요. 비밀번호, 인증 코드, 카드번호, 주민등록번호는 보내지 마세요.</p><p>콘텐츠 자체를 신고하려면 해당 작품의 더보기에서 신고를 선택해 주세요. 로그인하기 어려운 회원, 탈퇴 회원, 외부 권리자와 법정대리인은 이메일로 접수할 수 있습니다. 개인정보 열람·정정·삭제·처리정지·동의 철회는 개인정보 문의에서, 저작권 침해에 따른 전송 중단·재개 요청은 권리 침해 문의에서 접수해 주세요. 로그인 회원도 이메일을 선택할 수 있습니다. 이전에 메시지로 주고받은 문의는 <a href="/#dm">메시지함</a>에 보관됩니다.</p><p>법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>`};
 }
 
 // Same presentation boundary as /about: both supported renderers supply the
@@ -96,7 +99,7 @@ export function guidePresentation(html,path,signedIn=false) {
   let page;
   switch (path) {
     case '/pricing': page = pricing(body,signedIn); break;
-    case '/pricing/app': page = {title, label:'앱마켓 가격', lead, body:`<div class="guide-app-prices">${body}</div>`}; break;
+    case '/pricing/app': page = {title, label:'앱마켓 가격', lead, body:`${premiumEventBanner()}<div class="guide-app-prices">${body}</div>`}; break;
     case '/contact': page = support(signedIn); break;
     case '/privacy': page = policyDocument(body, title, {label:'개인정보', indexLabels:privacyIndexLabels}); break;
     default: page = policyDocument(body, title);

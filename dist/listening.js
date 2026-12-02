@@ -412,7 +412,7 @@ function mountListeningPlayback(track,region){
      restoredPosition=Math.min(seekTo,length());audio.currentTime=restoredPosition;
     }else if(dubbing)await toggleDubbingPlayback();
     else if(audio.ended)await play(track.id);
-    else if(audio.paused)await audio.play();
+    else if(audio.paused)await playTrackAudio();
     else audio.pause();
    }else if(dubbing&&track.recording?.final?.audioUrl)await playDubbingEdition(track.id,track,null,seekTo||0);
    else if(dubbing)await playDubbingListeningPreview(track,seekTo||0,signal);

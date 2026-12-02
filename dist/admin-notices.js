@@ -43,7 +43,8 @@
    <section id="notice-panel-compose" data-notice-panel="compose" role="tabpanel" aria-labelledby="notice-tab-compose" hidden>
     <div class="notice-compose">
      <article class="admin-card notice-compose-card"><div data-audience></div><div data-compose-editor></div>
-      <label class="notice-check"><input type="checkbox" data-push disabled> 앱 푸시 알림도 함께 발송</label>
+      <label class="notice-check"><input type="checkbox" data-push disabled aria-describedby="notice-push-purpose"> 앱 푸시 알림도 함께 발송</label>
+      <p class="notice-help" id="notice-push-purpose">이 설정은 서비스 운영 공지용입니다. 기기의 푸시 허용 여부로 광고 수신 동의를 확인할 수 없습니다. 상품 추천·홍보 발송 전에는 별도 수신 동의를 확인해 주세요.</p>
       <p class="notice-help" data-push-status></p>
       <details class="notice-test-setting"><summary>테스트 수신 계정 설정</summary>
        <form class="notice-inline" data-test-setting><label class="notice-field">회원 고유 ID <input name="public_id" maxlength="100" autocomplete="off"></label>

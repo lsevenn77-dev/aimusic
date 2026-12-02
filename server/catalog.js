@@ -318,7 +318,10 @@ export async function catalogRoute(req,env,path,user){
   if(method==='PUT'){
    const add=query(env,'INSERT OR IGNORE INTO follows(user_id,kind,target_id,created) VALUES(?,?,?,?)',user.id,kind,entity.id,now());
    if(kind==='artist')await libraryTransaction(env,[[`EXISTS(SELECT 1 FROM artists a WHERE id=? AND ${publicArtistSQL()})`,[entity.id]]],[add]);
-   else await add.run();
+   else {
+    const active=await query(env,"INSERT INTO follows(user_id,kind,target_id,created) SELECT ?,?,?,? FROM users WHERE id=? AND provider!='deleted' ON CONFLICT(user_id,kind,target_id) DO UPDATE SET created=follows.created RETURNING target_id",user.id,kind,entity.id,now(),owner.user_id).first();
+    if(!active)fail(404,'프로필을 찾을 수 없습니다.');
+   }
   }
   else if(method==='DELETE')await run(env,'DELETE FROM follows WHERE user_id=? AND kind=? AND target_id=?',user.id,kind,entity.id);else fail(405,AifectMessages.unsupportedRequest);
   const [ai,counts,followsViewer]=await Promise.all([

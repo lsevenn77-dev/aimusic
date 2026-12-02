@@ -63,7 +63,7 @@ export async function fulfillApple(env,t,requestUser=null,{refundReversed=false}
   // Preserve the paid lot and its spent allocations for audit; make the remainder unavailable.
   statements.push(query(env,`UPDATE gold_purchases SET used=gold WHERE id=? AND user_id=? AND EXISTS(SELECT 1 FROM apple_transactions WHERE id=? AND user_id=? AND revoked>0)`,key,uid,key,uid));
  }
- if(!sandbox&&product.kind==='subscription')statements.push(query(env,`UPDATE users SET apple_premium_until=COALESCE((SELECT MAX(expires) FROM apple_transactions WHERE user_id=? AND environment='Production' AND product_id='kr.co.aifect.app.premium.monthly' AND revoked=0),0) WHERE id=?`,uid,uid));
+ if(!sandbox&&product.kind==='subscription')statements.push(query(env,`UPDATE users SET apple_premium_until=COALESCE((SELECT MAX(expires) FROM apple_transactions WHERE user_id=? AND environment='Production' AND product_id='kr.co.aifect.app.premium.monthly' AND revoked=0),0) WHERE id=? AND provider!='deleted'`,uid,uid));
  statements.push(query(env,'SELECT expires,revoked FROM apple_transactions WHERE id=? AND user_id=? AND product_id=? AND original_id=?',key,uid,t.productId,t.originalTransactionId));
  const results=await env.DB.batch(statements),applied=results.at(-1).results[0];
  if(!applied)fail(409,'기존 구매 정보와 일치하지 않습니다.');

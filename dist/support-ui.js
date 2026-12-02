@@ -6,13 +6,14 @@ let publicMember=false,publicMemberId=null,memberLookup,lookupDone=false;
 const signedIn=()=>typeof me!=='undefined'?!!me?.id:publicMember;
 const session=()=>memberLookup??=fetch('/api/me',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():{}).then(r=>{publicMemberId=r.user?.id||null;return publicMember=!!publicMemberId;}).catch(()=>false).finally(()=>{lookupDone=true;});
 const opt=(data,selected)=>Object.entries(data).map(([key,label])=>`<option value="${esc(key)}" ${key===selected?'selected':''}>${esc(label)}</option>`).join('');
-const evidenceInput='<label class="form-field">증빙 이미지 (선택)<input type="file" name="file" accept="image/png,image/jpeg,image/webp"><small>JPG·PNG·WebP, 5MB 이하. 이미지 사본만 접수합니다.</small></label>';
+const evidenceInput='<label class="form-field">증빙 이미지 (선택)<input type="file" name="file" accept="image/png,image/jpeg,image/webp"><small>JPG·PNG·WebP, 5MB 이하. 비밀번호, 인증 코드, 카드번호와 주민등록번호는 가린 뒤 첨부해 주세요.</small></label>';
 function popup(title,inside){
  let modal=document.querySelector('#dialog');
  const markup='<div class="support-case"><h2>'+esc(title)+'</h2>'+inside+'</div>';
  if(modal&&typeof dialog==='function'){dialog(markup);return modal;}
  modal=document.querySelector('#support-popup');
  if(!modal){modal=document.createElement('dialog');modal.id='support-popup';modal.className='support-public-dialog';document.body.append(modal);}
+ modal.setAttribute('aria-label',title);
  modal.innerHTML=markup+'<button type="button" class="dialog-close" aria-label="닫기">×</button>';
  modal.querySelector('.dialog-close').onclick=()=>modal.close();
  if(!modal.open)modal.showModal();return modal;

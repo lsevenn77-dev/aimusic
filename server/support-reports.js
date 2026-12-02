@@ -32,12 +32,12 @@ export async function acceptLegacyReport(env,user,kind,id,payload,legacy){
   ]);
   if(result[0].results.length)return json({ok:true,reported:true},201);
  }
- const accepted=await createReport(env,user,{...payload,type:kind,target_id:id,request_id:payload.request_id||crypto.randomUUID()});
+ const accepted=await createReport(env,user,{...payload,type:kind,target_id:id,request_id:payload.request_id||crypto.randomUUID()},kind==='comment');
  return json({ok:true,reported:true},accepted.status);
 }
-async function createReport(env,user,b){
+async function createReport(env,user,b,legacyComment=false){
  if(!b||typeof b!=='object')fail(400,'신고 내용을 확인해 주세요.');
- const key=await requestKey(user,b.request_id,'rp'),body=str(b.details||'',2000,b.reason==='other');
+ const key=await requestKey(user,b.request_id,'rp'),body=str(b.details||'',2000,b.reason==='other'&&!legacyComment);
  const signature=await hash(JSON.stringify([b.type,b.target_id,b.room_id||'',b.reason,body,b.evidence||null]));
  const retry=async()=>{
   const row=await one(env,'SELECT report_id id,request_hash FROM support_report_requests WHERE id=? UNION ALL SELECT id,request_hash FROM support_reports WHERE id=? LIMIT 1',key,key);

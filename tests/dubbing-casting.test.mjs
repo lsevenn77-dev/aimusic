@@ -16,6 +16,26 @@ for(const n of [2,3,6])test(`${n} roles: published scripts can start and finish 
  assert.equal((await f.call('/api/dubbing/casting/'+target+'/render','POST',{rightsAccepted:true},'actor2')).status,200);
  assert.deepEqual(f.sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+test('copied takes keep the original permission and cannot enter another cast without it',async t=>{
+ const f=await castingFixture(t,3);await f.base();
+ const permission=f.sql.prepare('SELECT v.* FROM dubbing_recording_permissions v JOIN dubbing_recordings r ON r.id=v.recording_id WHERE r.project_id=? AND r.user_id=?');
+ assert.equal((await f.call('/api/dubbing/projects/'+f.root)).body.project.aiScript,false);
+ f.sql.prepare("UPDATE dubbing_projects SET source='ai' WHERE id=?").run(f.root);
+ const original=permission.get(f.root,'owner');
+ f.sql.prepare('UPDATE dubbing_recording_permissions SET accepted_at=123 WHERE recording_id=?').run(original.recording_id);
+ const first=await f.draft('role_2','actor2');
+ const posted=await f.submit(first.pid,'role_2','actor2',first.rev);assert.equal(posted.status,200);
+ const combo=posted.body.casting.combinationId,copy=permission.get(combo,'owner');
+ assert.equal((await f.call('/api/dubbing/projects/'+combo)).body.project.aiScript,true);
+ assert.equal(copy.accepted_at,123);assert.equal(copy.license_version,original.license_version);
+ const next=await f.draft('role_3','actor3',combo);
+ f.sql.prepare('DELETE FROM dubbing_recording_permissions WHERE recording_id=?').run(copy.recording_id);
+ assert.equal((await f.submit(next.pid,'role_3','actor3',next.rev)).status,409);
+ assert.equal(f.sql.prepare('SELECT committed_id FROM dubbing_casting_drafts WHERE project_id=?').get(next.pid).committed_id,null);
+ assert.equal(permission.get(combo,'owner'),undefined);
+ const lines=(await f.call('/api/dubbing/casting/'+combo+'/lines')).body.lines;
+ assert.ok(lines.filter(l=>l.roleId==='role_1').every(l=>!l.audioUrl));
+});
 test('first participant prepares free basic background without requiring or modifying owner audio',async t=>{
  const f=await castingFixture(t,2);f.sql.prepare('DELETE FROM dubbing_sound_jobs WHERE project_id=?').run(f.root);
  const r=await f.call('/api/dubbing/casting/'+f.root+'/start','POST',{id:crypto.randomUUID(),roleId:'role_1'},'actor2');assert.equal(r.status,201,JSON.stringify(r.body));

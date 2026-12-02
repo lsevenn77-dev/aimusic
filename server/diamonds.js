@@ -11,7 +11,7 @@ export async function partnerState(env,uid){
  const active=!!(partner?.active&&(partner.basis==='special'||qualified));
  return {tier:active?'partner':'general',badge:active?'공식 파트너':null,basis:active?partner.basis:null,activated:active?partner.activated:null,qualified,review_required:qualified&&!active,eligible_krw:Math.floor(eligible/1000),threshold_krw:PARTNER_MIN_KRW};
 }
-const refundReviewSQL=`SELECT 1 FROM gold_orders WHERE state='refund_review'
+export const refundReviewSQL=`SELECT 1 FROM gold_orders WHERE state='refund_review'
  UNION ALL SELECT 1 FROM apple_transactions WHERE refund_review=1
  UNION ALL SELECT 1 FROM play_purchases WHERE state='refunded' AND EXISTS(
   SELECT 1 FROM gift_lots WHERE purchase_id='play_'||play_purchases.token_hash
