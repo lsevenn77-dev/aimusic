@@ -548,6 +548,35 @@ final class StreamingUITests: XCTestCase {
         app.buttons["inbox-filter-알림"].tap()
         expectActivityUnread(app, 0)
     }
+    @MainActor func testReportPolicyReporterReceiptAndTargetWarning() {
+        let capturedInboxes = [
+            "reporter": "eyJpdGVtcyI6W3siaWQiOiJyZWNlaXB0OnJwX2M3NDc3OWYwNDFjZmIwZTgxZjk5Y2JiYmYzYjJhM2RhOTc1MmMyYjIxMWMzMjJlMDc1NWVkZGNhZDYxZGY5ZmQiLCJraW5kIjoicmVwb3J0X3JlY2VpdmVkIiwidGFyZ2V0IjoicnBfYzc0Nzc5ZjA0MWNmYjBlODFmOTljYmJiZjNiMmEzZGE5NzUyYzJiMjExYzMyMmUwNzU1ZWRkY2FkNjFkZjlmZCIsInNvdXJjZV90aXRsZSI6IuyLoOqzoOqwgCDsoJHsiJjrkJjsl4jsirXri4jri6QuIiwiZ2lmdF9uYW1lIjoiIiwicXVhbnRpdHkiOjEsImN1cnJlbmN5IjoiIiwiYW1vdW50IjowLCJjcmVhdGVkIjoxNzk2MjExMDI1LCJyZWFkX2F0IjowLCJ0YXJnZXRfa2luZCI6InJlcG9ydCIsImVudGl0eV9pZCI6IiIsImFydGlzdF9pZCI6IiIsImRldGFpbCI6IuyatOyYgeyekOqwgCDsi6Dqs6Ag64K07Jqp7J2EIOqygO2GoO2VqeuLiOuLpC4iLCJhY3Rvcl9uYW1lIjoiQUlGRUNUIiwiYWN0b3JfcHJvZmlsZV9pZCI6bnVsbCwiYWN0b3JfaW1hZ2VfdmVyc2lvbiI6bnVsbCwiZ2lmdF90eXBlIjpudWxsLCJzb3VyY2VfdHlwZSI6bnVsbCwic291cmNlX2lkIjpudWxsLCJ3b3JrX2tpbmQiOm51bGwsImdpZnRfc291cmNlX3RpdGxlIjoiIiwiYXJ0aXN0X25hbWUiOm51bGwsImFjdG9yX3VzZXJfaWQiOm51bGwsImF2YWlsYWJsZSI6MSwiaHJlZiI6IiNub3RpZmljYXRpb25zP3JlcG9ydD1ycF9jNzQ3NzlmMDQxY2ZiMGU4MWY5OWNiYmJmM2IyYTNkYTk3NTJjMmIyMTFjMzIyZTA3NTVlZGRjYWQ2MWRmOWZkIiwidW5hdmFpbGFibGUiOiIifV0sInVucmVhZCI6MSwicmVhZF90aHJvdWdoIjoxLCJuZXh0IjpudWxsfQ==",
+            "owner": "eyJpdGVtcyI6W3siaWQiOiJvcF9mY2U5ODFjNzI0NzAyOTZhMGRkM2Y1Mzk1MWNkODc2ZWFiYzEwYTAxYTBlMDk0NjZjNzdjNGNmNGE3NjY1YWIzOnJlcG9ydF9hY3Rpb246cnBfYzc0Nzc5ZjA0MWNmYjBlODFmOTljYmJiZjNiMmEzZGE5NzUyYzJiMjExYzMyMmUwNzU1ZWRkY2FkNjFkZjlmZCIsImtpbmQiOiJyZXBvcnRfYWN0aW9uIiwidGFyZ2V0IjoicnBfYzc0Nzc5ZjA0MWNmYjBlODFmOTljYmJiZjNiMmEzZGE5NzUyYzJiMjExYzMyMmUwNzU1ZWRkY2FkNjFkZjlmZCIsInNvdXJjZV90aXRsZSI6IuyatOyYgeyekOydmCDslYjrgrTqsIAg64+E7LCp7ZaI7Iq164uI64ukLiIsImdpZnRfbmFtZSI6IiIsInF1YW50aXR5IjoxLCJjdXJyZW5jeSI6IiIsImFtb3VudCI6MCwiY3JlYXRlZCI6MTc5NjIxMTAyNSwicmVhZF9hdCI6MCwidGFyZ2V0X2tpbmQiOiJyZXBvcnQiLCJlbnRpdHlfaWQiOiIiLCJhcnRpc3RfaWQiOiIiLCJkZXRhaWwiOiLsspjrpqwg7IKs7JygIOuwjyDsnbTsnZjsoJzquLAg67Cp67KV7J2EIO2ZleyduO2VtCDso7zshLjsmpQuIiwiYWN0b3JfbmFtZSI6IkFJRkVDVCIsImFjdG9yX3Byb2ZpbGVfaWQiOm51bGwsImFjdG9yX2ltYWdlX3ZlcnNpb24iOm51bGwsImdpZnRfdHlwZSI6bnVsbCwic291cmNlX3R5cGUiOm51bGwsInNvdXJjZV9pZCI6bnVsbCwid29ya19raW5kIjpudWxsLCJnaWZ0X3NvdXJjZV90aXRsZSI6IiIsImFydGlzdF9uYW1lIjpudWxsLCJhY3Rvcl91c2VyX2lkIjpudWxsLCJhdmFpbGFibGUiOjEsImhyZWYiOiIjbm90aWZpY2F0aW9ucz9yZXBvcnQ9cnBfYzc0Nzc5ZjA0MWNmYjBlODFmOTljYmJiZjNiMmEzZGE5NzUyYzJiMjExYzMyMmUwNzU1ZWRkY2FkNjFkZjlmZCIsInVuYXZhaWxhYmxlIjoiIn1dLCJ1bnJlYWQiOjEsInJlYWRfdGhyb3VnaCI6MiwibmV4dCI6bnVsbH0="
+        ]
+        for account in ["reporter", "owner"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-feedback-ui-test", "-streaming-ui-test", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
+            app.launchEnvironment["AIFECT_QA_REPORT_INBOX"] = capturedInboxes[account]
+            app.launch()
+            XCTAssertTrue(app.buttons["main-tab-3"].waitForExistence(timeout: 25))
+            app.buttons["main-tab-3"].tap()
+            let inbox = app.buttons["inbox-filter-알림"]
+            XCTAssertTrue(inbox.waitForExistence(timeout: 10))
+            inbox.tap()
+            let receipt = "신고가 접수되었습니다."
+            let warning = "운영자의 안내가 도착했습니다."
+            let visible = account == "reporter" ? receipt : warning
+            let absent = account == "reporter" ? warning : receipt
+            XCTAssertTrue(app.staticTexts[visible].waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertEqual(app.staticTexts.matching(identifier: visible).count, 1)
+            XCTAssertFalse(app.staticTexts[absent].exists)
+            XCTAssertFalse(app.staticTexts["신고 검토가 완료되었습니다."].exists)
+            XCTAssertFalse(app.staticTexts["신고하신 내용에 대한 처리 결과를 확인해 주세요."].exists)
+            capture(app, "report-policy-" + account)
+            app.terminate()
+        }
+    }
+
     @MainActor func testCommentNotificationsShowCorrectMessageAndOpenOriginalSong() {
         let app = launch(["-notification-kinds"])
         XCTAssertTrue(app.buttons["mini-player-lyrics-toggle"].waitForExistence(timeout: 10))

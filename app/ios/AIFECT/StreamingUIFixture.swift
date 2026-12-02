@@ -41,6 +41,11 @@ enum StreamingUIFixture {
     static func response(_ request: URLRequest, body: [String: Any]) -> (Int, String, Data)? {
         let path = request.url!.path
         let args = ProcessInfo.processInfo.arguments
+        if path == "/api/notifications",
+           let encoded = ProcessInfo.processInfo.environment["AIFECT_QA_REPORT_INBOX"],
+           let data = Data(base64Encoded: encoded) {
+            return (200, "application/json", data)
+        }
         if path.hasPrefix("/assets/home-banners/"), let name = path.split(separator: "/").last?.replacingOccurrences(of: "-768.webp", with: ""), let bytes = UIImage(named: "HomePromotion-" + name)?.pngData() {
             return (200, "image/png", bytes)
         }

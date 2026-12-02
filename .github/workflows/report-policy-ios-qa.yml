@@ -1,0 +1,30 @@
+name: AIFECT report policy iPhone simulator QA
+on:
+  push:
+    branches: [codex/qa-report-notifications-ios-20261202]
+permissions:
+  contents: read
+jobs:
+  report-notifications:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check both report inbox accounts in the iPhone app
+        run: |
+          set -o pipefail
+          xcodebuild test -project app/ios/AIFECT.xcodeproj -scheme AIFECT -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/ReportPolicy.xcresult" \
+            -only-testing:AIFECTUITests/StreamingUITests/testReportPolicyReporterReceiptAndTargetWarning \
+            | tee "$RUNNER_TEMP/report-policy.log" | tail -120
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: AIFECT-iPhone-report-policy
+          path: |
+            ${{ runner.temp }}/ReportPolicy.xcresult
+            ${{ runner.temp }}/report-policy.log
+          retention-days: 7
