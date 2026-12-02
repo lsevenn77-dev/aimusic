@@ -413,6 +413,8 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
  AppPage(title="로그인",onDismissRequest={if(!m.busy)m.showLogin=false},containerColor=Panel){
   Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(24.dp)){
    Text("취향이 이어지는 곳",fontSize=28.sp,fontWeight=FontWeight.Bold);Text("로그인하고 듣고, 부르고, 함께 나눠요.",color=Muted,fontSize=14.sp,modifier=Modifier.padding(top=8.dp,bottom=22.dp))
+   Text(CollaborationVoice.SIGNUP_NOTICE,color=Muted,fontSize=13.sp,modifier=Modifier.padding(top=12.dp))
+   TextButton(onClick={browser(Endpoint.url(CollaborationVoice.TERMS_PATH))}){Text("공동작품 녹음 이용 기준")}
    m.loginError?.let{Text(it,color=Color(0xFFFFB4A5),fontSize=14.sp,modifier=Modifier.fillMaxWidth().padding(bottom=14.dp).testTag("login-error"))}
    if(m.busy)LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom=14.dp).testTag("login-progress"))
    if("google" in m.providers)BrandButton(onClick={social("google")},enabled=!m.busy,colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color(0xFF1F1F1F)),modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Google로 계속하기",fontSize=15.sp)}
@@ -433,8 +435,6 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
     BrandButton(onClick={m.login(email,password,name,register)},enabled=!m.busy&&email.contains("@")&&password.length>=12&&(!register||name.isNotBlank()),modifier=Modifier.fillMaxWidth().padding(top=18.dp).height(50.dp)){if(m.busy)CircularProgressIndicator(Modifier.size(20.dp),color=Ink,strokeWidth=2.dp) else Text(if(register)"가입하고 시작하기" else "이메일로 로그인")}
     TextButton(onClick={register=!register},modifier=Modifier.align(Alignment.CenterHorizontally)){Text(if(register)"이미 계정이 있어요" else "이메일로 회원가입")}
    }
-   Text(CollaborationVoice.SIGNUP_NOTICE,color=Muted,fontSize=13.sp,modifier=Modifier.padding(top=12.dp))
-   TextButton(onClick={browser(Endpoint.url(CollaborationVoice.TERMS_PATH))}){Text("공동작품 녹음 이용 기준")}
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){TextButton(onClick={browser(Endpoint.url("/terms"))}){Text("이용약관",fontSize=12.sp)};TextButton(onClick={browser(Endpoint.url("/privacy"))}){Text("개인정보처리방침",fontSize=12.sp)}}
    Spacer(Modifier.height(20.dp))
   }
