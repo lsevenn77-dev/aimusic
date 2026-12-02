@@ -9,7 +9,7 @@ const recovery = `<p>가입할 때 사용한 로그인 방법을 선택해 주�
 function deleteContent(user){
  const details = `<p>계정을 삭제하면 모든 기기에서 로그아웃되며 프로필, 개인 작품, 작성한 댓글·메시지와 첨부파일을 삭제합니다. 다른 회원이 작성한 답글과 대화는 남습니다.</p><p>완성된 듀엣·공동 더빙에서 직접 녹음한 음성은 <a href="/terms#collaboration-voice">탈퇴 후 이용에 별도 동의</a>한 범위에서 제공됩니다. 동의가 확인되지 않은 내 음성이 포함된 작품은 공개가 중단됩니다. 내 이름과 프로필 사진은 숨겨지며 모집은 종료됩니다.</p>
  <p>웹 정기결제는 자동갱신이 중단됩니다. Apple·Google 구독은 해당 스토어에서 직접 해지해 주세요. 계정 삭제에 따른 자동 환불은 없습니다.</p>
- <p>미사용 유료 골드의 <a href="/refund#gold">환불 기준</a>과 미지급 정산금에 대한 권리는 탈퇴 후에도 적용됩니다. 거래·환불·정산 및 분쟁 처리에 필요한 기록은 <a href="/privacy#retention">개인정보처리방침의 보유 기간</a>에 따라 보관합니다.</p>
+ <p>미사용 유료 골드의 <a href="/refund#gold">환불 기준</a>과 미지급 정산금에 대한 권리는 탈퇴 후에도 적용됩니다. 관련 문의는 탈퇴 후에도 <a href="/contact">고객센터</a>에 접수할 수 있습니다. 거래·환불·정산 및 분쟁 처리에 필요한 기록은 <a href="/privacy#retention">개인정보처리방침의 보유 기간</a>에 따라 보관합니다.</p>
  <section id="before-withdrawal" aria-labelledby="withdrawal-payout-title">
  <h2 id="withdrawal-payout-title">탈퇴 전 창작자 정산</h2>
  <p>탈퇴 후에는 계정에서 새 현금 정산을 신청할 수 없습니다. 신청 가능한 수익이 있다면 탈퇴 전에 신청해 주세요. 지급을 기다리는 신청이나 아직 확인 중인 수익이 있다면 정산 내역을 확인해 주세요.</p>

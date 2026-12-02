@@ -40,6 +40,7 @@ test('withdrawal guidance links to pre-deletion payouts and distinguishes statut
     assert.match(html,/id="before-withdrawal"/);
     assert.match(html,/탈퇴 후에는 계정에서 새 현금 정산을 신청할 수 없습니다/);
     assert.match(html,/href="\/#studio\/payouts"/);
+    assert.match(html,/href="\/contact">고객센터<\/a>에 접수할 수 있습니다/);
     assert.equal(html.includes('id="delete-account"'),isMember);
     if(isMember)assert.ok(html.indexOf('id="before-withdrawal"')<html.indexOf('id="delete-account"'));
   }
