@@ -63,6 +63,17 @@
 .shop-page .shop-balance>span{white-space:nowrap}
 .shop-page .shop-balance b{color:var(--ds-text);font-size:var(--pc-font-body,15px);font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .shop-coin{display:inline-block;width:20px;height:20px;flex:none;object-fit:contain;vertical-align:middle}
+/* One-time Premium is separate from the points-based shelves and wallet. */
+.shop-page .shop-month-pass{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;min-width:0;margin:0 0 20px;padding:12px 16px;box-sizing:border-box;border:1px solid var(--shop-outline);border-radius:var(--ds-radius-input);background:var(--ds-panel)}
+.shop-page .shop-month-pass-summary{display:flex;align-items:center;gap:12px;min-width:0}
+.shop-page .shop-month-pass-mark{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--ds-radius-input);background:var(--ds-soft);color:var(--shop-accent-frames)}
+.shop-page .shop-month-pass-mark svg{width:20px;height:20px}
+.shop-page .shop-month-pass h2{margin:0;color:var(--ds-text);font-size:var(--pc-font-body,15px);font-weight:700;line-height:1.4}
+.shop-page .shop-month-pass p{margin:3px 0 0;color:var(--ds-muted);font-size:var(--pc-font-caption,13px);line-height:1.45;word-break:keep-all}
+.shop-page .shop-month-pass-offer{display:flex;align-items:center;gap:12px;flex:none}
+.shop-page .shop-month-pass-offer strong{font-size:var(--pc-font-body,15px);color:var(--ds-text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.shop-page .shop-month-pass-offer span{border:1px solid var(--shop-outline);padding:5px 8px;border-radius:999px;color:var(--ds-muted);font-size:var(--pc-font-caption,13px);white-space:nowrap}
+@container(max-width:520px){.shop-page .shop-month-pass{gap:8px;padding:10px}.shop-page .shop-month-pass-summary{gap:8px}.shop-page .shop-month-pass-mark{width:30px;height:30px}.shop-page .shop-month-pass-offer{flex-direction:column;align-items:flex-end;gap:4px}.shop-page .shop-month-pass-offer span{padding:3px 6px}}
 .shop-page .shop-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,280px);align-items:center;gap:24px;margin-bottom:24px}
 .shop-page .shop-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;max-width:460px;min-height:48px;min-width:0;border:0;border-bottom:1px solid var(--shop-outline);border-radius:0;background:transparent}
 .shop-page .shop-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:48px;margin:0;padding:10px 8px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--ds-muted);font:inherit;font-size:var(--pc-font-control,14px);font-weight:600;white-space:nowrap;cursor:pointer;transition:background .16s,color .16s}
