@@ -109,6 +109,7 @@ function uploadHTML(d){
   </section>
   <section class="upload-section">${uploadSectionHeading('06','등록 동의'+uploadRequiredMark)}
    ${originalUploadConsentHTML()}
+   ${promoUploadHTML()}
    <p class="field-help upload-submit-help">등록 후 음원 변환과 가사·반주 준비 상태는 스튜디오에서 확인할 수 있습니다.</p>
    <button type="submit" class="primary-button" id="upload-submit">음원 등록 ${icon('upload')}</button>
    <div class="upload-progress" hidden><progress aria-label="파일 전송 진행률" max="100" value="0"></progress><p role="status" aria-live="polite"></p><small>전송이 끝날 때까지 이 화면을 유지해 주세요.</small></div>
@@ -225,12 +226,14 @@ function trackEditHTML(t,d,fromWorks=false){
   <label class="form-field">표시할 이름<select name="artist_id"><option value="none">AI 가수 선택 안 함 · 내 활동명으로 표시</option>${d.artists.map(a=>`<option value="${esc(a.id)}" ${a.id===t.artist_id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label>
   <button type="button" class="small-button" data-track-artist-add>새 아티스트 등록 후 연결</button>
   ${musicClassificationHTML(t)}${songTagFieldHTML(t.tags)}<label class="form-field">곡 소개<textarea name="description" maxlength="4000">${esc(t.description)}</textarea></label></section>
+  ${t.kind==='original'?promoStudioHTML(t):''}
   <section class="edit-section"><h2>제작 정보</h2>${productionCreditsFieldsHTML(t.ai_tool)}${participationFields(t.participation)}</section>
   <div class="edit-section" data-mr-region data-consent="${Number(t.karaoke_at)||0}" data-terms="${esc(t.karaoke_terms||'')}">${karaokeStatusHTML(t)}</div>
   ${lyricsEditorHTML(t)}<p class="form-error" role="alert"></p>
   <footer class="track-edit-actions"><button type="button" class="small-button" data-check-save hidden>저장 상태 확인</button><a class="small-button" href="${fromWorks?'#profile':'#studio'}">취소</a><button type="submit" class="primary-button" disabled>곡 정보 저장</button></footer></form>`;
 }
 function bindTrackEditor(form){
+ bindStudioPromo(form);
  bindStudioKaraoke(form);
  const focusMedia=e=>{const playing=e.target;if(playing!==audio){++playSerial;window.AifectAudioAds?.cancel();audio.pause();}for(const other of form.querySelectorAll('audio'))if(other!==playing)other.pause();};
  form.addEventListener('play',focusMedia,true);audio.addEventListener('play',focusMedia);

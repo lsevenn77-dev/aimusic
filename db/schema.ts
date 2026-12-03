@@ -1,6 +1,22 @@
 import { sqliteTable, sqliteView, text, integer, real, blob, primaryKey, index, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 import {officialDubbingProducerId} from '../shared/dubbing-official.js';
+
+export const promoPopupAccounts=sqliteTable('promo_popup_accounts',{
+ userId:text('user_id').primaryKey().references(()=>users.id,{onDelete:'cascade'}),
+ popupShownAt:integer('popup_shown_at'),popupDecision:text('popup_decision'),decidedAt:integer('decided_at')
+},t=>[check('promo_popup_choice',sql`${t.popupDecision} IN ('agree','later')`)]);
+export const promoPopupTracks=sqliteTable('promo_popup_tracks',{
+ trackId:text('track_id').primaryKey().references(()=>tracks.id,{onDelete:'cascade'}),
+ userId:text('user_id').notNull().references(()=>promoPopupAccounts.userId,{onDelete:'cascade'})
+},t=>[index('promo_popup_owner').on(t.userId)]);
+export const trackPromoEvents=sqliteTable('track_promo_events',{
+ id:integer('id').primaryKey({autoIncrement:true}),trackId:text('track_id').notNull().references(()=>tracks.id,{onDelete:'cascade'}),
+ userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),promoConsent:integer('promo_consent').notNull(),
+ promoConsentAt:integer('promo_consent_at'),promoConsentRevokedAt:integer('promo_consent_revoked_at'),
+ promoConsentSource:text('promo_consent_source').notNull(),promoConsentVersion:text('promo_consent_version').notNull(),changedAt:integer('changed_at').notNull()
+},t=>[index('promo_track_event').on(t.trackId,t.id),check('promo_event_choice',sql`${t.promoConsent} IN (0,1)`),
+ check('promo_event_source',sql`${t.promoConsentSource} IN ('existing_popup','upload_form','studio_edit')`)]);
 export const supportReports = sqliteTable('support_reports', {
  id:text('id').primaryKey(), targetKind:text('target_kind').notNull(), targetId:text('target_id').notNull(),
  ownerId:text('owner_id').notNull(), reporterId:text('reporter_id').notNull(), reason:text('reason').notNull(),

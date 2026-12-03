@@ -1,0 +1,111 @@
+#promo-consent-dialog {
+  --promo-sheet-ready: 1;
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  width: min(494px, calc(100% - 28px));
+  max-width: none;
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  color: #f4f7fc;
+  background: #041022;
+  border: 1px solid #344157;
+  border-radius: 22px;
+  box-shadow: 0 20px 80px #0009;
+  text-align: left;
+  color-scheme: dark;
+}
+#promo-consent-dialog:not([open]) { display: none !important; }
+#promo-consent-dialog::backdrop { background: rgb(3 8 18 / 78%); }
+#promo-consent-dialog .promo-sheet { padding: 12px 30px 20px; font-family: inherit; line-height: 1.5; }
+.promo-sheet .promo-hero {
+  display: block; width: 66%; max-width: 288px; height: auto; margin: 0 auto 6px;
+  mask-image: linear-gradient(to right, transparent, #000 5%, #000 95%, transparent), linear-gradient(to bottom, transparent, #000 4%, #000 97%, transparent);
+  mask-composite: intersect;
+}
+#promo-title {
+  margin: 0; text-align: center; font-size: clamp(21px, 6.15vw, 32px); font-weight: 800; line-height: 1.3;
+  font-style: italic; letter-spacing: -.055em; color: #faf9ff; outline: none;
+}
+#promo-title em {
+  position: relative; color: #a6efe3; font-style: inherit;
+  background: linear-gradient(100deg,#69efe0 20%,#9ae8fc 53%,#f29ad8 78%);
+  background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+#promo-title em::after { content: ''; position: absolute; left: 12%; right: 5%; bottom: -.12em; height: .09em; border-radius: 80% 80% 0 0; transform: rotate(-1deg); background: linear-gradient(90deg,transparent,#e896d9 26%,#e99bdc 80%,transparent); }
+#promo-consent-dialog .promo-intro { margin: 14px 0 14px; text-align: center; color: #ecf1f8; font-size: 16px; line-height: 1.55; word-break: keep-all; }
+.promo-benefits { margin: 0; padding: 0 15px; list-style: none; border: 1px solid #506075; border-radius: 13px; background: linear-gradient(112deg,#1e3144,#122034 62%,#192b40); }
+.promo-benefits li { display: flex; align-items: center; gap: 12px; min-height: 37px; padding: 3px 0; box-sizing: border-box; }
+.promo-benefits li + li { border-top: 1px solid #344152; }
+.promo-benefits strong { padding-left: 12px; border-left: 1px solid #77909d; color: #f1f5f9; font-size: 16px; line-height: 1.28; letter-spacing: -.035em; font-weight: 700; }
+.promo-benefit-icon { display: grid; place-items: center; flex: none; width: 31px; height: 27px; border-radius: 8px; border: 1px solid #59c8c4; color: #a1fff1; background: linear-gradient(145deg,#31575d,#173137 55%,#2c6565); }
+.promo-benefit-icon svg { width: 19px; height: 19px; }
+.promo-benefits li:nth-child(2) .promo-benefit-icon { border-color: #c877b0; color: #fbc2f0; background: linear-gradient(145deg,#684b6f,#37263c 55%,#64445b); }
+.promo-benefits li:nth-child(3) .promo-benefit-icon { border-color: #a781c2; color: #efceff; background: linear-gradient(145deg,#594268,#30263d 55%,#5c486d); }
+#promo-consent-dialog .promo-copy { margin: 13px 3px 0; color: #dce4ef; font-size: 15px; line-height: 1.58; word-break: keep-all; overflow-wrap: anywhere; }
+.promo-sheet .promo-guide { min-height: 44px; display: inline-flex; align-items: center; gap: 5px; color: #86e8df; font-size: 15px; font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
+.promo-guide svg { width: 14px; height: 14px; }
+.promo-actions { display: grid; justify-items: center; gap: 9px; margin: 1px 3px 0; }
+#promo-consent-dialog .promo-actions button { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; border-radius: 100px; font: inherit; font-weight: 700; color: #fff; cursor: pointer; }
+#promo-consent-dialog .promo-actions [data-decision="agree"] {
+  width: 100%; min-height: 51px; padding: 7px 12px;
+  border: 2px solid transparent;
+  background: linear-gradient(180deg,#ffffff21,transparent 50%),linear-gradient(103deg,#144e59,#192b44 45%,#56305d) padding-box,linear-gradient(110deg,#77fcef,#f6f2ff 53%,#f28bdd) border-box;
+  box-shadow: inset 0 0 9px #d6e5ff46,0 0 11px #8ee1d042;
+  font-size: 20px; letter-spacing: -.03em;
+}
+.promo-actions svg { box-sizing: content-box; width: 21px; height: 21px; padding-right: 11px; border-right: 1px solid #a3a9bf; }
+#promo-consent-dialog .promo-actions [data-decision="later"] { min-width: 65%; padding: 5px 18px; border: 1px solid #728093; background: linear-gradient(180deg,#26374b,#142236); font-size: 16px; }
+#promo-consent-dialog .promo-actions button:hover { filter: brightness(1.1); }
+#promo-consent-dialog .promo-actions button:disabled { cursor: wait; opacity: .75; }
+#promo-consent-dialog :is(a,button):focus-visible { outline: 3px solid #b3f8ed; outline-offset: 3px; }
+#promo-consent-dialog .promo-foot, #promo-consent-dialog .promo-feedback { margin: 10px 0 0; font-size: 14px; line-height: 1.45; text-align: center; color: #d7e0ed; word-break: keep-all; }
+#promo-consent-dialog .promo-foot span { color: #aebdd1; }
+#promo-consent-dialog .promo-feedback { color: #ffd3de; }
+#promo-consent-dialog .promo-feedback:empty, .promo-studio [data-promo-feedback]:empty { display: none; }
+
+.promo-option { margin: 14px 0; padding: 14px 16px; background: var(--surface,#17212e); border: 1px solid var(--line,#344252); border-radius: 12px; }
+.promo-upload .checkbox-line { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
+.promo-upload .checkbox-line strong, .promo-studio label strong { color: var(--text,#f5f5fc); font-size: 16px; }
+.promo-upload .checkbox-line small { color: var(--aqua,#aeebdf); font-size: 13px; }
+.promo-upload #upload-promo-copy p { margin: 5px 0; color: var(--muted,#bdc8d6); font-size: 15px; line-height: 1.55; }
+.promo-studio label { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 54px; cursor: pointer; }
+.promo-studio label > span { display: grid; gap: 4px; }
+.promo-studio #studio-promo-copy, .promo-studio [data-promo-feedback] { color: var(--muted,#bdc8d6); font-size: 14px; line-height: 1.5; }
+.promo-studio [data-promo-feedback] { margin: 6px 0 0; color: var(--aqua,#aeebdf); }
+.promo-studio input[data-studio-promo] { appearance: none; flex: 0 0 46px; width: 46px; height: 26px; min-height: 26px; padding: 3px; margin: 0; border-radius: 99px; border: 1px solid #758097; background: #263244; cursor: pointer; }
+.promo-studio input[data-studio-promo]::before { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: #d1d7e0; }
+.promo-studio input[data-studio-promo]:checked { border-color: #8eddd2; background: #8eddd2; }
+.promo-studio input[data-studio-promo]:checked::before { transform: translateX(19px); background: #182b35; }
+.promo-studio input:focus-visible { outline: 2px solid #8eddd2; outline-offset: 4px; }
+.promo-studio input:disabled { opacity: .65; cursor: wait; }
+.promo-review-line { margin: 7px 0; color: var(--muted,#bac4d4); font-size: 13px; overflow-wrap: anywhere; }
+.promo-review-line strong { color: var(--aqua,#aeebdf); }
+.promo-review-line code { font-size: .92em; }
+.promo-review-fields dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 8px 15px; margin: 10px 0; }
+.promo-review-fields dt { color: var(--muted,#bac4d4); font-size: 13px; }
+.promo-review-fields dd { margin: 2px 0; overflow-wrap: anywhere; font-size: 14px; }
+.promo-review-fields summary { cursor: pointer; }
+@media (max-width: 540px) {
+  #promo-consent-dialog { width: calc(100% - 20px); max-height: calc(100dvh - 20px); border-radius: 17px; }
+  #promo-consent-dialog .promo-sheet { padding: 10px 18px 16px; }
+  #promo-consent-dialog .promo-intro { font-size: 14.5px; margin: 10px 0 12px; }
+  .promo-benefits { padding: 0 10px; }
+  .promo-benefits li { gap: 9px; }
+  .promo-benefits strong { font-size: 14px; padding-left: 9px; }
+  #promo-consent-dialog .promo-copy { font-size: 14px; margin: 12px 0 0; }
+  #promo-consent-dialog .promo-actions [data-decision="agree"] { font-size: 18px; }
+  #promo-consent-dialog .promo-foot { font-size: 13px; }
+}
+@media (max-height: 650px) {
+  .promo-sheet .promo-hero { max-height: 106px; width: auto; max-width: 72%; }
+}
+@media (forced-colors: active) {
+  #promo-title em { -webkit-text-fill-color: CanvasText; }
+  .promo-studio input[data-studio-promo] { appearance: auto; }
+}

@@ -1,5 +1,6 @@
 import * as AifectMessages from '../shared/system-messages.js';
 import {trackArtworkSQL} from './track-artwork.js';
+import {latestPromoJoin} from './promo-consent.js';
 import {prepareListening,sceneFields,stagedWorkCover,markListeningImage} from './scene-photos.js';
 import {productionCreditFields} from '../shared/production-credits.js';
 import {classificationFields,coverClassificationWrites} from './music-classification.js';
@@ -59,7 +60,7 @@ export async function studioRoute(req,env,path,user){
   const [audio,cover]=await Promise.all([env.BUCKET.head(originalKey(entity)),entity.cover_version?env.BUCKET.head('images/track/'+entity.id+'/'+entity.cover_version):null]);
   uploaded={audio:audio?.size===entity.original_bytes,cover:!!cover?.size};
  }
- if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,...(entity.kind==='cover'?sceneFields('cover',entity):{}),...await one(env,`SELECT ${trackArtworkSQL()},o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
+ if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,...(entity.kind==='cover'?sceneFields('cover',entity):{}),...await one(env,`SELECT ${trackArtworkSQL()},promo.promo_consent,COALESCE(promo.id,0) promo_revision,o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t ${latestPromoJoin} LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
  if(req.method!=='PUT')fail(405,AifectMessages.unsupportedRequest);
  const b=await req.json();
  const release=table==='tracks'?releaseDate(b.release_date,entity.release_date):'';

@@ -71,6 +71,7 @@ import {publicUser} from './identity.js';
 import {coverRankingRoute} from './cover-rankings.js';
 import {commentModerationRoute} from './comment-moderation.js';
 import {trackModerationRoute} from './track-moderation.js';
+import {promoConsentRoute} from './promo-consent.js';
 import {json,fail,rate,query,now,one,rows} from './db.js';
 import {viewer,authRoute,hash,isAdmin} from './auth.js';
 import {catalogRoute} from './catalog.js';
@@ -243,6 +244,7 @@ async function fetchRequest(req,env,ctx){
   if(path==='/api/visits')return await recordVisit(req,env);
   const adminSession=await adminSessionRoute(req,env,path);if(adminSession)return adminSession;
   const user=(path.startsWith('/api/admin/')?await consoleViewer(req,env):null)||await viewer(req,env);
+  const promo=await promoConsentRoute(req,env,path,user);if(promo)return promo;
   const inquiry=await inquiryRoute(req,env,path,user);if(inquiry)return inquiry;
   if(path==='/api/gold/toss/confirm')return await tossGoldConfirmRoute(req,env,user);
   if(path==='/api/account/summary'||path==='/api/account/payments')return await accountOverviewRoute(req,env,path,user);

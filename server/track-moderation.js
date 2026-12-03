@@ -1,5 +1,6 @@
 import {acceptLegacyReport} from './support-reports.js';
 import {trackKind} from './support-targets.js';
+import {latestPromoJoin,promoStatusSQL,promoCandidateSQL} from './promo-consent.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {one,rows,query,now,id,fail,str,json,rate} from './db.js';
 import {requireUser,isTrackModerator,isAdmin,hash} from './auth.js';
@@ -17,14 +18,16 @@ const mrStatusSQL=`CASE WHEN NOT (${eligibleTrack('t')}) THEN 'none' WHEN k.play
 const mrRetrySQL=`(${eligibleTrack('t')}) AND t.duration>0 AND t.duration<=${KARAOKE_MAX_SECONDS}
  AND (k.state='failed' OR (k.state='ready' AND k.playback_error!=''))
  AND NOT (k.playback_error!='' AND k.pending_media='' AND (${mrSourceSQL})='upload') AND COALESCE(json_extract(NULLIF(k.pending_media,''),'$.permanent'),0)=0`;
-const metrics=`SELECT t.id,t.title,t.kind,t.status,t.created,t.producer_id,${producerNameSQL()} producer,
+const metrics=`SELECT ${promoStatusSQL} promo_status,COALESCE(${promoCandidateSQL},0) promo_candidate,
+ promo.promo_consent,promo.promo_consent_at,promo.promo_consent_revoked_at,promo.promo_consent_source,promo.promo_consent_version,
+ t.id,t.title,t.kind,t.status,t.created,t.producer_id,${producerNameSQL()} producer,
  COALESCE((SELECT max(l.started) FROM listens l WHERE l.track_id=t.id AND l.qualified=1),0) last_played,
  ${totalQualityReportsSQL} report_count,
  ${pendingQualityReportsSQL} pending_report_count,
  CASE WHEN t.kind='original' AND ${namedArtistSQL()} THEN a.name ELSE ${producerNameSQL()} END artist,
  ${mrSourceSQL} mr_source,${mrStatusSQL} mr_status,k.state mr_job_state,k.id mr_job_id,k.error mr_error,k.playback_error,
  CASE WHEN ${mrRetrySQL} THEN 1 ELSE 0 END mr_retry
- ${trackReviewFrom} LEFT JOIN artists a ON a.id=t.artist_id LEFT JOIN karaoke_jobs k ON k.track_id=t.id`;
+ ${trackReviewFrom} LEFT JOIN artists a ON a.id=t.artist_id LEFT JOIN karaoke_jobs k ON k.track_id=t.id ${latestPromoJoin}`;
 function reasons(t,cutoff){return [...(t.created<=cutoff&&t.last_played<=cutoff?['inactive']:[]),...(t.pending_report_count>=QUALITY_REPORT_THRESHOLD?['low_quality']:[])];}
 
 export async function trackModerationRoute(req,env,path,user){
@@ -76,22 +79,28 @@ export async function trackModerationRoute(req,env,path,user){
  }
  if(path==='/api/admin/track-review'&&req.method==='GET'){
   const url=new URL(req.url),view=url.searchParams.get('view')||'candidates',q=str(url.searchParams.get('q')||'',100,false);
-  if(!['candidates','all','removed'].includes(view))fail(400,'검토 목록을 확인해 주세요.');
+  if(!['candidates','all','removed','promo','promo_candidates'].includes(view))fail(400,'검토 목록을 확인해 주세요.');
   const args=view==='candidates'?[...candidates.args]:[];
-  const clauses=[view==='candidates'?candidates.where:view==='removed'?"t.status='removed'":VISIBLE()];
+  const viewClause={candidates:candidates.where,removed:"t.status='removed'",all:VISIBLE(),
+   promo:"t.kind='original' AND t.status NOT IN ('deleted','uploading')",promo_candidates:promoCandidateSQL};
+  const clauses=[viewClause[view]],promo=url.searchParams.get('promo_status')||'';
+  if(promo){
+   if(!['agreed','declined','unanswered','revoked'].includes(promo))fail(400,'홍보 동의 상태를 확인해 주세요.');
+   clauses.push('('+promoStatusSQL+')=?');args.push(promo);
+  }
   const source=url.searchParams.get('mr_source'),status=url.searchParams.get('mr_status');
   if(source){if(!['auto','upload','none'].includes(source))fail(400,'MR 등록 방식을 확인해 주세요.');clauses.push('('+mrSourceSQL+')=?');args.push(source);}
   if(status){if(!['ready','queued','processing','failed','playback_error','none'].includes(status))fail(400,'MR 상태를 확인해 주세요.');clauses.push('('+mrStatusSQL+')=?');args.push(status);}
-  if(q){clauses.push('(t.title LIKE ? OR a.name LIKE ? OR '+producerNameSQL()+' LIKE ?)');args.push('%'+q+'%','%'+q+'%','%'+q+'%');}
+  if(q){clauses.push('(t.id=? OR t.title LIKE ? OR a.name LIKE ? OR '+producerNameSQL()+' LIKE ?)');args.push(q,'%'+q+'%','%'+q+'%','%'+q+'%');}
   const cursor=reviewCursor(url.searchParams,'t');
   const {items,...page}=reviewPage(await rows(env,`${metrics} WHERE ${clauses.join(' AND ')} ${cursor.where}
    ORDER BY t.created,t.id LIMIT ?`,...args,...cursor.args,REVIEW_PAGE_SIZE+1));
-  return json({tracks:items.map(t=>({...t,reasons:reasons(t,cutoff)})),...page,view,q,inactive_days:INACTIVE_DAYS,report_threshold:QUALITY_REPORT_THRESHOLD,automatic_actions:false});
+  return json({tracks:items.map(t=>({...t,reasons:reasons(t,cutoff)})),...page,view,q,promo_status:promo,inactive_days:INACTIVE_DAYS,report_threshold:QUALITY_REPORT_THRESHOLD,automatic_actions:false});
  }
  m=path.match(/^\/api\/admin\/track-review\/([\w-]+)(?:\/(visibility))?$/);
  if(!m)fail(404,'음원 검토 페이지를 찾을 수 없습니다.');
  const t=await one(env,`${metrics} WHERE t.id=?`,m[1]);if(!t)fail(404,'음원을 찾을 수 없습니다.');
- if(!m[2]&&req.method==='GET')return json({track:{...t,reasons:reasons(t,cutoff)},mr_history:await rows(env,"SELECT action,target,created FROM admin_audit WHERE action IN ('karaoke:error','karaoke:retry') AND json_valid(target) AND json_extract(target,'$.track_id')=? ORDER BY created DESC LIMIT 20",t.id),reports:await rows(env,'SELECT id,reason,details,created,status,decision,resolved_at,version FROM track_reports WHERE track_id=? ORDER BY created DESC LIMIT 100',t.id)});
+ if(!m[2]&&req.method==='GET')return json({track:{...t,reasons:reasons(t,cutoff)},promo_history:await rows(env,'SELECT promo_consent,promo_consent_at,promo_consent_revoked_at,promo_consent_source,promo_consent_version,changed_at FROM track_promo_events WHERE track_id=? ORDER BY id DESC LIMIT 100',t.id),mr_history:await rows(env,"SELECT action,target,created FROM admin_audit WHERE action IN ('karaoke:error','karaoke:retry') AND json_valid(target) AND json_extract(target,'$.track_id')=? ORDER BY created DESC LIMIT 20",t.id),reports:await rows(env,'SELECT id,reason,details,created,status,decision,resolved_at,version FROM track_reports WHERE track_id=? ORDER BY created DESC LIMIT 100',t.id)});
  if(m[2]&&req.method==='POST'){
   const b=await req.json();if(!['remove','restore'].includes(b.action))fail(400,'처리 방식을 확인해 주세요.');
   const removing=b.action==='remove',from=removing?'published':'removed',to=removing?'removed':'published';

@@ -544,7 +544,9 @@ function renderHome(ticket){
  const observer=typeof ResizeObserver==='function'?new ResizeObserver(resize):null;
  observer?.observe(main);window.addEventListener('resize',resize,{signal:controller.signal});
  controller.signal.addEventListener('abort',()=>observer?.disconnect(),{once:true});
- const first=load(jobs[0]);for(const job of jobs.slice(1)){
+ const first=load(jobs[0]);
+ void first.then(()=>offerPromoConsent(controller.signal)).catch(()=>{});
+ for(const job of jobs.slice(1)){
   // The optional singing/community bridge is currently hidden by design.
   if(['home-sing','home-conversations'].includes(job[2])&&$('#home-bridge')?.hidden)continue;
   void load(job);

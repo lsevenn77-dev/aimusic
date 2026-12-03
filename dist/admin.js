@@ -525,17 +525,19 @@
       <span class="mr-state" data-state="${esc(mr)}">${mrStates[mr]||'미등록'}</span>
       ${mr==='ready'?'<button type="button" class="mr-listen" aria-label="반주 재생" data-mr-listen>▷</button>':'<span></span>'}
       <button type="button" class="small-button" data-mr-more aria-expanded="false">더보기</button></div>
-      <div class="mr-review-details" hidden><p>${esc(x.producer)} · ${esc(statusName(x.status))} · 신고 ${num(reports)} · ${mrSources[x.mr_source]||'미등록'} · 최근 재생 ${x.last_played?kstDate(x.last_played):'없음'}${reasons.length?' · '+reasons.join(' · '):''}</p>
+      ${x.kind==='original'?promoReviewLine(x,esc):''}
+      <div class="mr-review-details" hidden>${x.kind==='original'?promoReviewDetails(x,esc):''}<p>${esc(x.producer)} · ${esc(statusName(x.status))} · 신고 ${num(reports)} · ${mrSources[x.mr_source]||'미등록'} · 최근 재생 ${x.last_played?kstDate(x.last_played):'없음'}${reasons.length?' · '+reasons.join(' · '):''}</p>
       ${x.mr_job_state?'작업 상태 '+esc(mrStates[x.mr_job_state]||x.mr_job_state):''} ${esc(x.playback_error||x.mr_error||'')}
       <p data-mr-history></p>
       ${x.mr_retry?`<button type="button" class="small-button" data-mr-job="${esc(x.mr_job_id)}">실패 작업 재시도</button>`:''}
-      <button class="small-button ${action==='remove'?'danger':'good'}" data-track-action="${action}" data-id="${esc(x.id)}">${action==='remove'?'공개에서 제거':'공개 복구'}</button></div></article>`;
+      ${['published','removed'].includes(x.status)?`<button class="small-button ${action==='remove'?'danger':'good'}" data-track-action="${action}" data-id="${esc(x.id)}">${action==='remove'?'공개에서 제거':'공개 복구'}</button>`:''}</div></article>`;
   }
   async function refreshReviewRow(row){
     const {track}=await api('/api/admin/track-review/'+encodeURIComponent(row.dataset.reviewTrackId));
     if(!row.isConnected)return;
     const view=$('#track-review-filter').value,source=$('#track-mr-source').value,state=$('#track-mr-status').value;
     if(trackPreview&&row.contains(trackPreview.button))stopTrackPreview();
+    if(view.startsWith('promo'))return loadTrackReview();
     if((view==='removed'&&track.status!=='removed')||(view!=='removed'&&track.status!=='published')||(view==='candidates'&&!track.reasons.length)||(source&&track.mr_source!==source)||(state&&track.mr_status!==state))row.remove();
     else row.outerHTML=trackRow(track);
     const list=$('#track-review-content');if(!list.children.length)list.innerHTML='<div class="empty-state">조건에 맞는 음원이 없습니다.</div>';
@@ -560,7 +562,7 @@
     }
     const view=$('#track-review-filter').value,q=$('#track-review-search').value.trim();
     return loadReviewPage({
-      box,url:'/api/admin/track-review?view='+encodeURIComponent(view)+'&q='+encodeURIComponent(q)+'&mr_source='+encodeURIComponent($('#track-mr-source').value)+'&mr_status='+encodeURIComponent($('#track-mr-status').value),field:'tracks',
+      box,url:'/api/admin/track-review?view='+encodeURIComponent(view)+'&q='+encodeURIComponent(q)+'&mr_source='+encodeURIComponent($('#track-mr-source').value)+'&mr_status='+encodeURIComponent($('#track-mr-status').value)+'&promo_status='+encodeURIComponent($('#track-promo-status').value),field:'tracks',
       loading:'음원 검토 목록을 불러오는 중입니다.',empty:'조건에 맞는 음원이 없습니다.',
       render:trackRow
     });
@@ -855,7 +857,8 @@
     }
     catch(error){toast(error.message);}
   });
-  $('#track-review-filter').addEventListener('change',loadTrackReview);
+  $('#track-review-filter').addEventListener('change',()=>{$('#track-promo-status').value='';loadTrackReview();});
+  $('#track-promo-status').addEventListener('change',()=>{$('#track-review-filter').value='promo';loadTrackReview();});
   $('#track-review-search-button').addEventListener('click',loadTrackReview);
   $('#track-review-search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();loadTrackReview();}});
   for(const id of ['#track-mr-source','#track-mr-status'])$(id).addEventListener('change',loadTrackReview);
@@ -876,6 +879,9 @@
       if(btn.hasAttribute('data-mr-more')){
         const details=row.querySelector('.mr-review-details');details.hidden=!details.hidden;btn.setAttribute('aria-expanded',String(!details.hidden));
         if(!details.hidden){const d=await api('/api/admin/track-review/'+encodeURIComponent(row.dataset.reviewTrackId));
+          const summary=row.querySelector('[data-promo-review]'),fields=row.querySelector('[data-promo-fields]');
+          if(summary)summary.outerHTML=promoReviewLine(d.track,esc);
+          if(fields)fields.outerHTML=promoReviewDetails(d.track,esc,d.promo_history);
           row.querySelector('[data-mr-history]').textContent=d.mr_history.map(h=>{const v=JSON.parse(h.target);return kstDateTime(h.created)+' · '+(v.error||(h.action==='karaoke:retry'?'재시도':'MR 오류'));}).join('\n');}
       }
     }catch(error){toast(error.message);}

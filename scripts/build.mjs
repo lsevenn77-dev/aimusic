@@ -58,7 +58,7 @@ for(const file of ['dubbing-casting.js','dubbing-casting.css','dubbing-editor.cs
 for(const file of ['mobile-ux.js','mobile-ux.css','player-shell.js','player-shell.css','public-music.css','design-system.css','design-system.js'])await cp(`dist/${file}`,`dist/client/${file}`);
 await cp('dist/footer-layout.js','dist/client/footer-layout.js');
 for(const file of ['about.css','public-discovery.css','public-discovery.js','guide-pages.css','guide-pages.js','visitor.js'])await cp('dist/'+file,'dist/client/'+file);
-for(const file of ['mobile-topbar.js','mobile-topbar.css'])await cp('dist/'+file,'dist/client/'+file);
+for(const file of ['mobile-topbar.js','mobile-topbar.css','promo-consent.js','promo-consent.css'])await cp('dist/'+file,'dist/client/'+file);
 await cp('dist/unified-ui.css','dist/client/unified-ui.css');
 await cp('dist/aurora-backdrop.css','dist/client/aurora-backdrop.css');
 for(const file of ['unified-search.js','unified-search.css'])await cp('dist/'+file,'dist/client/'+file);

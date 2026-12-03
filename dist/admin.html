@@ -13,6 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/admin.css?v=contact-inquiries">
+  <link rel="stylesheet" href="/promo-consent.css">
   <link rel="stylesheet" href="/admin-products.css?v=product-deletion">
   <link rel="stylesheet" href="/mobile-input.css">
   <link rel="stylesheet" href="/focus.css">
@@ -184,7 +185,7 @@
           </section>
 
           <section class="view-page hidden" data-page="tracks">
-            <div class="section-heading with-controls"><div><p class="eyebrow">CONTENT OPS</p><h1>음원 관리</h1><p>신고 누적 또는 비활성 후보를 운영자가 직접 검토합니다.</p></div><div class="inline-controls"><select id="track-review-filter"><option value="candidates">검토 후보</option><option value="all">전체 공개</option><option value="removed">운영자 제거</option></select><select id="track-mr-source" aria-label="MR 등록 방식"><option value="">MR 등록 방식 전체</option><option value="auto">자동 생성</option><option value="upload">직접 등록</option><option value="none">미등록</option></select><select id="track-mr-status" aria-label="MR 상태"><option value="">MR 상태 전체</option><option value="ready">사용 가능</option><option value="queued">생성 대기</option><option value="processing">생성 중</option><option value="failed">생성 실패</option><option value="playback_error">재생 오류</option><option value="none">미등록</option></select><button type="button" class="small-button" id="mr-bulk-retry">목록의 실패 작업 재시도</button><input id="track-review-search" type="search" placeholder="곡 · 창작자 검색"><button class="primary-button" id="track-review-search-button">검색</button></div></div>
+            <div class="section-heading with-controls"><div><p class="eyebrow">CONTENT OPS</p><h1>음원 관리</h1><p>신고 누적 또는 비활성 후보를 운영자가 직접 검토합니다.</p></div><div class="inline-controls"><select id="track-review-filter"><option value="candidates">검토 후보</option><option value="all">전체 공개</option><option value="removed">운영자 제거</option><option value="promo">홍보 동의 관리</option><option value="promo_candidates">SNS 홍보 후보</option></select><select id="track-promo-status" aria-label="홍보 동의 상태"><option value="">홍보 상태 전체</option><option value="agreed">홍보 동의</option><option value="declined">홍보 미동의</option><option value="unanswered">미응답</option><option value="revoked">철회</option></select><select id="track-mr-source" aria-label="MR 등록 방식"><option value="">MR 등록 방식 전체</option><option value="auto">자동 생성</option><option value="upload">직접 등록</option><option value="none">미등록</option></select><select id="track-mr-status" aria-label="MR 상태"><option value="">MR 상태 전체</option><option value="ready">사용 가능</option><option value="queued">생성 대기</option><option value="processing">생성 중</option><option value="failed">생성 실패</option><option value="playback_error">재생 오류</option><option value="none">미등록</option></select><button type="button" class="small-button" id="mr-bulk-retry">목록의 실패 작업 재시도</button><input id="track-review-search" type="search" placeholder="곡 · 창작자 검색"><button class="primary-button" id="track-review-search-button">검색</button></div></div>
             <article class="admin-card wide-card"><div id="track-review-content" class="management-list"><div class="panel-loader">목록을 불러오는 중입니다.</div></div></article>
           </section>
 
@@ -229,7 +230,8 @@
   <link rel="stylesheet" href="/admin-gift-dispatch.css?v=readability">
   <script defer src="/admin-gift-dispatch.js?v=product-operations"></script>
   <script defer src="/admin-support-reports.js"></script>
-  <script defer src="/admin.js?v=20261130-support"></script>
+  <script defer src="/promo-consent.js"></script>
+  <script defer src="/admin.js?v=20261204-promo"></script>
   <script defer src="/admin-ai-bots.js"></script><script defer src="/admin-cover-compression.js"></script>
 <link rel="stylesheet" href="/popup-close.css">
 <link rel="stylesheet" href="/icon-feedback.css">
