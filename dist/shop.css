@@ -146,3 +146,5 @@
 }
 @media(max-width:359px){.shop-page .shop-heading{gap:8px}.shop-page .shop-balances{gap:4px 8px}.shop-page .shop-actions a{font-size:13px;gap:4px}.shop-page .shop-actions :is(svg,.shop-coin){width:18px;height:18px}}
 @media(prefers-reduced-motion:reduce){.shop-page :is(.shop-card,.shop-card-buy,.shop-card-preview,.shop-tabs button,.shop-actions a),.shop-page :is(.shop-card-buy,.shop-card-preview)::before,#dialog.shop-dialog .shop-theme-preview .shop-card-buy,#dialog.shop-dialog .shop-theme-preview .shop-card-buy::before{transition:none}}
+
+.shop-page .shop-month-pass-offer button{min-height:44px;white-space:nowrap}

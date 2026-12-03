@@ -140,3 +140,20 @@ test('only signed fresh notices are accepted, and repeated return plus notices c
  assert.equal(f.requests.filter(x=>x.options.method==='POST').length,1);
  assert.equal(f.sql.prepare("SELECT count(*) n FROM gold_purchases WHERE id=? AND status='paid'").get(o.body.order.id).n,1);
 });
+
+test('a ₩4,900 wallet top-up credits 467G only; a second confirmation is needed to spend the balance',async t=>{
+ const f=await setup(t,{GOLD_MONTH_PASS_ENABLED:'true'});
+ assert.equal((await f.call('/api/gold')).body.web_packs[0].total_gold,467);
+ const order=await f.create({gold:445,amount:1});
+ assert.equal(order.status,201);
+ assert.equal(order.body.payment.amount.value,4900);
+ assert.match(order.body.payment.orderName,/골드 467G$/);
+ assert.doesNotMatch(order.body.payment.orderName,/프리미엄|1개월/);
+ assert.equal((await f.confirm(order)).status,200);
+ assert.equal(await f.wallet(),467);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM premium_gold_passes').get().n,0);
+ const pass=await f.call('/api/premium/gold-pass','POST',{confirmed:true,gold:467,request_id:crypto.randomUUID()});
+ assert.equal(pass.status,201);
+ assert.equal(await f.wallet(),0);
+ assert.equal(f.requests.filter(x=>x.path==='/v1/payments/confirm').length,1);
+});

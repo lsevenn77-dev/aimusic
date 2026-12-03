@@ -25,6 +25,12 @@ export const GOLD_PACKS=Object.freeze([500,1000,5000,10000].map(gold=>Object.fre
 // The web promotion increases delivered quantity; store SKUs retain the base quantity.
 export const WEB_GOLD_BONUS_PERCENT=5;
 export const WEB_GOLD_MAX_KRW=100000;
+// A normal wallet top-up; it does not buy or redeem a pass.
+const smallTopupGold=Math.floor(4900/WEB_GOLD_KRW);
+const smallTopupBonus=Math.floor(smallTopupGold*WEB_GOLD_BONUS_PERCENT/100);
+export const SMALL_WEB_GOLD_PACK=Object.freeze({gold:smallTopupGold,price:4900,bonus_gold:smallTopupBonus,total_gold:smallTopupGold+smallTopupBonus,toss_only:true});
+export const PREMIUM_MONTH_GOLD=SMALL_WEB_GOLD_PACK.total_gold;
+export const webGoldPacks=enabled=>enabled?[SMALL_WEB_GOLD_PACK,...WEB_GOLD_PACKS]:WEB_GOLD_PACKS;
 export const WEB_GOLD_PACKS=Object.freeze(GOLD_PACKS.filter(p=>p.gold*WEB_GOLD_KRW<=WEB_GOLD_MAX_KRW).map(p=>{
  const bonus_gold=Math.floor(p.gold*WEB_GOLD_BONUS_PERCENT/100);
  return Object.freeze({...p,price:p.gold*WEB_GOLD_KRW,bonus_gold,total_gold:p.gold+bonus_gold});

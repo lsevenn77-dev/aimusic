@@ -6,14 +6,14 @@ import * as currency from '../shared/currency.js';
 import {PREMIUM} from '../shared/site-info.js';
 
 const source=readFileSync(new URL('../dist/decorations.js',import.meta.url),'utf8');
-async function shop(inApp,category){
+async function shop(inApp,category,active=false){
  const events={addEventListener(){}},calls=[];
  const context=vm.createContext({window:events,document:events,inApp,me:null,AifectSite:{PREMIUM},AifectGifts:currency,number:n=>n.toLocaleString('ko-KR'),esc:s=>String(s).replaceAll('&','&amp;').replaceAll('"','&quot;'),icon:()=>'<svg></svg>'});
  vm.runInContext(source,context);
  const html=await context.finalGiftShopView(category,async path=>{
   calls.push(path);
   if(path==='/api/decorations')return {products:[],periods:{}};
-  if(path==='/api/gifts/catalog')return {gifts:[],silver_gifts:[]};
+  if(path==='/api/gifts/catalog')return {gifts:[],silver_gifts:[],premium_gold_pass:active?{available:true,gold:467}:null};
   throw Error(path);
  });
  return {html,calls};
@@ -36,4 +36,11 @@ test('web shop renders a separate ₩4,900 nonrenewing month pass without exposi
 
 test('web one-month product is not shown in the native WebView',async()=>{
  assert.doesNotMatch((await shop(true,'gifts')).html,/shop-month-pass|프리미엄 1개월권/);
+});
+
+test('enabled web shop presents only a wallet redemption button, never a simultaneous card payment',async()=>{
+ const {html}=await shop(false,'gifts',true);
+ assert.match(html,/467G/);
+ assert.match(html,/data-gold-pass>교환하기/);
+ assert.doesNotMatch(html,/4,900원|판매 준비 중|data-buy-gold/);
 });

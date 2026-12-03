@@ -278,6 +278,16 @@ export const karaokeFileCleanup=sqliteTable('karaoke_file_cleanup',{
 export const goldPurchases=sqliteTable('gold_purchases',{
  id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id),channel:text('channel').notNull(),gold:integer('gold').notNull(),used:integer('used').notNull().default(0),priceKrw:integer('price_krw').notNull(),feeKrw:integer('fee_krw').notNull().default(0),taxKrw:integer('tax_krw').notNull().default(0),status:text('status').notNull().default('pending'),providerRef:text('provider_ref'),created:integer('created').notNull(),paidAt:integer('paid_at').notNull().default(0)
 },t=>[index('gold_purchases_user').on(t.userId,t.status,t.paidAt),uniqueIndex('gold_purchases_ref').on(t.channel,t.providerRef),check('gold_purchases_usage',sql`${t.used} >= 0 AND ${t.used} <= ${t.gold} AND (${t.status} = 'paid' OR ${t.used} = 0)`)]);
+export const premiumGoldPasses=sqliteTable('premium_gold_passes',{
+ id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id),
+ requestId:text('request_id').notNull(),gold:integer('gold').notNull(),
+ startsAt:integer('starts_at').notNull(),endsAt:integer('ends_at').notNull(),
+ created:integer('created').notNull()
+},t=>[uniqueIndex('premium_gold_pass_request').on(t.userId,t.requestId),index('premium_gold_pass_user_period').on(t.userId,t.endsAt),check('premium_gold_pass_period',sql`${t.gold}>0 AND ${t.endsAt}>${t.startsAt} AND ${t.startsAt}>=${t.created}`)]);
+export const premiumGoldPassLots=sqliteTable('premium_gold_pass_lots',{
+ passId:text('pass_id').notNull().references(()=>premiumGoldPasses.id),purchaseId:text('purchase_id').notNull().references(()=>goldPurchases.id),
+ gold:integer('gold').notNull(),netMw:integer('net_mw').notNull()
+},t=>[primaryKey({columns:[t.passId,t.purchaseId]}),check('premium_gold_pass_lot_value',sql`${t.gold}>0 AND ${t.netMw}>=0`)]);
 // Shares are frozen per gift in milli-won: the cover singer, the original's creator and the platform.
 export const gifts=sqliteTable('gifts',{
  quantity:integer('quantity').notNull().default(1),

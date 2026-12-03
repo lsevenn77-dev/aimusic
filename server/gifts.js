@@ -11,7 +11,7 @@ import {assertUnblocked} from './account-safety.js';
 import {one,rows,query,now,id,fail,json,rate} from './db.js';
 import {requireUser} from './auth.js';
 import {published} from './catalog.js';
-import {GOLD_KRW,GOLD_PACKS,WEB_GOLD_PACKS,WEB_GOLD_BONUS_PERCENT,GIFT_MIN_GOLD,GIFT_MAX_GOLD,MIN_PAYOUT_KRW,PAYOUT_DAY,EARNINGS_AVAILABLE_DAY,earningsSchedule,GIFT_SPLITS,allocateLots,splitGift,giftMonth,wonFromMw} from '../shared/gifts.js';
+import {GOLD_KRW,GOLD_PACKS,webGoldPacks,WEB_GOLD_BONUS_PERCENT,PREMIUM_MONTH_GOLD,GIFT_MIN_GOLD,GIFT_MAX_GOLD,MIN_PAYOUT_KRW,PAYOUT_DAY,EARNINGS_AVAILABLE_DAY,earningsSchedule,GIFT_SPLITS,allocateLots,splitGift,giftMonth,wonFromMw} from '../shared/gifts.js';
 import {diamondWallet,partnerState} from './diamonds.js';
 import {creatorPayouts} from './payouts.js';
 import {freeGiftBalance,freeGiftState,claimFreeGift,sendFreeGift} from './free-gifts.js';
@@ -119,7 +119,7 @@ export async function giftRoute(req,env,path,user,verifiedSource){
  const method=req.method;
  if(path==='/api/gifts/catalog'&&method==='GET'){
   return json({...await shopGifts(env),
-   free_gift:FREE_GIFT,gold_krw:GOLD_KRW,...goldCheckoutStatus(env,user)});
+   free_gift:FREE_GIFT,gold_krw:GOLD_KRW,premium_gold_pass:env.GOLD_MONTH_PASS_ENABLED==='true'?{available:true,gold:PREMIUM_MONTH_GOLD}:null,...goldCheckoutStatus(env,user)});
  }
  if(path==='/api/gifts/free'&&method==='GET'){requireUser(user);return json(await freeGiftState(env,user.id));}
  if(path==='/api/gifts/free/claim'&&method==='POST'){requireUser(user);return claimFreeGift(req,env,user);}
@@ -138,7 +138,8 @@ export async function giftRoute(req,env,path,user,verifiedSource){
    freeGiftState(env,user.id),
    rows(env,'SELECT g.id,g.created,g.gift_type,g.gift_name,g.silver,g.quantity,t.id track_id,COALESCE(t.title,p.name) title,g.recipient_profile_id FROM free_gifts g LEFT JOIN tracks t ON t.id=g.track_id LEFT JOIN producers p ON p.id=g.recipient_profile_id WHERE g.sender_id=? ORDER BY g.created DESC LIMIT 20',user.id),
    rows(env,'SELECT g.id,g.gold,g.quantity,g.gift_type,g.gift_name,g.created,t.id track_id,COALESCE(t.title,p.name) title,COALESCE(t.kind,\'person\') kind,CASE WHEN g.track_id IS NULL THEN g.creator_profile_id END recipient_profile_id FROM gifts g LEFT JOIN tracks t ON t.id=g.track_id LEFT JOIN producers p ON p.id=g.creator_profile_id WHERE g.sender_id=? ORDER BY g.created DESC LIMIT 20',user.id)]);
-  return json({diamonds,balance,gold_krw:GOLD_KRW,packs:GOLD_PACKS,web_packs:WEB_GOLD_PACKS,web_bonus_percent:WEB_GOLD_BONUS_PERCENT,...goldCheckoutStatus(env,user),official_received:await officialSupport(env,'producer',user.id,true),purchases,orders,...await shopGifts(env),free,free_sent,sent});
+  const checkout=goldCheckoutStatus(env,user);
+  return json({diamonds,balance,gold_krw:GOLD_KRW,packs:GOLD_PACKS,web_packs:webGoldPacks(env.GOLD_MONTH_PASS_ENABLED==='true'&&!!checkout.toss_card_companies),web_bonus_percent:WEB_GOLD_BONUS_PERCENT,...checkout,official_received:await officialSupport(env,'producer',user.id,true),purchases,orders,...await shopGifts(env),free,free_sent,sent});
  }
  if(path==='/api/gold/checkout'&&method==='POST'){requireUser(user);return createGoldCheckout(req,env,user);}
  if(path==='/api/studio/earnings'&&method==='GET'){

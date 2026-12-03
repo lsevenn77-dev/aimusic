@@ -90,7 +90,7 @@ async function openGoldCheckout(gold,view=null){
  // This does not grant review permissions or invoke the legacy order API.
  if(d.review_only||(!d.checkout_available&&d.test_checkout_available)){if(view)view.review();else location.assign('/checkout/toss/gold?gold='+pack.gold);return;}
  const requestId=crypto.randomUUID(),tossCards=Array.isArray(d.toss_card_companies)?d.toss_card_companies:[];
- const chooseProvider=tossCards.length>0&&d.nice_checkout_available===true;
+ const chooseProvider=!pack.toss_only&&tossCards.length>0&&d.nice_checkout_available===true;
  const providers=chooseProvider?'<label class="gold-checkout-provider">결제 서비스 <select name="provider"><option value="toss_payments">토스페이먼츠</option><option value="nicepay">나이스페이</option></select></label>':'';
  const cardForm=tossCards.length?'<fieldset class="gold-card-picker" data-toss-card-company><legend>결제할 카드사</legend><div class="gold-card-options">'+tossCards.map(card=>'<label class="gold-card-option"><input type="radio" name="card_company" value="'+esc(card.code)+'" required><span>'+esc(card.label)+'</span></label>').join('')+'</div></fieldset>':'';
  if(ticket!==renderId)return;

@@ -195,13 +195,13 @@ function shopBannerHTML(banner){
  const art=intro?'<picture class="shop-banner-intro-art"><source media="(min-width:801px)" srcset="/images/shop/aifect_shop_banner_final.webp?v=115d346082e4" width="2172" height="469"><img src="/images/shop/aifect-store-banner-mobile.webp" width="1080" height="512" alt="" loading="eager" fetchpriority="high" decoding="async" draggable="false"></picture>':'<span class="shop-banner-gallery" aria-hidden="true">'+banner.art.map(p=>'<img src="'+esc(p.src)+'" alt="" loading="eager" decoding="async" draggable="false">').join('')+'</span>';
  return '<a class="home-feature-slide shop-banner-link" data-shop-banner="'+esc(banner.id)+'" href="#gifts/'+esc(banner.id)+'" aria-label="'+esc(banner.title+' · '+banner.cta)+'" draggable="false">'+art+'<span class="home-feature-copy shop-banner-copy"><span class="shop-banner-label">'+esc(banner.label)+'</span><span class="shop-banner-title">'+banner.heading.map(line=>'<span>'+esc(line)+'</span>').join('')+'</span><span class="shop-banner-description">'+esc(banner.description)+'</span><span class="shop-banner-cta">'+esc(banner.cta)+' <span aria-hidden="true">&gt;</span></span></span></a>';
 }
-function shopPremiumMonthPassHTML(){
+function shopPremiumMonthPassHTML(pass){
  if((typeof inApp!=='undefined'&&inApp)||typeof AifectSite==='undefined')return '';
- const amount=number(AifectSite.PREMIUM.price);
+ const amount=number(pass?.available?pass.gold:AifectSite.PREMIUM.price);
  return '<section class="shop-month-pass" aria-labelledby="shop-month-pass-title">'+
  '<div class="shop-month-pass-summary"><span class="shop-month-pass-mark" aria-hidden="true">'+icon('sparkles')+'</span>'+
- '<div><h2 id="shop-month-pass-title">프리미엄 1개월권</h2><p>한 번 결제하고 1개월 이용 · 자동갱신 없음</p></div></div>'+
- '<div class="shop-month-pass-offer"><strong>'+amount+'원</strong><span>판매 준비 중</span></div></section>';
+ '<div><h2 id="shop-month-pass-title">프리미엄 1개월권</h2><p>'+(pass?.available?'보유한 충전 골드로 교환 · 자동갱신 없음':'한 번 결제하고 1개월 이용 · 자동갱신 없음')+'</p></div></div>'+
+ '<div class="shop-month-pass-offer"><strong>'+amount+(pass?.available?'G</strong><button type="button" class="small-button" data-gold-pass>교환하기</button>':'원</strong><span>판매 준비 중</span>')+'</div></section>';
 }
 async function finalGiftShopView(category,readApi=api){
  const [wallet,d,c]=await Promise.all([me?readApi('/api/gold/balance').catch(error=>{if(error.name==='AbortError')throw error;return null;}):null,readApi('/api/decorations','GET',undefined,{fresh:true}),readApi('/api/gifts/catalog','GET',undefined,{fresh:true})]);
@@ -211,10 +211,40 @@ async function finalGiftShopView(category,readApi=api){
  const products=[...c.gifts,...c.silver_gifts,...d.products.filter(p=>p.kind==='PROFILE_FRAME'),...shopThemeProducts(d.products)];
  return '<div class="shop-page" data-shop-active="'+active+'"><section class="shop-banner home-content-refresh" id="shop-banner" aria-label="AIFECT 상점 배너" data-shop-banners="'+esc(JSON.stringify(shopBannerSlides(products)))+'"></section>'+
  '<header class="shop-heading"><h1 class="shop-title">'+shopIcon('cart')+'<span>상점</span></h1><nav class="shop-actions" aria-label="상점 관리"><a href="#gold">'+shopIcon('wallet')+'<span>골드 충전</span></a><a href="#gifts/rewards">'+shopCoin('S')+'<span>실버 받기</span></a><a href="#inventory">'+shopIcon('inventory')+'<span>인벤토리</span></a></nav><div class="shop-balances" role="status" aria-label="보유 자산" aria-live="polite">'+shopBalancesHTML(wallet)+'</div></header>'+
- shopPremiumMonthPassHTML()+
+ shopPremiumMonthPassHTML(c.premium_gold_pass)+
  '<div class="shop-toolbar"><div class="shop-tabs aifect-main-tabs" role="tablist" aria-label="상점 카테고리">'+tabs.map(([id,label,glyph],index)=>'<button type="button" role="tab" id="shop-tab-'+id+'" data-shop-tab="'+id+'" data-tab-tone="'+['pink','mint','purple'][index]+'" aria-controls="shop-products" aria-selected="'+(id===active)+'" tabindex="'+(id===active?'0':'-1')+'">'+shopIcon(glyph)+'<span>'+label+'</span></button>').join('')+'</div><label class="shop-item-search">'+shopIcon('search')+'<input type="search" placeholder="아이템 검색" aria-label="아이템 검색" autocomplete="off"></label></div>'+
  '<div id="shop-products" class="shop-products" role="tabpanel" aria-labelledby="shop-tab-'+active+'" tabindex="0">'+shopCards(products,d.periods,active)+'</div><p class="shop-empty" role="status" hidden>검색 결과가 없습니다.</p></div>';
 }
+async function showGoldPassDialog(){
+ if(!me)return askLogin();
+ const uid=me.id,ticket=renderId;
+ const live=()=>me?.id===uid&&renderId===ticket;
+ const pass=await api('/api/premium/gold-pass','GET',undefined,{fresh:true});
+ if(!live())return;
+ if(!pass.available)throw new Error('1개월권 교환을 준비하고 있습니다.');
+ const date=sec=>new Date(sec*1000).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'long',day:'numeric'});
+ const text=pass.blocked?'이미 이용 중이거나 예정된 유료 프리미엄 이용권이 있습니다.':pass.eligible_gold<pass.gold?'교환할 수 있는 충전 골드가 부족합니다. 충전만으로 이용권이 적용되지는 않습니다.':'교환하면 표시된 골드가 차감됩니다. 카드 결제나 자동 갱신은 없습니다.';
+ const canExchange=!pass.blocked&&pass.eligible_gold>=pass.gold;
+ const action=canExchange?'<button type="submit" class="primary-button">'+number(pass.gold)+'G 사용하고 교환</button>':pass.blocked?'':'<a href="#gold" class="small-button" data-pass-topup>골드 충전으로</a>';
+ dialog('<section class="shop-checkout"><h2>프리미엄 1개월권 교환</h2><p>교환 필요 '+number(pass.gold)+'G · 교환 가능 '+number(pass.eligible_gold)+'G</p><p>이용 기간: '+esc(date(pass.starts_at))+'부터 '+esc(date(pass.ends_at))+'까지</p><p>'+text+'</p><p class="field-help">웹에서 직접 충전한 골드만 교환할 수 있습니다. 무료 지급 및 다이아 전환 골드는 제외됩니다.</p><form data-pass-form><div class="shop-checkout-actions">'+action+'</div><p class="form-error" role="alert"></p></form></section>');
+ const form=$('[data-pass-form]');
+ form.querySelector('[data-pass-topup]')?.addEventListener('click',()=>$('#dialog').close());
+ if(!canExchange)return;
+ const request_id=crypto.randomUUID();
+ form.onsubmit=busyForm(form,async()=>{
+  const result=await api('/api/premium/gold-pass','POST',{request_id,confirmed:true,gold:pass.gold});
+  if(!live())return;
+  $('#dialog').close();toast('프리미엄 1개월권을 교환했습니다. 이용 종료일: '+date(result.pass.ends_at));
+  try{await refreshLibrary(true);}catch{/* Receipt already confirmed; the next reload refreshes entitlements. */}
+  if(live())await render();
+ });
+}
+document.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-gold-pass]');
+ if(!button||button.disabled)return;
+ button.disabled=true;
+ try{await showGoldPassDialog();}catch(e){toast(e.message);}finally{button.disabled=false;}
+});
 let shopLayoutCleanup=()=>{};
 function bindShopShelves(){
  shopLayoutCleanup();const root=$('.shop-page');if(!root)return;

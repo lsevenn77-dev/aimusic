@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {fixture} from './fixture.mjs';
+import {eventEnd} from '../server/premium-event.js';
+import {SMALL_WEB_GOLD_PACK,PREMIUM_MONTH_GOLD} from '../shared/gifts.js';
+import {nextBillingMonth} from '../server/nicepay.js';
+const path='/api/premium/gold-pass';
+const enabled={GOLD_MONTH_PASS_ENABLED:'true'};
+const input=(request_id=crypto.randomUUID())=>({request_id,gold:PREMIUM_MONTH_GOLD,confirmed:true});
+const lot=(db,id,channel='toss_payments',gold=467,price=4900,fee=183,tax=445)=>db.prepare("INSERT INTO gold_purchases(id,user_id,channel,gold,price_krw,fee_krw,tax_krw,status,created,paid_at) VALUES (?,'owner',?,?,?,?,?,'paid',1,1)").run(id,channel,gold,price,fee,tax);
+test('approved-size top-up is separate from the pass and keeps existing rate and bonus',()=>{
+ assert.deepEqual(SMALL_WEB_GOLD_PACK,{gold:445,price:4900,bonus_gold:22,total_gold:467,toss_only:true});
+});
+test('one redemption uses actual paid wallet value, not a second card sale; retries cannot debit twice',async t=>{
+ const f=await fixture(t,enabled);
+ lot(f.sql,'cash');
+ lot(f.sql,'converted','diamond',500,5000,0,0);
+ const quote=await f.call(path);
+ assert.equal(quote.body.eligible_gold,467);
+ assert.equal((await f.call(path,'POST',input(),null)).status,401);
+ assert.equal((await f.call(path,'POST',{...input(),gold:1})).status,400);
+ const req=input(),[a,b]=await Promise.all([f.call(path,'POST',req),f.call(path,'POST',req)]);
+ assert.deepEqual([a.status,b.status].sort(),[200,201]);
+ assert.equal(a.body.pass.id,b.body.pass.id);
+ assert.equal(a.body.pass.ends_at,nextBillingMonth(a.body.pass.starts_at));
+ assert.equal(f.sql.prepare("SELECT used FROM gold_purchases WHERE id='cash'").get().used,467);
+ assert.equal(f.sql.prepare("SELECT used FROM gold_purchases WHERE id='converted'").get().used,0);
+ assert.equal(f.sql.prepare('SELECT net_mw FROM premium_gold_pass_lots').get().net_mw,4272000);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM billing_subscriptions').get().n,0);
+ assert.equal((await f.call('/api/membership')).body.membership.plan,'premium');
+ assert.equal((await f.call('/api/membership','GET',undefined,'other')).body.membership.plan,'free');
+ assert.equal((await f.call(path,'POST',input())).status,409);
+});
+test('different keys racing cannot buy two overlapping passes even with enough eligible gold',async t=>{
+ const f=await fixture(t,enabled);
+ lot(f.sql,'main','nicepay',1100,11000);
+ const result=await Promise.all([f.call(path,'POST',input()),f.call(path,'POST',input())]);
+ assert.deepEqual(result.map(x=>x.status).sort(),[201,409]);
+ assert.equal(f.sql.prepare('SELECT used FROM gold_purchases').get().used,467);
+});
+test('free event is not shortened; a funding hold removes the pass without disturbing another membership',async t=>{
+ const f=await fixture(t,enabled,eventEnd-1000);
+ lot(f.sql,'held');
+ f.sql.exec("INSERT INTO gold_orders(id,user_id,request_id,state,created,expires,updated) VALUES('held','owner','test','paid',1,2,1)");
+ const a=await f.call(path,'POST',input());assert.equal(a.status,201);
+ if(Math.floor(Date.now()/1000)<eventEnd)assert.equal(a.body.pass.starts_at,eventEnd);
+ f.sql.exec("UPDATE premium_gold_passes SET created=1,starts_at=1;UPDATE gold_orders SET state='refund_review' WHERE id='held';");
+ const status=(await f.call(path)).body;
+ assert.equal(status.blocked,null);assert.equal(status.eligible_gold,0);
+ if(Math.floor(Date.now()/1000)<eventEnd)assert.equal((await f.call('/api/membership')).body.membership.premium_until,eventEnd);
+ assert.equal((await f.call(path,'POST',input())).status,409);
+});
+test('paid plans and unpaid or converted gold cannot be exchanged; deploy may stay dark',async t=>{
+ const f=await fixture(t,enabled);
+ lot(f.sql,'convert','diamond',500,5000,0,0);
+ lot(f.sql,'promo','admin_test',500,0,0,0);
+ f.sql.exec("UPDATE users SET premium_until=unixepoch()+5000 WHERE id='other'");
+ assert.equal((await f.call(path)).body.eligible_gold,0);
+ assert.equal((await f.call(path,'POST',input())).status,409);
+ assert.equal((await f.call(path,'GET',undefined,'other')).body.blocked,'paid');
+ const g=await fixture(t);
+ assert.equal((await g.call(path)).body.available,false);
+ assert.equal((await g.call(path,'POST',input())).status,409);
+});

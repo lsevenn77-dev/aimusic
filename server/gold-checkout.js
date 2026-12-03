@@ -1,6 +1,6 @@
 import * as AifectMessages from '../shared/system-messages.js';
 import {one,rows,query,run,now,id,fail,json,rate} from './db.js';
-import {WEB_GOLD_PACKS} from '../shared/gifts.js';
+import {webGoldPacks} from '../shared/gifts.js';
 import {includedKoreanVat} from '../shared/gifts.js';
 import {niceRequest,digest,equalSecret,verifyNiceSignature,findPayment} from './nicepay.js';
 import {reviewAccount,reviewAvailable} from './billing-review.js';
@@ -17,6 +17,7 @@ export function goldCheckoutStatus(env,user){
  const publicUser=!reviewAccount(env,user),nice=publicUser&&goldCheckoutEnabled(env),toss=publicUser&&tossGoldEnabled(env);
  return {checkout_available:nice||toss,nice_checkout_available:nice,review_only:reviewAvailable(env,user),test_checkout_available:tossGoldTestCheckoutReady(env),payment_type:'one_time',...(toss?{toss_card_companies:tossApprovedCards(env)}:{})};
 }
+const channelIsToss=(b,status)=>(b.provider??(status.nice_checkout_available?'nicepay':TOSS_GOLD_CHANNEL))===TOSS_GOLD_CHANNEL;
 const stateFor=(env,oid)=>digest('aifect-gold-callback:'+oid+':'+env.NICEPAY_SECRET_KEY);
 const safeOrder=o=>({id:o.id,gold:o.gold,price:o.price_krw,state:o.state,review_only:!!o.review_only,created:o.created});
 
@@ -25,7 +26,7 @@ export async function createGoldCheckout(req,env,user){
  const tossReady=!!status.toss_card_companies&&isTossOrigin(req);
  if(!review&&!nice&&!tossReady)fail(409,'골드 충전은 결제 준비가 끝나면 열립니다.');
  await rate(env,'gold-checkout:'+user.id,20,3600);
- const b=await req.json(),pack=WEB_GOLD_PACKS.find(p=>p.gold===b.gold);
+ const b=await req.json(),pack=webGoldPacks(env.GOLD_MONTH_PASS_ENABLED==='true'&&(!review?channelIsToss(b,status):false)).find(p=>p.gold===b.gold);
  // Older clients that request no provider can still use their original NICE path.
  const channel=b.provider??(nice||review?'nicepay':TOSS_GOLD_CHANNEL),toss=channel===TOSS_GOLD_CHANNEL;
  if(!['nicepay',TOSS_GOLD_CHANNEL].includes(channel))fail(400,'결제수단을 다시 선택해 주세요.');

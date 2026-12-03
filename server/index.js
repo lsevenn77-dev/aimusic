@@ -78,6 +78,7 @@ import {homeTracks,homePlaylists} from './home-shelves.js';
 import {musicLibraryRoute} from './music-library.js';
 import {mediaRoute,internalRoute} from './media.js';
 import {membershipRoute} from './membership.js';
+import {premiumGoldPassRoute} from './premium-gold-pass.js';
 import {audioAdsRoute} from './audio-ads.js';
 import {uploadAdsRoute} from './upload-ads.js';
 import {lyricsRoute} from './lyrics.js';
@@ -187,7 +188,7 @@ async function fetchRequest(req,env,ctx){
   const accountPage=accountPageRoute(req,path);if(accountPage)return accountPage;
   const musicResponse=await publicMusicRoute(req,env,path);if(musicResponse)return musicResponse;
   if(['/admin','/admin/','/admin.html'].includes(path))return new Response(AifectMessages.notFound,{status:404,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}});
-  const publicResponse=publicPageRoute(req,path,{checkoutOpen:checkoutEnabled(env)});
+  const publicResponse=publicPageRoute(req,path,{checkoutOpen:checkoutEnabled(env),goldPassOpen:env.GOLD_MONTH_PASS_ENABLED==='true'});
   if(publicResponse && req.method==='GET' && path.replace(/\/$/,'')==='/pricing/app'){
    const html=(await publicResponse.text()).replace(/<td>([0-9,]+)G<\/td>/g,(_,amount)=>'<td aria-label="골드 '+amount+'">'+amount+' g</td>');
    const headers=new Headers(publicResponse.headers);headers.delete('content-length');
@@ -315,7 +316,7 @@ async function fetchRequest(req,env,ctx){
    query(env,'DELETE FROM oauth_states WHERE expires<?',now()),
    query(env,'DELETE FROM rate_limits WHERE expires<?',now())
   ]).catch(()=>console.error('Expired authentication state cleanup failed')));
-  const result=await playlistsRoute(req,env,path,user)||await myBoxesRoute(req,env,path,user)||await giftCheckoutRoute(req,env,path,user)||await musicLibraryRoute(req,env,path,user)||await profileCollectionsRoute(req,env,path,user)||await crewNoticeRoute(req,env,path,user)||await relationRoute(req,env,path,user)||await decorationRoute(req,env,path,user)||await giftInventoryRoute(req,env,path,user)||await playerRoute(req,env,path,user)||await chatFeaturesRoute(req,env,path,user)||await applePaymentRoute(req,env,path,user)||await profileRoute(req,env,path,user)||await crewV3Route(req,env,path,user)||await socialRoute(req,env,path,user)||await authRoute(req,env,path,user)||await billingRoute(req,env,path,user)||await membershipRoute(req,env,path,user)||await alignmentRoute(req,env,path,user)||await karaokeRoute(req,env,path,user)||await coverRoute(req,env,path,user)||await duetRoute(req,env,path,user)||await goldOrderRoute(req,env,path,user)||await giftRoute(req,env,path,user)||await communityRankingRoute(req,env,path)||await coverRankingRoute(req,env,path)||await commentModerationRoute(req,env,path,user)||await trackModerationRoute(req,env,path,user)||await diamondRoute(req,env,path,user)||await payoutRoute(req,env,path,user)||await lyricsRoute(req,env,path,user)||await catalogRoute(req,env,path,user)||await mediaRoute(req,env,path,user);
+  const result=await playlistsRoute(req,env,path,user)||await myBoxesRoute(req,env,path,user)||await giftCheckoutRoute(req,env,path,user)||await musicLibraryRoute(req,env,path,user)||await profileCollectionsRoute(req,env,path,user)||await crewNoticeRoute(req,env,path,user)||await relationRoute(req,env,path,user)||await decorationRoute(req,env,path,user)||await giftInventoryRoute(req,env,path,user)||await playerRoute(req,env,path,user)||await chatFeaturesRoute(req,env,path,user)||await applePaymentRoute(req,env,path,user)||await profileRoute(req,env,path,user)||await crewV3Route(req,env,path,user)||await socialRoute(req,env,path,user)||await authRoute(req,env,path,user)||await billingRoute(req,env,path,user)||await membershipRoute(req,env,path,user)||await premiumGoldPassRoute(req,env,path,user)||await alignmentRoute(req,env,path,user)||await karaokeRoute(req,env,path,user)||await coverRoute(req,env,path,user)||await duetRoute(req,env,path,user)||await goldOrderRoute(req,env,path,user)||await giftRoute(req,env,path,user)||await communityRankingRoute(req,env,path)||await coverRankingRoute(req,env,path)||await commentModerationRoute(req,env,path,user)||await trackModerationRoute(req,env,path,user)||await diamondRoute(req,env,path,user)||await payoutRoute(req,env,path,user)||await lyricsRoute(req,env,path,user)||await catalogRoute(req,env,path,user)||await mediaRoute(req,env,path,user);
   if(result){
    if(result.ok&&req.method==='POST'){
     const item=path.match(/^\/api\/(me\/gift-inventory|decorations\/inventory)\/([\w-]+)\/(?:use|send)$/);
