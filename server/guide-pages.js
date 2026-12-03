@@ -1,6 +1,6 @@
 import { aboutIcon as icon } from './about-icons.js';
 import { SUPPORT_TOPICS, BUSINESS, PREMIUM, APP_PREMIUM, MONTHLY_ORIGINAL_LIMITS, PREMIUM_RECORDING_BENEFITS, SUBSCRIPTION_REVENUE_POLICY, escapeHTML as esc } from '../shared/site-info.js';
-import { WEB_GOLD_PACKS, WEB_GOLD_BONUS_PERCENT, WEB_GOLD_MAX_KRW, DIAMOND_GOLD, DIAMOND_KRW, MIN_PAYOUT_KRW, GIFT_SETTLEMENT_NOTICE } from '../shared/gifts.js';
+import { webGoldPacks, WEB_GOLD_BONUS_PERCENT, WEB_GOLD_MAX_KRW, DIAMOND_GOLD, DIAMOND_KRW, MIN_PAYOUT_KRW, GIFT_SETTLEMENT_NOTICE } from '../shared/gifts.js';
 import { PREMIUM_APPEARANCE } from '../shared/decorations.js';
 import { eventEnd } from './premium-event.js';
 
@@ -61,7 +61,7 @@ function pricing(body,signedIn) {
   if (!['gold-products','toss-test','creator-policy','subscription-revenue','app-pricing','cancel'].every(k=>byId.has(k))) return null;
   const aux = body.match(/<div class="support-actions">[\s\S]*?<\/div>$/)?.[0] || '';
   const block = (id,content) => `<section class="guide-block" id="${id}">${content}</section>`;
-  const packs=`<ul class="guide-gold-list">${WEB_GOLD_PACKS.map(p=>`<li><a href="/#gold?pack=${p.gold}"><span>기본 ${money(p.gold)}G</span><strong>${money(p.total_gold)}G 지급</strong><b>${money(p.price)}원 ${arrow}</b></a></li>`).join('')}</ul>`;
+  const packs=`<ul class="guide-gold-list">${webGoldPacks(byId.has('gold-month-pass')).map(p=>`<li><a href="/#gold?pack=${p.gold}"><span>기본 ${money(p.gold)}G</span><strong>${money(p.total_gold)}G 지급</strong><b>${money(p.price)}원 ${arrow}</b></a></li>`).join('')}</ul>`;
   const creator=byId.get('creator-policy');
   const renew=byId.get('subscription-revenue'),cancel=byId.get('cancel'),review=byId.get('toss-test');
   const extra = parts.filter(p=>!['gold-products','creator-policy','subscription-revenue','app-pricing','cancel','toss-test'].includes(p[1])).map(p=>more(p[2],`<div id="${p[1]}">${p[3]}</div>`)).join('');
