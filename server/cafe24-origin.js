@@ -13,6 +13,8 @@ export async function originRequest(env, action, body, contentType, ms, fetcher=
 }
 export async function tryPublicOrigin(req,env,path,requestOrigin=originRequest,provided){
  if(!env.CAFE24_ORIGIN_KEY||!publicPath(path)||!['GET','HEAD'].includes(req.method))return null;
+ // Trade-sensitive pages must never show older terms than the live wallet controls.
+ if(env.GOLD_MONTH_PASS_ENABLED==='true'&&/^\/(?:pricing|terms|refund)\/?$/.test(path))return null;
  const url=new URL(req.url),q=new URLSearchParams();
  if(path==='/music')for(const key of ['q','genre','kind','page','sort'])if(url.searchParams.has(key))q.set(key,url.searchParams.get(key).slice(0,100));
  const target=path+(q.size?'?'+q:'');
