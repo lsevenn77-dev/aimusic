@@ -110,6 +110,15 @@ assert.match(await tokens.text(),/--ds-text:#F8FAFC/);
 assert.equal((await mf.dispatchFetch('http://localhost/music?page=500')).status,404);
 console.log('Verified asset-first homepage GET/HEAD/navigation, index alias, fresh visibility, client bundle, ads.txt, media HEAD and hidden-track denial.');
 if(process.argv.includes('--check')){
+ // Exercise the production D1 pattern limits with the original Korean membership notice.
+ await db.batch([
+  db.prepare("INSERT INTO crews(id,owner_id,name,created) VALUES('crew-audit','owner','운영 기록 검증',0)"),
+  db.prepare("INSERT INTO crew_members(crew_id,user_id,role,joined) VALUES('crew-audit','owner','owner',0)"),
+  db.prepare("INSERT INTO crew_messages(id,crew_id,user_id,body,request_id,created,kind) VALUES('event','crew-audit','other','크루원님이 크루에 참여했습니다. 인사를 나눠 보세요.','system:event',0,'system')")
+ ]);
+ const audit=await mf.dispatchFetch('http://localhost/api/crews/crew-audit/audit?members=1',{headers:{Cookie:'aifect_session=owner'}});
+ assert.equal(audit.status,200);
+ assert.deepEqual((await audit.json()).events.map(event=>event.action),['member_joined']);
  const withdrawal=await mf.dispatchFetch('http://localhost/api/account/delete',{method:'POST',headers:{Origin:'http://localhost','Content-Type':'application/json',Cookie:'aifect_session=other'},body:JSON.stringify({confirmation:'DELETE'})});
  const result=await withdrawal.text();
  assert.equal(withdrawal.status,200,result);

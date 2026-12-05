@@ -82,7 +82,9 @@
 }
 /* Crew management shares the profile menu surface and confines scrolling to each dialog's body. */
 .crew-settings-anchor {position:relative;align-self:start}
-.crew-page .crew-settings-anchor .fan-settings-menu {width:240px;max-width:calc(100vw - 32px);padding:4px}
+.crew-page .crew-settings-anchor .fan-settings-menu {width:240px;max-width:calc(100vw - 32px);max-height:60dvh;overflow-y:auto;padding:4px}
+.crew-settings-anchor [role=menuitem] small {margin-inline-start:auto;color:var(--ds-muted);font-size:11px;white-space:nowrap}
+.crew-settings-anchor [role=menuitem][aria-disabled=true] {cursor:default}
 .crew-settings-anchor .fan-settings-menu [role=menuitem] {min-height:44px;padding:6px 10px;gap:10px;line-height:1.4}
 .crew-settings-anchor .fan-settings-menu svg {width:18px;height:18px;flex:none}
 .crew-settings-anchor [role=menuitem]:focus-visible {background:var(--ds-line)}

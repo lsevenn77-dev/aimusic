@@ -48,10 +48,14 @@ test('one crew settings gear opens actions for the current role and legacy manag
   assert.match(view.html,/class="crew-settings-trigger"[^>]*aria-label="크루 설정"[^>]*><svg data-icon="settings"/);
   assert.doesNotMatch(view.html,/신고하기/);
   assert.match(c.crewAboutHTML(view.crewDetail),/신고하기/);
+  assert.match(menu,/크루 대표 이미지 변경/);
+  assert.match(menu,/크루장 위임/);
   if(['owner','deputy','manager','operator'].includes(role)){
    assert.match(menu,/data-action="info"[^>]*>.*크루 정보 수정/);
+   assert.match(menu,/data-action="photo"[^>]*>.*크루 대표 이미지 변경/);
   }else{
    assert.doesNotMatch(menu,/data-action=/);
+   assert.match(menu,/aria-disabled="true">[^<]*(?:<svg[^>]*><\/svg>)?크루장 위임<small>크루장 전용/);
    assert.match(menu,/href="#crew\/crew\?tab=about"/);
    assert.match(menu,/href="#crew\/crew\?tab=members"/);
    assert.equal(menu.includes('href="#dm/crew/crew"'),role==='member');
@@ -72,6 +76,30 @@ test('one crew settings gear opens actions for the current role and legacy manag
   assert.match(view.html,/<\/nav><div class="crew-detail-xp">/);
   assert.equal((view.html.match(/<progress\b/g)||[]).length,1);
  }
+});
+
+test('the gear opens on the first click while the membership check is pending and offers login to visitors',async()=>{
+ const {context:c}=fixture();
+ let finish,focused=false;
+ c.api=()=>new Promise(resolve=>{finish=resolve;});
+ c.AbortController=AbortController;
+ c.registerRouteCleanup=()=>{};
+ const menu={hidden:true,firstElementChild:{focus(){focused=true;}}};
+ const attr={};
+ const trigger={dataset:{editCrew:'crew'},isConnected:true,parentElement:{querySelector:()=>menu},setAttribute:(k,v)=>attr[k]=v};
+ c.bindCrewSettingsMenu(trigger,detail);
+ const opened=trigger.onclick();
+ assert.equal(attr['aria-expanded'],'true');
+ assert.equal(menu.hidden,false);
+ assert.ok(focused);
+ assert.match(menu.innerHTML,/크루 대표 이미지 변경/);
+ finish(detail);
+ await opened;
+ c.me=null;
+ const guest=c.crewSettingsMenuHTML({...detail,membership:null});
+ assert.equal((guest.match(/data-crew-login/g)||[]).length,6);
+ assert.match(guest,/크루장 위임<small>로그인 필요/);
+ assert.doesNotMatch(guest,/data-action=|#dm\/crew/);
 });
 
 test('the crew gauge uses server level progress, including later tiers and a capped level',()=>{

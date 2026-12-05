@@ -27,14 +27,15 @@ export async function crewV3Route(req,env,path,user){
   if(new URL(req.url).searchParams.get('members')==='1'){
    // Direct joins and voluntary departures are already stored as server-authored chat notices.
    // Approved applications have their own audit event and a separate join: greeting.
-   const events=await rows(env,`WITH membership_events AS (
+   const events=await rows(env,`WITH notice_types(suffix,action) AS (VALUES
+    ('님이 크루에서 나갔습니다.','member_left'),('님이 크루에 참여했습니다. 인사를 나눠 보세요.','member_joined')
+   ), membership_events AS (
     SELECT id,action,actor_id,detail,created FROM crew_audit
     WHERE crew_id=? AND action IN ('application_approved','application_rejected','role_changed','member_removed','leadership_transferred')
     UNION ALL
-    SELECT id,CASE WHEN body LIKE '%님이 크루에서 나갔습니다.' THEN 'member_left' ELSE 'member_joined' END,
-     user_id,user_id,created FROM crew_messages
-    WHERE crew_id=? AND kind='system' AND request_id GLOB 'system:*' AND
-     (body LIKE '%님이 크루에서 나갔습니다.' OR body LIKE '%님이 크루에 참여했습니다. 인사를 나눠 보세요.')
+    SELECT m.id,n.action,m.user_id,m.user_id,m.created FROM crew_messages m
+    JOIN notice_types n ON substr(m.body,-length(n.suffix))=n.suffix
+    WHERE m.crew_id=? AND m.kind='system' AND m.request_id GLOB 'system:*'
     ORDER BY created DESC,id DESC LIMIT 100
    ) SELECT e.action,e.created,${producerNameSQL('actor')} actor_name,${producerNameSQL('target')} target_name,
     CASE WHEN e.action='role_changed' THEN substr(e.detail,instr(e.detail,':')+1) END target_role

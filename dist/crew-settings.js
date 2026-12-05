@@ -1,5 +1,6 @@
 const crewSettingsActions = [
  {key:'info', label:'크루 정보 수정', icon:'edit'},
+ {key:'photo', label:'크루 대표 이미지 변경', icon:'image'},
  {key:'members', label:'멤버 관리', icon:'users'},
  {key:'applications', label:'가입 신청 관리', icon:'users'},
  {key:'audit', label:'멤버 운영 기록', icon:'clock'},
@@ -17,44 +18,55 @@ function crewActionsFor(role) {
 
 function crewSettingsMenuHTML({crew,membership}) {
  const actions=crewActionsFor(membership?.role);
- if(actions.length)return actions.map(a=>`<button type="button" role="menuitem" tabindex="-1" data-action="${a.key}">${icon(a.icon,18)}${a.label}</button>`).join('');
+ const management=crewSettingsActions.map(a=>{
+  const allowed=actions.includes(a);
+  const access=allowed?`data-action="${a.key}"`:me?'aria-disabled="true"':'data-crew-login';
+  const hint=!me?'로그인 필요':a.key==='leadership'?'크루장 전용':a.key==='members'?'크루장·부크루장 전용':'운영진 전용';
+  return `<button type="button" role="menuitem" tabindex="-1" ${access}>${icon(a.icon,18)}${a.label}${allowed?'':'<small>'+hint+'</small>'}</button>`;
+ }).join('');
+ if(actions.length)return management;
  const id=encodeURIComponent(crew.id);
  const links=[
   ['#crew/'+id+'?tab=about','info','크루 정보 보기'],
   ['#crew/'+id+'?tab=members','users','멤버 목록']
  ];
  if(membership)links.push(['#dm/crew/'+id,'message','크루 채팅']);
- return links.map(([href,glyph,label])=>`<a role="menuitem" tabindex="-1" href="${href}">${icon(glyph,18)}${label}</a>`).join('');
+ return management+links.map(([href,glyph,label])=>`<a role="menuitem" tabindex="-1" href="${href}">${icon(glyph,18)}${label}</a>`).join('');
 }
 
-function bindCrewSettingsMenu(trigger) {
+function bindCrewSettingsMenu(trigger,detail) {
  const anchor=trigger.parentElement, menu=anchor.querySelector('[role=menu]');
- const path='/api/crews/'+encodeURIComponent(trigger.dataset.editCrew);
- let request=null, detail;
+ const cid=trigger.dataset.editCrew,path='/api/crews/'+encodeURIComponent(cid);
+ let request=null;
  function close(restore=false) {
   request?.abort();
   request=null;
   menu.hidden=true;
-  trigger.removeAttribute('aria-busy');
   trigger.setAttribute('aria-expanded','false');
   if(restore) trigger.focus({preventScroll:true});
  }
  async function open(last=false) {
-  if(!menu.hidden||request) {close(true);return;}
+  if(!menu.hidden) {close(true);return;}
+  menu.innerHTML=crewSettingsMenuHTML(detail);
+  menu.hidden=false;
+  trigger.setAttribute('aria-expanded','true');
+  (last?menu.lastElementChild:menu.firstElementChild).focus({preventScroll:true});
+  if(!me)return;
   const account=me?.id, controller=new AbortController();
   request=controller;
-  trigger.setAttribute('aria-busy','true');
   try {
-   detail=await api(path,'GET',undefined,{fresh:true,signal:controller.signal});
+   const current=await api(path,'GET',undefined,{fresh:true,signal:controller.signal});
    if(controller.signal.aborted||!trigger.isConnected||account!==me?.id) return;
-   menu.innerHTML=crewSettingsMenuHTML(detail);
-   menu.hidden=false;
-   trigger.setAttribute('aria-expanded','true');
-   (last?menu.lastElementChild:menu.firstElementChild).focus({preventScroll:true});
+   if(current.membership?.role!==detail.membership?.role){
+    const index=[...menu.children].indexOf(document.activeElement);
+    menu.innerHTML=crewSettingsMenuHTML(current);
+    if(index>=0)(menu.children[index]||menu.firstElementChild).focus({preventScroll:true});
+   }
+   detail=current;
   } catch(e) {
    if(!controller.signal.aborted&&trigger.isConnected) toast(e.message);
   } finally {
-   if(request===controller){request=null;trigger.removeAttribute('aria-busy');}
+   if(request===controller)request=null;
   }
  }
  trigger.onclick=()=>open();
@@ -69,11 +81,10 @@ function bindCrewSettingsMenu(trigger) {
  };
  menu.onclick=e=>{
   const item=e.target.closest('[role=menuitem]');
-  if(!item) return;
+  if(!item||item.getAttribute('aria-disabled')==='true') return;
   close(true);
-  if(!item.dataset.action) return;
-  const action=crewActionsFor(detail.membership?.role).find(a=>a.key===item.dataset.action);
-  if(action) openCrewDialog(trigger,path,detail,action);
+  if(item.hasAttribute('data-crew-login'))return askLogin();
+  if(item.dataset.action)void openCrewMemberAction(trigger,cid,item.dataset.action);
  };
  const dismiss=e=>{if(!anchor.contains(e.target)&&(!menu.hidden||request))close();};
  document.addEventListener('pointerdown',dismiss,true);
@@ -155,7 +166,7 @@ function openCrewDialog(trigger,path,detail,action,targetId) {
  },{once:true});
  document.body.append(modal);
  modal.showModal();
- if(action.key==='info') bindCrewInfo(ui,detail);
+ if(action.key==='info'||action.key==='photo') bindCrewInfo(ui,detail,action.key==='photo');
  if(['members','applications','audit'].includes(action.key)) bindCrewActivity(ui,action.key,detail,targetId);
  if(action.key==='leadership') bindCrewTransfer(ui,detail);
 }
@@ -174,22 +185,24 @@ function changedCrewFields(before,after) {
  return Object.fromEntries(Object.entries(after).filter(([key,value])=>Array.isArray(value)?JSON.stringify(before[key])!==JSON.stringify(value):before[key]!==value));
 }
 
-function bindCrewInfo(ui,detail) {
+function bindCrewInfo(ui,detail,photoOnly=false) {
  const {body,footer,modal,error}=ui, owner=detail.membership.role==='owner';
- body.innerHTML=crewEditor(detail.crew,owner);
+ body.innerHTML=photoOnly?'<form>'+crewImageEditorHTML(detail.crew)+'</form>':crewEditor(detail.crew,owner);
  const form=body.querySelector('form');
  form.id='crew-settings-form';
- bindCrewTagEditor(form);
- bindCrewDescription(form);
- if(!owner){
-  form.elements.name.readOnly=true;
-  for(const key of ['join_policy','minimum_level']) form.elements[key].disabled=true;
-  form.querySelector('#crew-name-help').textContent='크루 이름은 크루장만 변경할 수 있습니다.';
+ if(!photoOnly){
+  bindCrewTagEditor(form);
+  bindCrewDescription(form);
+  if(!owner){
+   form.elements.name.readOnly=true;
+   for(const key of ['join_policy','minimum_level']) form.elements[key].disabled=true;
+   form.querySelector('#crew-name-help').textContent='크루 이름은 크루장만 변경할 수 있습니다.';
+  }
+  form.elements.minimum_level.required=true;
  }
- form.elements.minimum_level.required=true;
- const saved=crewInfoValues(form);
+ const saved=photoOnly?{}:crewInfoValues(form);
  let version=detail.crew.version,infoSaved=false;
- const changes=()=>changedCrewFields(saved,crewInfoValues(form));
+ const changes=()=>photoOnly?{}:changedCrewFields(saved,crewInfoValues(form));
  footer.innerHTML='<button type="button" class="small-button" data-cancel>취소</button><button type="submit" form="crew-settings-form" class="primary-button">저장</button>';
  const photo=bindCrewPhoto(form,{save:footer.querySelector('[type=submit]'),error,signal:ui.signal,onStored:()=>{ui.refresh=true;}});
  ui.dirty=()=>photo.dirty||Object.keys(changes()).length>0;

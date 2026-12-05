@@ -185,7 +185,7 @@ function bindImprovements(view){
  const browse=$('[data-browse-crews]');if(browse)browse.onclick=()=>{const input=$('#crew-search input');input.scrollIntoView({behavior:'smooth',block:'center'});input.focus({preventScroll:true});};
  const search=$('#crew-search');if(search)search.onsubmit=e=>{e.preventDefault();location.hash='community/crews?browse=1&q='+encodeURIComponent(new FormData(search).get('q'));};
  document.querySelectorAll('[data-create-crew]').forEach(b=>b.onclick=()=>{if(!me)return askLogin();dialog(crewEditor());bindCrewForm();});
- document.querySelectorAll('[data-edit-crew]').forEach(bindCrewSettingsMenu);
+ if(view?.crewDetail)document.querySelectorAll('.crew-settings-trigger[data-edit-crew]').forEach(trigger=>bindCrewSettingsMenu(trigger,view.crewDetail));
  bindCrewMembershipActions(document);
  bindSocialChat(view);
 }
