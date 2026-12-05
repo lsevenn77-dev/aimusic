@@ -34,14 +34,28 @@ test('the crew tab resolves current membership on direct entry and reentry',asyn
  assert.deepEqual(calls,[home,home]);
 });
 
-test('crew settings follow live staff roles and legacy management links land on works',async t=>{
+test('one crew settings gear opens actions for the current role and legacy management links land on works',async t=>{
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-11-09T00:00:00+09:00')});
  const {context:c}=fixture();
+ c.icon=name=>'<svg data-icon="'+name+'"></svg>';
+ c.AifectSupport={reportMenu:()=>'<details>신고하기</details>',reportButton:()=>'<button>신고하기</button>'};
+ c.AifectCrewTags={CREW_JOIN_LABELS:{}};
  vm.runInContext(readFileSync(new URL('../dist/menu-integration.js',import.meta.url),'utf8'),c);
  assert.equal(c.menuAlias('#crew/crew?tab=manage'),'#crew/crew?tab=music');
  for(const role of ['owner','deputy','manager','operator','member',null]){
   const view=c.crewDetailView({...detail,membership:role?{role,game_catalog:await crewGameCatalog({CREW_GAME_VISIBLE_IDS:'jump'},'crew')}:null},'crew','manage');
-  assert.equal(view.html.includes('aria-label="크루 설정"'),['owner','deputy','manager','operator'].includes(role));
+  const menu=c.crewSettingsMenuHTML(view.crewDetail);
+  assert.match(view.html,/class="crew-settings-trigger"[^>]*aria-label="크루 설정"[^>]*><svg data-icon="settings"/);
+  assert.doesNotMatch(view.html,/신고하기/);
+  assert.match(c.crewAboutHTML(view.crewDetail),/신고하기/);
+  if(['owner','deputy','manager','operator'].includes(role)){
+   assert.match(menu,/data-action="info"[^>]*>.*크루 정보 수정/);
+  }else{
+   assert.doesNotMatch(menu,/data-action=/);
+   assert.match(menu,/href="#crew\/crew\?tab=about"/);
+   assert.match(menu,/href="#crew\/crew\?tab=members"/);
+   assert.equal(menu.includes('href="#dm/crew/crew"'),role==='member');
+  }
   assert.equal(view.crewTab,'music');
   assert.match(view.html,/data-crew-panel="music" aria-labelledby="crew-tab-music">/);
   const header=view.html.match(/<header class="crew-detail-header[\s\S]*?<\/header>/)[0];

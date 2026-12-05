@@ -15,6 +15,18 @@ function crewActionsFor(role) {
  });
 }
 
+function crewSettingsMenuHTML({crew,membership}) {
+ const actions=crewActionsFor(membership?.role);
+ if(actions.length)return actions.map(a=>`<button type="button" role="menuitem" tabindex="-1" data-action="${a.key}">${icon(a.icon,18)}${a.label}</button>`).join('');
+ const id=encodeURIComponent(crew.id);
+ const links=[
+  ['#crew/'+id+'?tab=about','info','크루 정보 보기'],
+  ['#crew/'+id+'?tab=members','users','멤버 목록']
+ ];
+ if(membership)links.push(['#dm/crew/'+id,'message','크루 채팅']);
+ return links.map(([href,glyph,label])=>`<a role="menuitem" tabindex="-1" href="${href}">${icon(glyph,18)}${label}</a>`).join('');
+}
+
 function bindCrewSettingsMenu(trigger) {
  const anchor=trigger.parentElement, menu=anchor.querySelector('[role=menu]');
  const path='/api/crews/'+encodeURIComponent(trigger.dataset.editCrew);
@@ -28,17 +40,14 @@ function bindCrewSettingsMenu(trigger) {
   if(restore) trigger.focus({preventScroll:true});
  }
  async function open(last=false) {
-  if(!me) return askLogin();
   if(!menu.hidden||request) {close(true);return;}
-  const account=me.id, controller=new AbortController();
+  const account=me?.id, controller=new AbortController();
   request=controller;
   trigger.setAttribute('aria-busy','true');
   try {
    detail=await api(path,'GET',undefined,{fresh:true,signal:controller.signal});
    if(controller.signal.aborted||!trigger.isConnected||account!==me?.id) return;
-   const actions=crewActionsFor(detail.membership?.role);
-   if(!actions.length) {toast('크루 운영진만 설정을 열 수 있습니다.');await render();return;}
-   menu.innerHTML=actions.map(a=>`<button type="button" role="menuitem" tabindex="-1" data-action="${a.key}">${icon(a.icon,18)}${a.label}</button>`).join('');
+   menu.innerHTML=crewSettingsMenuHTML(detail);
    menu.hidden=false;
    trigger.setAttribute('aria-expanded','true');
    (last?menu.lastElementChild:menu.firstElementChild).focus({preventScroll:true});
@@ -59,10 +68,11 @@ function bindCrewSettingsMenu(trigger) {
   options[next].focus();
  };
  menu.onclick=e=>{
-  const item=e.target.closest('[data-action]');
+  const item=e.target.closest('[role=menuitem]');
   if(!item) return;
-  const action=crewActionsFor(detail.membership?.role).find(a=>a.key===item.dataset.action);
   close(true);
+  if(!item.dataset.action) return;
+  const action=crewActionsFor(detail.membership?.role).find(a=>a.key===item.dataset.action);
   if(action) openCrewDialog(trigger,path,detail,action);
  };
  const dismiss=e=>{if(!anchor.contains(e.target)&&(!menu.hidden||request))close();};

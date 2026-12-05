@@ -204,7 +204,8 @@ function crewAboutHTML({crew,membership,growth}){
  const item=(label,value)=>value?'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>':'';
  const entries=item('활동 방향',activities.map(esc).join(' · '))+item('가입 방식',esc(join||''))+
   item('멤버 모집',crew.recruiting==null?'':recruiting?'모집 중':'모집 마감');
- return '<section class="crew-about"><header class="crew-section-heading"><h2>크루 소개</h2></header>'+
+ return '<section class="crew-about"><header class="crew-section-heading"><h2>크루 소개</h2>'+
+  (globalThis.AifectSupport?.reportButton('crew',crew.id,crew.owner_id)||'')+'</header>'+
   (crew.description?.trim()?'<p class="crew-description">'+esc(crew.description)+'</p>':'')+
   (entries?'<dl>'+entries+'</dl>':'')+
   (membership?'<div class="crew-about-links"><a class="text-link" href="#dm/crew/'+encodeURIComponent(crew.id)+'">'+icon('message',18)+' 크루 채팅</a>'+
