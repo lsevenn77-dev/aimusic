@@ -25,19 +25,38 @@ async function sendProfileShareBatch(batch,people,send=api,canContinue=()=>true)
   return failed;
  }finally{batch.sending=false;}
 }
-async function shareMemberProfile(p,popover){
+function shareMemberProfile(p,popover){
  if(!me){popover?.hidePopover();return askLogin();}
  const body=memberProfileShareBody(p);if(!body){popover?.hidePopover();toast('프로필을 먼저 저장해 주세요.');return;}
+ return openProfileShare({name:(p.name||'회원')+'님',body},popover);
+}
+function shareArtistFanpage(id,name){
+ const url='https://aifect.co.kr/#artist/'+encodeURIComponent(id);
+ return openProfileShare({name,body:name+' 팬페이지\n'+url,url});
+}
+async function openProfileShare({name,body,url},popover){
  if(profilePreviewDialog)closeProfilePreview();
- const html=`<section class="profile-share-panel"><h2>프로필 공유</h2>
-  <p class="profile-share-summary">${esc(p.name||'회원')}님의 프로필을 보낼 팔로워를 선택하세요.</p>
+ const object=url?'팬페이지를':'프로필을';
+ const link=url?`<div class="form-field fan-share-link"><input type="text" readonly aria-label="팬페이지 링크" value="${esc(url)}"><button type="button" class="small-button" data-copy-fan-link>링크 복사</button></div><p class="profile-share-result" role="status" data-fan-copy-status></p>`:'';
+ const html=`<section class="profile-share-panel"><h2>${url?'팬페이지 공유':'프로필 공유'}</h2>
+  <p class="profile-share-summary">${me?`${esc(name)}의 ${object} 보낼 팔로워를 선택해 주세요.`:`${esc(name)} 팬페이지`}</p>${link}
+  ${me?`
   <form id="profile-share-form"><label class="brand-search profile-share-search">${icon('search')}<input type="text" inputmode="search" enterkeyhint="search" name="q" maxlength="100" placeholder="팔로워 검색" aria-label="팔로워 검색"></label>
   <div class="profile-share-people" role="group" aria-label="공유할 팔로워 선택"></div>
   <button type="button" class="small-button" data-profile-share-more hidden>더보기</button>
   <p class="profile-share-result" role="status"></p><p class="form-error" role="alert"></p>
-  <div class="profile-share-actions"><span data-profile-share-count aria-live="polite">0명 선택</span><button type="button" class="primary-button" data-profile-share-send disabled>전송</button></div></form></section>`;
+  <div class="profile-share-actions"><span data-profile-share-count aria-live="polite">0명 선택</span><button type="button" class="primary-button" data-profile-share-send disabled>전송</button></div></form>`:'<button type="button" class="small-button" data-fan-share-login>로그인하고 팔로워에게 공유</button>'}</section>`;
  if(popover)popover.innerHTML=html;else dialog(html);
- const panel=popover||$('#dialog'),form=panel.querySelector('form'),list=form.querySelector('.profile-share-people'),submit=form.querySelector('[data-profile-share-send]'),more=form.querySelector('[data-profile-share-more]'),result=form.querySelector('[role=status]'),error=form.querySelector('[role=alert]'),uid=me.id;
+ const panel=popover||$('#dialog');
+ if(url){
+  const input=panel.querySelector('.fan-share-link input'),status=panel.querySelector('[data-fan-copy-status]');
+  panel.querySelector('[data-copy-fan-link]').onclick=async()=>{
+   try{await navigator.clipboard.writeText(url);status.textContent='팬페이지 링크를 복사했습니다.';}
+   catch{input.focus();input.select();status.textContent='선택된 링크를 복사해 주세요.';}
+  };
+ }
+ if(!me){panel.querySelector('[data-fan-share-login]').onclick=()=>{panel.close();askLogin();};return;}
+ const form=panel.querySelector('form'),list=form.querySelector('.profile-share-people'),submit=form.querySelector('[data-profile-share-send]'),more=form.querySelector('[data-profile-share-more]'),result=form.querySelector('[role=status]'),error=form.querySelector('[role=alert]'),uid=me.id;
  const selected=new Map(),people=new Map(),batch={body,requests:new Map(),sent:new Set(),sending:false};
  let alive=true,searchAbort,timer,next=null;
  const active=()=>alive&&form.isConnected&&(popover?popover.matches(':popover-open'):panel.open)&&uid===me?.id;
@@ -83,7 +102,7 @@ async function shareMemberProfile(p,popover){
    return;
   }
   for(const id of batch.sent)selected.delete(id);
-  result.textContent=batch.sent.size+'명에게 프로필을 보냈습니다.';
+  result.textContent=batch.sent.size+'명에게 '+object+' 보냈습니다.';
   if(failed.length)error.textContent=failed.map(person=>person.name+': '+person.message).join(' / ')+' 실패한 대상은 다시 전송할 수 있습니다.';
   paint();if(typeof refreshMessageBadge==='function')void refreshMessageBadge();
  };

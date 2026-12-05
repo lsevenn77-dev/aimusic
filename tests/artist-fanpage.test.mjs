@@ -252,10 +252,16 @@ test('gallery file selection keeps its original aspect ratio before upload',asyn
 
 test('header shares one action row and restricts settings without widening portrait permissions',()=>{
  const c={esc:v=>String(v??''),number:String,portrait:()=>'<div class="artist-portrait"></div>',followed:()=>true,icon:name=>name,artistMusicList:()=>''};nicknameContext(c);vm.runInContext(readFileSync(new URL('../dist/artist-fanpage.js',import.meta.url),'utf8'),c);
+ c.AifectSupport={reportMenu:()=>'<details><summary>더보기</summary>신고하기</details>'};
  const data={profile:{name:'Artist'},tracks:[],gallery:[]};
  const visitor=c.artistFanpageHTML(data,'artist');assert.doesNotMatch(visitor,/data-fan-menu-toggle/);assert.match(visitor,/aria-pressed="true"><span data-follow-label>팔로우중<\/span><\/button>/);assert.doesNotMatch(visitor,/팔로잉/);
- const owner=c.artistFanpageHTML({...data,can_manage:true},'artist');assert.equal((owner.match(/data-follow=/g)||[]).length,0);assert.equal((owner.match(/data-share /g)||[]).length,1);assert.match(owner,/data-fan-menu-toggle/);assert.match(owner,/id="fan-header-menu"[^>]+hidden/);assert.doesNotMatch(owner,/fan-photo-entry|fan-manage-actions|artist-image-change/);
+ const owner=c.artistFanpageHTML({...data,can_manage:true},'artist');assert.equal((owner.match(/data-follow=/g)||[]).length,0);assert.match(owner,/data-fan-menu-toggle/);assert.match(owner,/id="fan-header-menu"[^>]+hidden/);assert.doesNotMatch(owner,/fan-photo-entry|fan-manage-actions|artist-image-change/);
  const operator=c.artistFanpageHTML({...data,can_manage:true,can_edit_portrait:false},'artist');assert.doesNotMatch(operator,/data-directory-edit|data-fan-banner/);
+ for(const html of [visitor,operator,owner]){
+  assert.equal((html.match(/data-fan-share="Artist"/g)||[]).length,1);
+  assert.match(html,/aria-label="팬페이지 공유"[^>]*aria-haspopup="dialog"/);
+  assert.doesNotMatch(html,/신고하기|data-share\b/);
+ }
 });
 
 test('fan post and reply APIs expose only public avatar metadata and refresh versions',async t=>{

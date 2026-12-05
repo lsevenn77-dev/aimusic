@@ -320,13 +320,14 @@
    interaction hooks; these rules own only the page's content presentation. */
 #main .artist-fanpage{--ui-control-height:44px;min-width:0;color:var(--ds-text)}
 #main .artist-fanpage .fan-header-actions{gap:calc(8px);min-height:44px}
-#main .artist-fanpage .fan-header-actions .fan-icon{
+#main .artist-fanpage .fan-settings-anchor .fan-icon{
  width:44px;height:44px;min-width:44px;padding:0;box-sizing:border-box;
  border:1px solid var(--ds-line);border-radius:var(--ds-radius-input);
  background:color-mix(in srgb,var(--ds-panel) 84%,transparent);color:var(--ds-body);box-shadow:none;
 }
-#main .artist-fanpage .fan-header-actions .fan-icon:hover,
-#main .artist-fanpage .fan-header-actions .fan-icon[aria-expanded=true]{background:var(--ds-panel);color:var(--ds-text)}
+#main .artist-fanpage .fan-settings-anchor .fan-icon:hover,
+#main .artist-fanpage .fan-settings-anchor .fan-icon[aria-expanded=true]{background:var(--ds-panel);color:var(--ds-text)}
+#main .artist-fanpage [data-fan-share]:hover{color:var(--fan-mint)}
 #main .artist-fanpage .fan-identity{
  align-items:flex-start;gap:calc(32px);padding:max(16px,var(--frame-headroom,0px)) 0 calc(24px);
 }

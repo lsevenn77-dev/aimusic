@@ -22,7 +22,8 @@ function artistFanpageHTML(d,aid,tab='home'){
  if(tab==='lounge'||tab==='news')content='<section class="fan-section"><div class="section-heading">'+(tab==='news'?'<h2>공식 소식</h2>':'<p class="fan-lounge-prompt">응원의 한마디를 남겨 보세요.</p>')+''+((tab==='lounge'||d.can_manage)?'<button class="small-button" data-fan-compose="'+tab+'">'+(tab==='news'?'소식 쓰기':'응원글 쓰기')+'</button>':'')+'</div>'+stream(tab)+'</section>';
  if(tab==='profile')content='<section class="fan-profile">'+[['상세 소개',fullIntro],['음악 스타일과 콘셉트',s.concept],['세계관',s.world]].filter(([,text])=>text).map(([title,text])=>'<section><h2>'+title+'</h2><p>'+esc(text)+'</p></section>').join('')+(producer?'<section><h2>소속 제작자</h2><a href="#producer/'+esc(producer.id)+'">'+userNickname(producer.name,{profileId:producer.id})+'</a></section>':'')+(portraitOwner?'<button class="small-button" data-directory-edit="'+esc(aid)+'">프로필 수정</button>':'')+'</section>';
  if(tab==='home')content='<div class="fan-home-columns"><div class="fan-home-music">'+more('최신 음악','music',artistMusicList(d.tracks.slice(0,3)))+'</div><div class="fan-home-updates">'+more('최근 공식 소식','news',stream('news'))+more('최신 팬 응원글','lounge',stream('lounge'))+'</div></div>';
- const headerActions='<div class="fan-header-actions"><button class="fan-icon" data-share aria-label="팬페이지 공유">'+icon('share',20)+'</button>'+(portraitOwner?'<div class="fan-settings-anchor"><button class="fan-icon" data-fan-menu-toggle aria-label="아티스트 설정" aria-expanded="false" aria-controls="fan-header-menu">'+icon('settings',20)+'</button><div class="fan-settings-menu" id="fan-header-menu" aria-label="아티스트 관리" hidden><button type="button" data-directory-edit="'+esc(aid)+'">프로필 수정</button><button type="button" data-fan-banner>배경 이미지 변경</button></div></div>':(globalThis.AifectSupport?.reportMenu('artist',aid,typeof d.can_edit_portrait==='boolean'?d.can_edit_portrait:p.user_id)||''))+'</div>';
+ const share='<button type="button" class="fan-icon" data-fan-share="'+esc(p.name)+'" aria-label="팬페이지 공유" title="팬페이지 공유" aria-haspopup="dialog">'+icon('share',20)+'</button>';
+ const headerActions='<div class="fan-header-actions">'+share+(portraitOwner?'<div class="fan-settings-anchor"><button class="fan-icon" data-fan-menu-toggle aria-label="아티스트 설정" aria-expanded="false" aria-controls="fan-header-menu">'+icon('settings',20)+'</button><div class="fan-settings-menu" id="fan-header-menu" aria-label="아티스트 관리" hidden><button type="button" data-directory-edit="'+esc(aid)+'">프로필 수정</button><button type="button" data-fan-banner>배경 이미지 변경</button></div></div>':'')+'</div>';
 
  const stats='<div class="fan-stats"><span class="fan-stats-group">'+
   '<span>공개곡 '+number(d.tracks.length)+'</span><span aria-hidden="true">·</span>'+
@@ -39,6 +40,7 @@ function bindArtistFanpage(){
  const d=JSON.parse(root.dataset.fanpage),base='/api/artists/'+encodeURIComponent(d.aid)+'/fanpage',controller=new AbortController(),signal=controller.signal;
  artistFanpageCleanup=registerRouteCleanup(()=>controller.abort());
  const on=(el,event,fn,options={})=>el?.addEventListener(event,fn,{...options,signal});
+ on(root.querySelector('[data-fan-share]'),'click',e=>shareArtistFanpage(d.aid,e.currentTarget.dataset.fanShare));
  const bio=root.querySelector('[data-fan-bio]'),bioToggle=root.querySelector('[data-fan-bio-toggle]');
  if(bio&&bioToggle){
   let expanded=false,lastWidth=-1;

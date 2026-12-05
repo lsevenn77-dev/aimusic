@@ -16,6 +16,12 @@ test('a shared profile becomes a safe internal action, while arbitrary external 
  assert.match(html,/href="#producer\/profile-123"/);assert.match(html,/프로필 보기/);assert.doesNotMatch(html,/href="https:/);
  assert.match(c.chatTextHTML(c.memberProfileShareBody({public_id:'ABC1234',name:'새회원'})),/href="#member\/ABC1234"/);
  assert.equal(c.memberProfileShareBody({name:'저장 전'}),'');
+ let fanpage;
+ c.openProfileShare=options=>{fanpage=options;};
+ c.shareArtistFanpage('artist-123','SHINSU');
+ assert.equal(fanpage.url,'https://aifect.co.kr/#artist/artist-123');
+ assert.equal(fanpage.body,'SHINSU 팬페이지\n'+fanpage.url);
+ assert.match(c.chatTextHTML(fanpage.body),/href="#artist\/artist-123"[^>]*>팬페이지 보기<\/a>/);
  const malicious=c.chatTextHTML('<img onerror="bad()"> https://evil.test/#producer/profile-123 https://aifect.co.kr.evil.test/#producer/profile-123');
  assert.doesNotMatch(malicious,/<img|<a/);assert.match(malicious,/&lt;img/);
 });

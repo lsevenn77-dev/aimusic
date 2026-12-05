@@ -114,6 +114,8 @@ html.profile-embed,html.profile-embed body {background:transparent;min-width:0}
 #mp-profile-share::backdrop{background:color-mix(in srgb,var(--ds-bg) 50%,transparent)}
 #mp-profile-share h2{margin:0;font-size:var(--pc-font-section,20px)}
 .profile-share-panel{min-width:0}
+.fan-share-link{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:12px}
+.fan-share-link input{min-width:0}
 .profile-share-summary{color:var(--ds-body);margin:8px 0 16px;overflow-wrap:anywhere}
 .profile-share-search input{font-size:16px;min-height:40px}
 .profile-share-people{display:grid;align-content:start;gap:4px;max-height:min(360px,42dvh);overflow:auto;overscroll-behavior:contain;margin:12px 0}
