@@ -1,15 +1,11 @@
 // Always process the dry take; retired pitch-correction settings cannot alter playback.
 const vocalPlaybackBuffer=s=>s.voice;
-const vocalRenderMix=m=>m.preset==='original'?{noise:m.noise,echo:0,room:0,size:.5,tone:0}:m;
-function vocalEffectKey(m){
- const {noise,echo,room,size,tone}=vocalRenderMix(m);
- return JSON.stringify([noise,echo,room,size,tone]);
-}
+const vocalEffectKey=m=>JSON.stringify([m.noise,m.echo,m.room,m.size,m.tone]);
 function cancelVocalEffects(s){
  clearTimeout(s?.effectTimer);if(!s?.effectJob)return;const job=s.effectJob;s.effectJob=null;job.worker.terminate();job.reject(Object.assign(new Error('효과 설정이 변경되었습니다.'),{cancelled:true}));
 }
 async function prepareVocalEffects(s,source=vocalPlaybackBuffer(s)){
- if(s.mix.preset==='original'&&!s.mix.noise){cancelVocalEffects(s);return source;}
+ if(s.mix.preset==='original'){cancelVocalEffects(s);return source;}
  const key=vocalEffectKey(s.mix);
  if(s.processed?.source===source&&s.processed.key===key)return s.processed.buffer;
  if(s.effectJob?.source===source&&s.effectJob.key===key)return s.effectJob.promise;
@@ -22,7 +18,7 @@ async function prepareVocalEffects(s,source=vocalPlaybackBuffer(s)){
    if(sing!==s||s.effectJob!==job||(vocalPlaybackBuffer(s)!==source&&s.pendingPunch?.voice!==source)||vocalEffectKey(s.mix)!==key){reject(Object.assign(new Error('효과 설정이 변경되었습니다.'),{cancelled:true}));return;}
    const buffer=s.ctx.createBuffer(1,data.samples.length,source.sampleRate);buffer.copyToChannel(data.samples,0);s.processed={key,source,buffer};resolve(buffer);
   }catch(error){reject(error);}};
-  const samples=source.getChannelData(0).slice();worker.postMessage({samples,sampleRate:source.sampleRate,mix:vocalRenderMix(s.mix)},[samples.buffer]);
+  const samples=source.getChannelData(0).slice();worker.postMessage({samples,sampleRate:source.sampleRate,mix:{...s.mix}},[samples.buffer]);
  });
  job.promise=result.finally(()=>{worker.terminate();if(s.effectJob===job)s.effectJob=null;});return job.promise;
 }

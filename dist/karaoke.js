@@ -235,15 +235,16 @@ function singHTML(d){
  <p class="field-help sing-local-note">초안 저장을 선택하면 녹음과 효과를 이 기기에 보관합니다.</p></section>`;
 }
 function liveStudioSettingsHTML(m){return `<section class="studio-setting-card"><h2>${studioIcon('headphones')} 오디오 설정</h2>${studioRangeHTML(m,'voice','마이크 볼륨',0,2,.01)}${studioRangeHTML(m,'mr','반주 볼륨',0,1.5,.01)}<label class="sing-monitor"><span>이어폰 모니터링<small>내 목소리를 실시간으로 듣기</small></span><input id="sing-monitor" type="checkbox" role="switch" aria-label="이어폰으로 내 목소리 듣기"></label></section><section class="studio-setting-card"><h2>${icon('list')} 노래 설정</h2>${singingKeyHTML()}<div class="studio-size"><span>가사 크기</span>${lyricSizeControlsHTML()}</div></section>${spaceEffectsHTML(m,true)}`;}
-function spaceEffectsHTML(m,live=false,baseline){
+function spaceEffectsHTML(m,live=false){
  const title=`<h2>${icon('sparkles')} 공간 효과</h2>`;
- const presets=[['original',live?'효과 없음':'원음'],['studio','스튜디오'],['hall','홀'],['karaoke','노래방'],['custom','사용자 설정']];
+ const presets=[['studio','스튜디오'],['hall','홀'],['karaoke','노래방'],['custom','사용자 설정']];
+ if(live)presets.unshift(['original','효과 없음']);
  return `<section class="studio-setting-card studio-space">${title}
   <div class="studio-space-presets" role="group" aria-label="목소리 효과 선택">${presets.map(([id,name])=>vocalPresetButtonHTML(id,name,m.preset===id)).join('')}</div>
-  ${live?liveSpaceControlsHTML(m):reviewSpaceControlsHTML(m,baseline)}</section>`;
+  ${live?liveSpaceControlsHTML(m):`<div class="studio-extra-presets">${vocalPresetButtonHTML('original','원음',m.preset==='original')}</div>${reviewSpaceControlsHTML(m)}`}</section>`;
 }
 function liveSpaceControlsHTML(m){return `<div data-preset-strength>${studioRangeHTML(m,'strength','효과 강도',0,1,.01)}</div><div data-post-custom hidden>${studioRangeHTML(m,'room','잔향감',0,1,.01)}${studioRangeHTML(m,'size','룸 크기',0,1,.01)}${studioRangeHTML(m,'tone','음색 선명도',-1,2,.01)}</div>`;}
-function reviewSpaceControlsHTML(m,baseline){return `<p class="field-help" data-preset-description></p><div data-preset-strength>${studioRangeHTML(m,'strength','효과 강도',0,1,.01,baseline?.strength)}</div><details class="sing-effect-details" data-custom-controls><summary>사용자 설정</summary>${studioRangeHTML(m,'echo','에코 효과',0,.65,.001,baseline?.echo)}${studioRangeHTML(m,'size','룸 크기',0,1,.01,baseline?.size)}${studioRangeHTML(m,'room','리버브 강도',0,1,.01,baseline?.room)}</details>`;}
+function reviewSpaceControlsHTML(m){return `<p class="field-help" data-preset-description></p><div data-preset-strength>${studioRangeHTML(m,'strength','효과 강도',0,1,.01)}</div><details class="sing-effect-details" data-custom-controls><summary>사용자 설정</summary>${studioRangeHTML(m,'echo','에코 효과',0,.65,.001)}${studioRangeHTML(m,'size','룸 크기',0,1,.01)}${studioRangeHTML(m,'room','리버브 강도',0,1,.01)}</details>`;}
 const singStartHTML=(message='')=>`${message?`<p class="form-error">${esc(message)}</p>`:''}${nativeSinging()?`<p class="field-help">에코 · 룸 리버브와 실시간 이어폰 청음을 지원합니다.</p><button class="primary-button" data-sing-start>${icon('mic')} 노래방 열기</button>`:''}`;
 
 function bindSing(id){
@@ -312,7 +313,7 @@ function updateTransport(){
  document.querySelectorAll('[data-sing-pause]').forEach(b=>b.disabled=locked||!(live||s.preview));
  document.querySelectorAll('[data-sing-start],[data-sing-save],[data-editor-back],[data-editor-exit],#sing-upload-form button,[data-duet-method],[data-duet-reanalyze],[data-duet-line],[data-duet-editor]').forEach(b=>b.disabled=locked||live);
  const publishSelect=$('#sing-upload-form select[name="publish_as"]');if(publishSelect)publishSelect.disabled=locked||live||desktopTakeEditor();
- document.querySelectorAll('[data-reset-mix],[data-punch-undo],[data-step-next],[data-edit-sync],[data-sync-step],[data-sync-reset],[data-edit-tool],[data-sing-draft],[data-take-time],[data-punch-focus],[data-wave-pan],[data-wave-zoom],[data-crop-reset],[data-punch-compare],[data-punch-candidate],[data-punch-listen]').forEach(b=>b.disabled=locked||live);
+ document.querySelectorAll('[data-reset-mix],[data-punch-undo],[data-step-next],[data-sync-step],[data-sync-reset],[data-edit-tool],[data-sing-draft],[data-take-time],[data-punch-focus],[data-zoom-by],[data-wave-pan],[data-wave-zoom],[data-crop-reset],[data-punch-compare],[data-punch-candidate],[data-punch-listen]').forEach(b=>b.disabled=locked||live);
  const steps=$('.take-steps');if(steps)steps.hidden=!reviewing;
  s.micCheck?.setBusy(locked||live);
  const root=$('#sing'),panel=$('#sing-panel'),status=$('#sing-status');
@@ -538,7 +539,7 @@ function recordingLyricWindow(wheel,row){
 }
 function drawLyrics(t,follow=true){
  if(!sing)return;const s=sing,review=s.state==='playing'||s.state==='review',duration=review&&s.voice&&s.mode!=='duet'?s.voice.duration:s.mr?.duration||s.data.track.duration,at=K().wordAt(s.data.words||[],t);
- paintBackingKey(s,t);$('#sing-now').textContent=time(Math.max(0,t)).padStart(5,'0');document.querySelectorAll('[data-review-now]').forEach(v=>v.textContent=takeTime(t));const reviewSeek=$('.studio-wave-seek');if(reviewSeek)reviewSeek.value=t;drawTakeWaveform();$('#sing-duration').textContent=time(duration).padStart(5,'0');const seek=$('#sing-seek');seek.max=duration;seek.value=Math.min(duration,Math.max(0,t));seek.style.setProperty('--position',(100*Number(seek.value)/Math.max(1,duration))+'%');seek.classList.toggle('duet-seek',s.mode==='duet');
+ paintBackingKey(s,t);$('#sing-now').textContent=time(Math.max(0,t)).padStart(5,'0');document.querySelectorAll('[data-review-now]').forEach(v=>v.textContent=time(Math.max(0,t)));const reviewSeek=$('.studio-wave-seek');if(reviewSeek)reviewSeek.value=t;drawTakeWaveform();$('#sing-duration').textContent=time(duration).padStart(5,'0');const seek=$('#sing-seek');seek.max=duration;seek.value=Math.min(duration,Math.max(0,t));seek.style.setProperty('--position',(100*Number(seek.value)/Math.max(1,duration))+'%');seek.classList.toggle('duet-seek',s.mode==='duet');
  const wheel=$('#sing-wheel'),row=wheel.querySelector(`[data-sing-line="${at.line}"]`);
  if(s.paintedWheel!==wheel||s.paintedLine!==at.line){s.paintedWheel=wheel;s.paintedLine=at.line;wheel.querySelectorAll('[data-sing-line]').forEach(el=>{el.classList.toggle('current',el===row);el.setAttribute('aria-current',el===row?'true':'false');el.classList.toggle('is-distant',Number(el.dataset.singLine)>at.line+1);if(el!==row)el.querySelectorAll('.sung,.singing').forEach(word=>{word.classList.remove('sung','singing');word.style.removeProperty('--p');});});}
  row?.querySelectorAll('[data-word]').forEach((el,i)=>{el.classList.toggle('sung',i<at.word);el.classList.toggle('singing',i===at.word);el.style.setProperty('--p',i===at.word?at.progress:0);});
@@ -585,14 +586,15 @@ async function finishSinging({discardPunch=false}={}){
  refreshVocalGuide(s);renderDuetGuide();s.cursor=s.voice?.duration||run.recordAt;s.state=s.voice?'review':'idle';renderSingPanel();drawLyrics(s.cursor);setSingStatus(`${time(s.voice.duration)} 녹음했습니다. 들어보고 싱크·효과를 조절하세요.`);
  if((run.peak||0)<.00001)setSingStatus('마이크 소리가 감지되지 않았습니다. 선택한 마이크와 음소거 설정을 확인하고 다시 불러 주세요.',true);
 }
-function studioRangeHTML(m,key,label,min,max,step,defaultValue){
- const hint=Number.isFinite(defaultValue)?`<small class="take-range-default">기본 ${mixLabel(key,defaultValue)}</small>`:'';
- return `<label class="studio-range"><span><b class="studio-control-name">${['voice','mr','size','echo','room'].includes(key)?studioControlIcon(key):''}${label}</b>${hint}<output data-mix-label="${key}">${mixLabel(key,m[key])}</output></span><input type="range" min="${min}" max="${max}" step="${step}" value="${m[key]}" data-mix="${key}" aria-label="${label}"></label>`;
+function studioRangeHTML(m,key,label,min,max,step,unit='%'){
+ return `<label class="studio-range"><span><b class="studio-control-name">${['voice','mr','size','echo','room'].includes(key)?studioControlIcon(key):''}${label}</b><output data-mix-label="${key}">${mixLabel(key,m[key])}</output></span><input type="range" min="${min}" max="${max}" step="${step}" value="${m[key]}" data-mix="${key}" aria-label="${label}"></label>`;
 }
 function studioControlIcon(key){const shape={voice:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>',mr:'<path d="M9 18V5l12-3v13M9 8l12-3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="15" r="3"/>',size:'<path d="M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5M12 12v10"/>',echo:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',room:'<path d="M4 9v6M8 5v14M12 2v20M16 5v14M20 9v6"/>'}[key]||'';return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">'+shape+'</svg>';}
 function soundControlHTML(m,review=false){if(review)return '<div class="studio-sound">'+studioRangeHTML(m,'voice','내 목소리',0,2,.01)+studioRangeHTML(m,'mr',sing?.parent?'먼저 녹음한 목소리 + 반주':'반주',0,1.5,.01)+'</div>';return `<div class="studio-sound"><h3>소리 크기</h3>${studioRangeHTML(m,'voice','내 목소리',0,2,.01)}${studioRangeHTML(m,'mr',sing?.parent?'먼저 녹음한 목소리 + 반주':'반주',0,1.5,.01)}<div class="studio-noise"><h3>잡음 제거</h3>${studioRangeHTML(m,'noise','잡음 제거 단계',0,4,1)}<div class="studio-ticks">${['끄기','1 약','2 보통','3 강','4 최대'].map(t=>`<span>${t}</span>`).join('')}</div></div></div>`;}
 const roomControlHTML=m=>`<section class="studio-reverb"><h3>리버브 추천 설정</h3><div class="sing-presets" role="group" aria-label="목소리 효과 선택">${K().vocalPresets.map(p=>`${vocalPresetButtonHTML(p.id,p.name,m.preset===p.id)}`).join('')}${vocalPresetButtonHTML('custom','사용자 설정',m.preset==='custom')}</div><p class="field-help" data-preset-description></p><div data-preset-strength>${studioRangeHTML(m,'strength','프리셋 강도',0,1,.01)}</div><details class="sing-effect-details" data-custom-controls><summary>리버브 조절 · 사용자 설정</summary>${studioRangeHTML(m,'size','룸 크기',0,1,.01)}${studioRangeHTML(m,'echo','에코 크기',0,.65,.01)}${studioRangeHTML(m,'room','리버브 강도',0,1,.01)}<details class="studio-advanced"><summary>음색 보정</summary>${studioRangeHTML(m,'tone','음색 보정',-1,2,.01)}</details></details></section>`;
 function postRoomControlHTML(m){return '<section class="studio-reverb studio-post-reverb"><p>적용된 리버브 효과를 확인하고 조절해 보세요.</p><h4>추천 설정</h4><div class="sing-presets" role="group" aria-label="목소리 효과 선택">'+K().vocalPresets.map(p=>vocalPresetButtonHTML(p.id,p.name,m.preset===p.id)).join('')+vocalPresetButtonHTML('custom','사용자 설정',m.preset==='custom')+'</div><div data-post-custom>'+studioRangeHTML(m,'size','룸 크기',0,1,.01)+studioRangeHTML(m,'echo','에코 크기',0,.65,.01)+studioRangeHTML(m,'room','효과 강도',0,1,.01)+'</div><div data-preset-strength>'+studioRangeHTML(m,'strength','효과 강도',0,1,.01)+'</div><details class="studio-tone"><summary>음색 보정</summary>'+studioRangeHTML(m,'tone','음색 보정',-1,2,.01)+'</details></section>';}
+const reviewHTML=m=>recordingEditorHTML(sing,m);
+
 function openSingSettings(){
  if(sing&&!$('#sing .sing-recording').hidden){openRecordingSettings();return;}
  const s=sing;if(!s||singBusy(s))return;const before=structuredClone(s.mix);let applied=false;s.settingsOpen=true;
@@ -610,7 +612,7 @@ function renderSingPanel(){
  returnPunchLyrics();
  const panel=$('#sing-panel'),status=$('#sing-status');
  if(status&&status.parentElement!==panel.parentElement)panel.before(status);
- panel.innerHTML=sing.voice?recordingEditorHTML(sing):singStartHTML();bindMixControls();if(sing.voice){bindReview();bindStudioEditor();}updateTransport();
+ panel.innerHTML=sing.voice?reviewHTML(sing.mix):singStartHTML();bindMixControls();if(sing.voice){bindReview();bindStudioEditor();}updateTransport();
 }
 function refreshEffectControls(){
  const m=sing.mix;document.querySelectorAll('[data-post-custom]').forEach(v=>v.hidden=m.preset!=='custom');document.querySelectorAll('[data-custom-controls]').forEach(v=>{if(!v.closest('.studio-editor-inspector'))v.open=m.preset==='custom';});document.querySelectorAll('[data-preset-strength]').forEach(v=>v.hidden=m.preset==='custom');document.querySelectorAll('[data-vocal-preset]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.vocalPreset===m.preset)));
@@ -670,9 +672,9 @@ function bindReview(){
 }
 function voiceBuffer(s){
  const source=vocalPlaybackBuffer(s);
- if(s.mix.preset==='original'&&!s.mix.noise)return source;
+ if(s.mix.preset==='original')return source;
  const key=vocalEffectKey(s.mix);if(s.processed?.key===key&&s.processed.source===source)return s.processed.buffer;
- const buffer=s.ctx.createBuffer(1,source.length,source.sampleRate);buffer.copyToChannel(K().renderVocals(source.getChannelData(0),source.sampleRate,vocalRenderMix(s.mix)),0);s.processed={key,source,buffer};return buffer;
+ const buffer=s.ctx.createBuffer(1,source.length,source.sampleRate);buffer.copyToChannel(K().renderVocals(source.getChannelData(0),source.sampleRate,s.mix),0);s.processed={key,source,buffer};return buffer;
 }
 function connectEffects(ctx,source,destination,m){
  const fx=new AudioWorkletNode(ctx,'aifect-vocal',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit',processorOptions:{mix:m,recording:true}});source.connect(fx).connect(destination);const nodes=[fx];nodes.update=m=>fx.port.postMessage(m);return nodes;
@@ -900,26 +902,22 @@ function renderStudioEditTool(tool){
  s.editTool=tool;
  document.querySelectorAll('[data-edit-tool]').forEach(b=>{const selected=b.dataset.editTool===tool;b.setAttribute('aria-selected',String(selected));b.tabIndex=selected?0:-1;});
  host.setAttribute('aria-labelledby','edit-tool-'+tool);
- const m=s.mix,baseline=s.editMixBaseline??K().defaultVocalMix();
+ const m=s.mix;
  if(tool==='sync'){
-  const signed=value=>`${value<0?'−':value>0?'+':''}${Math.abs(value)} ms`;
-  host.innerHTML=`<div class="take-detail-heading"><div><h3>싱크 조절</h3><p>녹음한 목소리의 타이밍을 반주에 맞춥니다.</p></div><div class="studio-sync-steps" role="group" aria-label="싱크 빠른 조절"><button type="button" data-sync-step="-200" aria-label="0.2초 앞당기기">−0.2초</button><button type="button" data-sync-reset aria-label="싱크 0초로 설정">0초</button><button type="button" data-sync-step="200" aria-label="0.2초 늦추기">+0.2초</button></div></div><label class="studio-range"><span><b>미세 조절</b><small class="take-range-default">기본 ${signed(-baseline.offset)}</small><output data-sync-value></output></span><input type="range" data-edit-sync min="-1000" max="1000" step="5" aria-label="목소리 타이밍" aria-describedby="take-sync-directions"></label><div class="take-directions" id="take-sync-directions"><span><b>−1초</b>목소리 앞당기기</span><span><b>0초</b></span><span><b>+1초</b>목소리 늦추기</span></div>`;
-  const slider=host.querySelector('[data-edit-sync]'),value=host.querySelector('output'),reset=host.querySelector('[data-sync-reset]');
-  const paint=()=>{
-   const ui=-s.mix.offset;slider.value=ui;value.textContent=signed(ui);slider.setAttribute('aria-valuetext',value.textContent);
-   slider.style.setProperty('--position',(ui+1000)/20+'%');reset.setAttribute('aria-pressed',String(ui===0));
-  };
+  host.innerHTML=`<h3>목소리 타이밍</h3><div class="studio-sync-steps"><button type="button" data-sync-step="-200">−0.2초</button><button type="button" data-sync-reset>0초</button><button type="button" data-sync-step="200">+0.2초</button></div><label class="studio-range"><span>미세 조절 <output data-sync-value></output></span><input type="range" data-edit-sync min="-1000" max="1000" step="5" aria-label="목소리 타이밍"></label><div class="take-directions"><span>목소리 앞당기기(빨리)</span><span>목소리 늦추기(늦게)</span></div>`;
+  const slider=host.querySelector('[data-edit-sync]'),value=host.querySelector('output');
+  const paint=()=>{const ui=-s.mix.offset;slider.value=ui;value.textContent=(ui>0?'+':'')+ui+' ms';slider.setAttribute('aria-valuetext',value.textContent);};
   const set=ui=>{if(singBusy(s)||singLive(s))return;s.mix=K().editVocalMix(s.mix,'offset',-Math.max(-1000,Math.min(1000,ui)));paint();applyMixChange('offset');};
-  slider.oninput=()=>set(Number(slider.value));host.querySelectorAll('[data-sync-step]').forEach(b=>b.onclick=()=>set(-s.mix.offset+Number(b.dataset.syncStep)));reset.onclick=()=>set(0);paint();
+  slider.oninput=()=>set(Number(slider.value));host.querySelectorAll('[data-sync-step]').forEach(b=>b.onclick=()=>set(-s.mix.offset+Number(b.dataset.syncStep)));host.querySelector('[data-sync-reset]').onclick=()=>set(0);paint();
  }else if(tool==='balance'){
   const joinedMix=s.parent&&!s.data.duet?.stems;
-  host.innerHTML='<h3>볼륨 밸런스</h3><p>반주와 목소리의 크기를 각각 조절합니다.</p>'+studioRangeHTML(m,'voice','내 목소리',0,2,.01,baseline.voice)+(s.mode==='duet'?studioRangeHTML(m,'partner','상대 목소리',0,1.5,.01,baseline.partner):'')+studioRangeHTML(m,'mr',joinedMix?'반주 · 상대 목소리':'반주',0,1.5,.01,baseline.mr)+(s.mode==='duet'&&!s.partnerStem?'<p>'+(!s.parent?'아직 상대 녹음이 없습니다.':joinedMix?'이전 듀엣은 상대 목소리와 반주를 함께 조절합니다.':'상대 녹음을 준비하고 있습니다.')+'</p>':'');
+  host.innerHTML='<h3>볼륨 밸런스</h3>'+studioRangeHTML(m,'voice','내 목소리',0,2,.01)+(s.mode==='duet'?studioRangeHTML(m,'partner','상대 목소리',0,1.5,.01):'')+studioRangeHTML(m,'mr',joinedMix?'반주 · 상대 목소리':'반주',0,1.5,.01)+(s.mode==='duet'&&!s.partnerStem?'<p>'+(!s.parent?'아직 상대 녹음이 없습니다.':joinedMix?'이전 듀엣은 상대 목소리와 반주를 함께 조절합니다.':'상대 녹음을 준비하고 있습니다.')+'</p>':'');
  }else if(tool==='noise'){
   host.innerHTML=`<h3>노이즈 제거</h3><p>배경 잡음을 줄일 강도를 선택하세요.</p><div class="studio-noise-levels">${['끄기','약하게','보통','강하게','최대로'].map((name,i)=>`<button type="button" data-vocal-noise="${i}" aria-pressed="${m.noise===i}">${name}</button>`).join('')}</div>`;
- }else if(tool==='space')host.innerHTML=spaceEffectsHTML(m,false,baseline);
+ }else if(tool==='space')host.innerHTML=spaceEffectsHTML(m);
  else if(tool==='punch')renderPunchEditor(s,host);
  else if(tool==='crop')renderCropEditor(s,host);
- else host.innerHTML=`<h3>음색 보정</h3><p>목소리의 밝기와 무게감을 조절합니다.</p><div class="studio-tone-levels" role="group" aria-label="음색 선택">${[[-1,'묵직하게'],[0,'원음'],[1,'밝게'],[2,'더 밝게']].map(([n,label])=>`<button type="button" class="small-button" data-vocal-tone="${n}" aria-pressed="${m.tone===n}">${label}</button>`).join('')}</div>${studioRangeHTML(m,'tone','음색 밝기',-1,2,.01,baseline.tone)}`;
+ else host.innerHTML=`<h3>목소리의 밝기</h3><div class="studio-tone-levels" role="group" aria-label="음색 선택">${[[-1,'묵직하게'],[0,'원음'],[1,'밝게'],[2,'더 밝게']].map(([n,label])=>`<button type="button" class="small-button" data-vocal-tone="${n}" aria-pressed="${m.tone===n}">${label}</button>`).join('')}</div>${studioRangeHTML(m,'tone','음색 보정',-1,2,.01)}`;
  bindMixControls();paintTakeEditor(s);
 }
 function paintTakeZoom(root){
@@ -986,8 +984,7 @@ function bindStudioEditor(){
    next?.focus();if(next&&(!next.classList.contains('take-paid')||canEditPaid()))next.click();
   };
  });
- const restoreOriginal=()=>{
-  if(sing!==s)return;
+ $('[data-reset-mix]').onclick=()=>{
   stopPreview();
   if(s.beforePunch){s.voice=s.beforePunch;s.beforePunch=null;s.processed=null;}
   cleanupPunch(s);s.punchUndo=[];s.legacyPunch=false;s.punchSelection=null;s.punchDefault=null;
@@ -996,16 +993,8 @@ function bindStudioEditor(){
   applyMixChange('reset');refreshVocalGuide(s);renderDuetGuide();renderStudioEditTool(s.editTool);
   $('[data-punch-undo]').hidden=true;setSingStatus('편집 전 녹음을 복원했습니다.',true);updateTransport();drawLyrics(s.cursor);
  };
- $('[data-reset-mix]').onclick=()=>{
-  dialog('<h2>원본 복원</h2><p>편집 설정과 재녹음, 크롭을 이 녹음의 편집 전 상태로 되돌릴까요?</p><div class="inline-actions"><button type="button" class="small-button" data-close-dialog autofocus>취소</button><button type="button" class="primary-button" data-confirm-take-reset>원본 복원</button></div>');
-  $('[data-confirm-take-reset]').onclick=()=>{$('#dialog').close();restoreOriginal();};
- };
  $('[data-punch-undo]').onclick=()=>undoPunchEdit(s);
- const volume=$('[data-listen-volume]'),paintVolume=()=>{
-  const percent=Math.round(Number(volume.value)*100)+'%';
-  volume.style.setProperty('--position',percent);volume.setAttribute('aria-valuetext',percent);
- };
- volume.oninput=()=>{s.listenVolume=Number(volume.value);s.previewListen?.gain.setTargetAtTime(s.listenVolume,s.ctx.currentTime,.015);paintVolume();};paintVolume();
+ $('[data-listen-volume]').oninput=e=>{s.listenVolume=Number(e.target.value);s.previewListen?.gain.setTargetAtTime(s.listenVolume,s.ctx.currentTime,.015);};
  $('[data-wave-zoom]').onclick=()=>{
   s.takeExpanded=$('.studio-wave-editor').classList.toggle('take-enlarged');
   paintTakeZoom($('#sing'));

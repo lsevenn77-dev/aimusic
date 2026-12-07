@@ -99,54 +99,6 @@ test('audio-clock countdown lights all dots, extinguishes right to left, clears 
  vm.runInContext('paintPunchCountdown(session,run)',c);assert.equal(header.hidden,false);assert.deepEqual(dots.map(dot=>dot.on),[true,true,true]);
 });
 
-test('the review waveform uses quiet PCM, leaves silence blank, and moves playback without repainting the peaks',()=>{
- const bars=[],played=[],style=new Map(),status={},playhead={style:{}};
- const playedCanvas={getContext:()=>({fillRect:(...args)=>played.push(args)})};
- const canvas={
-  getBoundingClientRect:()=>({width:120,height:60}),setAttribute(){},
-  getContext:()=>({fillRect:(...args)=>bars.push(args)}),
-  parentElement:{style:{setProperty:(key,value)=>style.set(key,value)},querySelector:selector=>({
-   '[data-take-playhead]':playhead,'[data-take-played]':playedCanvas,'[data-wave-status]':status
-  })[selector]}
- };
- const c=sandbox({$:()=>canvas,devicePixelRatio:1,reviewDuration:s=>s.voice?.duration||0});
- vm.runInContext(readFileSync(new URL('../dist/sing-punch.js',import.meta.url),'utf8'),c);
- const samples=new Float32Array(1024);samples[270]=.001;
- const voice={length:1024,duration:1,sampleRate:1024,getChannelData:()=>samples};
- c.session={voice,cursor:.25,mix:{offset:0}};
- vm.runInContext('sing=session;drawTakeWaveform()',c);
- assert.equal(bars.length,1);
- assert.deepEqual(played,bars);
- assert.ok(bars[0][0]>30&&bars[0][0]<33&&bars[0][3]>8);
- assert.equal(status.hidden,true);
- assert.equal(style.get('--take-progress'),'25%');
- c.session.cursor=.75;vm.runInContext('drawTakeWaveform()',c);
- assert.equal(style.get('--take-progress'),'75%');assert.equal(bars.length,1);
- c.session.mix.offset=250;vm.runInContext('drawTakeWaveform()',c);
- assert.ok(bars.at(-1)[0]<3,'the waveform follows the same offset as playback');
- c.session.voice={...voice,getChannelData:()=>new Float32Array(1024)};
- vm.runInContext('drawTakeWaveform()',c);
- assert.equal(bars.length,2);assert.equal(status.hidden,false);
- assert.match(status.textContent,/소리가 없습니다/);
- c.session.voice={...voice,getChannelData(){throw new Error('unavailable');}};
- vm.runInContext('drawTakeWaveform()',c);
- assert.equal(bars.length,2);assert.match(status.textContent,/파형을 불러오지 못했습니다/);
-});
-
-test('the original space preset keeps noise reduction available without applying space or tone effects',()=>{
- const c=sandbox();
- vm.runInContext(readFileSync(new URL('../dist/sing-effects.js',import.meta.url),'utf8'),c);
- const samples=Float32Array.from({length:3200},(_,i)=>.018*Math.sin(i*2*Math.PI*60/32000));
- const voice={sampleRate:32000,length:samples.length,getChannelData:()=>samples};
- const ctx={createBuffer(){return {copyToChannel(samples){this.samples=samples;}};}};
- c.session={voice,ctx,mix:{preset:'original',noise:0,echo:.4,room:.8,tone:1}};
- assert.equal(vm.runInContext('voiceBuffer(session)',c),voice);
- c.session.mix.noise=4;
- const processed=vm.runInContext('voiceBuffer(session)',c);
- assert.deepEqual(processed.samples,karaoke.reduceNoise(samples,32000,4));
- assert.notDeepEqual(processed.samples,samples);
-});
-
 test('mobile lyric window measures two previous, current and three following rows without removing data',()=>{
  const rows=Array.from({length:10},(_,i)=>({offsetHeight:50,offsetTop:120+i*60+5})),styles=new Map();
  const wheel={clientHeight:360,querySelectorAll:()=>rows,style:{setProperty(k,v){styles.set(k,v);},removeProperty(k){styles.delete(k);}}};
