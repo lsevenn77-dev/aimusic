@@ -137,6 +137,7 @@ async function adminList(env,q){
  if(term){filters.push(`(instr(lower(p.title),lower(?)) OR instr(lower(${item}.body),lower(?)) OR instr(lower(${who}),lower(?)))`);args.push(term,term,term);}
  const items=await rows(env,`SELECT ${item}.id,${item}.version,${item}.created,${item}.deleted,${item}.hidden,${item}.body,${item}.user_id,
  p.category,CASE WHEN p.deleted>0 THEN '삭제된 게시글' ELSE p.title END title,p.id post_id,p.pinned,${who} author,u.provider='deleted' withdrawn,
+ ${comments?'':'COALESCE((SELECT sum(v.count) FROM lounge_views v WHERE v.post_id=p.id),0) views,'}
  (SELECT code FROM public_profile_ids k WHERE k.user_id=u.id) public_id,
  CASE WHEN ${reportVisibleSQL(kind,item+'.id')} THEN 0 ELSE 1 END reported_hidden,
  (SELECT count(*) FROM support_reports r WHERE r.target_kind='${kind}' AND r.target_id=${item}.id) reports

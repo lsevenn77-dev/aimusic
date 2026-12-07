@@ -29,7 +29,6 @@ const postFields=`p.id,p.category,p.title,p.created,p.updated,p.version,p.pinned
  CASE WHEN p.category!='notice' THEN ${publicId} END public_id,
  p.track_id IS NOT NULL has_music,
  EXISTS(SELECT 1 FROM lounge_images a WHERE a.post_id=p.id) has_images,
- COALESCE((SELECT sum(v.count) FROM lounge_views v WHERE v.post_id=p.id),0) views,
  (SELECT count(*) FROM lounge_likes l JOIN users lu ON lu.id=l.user_id AND lu.provider!='deleted' WHERE l.post_id=p.id) likes`;
 const countComments=(env)=>{const c=notBlocked(env,'c.user_id'),root=notBlocked(env,'root.user_id');return {sql:`(SELECT count(*) FROM lounge_comments c JOIN users cu ON cu.id=c.user_id AND cu.provider!='deleted'
  WHERE c.post_id=p.id AND ${commentVisible()} ${c.sql} AND NOT EXISTS(SELECT 1 FROM lounge_comments root WHERE root.id=c.parent_id AND NOT (1=1 ${root.sql}))) comment_count`,args:[...c.args,...root.args]};};

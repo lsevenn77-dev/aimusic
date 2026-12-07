@@ -167,8 +167,8 @@
  .lounge-board-table .lounge-board-row td{width:auto;height:auto;padding:0;border:0}
  .lounge-board-row .lounge-board-number{display:none}
  .lounge-board-title{flex:0 0 100%;min-width:0}
- .lounge-board-row-pinned .lounge-board-number{display:grid;flex:0 0 16px;align-self:flex-start;min-height:22px}
- .lounge-board-row-pinned .lounge-board-title{flex-basis:calc(100% - 26px)}
+ .lounge-board-row-notice .lounge-board-number{display:grid;flex:0 0 16px;align-self:flex-start;min-height:22px}
+ .lounge-board-row-notice .lounge-board-title{flex-basis:calc(100% - 26px)}
  .lounge-board-title-line{align-items:baseline}
  .lounge-board-title-line a{white-space:normal;overflow-wrap:anywhere}
  .lounge-board-row td.lounge-board-metric,.lounge-board-mobile-stat{display:inline-flex;align-items:center;gap:3px}

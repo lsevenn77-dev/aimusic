@@ -51,27 +51,26 @@
  function listResults(data,q){
   let position=(data.page-1)*limits.page;
   const rows=data.items.map(p=>{
-   const notice=p.category==='notice',pinned=notice&&p.pinned;
-   return `<tr class="lounge-board-row${pinned?' lounge-board-row-pinned':''}">
-   <td class="lounge-board-number">${pinned?'<span class="lounge-board-pin" role="img" aria-label="상단 고정" title="상단 고정">'+icon('dmPin',16)+'</span>':notice?'':++position}</td>
+   const notice=p.category==='notice',pinLabel=p.pinned?'상단 고정':'공지';
+   return `<tr class="lounge-board-row${notice?' lounge-board-row-notice':''}">
+   <td class="lounge-board-number">${notice?`<span class="lounge-board-pin" role="img" aria-label="${pinLabel}" title="${pinLabel}">${icon('dmPin',16)}</span>`:++position}</td>
    <td class="lounge-board-title"><div class="lounge-board-title-line">
     ${loungeCategoryBadge(p.category)}
     <a href="${esc(canonical(p.id))}" data-lounge-route="#lounge/${esc(p.id)}">${esc(p.title)}</a>
-    ${notice?'':`${p.comment_count?`<span class="lounge-board-count" aria-label="댓글 ${p.comment_count}개">(${p.comment_count})</span>`:''}
+    ${p.comment_count?`<span class="lounge-board-count" aria-label="댓글 ${p.comment_count}개">(${p.comment_count})</span>`:''}
     ${p.has_images?`<span class="lounge-board-attachment" title="이미지 첨부" aria-label="이미지 첨부">${icon('image',14)}</span>`:''}
-    ${p.has_music?`<span class="lounge-board-attachment" title="음악 첨부" aria-label="음악 첨부">${icon('music',14)}</span>`:''}`}
+    ${p.has_music?`<span class="lounge-board-attachment" title="음악 첨부" aria-label="음악 첨부">${icon('music',14)}</span>`:''}
    </div></td>
    <td class="lounge-board-author">${author(p)}</td>
    <td class="lounge-board-date">${date(p.created,true)}</td>
    <td class="lounge-board-metric"><span class="lounge-board-mobile-stat">${icon('heart',14)}<span class="sr-only">좋아요 </span></span>${number(p.likes)}</td>
-   <td class="lounge-board-metric"><span class="lounge-board-mobile-stat">조회 </span>${number(p.views)}</td>
    </tr>`;
   }).join('');
   const blank=q.get('q')?AifectMessages.searchEmpty:q.get('category')?'이 말머리에 게시글이 없습니다.':'아직 게시글이 없습니다.';
   return `<table class="lounge-board-table" aria-label="라운지 게시글">
    <thead><tr><th class="lounge-board-number" scope="col">No.</th><th scope="col">제목</th><th class="lounge-board-author" scope="col">작성자</th>
-    <th class="lounge-board-date" scope="col">작성일</th><th class="lounge-board-metric" scope="col">좋아요</th><th class="lounge-board-metric" scope="col">조회수</th></tr></thead>
-   <tbody>${rows||`<tr class="lounge-board-empty"><td class="lounge-empty" colspan="6">${blank}</td></tr>`}</tbody></table>${pager(q,data.page,data.more)}`;
+    <th class="lounge-board-date" scope="col">작성일</th><th class="lounge-board-metric" scope="col">좋아요</th></tr></thead>
+   <tbody>${rows||`<tr class="lounge-board-empty"><td class="lounge-empty" colspan="5">${blank}</td></tr>`}</tbody></table>${pager(q,data.page,data.more)}`;
  }
  function listMarkup(data,q){
   return `<section class="lounge-content lounge-board"><header class="lounge-board-header"><h1>라운지</h1>
@@ -186,7 +185,7 @@
   const edit=p.category==='notice'?'':p.own?link('#lounge/'+p.id+'/edit','수정')+'<button type="button" class="small-button" data-lounge-delete-post>삭제</button>':AifectSupport.reportMenu('lounge_post',p.id,false);
   return {html:board(`<div class="lounge-back">${link(returnRoute,'목록','small-button')}</div>
    <article class="lounge-post">${loungeCategoryBadge(p.category)}
-   ${titleBar(p.title)}<div class="lounge-post-meta">${author(p)}${date(p.created)}<span data-lounge-views>조회 ${p.views}</span>
+   ${titleBar(p.title)}<div class="lounge-post-meta">${author(p)}${date(p.created)}
    <div class="lounge-actions lounge-post-tools"><button type="button" class="small-button" data-lounge-share>링크 복사</button>${edit}</div></div>
    <div class="lounge-body">${loungeBody(p.body,{copy:true})}</div>${imageGrid(p)}
    ${p.track?music(p.track,'detail'):p.has_music?'<p class="lounge-track-unavailable">'+unavailableTrack+'</p>':''}
@@ -335,9 +334,7 @@
  function bindDetail(root,{post,q}){
   const path=endpoint+'/'+encodeURIComponent(post.id),commentList=root.querySelector('[data-lounge-comment-list]'),comment=q.get('comment')||'';
   let commentPage=1;
-  if(!post.own)void api(path+'/views','POST',{}).then(result=>{
-   const count=root.querySelector('[data-lounge-views]');if(count&&result.counted)count.textContent='조회 '+(post.views+1);
-  }).catch(()=>{});
+  if(!post.own)void api(path+'/views','POST',{}).catch(()=>{});
   const load=async params=>api(path+'/comments?'+new URLSearchParams(params));
   const replies=async (row,page=1,scroll=false)=>{
    const container=row.querySelector('[data-lounge-replies]');

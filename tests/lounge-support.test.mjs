@@ -62,8 +62,6 @@ test('public board search, paging, announcement authority and ordering',async t=
  assert.equal(second.body.more,false);
  assert.ok(second.body.items.every(item=>item.category!=='notice'&&!first.body.items.some(firstItem=>firstItem.id===item.id)));
  assert.equal((await get(f,api+'?category=music')).body.items.length,25);
- for(let i=0;i<4;i++)await f.call(api+'/item-2/views','POST',{},null);
- assert.equal((await get(f,api+'/item-2')).body.post.views,1);
  await f.call(api+'/item-12/like','PUT',null,'owner');
  assert.equal((await get(f,api+'?sort=popular')).body.items[2].id,'item-12');
  const unpin=await f.call('/api/admin/lounge/lounge_post/'+announcement.body.id,'POST',{action:'unpin',version:1,note:'고정 종료',request_id:key()});
@@ -73,6 +71,32 @@ test('public board search, paging, announcement authority and ordering',async t=
  const exactlyOnePage=(await get(f,api)).body;
  assert.equal(exactlyOnePage.items.length,loungeLimits.page+noticeIds.length);
  assert.equal(exactlyOnePage.more,false);
+});
+
+test('Lounge keeps cumulative views admin-only while counting guest and member visits',async t=>{
+ const f=await fixture(t,creds);
+ const {id}=(await f.call(api,'POST',form())).body,path=api+'/'+id,staff='/api/admin/lounge';
+ const day=Math.floor(Date.now()/86400000);
+ f.sql.prepare('INSERT INTO lounge_views(post_id,day,count) VALUES(?,?,?)').run(id,day-1,80);
+ const count=user=>f.call(path+'/views','POST',{},user);
+ assert.deepEqual((await count('owner')).body,{counted:false});
+ for(const user of [null,'other']){
+  assert.deepEqual((await count(user)).body,{counted:true});
+  assert.deepEqual((await count(user)).body,{counted:false});
+  assert.equal((await get(f,staff,user)).status,403);
+ }
+ await f.call(path+'/like','PUT',null,'other');
+ await f.call(path+'/comments','POST',{request_id:key(),body:'검수 댓글'},'other');
+ for(const user of [null,'other','owner']){
+  const list=(await get(f,api,user)).body,detail=(await get(f,path,user)).body;
+  for(const post of [list.items[0],detail.post]){
+   assert.equal(Object.hasOwn(post,'views'),false);
+   assert.equal(post.likes,1);
+   assert.equal(post.comment_count,1);
+  }
+ }
+ assert.equal((await get(f,staff,'owner')).body.items[0].views,82);
+ assert.equal(Object.hasOwn((await get(f,staff+'?mode=comments','owner')).body.items[0],'views'),false);
 });
 
 test('Lounge identifies official notice replies without changing member bylines',async t=>{
@@ -117,9 +141,11 @@ test('staff edits a Lounge notice in place, preserving public order and engageme
  assert.equal((await f.call(path+'/comments','POST',{request_id:key(),body:'기존 댓글'},'other')).status,201);
  assert.equal((await f.call(path+'/like','PUT',null,'other')).body.likes,1);
  assert.equal((await f.call(path+'/views','POST',{},null)).body.counted,true);
+ const views=async()=>(await get(f,notices,'operator')).body.items.find(item=>item.id===id).views;
+ assert.equal(await views(),1);
  const {post:before}=(await get(f,path,'other')).body;
  const comments=(await get(f,path+'/comments','other')).body;
- assert.deepEqual([before.views,before.likes,before.comment_count,before.images.length,before.track.id],[1,1,1,1,'one']);
+ assert.deepEqual([before.likes,before.comment_count,before.images.length,before.track.id],[1,1,1,'one']);
  const update={request_id:key(),action:'edit',version:before.version,title:'수정된 이용 안내',body:'첫 줄\n\n**둘째 줄**'};
  assert.equal((await f.call(edit,'POST',update,'other')).status,403);
  assert.equal((await f.call(notices+'/lounge_post/'+regular.body.id,'POST',update,'operator')).status,400);
@@ -131,6 +157,7 @@ test('staff edits a Lounge notice in place, preserving public order and engageme
  const {post:after}=(await get(f,path,'other')).body;
  assert.ok(after.updated>before.updated);
  assert.deepEqual(after,{...before,title:update.title,body:update.body,updated:after.updated,version:before.version+1});
+ assert.equal(await views(),1);
  assert.deepEqual((await get(f,path+'/comments','other')).body,comments);
  for(const sort of ['new','popular']){
   const listing=await get(f,api+'?sort='+sort);

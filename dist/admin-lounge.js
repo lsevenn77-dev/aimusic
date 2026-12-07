@@ -19,7 +19,7 @@ export function setup({api,openMember,refreshReports}){
    const data=await api(base+'?'+q);if(serial!==listTicket)return;
    items=data.items;mode=q.get('mode');prev.disabled=!offset;next.disabled=!data.more;
    list.innerHTML=items.map((item,i)=>`<article class="management-card"><button type="button" class="small-button" data-lounge-row="${i}">${esc(item.title)}</button>
-    <p>${loungeCategoryBadge(item.category)} · ${esc(item.author)} · ${esc(stamp(item.created))} · 신고 ${item.reports}건</p>
+    <p>${loungeCategoryBadge(item.category)} · ${esc(item.author)} · ${esc(stamp(item.created))} · 신고 ${item.reports}건${mode==='posts'?` · 조회수 ${item.views.toLocaleString('ko-KR')}`:''}</p>
     <small>${item.deleted?'삭제':item.hidden||item.reported_hidden?'공개 제한':'공개'}${item.pinned?' · 고정 공지':''}</small></article>`).join('')||'<p>조건에 맞는 콘텐츠가 없습니다.</p>';
    return items;
   }catch(error){if(serial===listTicket)list.textContent=error.message;}
