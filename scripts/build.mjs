@@ -31,6 +31,7 @@ for(const file of ['chat-ui.js','chat-ui.css','messages-ui.js','messages-ui.css'
 await mkdir('dist/client/shared',{recursive:true});
 await cp('shared/currency.js','dist/client/shared/currency.js');
 await cp('shared/public-image-client.js', 'dist/client/public-image-client.js');
+await cp('dist/album-artwork.js','dist/client/album-artwork.js');
 await cp('shared/crew-jump.js','dist/client/crew-jump-core.js');
 for(const name of ['crew-game-lobby.js','crew-game-lobby.css','crew-jump-view.js','crew-jump.css','crew-jump-art','crew-rhythm','crew-racing','crew-fishing'])await cp('dist/'+name,'dist/client/'+name,{recursive:true});
 for(const file of ['artist-fanpage.js','artist-fanpage.css'])await cp('dist/'+file,'dist/client/'+file);

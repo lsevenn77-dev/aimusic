@@ -5,10 +5,15 @@ import {readFileSync} from 'node:fs';
 
 function editor(width=1600,height=900){
  const dialogs=[],draws=[],closed=[];
- const sandbox=vm.createContext({File,Blob,decodeUploadImage:async()=>({width,height,close:()=>closed.push(true)}),getComputedStyle:()=>({backgroundColor:'#101820'}),optimizedImages:new WeakMap(),compatibleImages:new WeakMap(),uploadCanvasFile:async()=>new File(['webp'],'album.webp',{type:'image/webp'}),document:{addEventListener(){},body:{append(){}},createElement(){
+ const sandbox=vm.createContext({File,Blob,decodeUploadImage:async()=>({width,height,close:()=>closed.push(true)}),getComputedStyle:()=>({backgroundColor:'#101820'}),optimizedImages:new WeakMap(),compatibleImages:new WeakMap(),uploadCanvasFile:async()=>new File(['webp'],'album.webp',{type:'image/webp'}),document:{addEventListener(){},querySelectorAll:()=>[],body:{append(){}},createElement(tag){
+  if(tag==='canvas'){
+   let source;
+   return {getContext:()=>({drawImage(image){source=image;},getImageData(){if(!source.pixels)throw new Error('No sample pixels');return {data:source.pixels};}})};
+  }
   const nodes=new Map(),canvas={getContext:()=>({setTransform(){},fillRect(){},clearRect(){},drawImage(...args){draws.push(args.slice(1));}}),toBlob(cb){cb(new Blob(['encoded'],{type:'image/webp'}));},getBoundingClientRect:()=>({width:400}),setPointerCapture(){}};
   const dialog={setAttribute(){},showModal(){},close(){},remove(){},querySelector(sel){if(sel==='canvas')return canvas;if(!nodes.has(sel))nodes.set(sel,{});return nodes.get(sel);}};dialogs.push(dialog);return dialog;
  }}});
+ vm.runInContext(readFileSync(new URL('../dist/album-artwork.js',import.meta.url),'utf8'),sandbox);
  vm.runInContext(readFileSync(new URL('../dist/image-crop.js',import.meta.url),'utf8'),sandbox);
  return {sandbox,dialogs,draws,closed,file:new File(['fixture'],'photo.png',{type:'image/png'})};
 }
@@ -36,22 +41,40 @@ test('cancelling a replacement picker preserves the open album editor and its fr
  let prevented=false;next.oncancel({target:next,preventDefault(){prevented=true;}});
  await assert.rejects(reopened,{name:'AbortError'});assert.equal(prevented,true);
 });
-test('album framing reopens the confirmed original, and an older replacement cannot overwrite it',async()=>{
+test('album framing fills the square, reopens the confirmed crop, and ignores an older replacement',async()=>{
  const h=editor(),original=h.file,seen=[];let finishLate;
  const decode=async f=>{seen.push(f);if(f.name==='slow.png')return new Promise(resolve=>finishLate=()=>resolve({width:30,height:30,close(){}}));return {width:f===original?2800:600,height:f===original?1400:1200,close(){}};};
  const options={album:true,decodeFile:decode};
  const first=h.sandbox.cropPhotoEditor(original,options);await flush();const d=h.dialogs[0];
- d.querySelector('[data-crop-fit]').onclick();assert.equal(d.querySelector('canvas').width,1600);
- const fitted=h.draws.at(-1);assert.deepEqual(fitted,[0,200,800,400]);
+ const slider=d.querySelector('[type=range]');slider.value=.5;slider.oninput();
+ assert.equal(Number(slider.value),1);assert.equal(d.querySelector('canvas').width,1400);
+ const fitted=h.draws.at(-1);assert.deepEqual(fitted,[0,0,2800,1400,-400,0,1600,800]);
  d.querySelector('[data-crop-save]').onclick();const selected=await first;
  const again=h.sandbox.cropPhotoEditor(selected,options);await flush();const next=h.dialogs[1];
  assert.equal(seen.at(-1),original);assert.deepEqual(h.draws.at(-1),fitted);
  const picker=next.querySelector('[type=file]');picker.files=[new File(['a'],'slow.png')];const late=picker.onchange();
  picker.files=[new File(['b'],'portrait.png')];await picker.onchange();finishLate();await late;
- next.querySelector('[data-crop-fit]').onclick();assert.deepEqual(h.draws.at(-1),[200,0,400,800]);assert.equal(next.querySelector('canvas').width,1200);
+ next.querySelector('[data-crop-fit]').onclick();assert.deepEqual(h.draws.at(-1),[0,0,600,1200,0,-400,800,1600]);assert.equal(next.querySelector('canvas').width,600);
  next.querySelector('[data-crop-cancel]').onclick();await assert.rejects(again,{name:'AbortError'});
  const third=h.sandbox.cropPhotoEditor(selected,options);await flush();assert.equal(seen.at(-1),original);assert.deepEqual(h.draws.at(-1),fitted);
  h.dialogs[2].querySelector('[data-crop-cancel]').onclick();await assert.rejects(third,{name:'AbortError'});
+});
+test('album crop excludes inset dark margins but accepts ordinary dark and already confirmed art',()=>{
+ const {sandbox}=editor();
+ function image(width,height,{x=0,y=0,w=width,h=height,on=160}={}){
+  const pixels=new Uint8ClampedArray(width*height*4);
+  for(let row=0;row<height;row++)for(let col=0;col<width;col++){
+   const i=(row*width+col)*4;
+   pixels[i]=pixels[i+1]=pixels[i+2]=col>=x&&col<x+w&&row>=y&&row<y+h?on:12;
+   pixels[i+3]=255;
+  }
+  return {width,height,pixels};
+ }
+ const bounds=img=>({...sandbox.albumContentRect(img,img.width,img.height)});
+ assert.deepEqual(bounds(image(100,160,{x:8,y:38,w:84,h:84})),{x:8,y:38,width:84,height:84});
+ assert.deepEqual(bounds(image(160,100,{x:38,y:8,w:84,h:84})),{x:38,y:8,width:84,height:84});
+ assert.deepEqual(bounds(image(100,160,{on:25})),{x:0,y:0,width:100,height:160});
+ assert.deepEqual(bounds(image(100,100,{x:8,y:8,w:84,h:84})),{x:0,y:0,width:100,height:100});
 });
 test('a failed crop export stays editable, then preserves the actual fallback MIME and filename',async()=>{
  const h=editor(),pending=h.sandbox.cropPhoto(h.file);await flush();
