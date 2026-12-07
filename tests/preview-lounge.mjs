@@ -96,6 +96,9 @@ async function chooseFilter(page,label,value){
 const headerLayout=page=>page.locator('.lounge-board-header').evaluate(header=>{
  const rect=selector=>header.querySelector(selector).getBoundingClientRect();
  const heading=rect('h1'),write=rect('.lounge-board-write'),search=rect('input[type=search]');
+ const board=header.parentElement,main=board.closest('#main'),table=board.querySelector('table');
+ const {paddingLeft,paddingRight}=getComputedStyle(main);
+ const mainContentWidth=main.clientWidth-parseFloat(paddingLeft)-parseFloat(paddingRight);
  const controls=[...header.querySelectorAll('.aifect-dropdown-trigger')].map(el=>el.getBoundingClientRect());
  const center=box=>box.top+box.height/2,style=getComputedStyle(header.querySelector('.lounge-board-write'));
  return {aligned:Math.abs(center(heading)-center(write))<1,
@@ -103,7 +106,8 @@ const headerLayout=page=>page.locator('.lounge-board-header').evaluate(header=>{
   filtersBelow:controls.every(box=>box.top>=write.bottom),searchWidth:search.width,
   heights:[...controls,search,write].map(box=>box.height),background:style.backgroundColor,
   font:style.fontSize,titleFont:getComputedStyle(header.querySelector('h1')).fontSize,
-  radius:style.borderRadius,tableGap:header.parentElement.querySelector('table').getBoundingClientRect().top-header.getBoundingClientRect().bottom};
+  radius:style.borderRadius,tableGap:table.getBoundingClientRect().top-header.getBoundingClientRect().bottom,
+  tableWidthRatio:table.getBoundingClientRect().width/mainContentWidth};
 });
 try{
  const base=(await mf.ready).origin,db=await mf.getD1Database('DB');
@@ -184,12 +188,17 @@ try{
  assert.equal(await page.locator('.lounge-board-row:not(.lounge-board-row-notice) .lounge-board-number').first().textContent(),'1');
  const row=page.locator('.lounge-board-row').filter({hasText:'추천하는 제작곡과 커버곡'});
  assert.equal(await row.locator('[title="이미지 첨부"],[title="음악 첨부"],[aria-label="댓글 2개"]').count(),3);
- assert.ok(await row.evaluate(tr=>tr.cells[1].offsetWidth>=tr.offsetWidth*.55));
+ assert.ok(await row.evaluate(tr=>{
+  const title=tr.querySelector('.lounge-board-title a'),category=tr.querySelector('.lounge-category');
+  return tr.cells[1].offsetWidth>=tr.offsetWidth*.55&&getComputedStyle(title).fontSize==='14px'&&
+   Math.abs(title.getBoundingClientRect().left-category.getBoundingClientRect().right-8)<1;
+ }));
  const layout=await headerLayout(page);
  assert.ok(layout.oneRow&&layout.heights.every(height=>height>=36&&height<=38));
  assert.ok(layout.searchWidth>=220&&layout.searchWidth<=260);
- assert.equal(layout.background,'rgb(142, 221, 210)');assert.equal(layout.font,'14px');
- assert.equal(layout.titleFont,'25px');assert.equal(layout.radius,'8px');assert.ok(Math.abs(layout.tableGap-16)<1);
+ assert.equal(layout.background,'rgb(142, 221, 210)');assert.equal(layout.font,'13px');
+ assert.equal(layout.titleFont,'22px');assert.equal(layout.radius,'8px');assert.ok(Math.abs(layout.tableGap-16)<1);
+ assert.ok(Math.abs(layout.tableWidthRatio-.94)<.01);
  assert.ok(await row.evaluate(el=>{const h=el.getBoundingClientRect().height;return h>=46&&h<=50;}));
  assert.equal(await page.getByRole('link',{name:'내가 작성한 글'}).count(),0);
  await snap(page,'PC-라운지');
@@ -202,6 +211,12 @@ try{
  const read=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/lounge/'+seeded.id+'/views'&&res.request().method()==='POST');
  await page.getByRole('link',{name:'추천하는 제작곡과 커버곡'}).click();
  assert.deepEqual(await (await read).json(),{counted:true});
+ assert.ok(await page.locator('.lounge-content:has(>.lounge-post)').evaluate(content=>{
+  const style=selector=>getComputedStyle(content.querySelector(selector));
+  return style('.lounge-post-title h1').fontSize==='32px'&&style('.lounge-body').fontSize==='16px'&&
+   style('.lounge-post-meta').borderBottomWidth==='1px'&&style('.lounge-comments').borderTopWidth==='1px'&&
+   style('#lounge-comments-heading').fontSize==='16px';
+ }));
  assert.doesNotMatch(await page.locator('.lounge-post-meta').textContent(),/조회/);
  assert.equal(await computedColor(page.locator('.lounge-post .lounge-category')),categoryColors.tracks);
  await page.getByRole('button',{name:'라운지 테스트 제작곡 재생'}).click();
@@ -661,7 +676,7 @@ try{
   await text(devicePage,'#main','추천하는 제작곡과 커버곡');
   assert.ok(await devicePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   const mobileHeader=await headerLayout(devicePage);
-  assert.ok(mobileHeader.aligned&&mobileHeader.filtersBelow&&!mobileHeader.oneRow);
+  assert.ok(mobileHeader.aligned&&mobileHeader.filtersBelow&&!mobileHeader.oneRow&&mobileHeader.heights.every(height=>height>=44));
   assert.equal(await devicePage.locator('.lounge-board-row').first().evaluate(el=>getComputedStyle(el).display),'flex');
   assert.equal(await devicePage.locator('.lounge-board-tools select:visible').count(),0);
   await checkPublicBoard(devicePage);
@@ -715,7 +730,7 @@ try{
     const title=post.querySelector('h1'),badge=post.querySelector('.lounge-category'),menu=post.querySelector('.aifect-dropdown-trigger');
     const [t,b,m]=[title,badge,menu].map(el=>el.getBoundingClientRect());
     return document.documentElement.scrollWidth<=innerWidth+1&&m.right<=innerWidth&&t.right<=m.left&&
-     Math.abs(t.left-b.right-9)<1&&Math.abs((b.top+b.height/2)-(t.top+t.height/2))<1&&parseFloat(getComputedStyle(title).fontSize)===25;
+     Math.abs(t.left-b.left)<1&&Math.abs(t.top-b.bottom-8)<1&&getComputedStyle(title).fontSize==='24px';
    }));
   }
   await devicePage.setViewportSize({width:390,height:844});
