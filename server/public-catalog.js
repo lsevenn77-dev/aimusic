@@ -89,7 +89,7 @@ function trackCard(t){
  const profile=t.has_ai_artist?'artist:'+t.artist_id:t.producer_id;
  const credit=(name,key)=>`<button type="button" class="track-artist user-nickname" data-user-nickname data-profile-preview="${esc(key)}" aria-haspopup="dialog" aria-label="${esc(name)} 프로필 보기">${esc(name)}</button>`;
  const seconds=duration(t.duration);
- return `<article class="discover-track"><a class="track-link" href="${href}" aria-label="${esc(t.title)} 상세 보기"><img src="${esc(artworkURL(t))}" alt="${esc(t.title)} 커버" width="352" height="352" loading="lazy" decoding="async">
+ return `<article class="discover-track"><a class="track-link" href="${href}" aria-label="${esc(t.title)} 상세 보기"><div class="public-track-art"><img src="${esc(artworkURL(t))}" alt="${esc(t.title)} 커버" width="352" height="352" loading="lazy" decoding="async"></div>
  <div class="track-meta"><span data-type="${category}">${type}</span>${seconds?`<span aria-label="재생시간 ${seconds}">${seconds}</span>`:''}</div><h2>${coverPickTitleHTML(t)}</h2></a>
  <div class="track-credits">${t.partner_id?credit(t.partner,t.partner_id)+'<span aria-hidden="true"> · </span>':''}${credit(name,profile)}</div></article>`;
 }

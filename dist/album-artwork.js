@@ -1,3 +1,20 @@
+// Measured against the stored bytes. Replacing the cover invalidates its crop.
+const verifiedAlbumCrops=new Map([
+ ['/media/97eec470-d459-438d-b015-162eec664f83/cover',{version:'d0390f8b-2edc-4e2e-bfe1-f8d9b10eef31',width:1448,height:1448,square:[57,58,1337]}], // 비익조
+ ['/media/32e807ed-0eba-4745-9a91-86af41cda770/cover',{version:'8cefbf89-22d9-4f84-9f67-579aa947a48a',width:1445,height:1451,square:[45,47,1352]}], // 목적지없는밤
+ ['/media/72350963-fca8-4e04-81e3-83584f128d2d/cover',{version:'56c729e3-4501-4982-95b0-8ff5fc841844',width:1466,height:1600,square:[0,0,1466]}], // 멈춰진시계의밤
+ ['/media/78ef8854-7927-42ba-812e-9d9720e8c2af/cover',{version:'5ae09834-8490-47c9-b366-e3f9aea55a41',width:1080,height:938,square:[100,25,881]}], // 신발끈을 묶고
+ ['/media/23a43605-eba5-4638-b577-4ef6cf8c4c8f/cover',{version:'992ab8b7-7e16-49a9-a123-dcac67cfcd7a',width:1254,height:1254,square:[49,49,1156]}] // 미완결
+]);
+
+function verifiedAlbumCrop(url,width,height){
+ const {pathname,searchParams}=new URL(url);
+ const entry=verifiedAlbumCrops.get(pathname);
+ if(entry?.version!==searchParams.get('v')||entry.width!==width||entry.height!==height)return null;
+ const [x,y,side]=entry.square;
+ return {x,y,width:side,height:side};
+}
+
 function albumContentRect(source,width,height){
  const full={x:0,y:0,width,height};
  // A square cover can already be the artist's confirmed crop.
@@ -61,13 +78,16 @@ function albumContentRect(source,width,height){
    image.style.removeProperty('scale');
   }
   const width=image.naturalWidth,height=image.naturalHeight;
-  if(!width||!height||width===height||!isAlbum(image))return;
+  if(!width||!height||!isAlbum(image))return;
   const key=image.currentSrc;
-  if(!layouts.has(key)){
+  let crop=layouts.get(key);
+  if(!crop){
+   crop=verifiedAlbumCrop(key,width,height);
+   if(!crop&&width===height)return;
+   crop??=albumContentRect(image,width,height);
    if(layouts.size>=128)layouts.delete(layouts.keys().next().value);
-   layouts.set(key,albumContentRect(image,width,height));
+   layouts.set(key,crop);
   }
-  const crop=layouts.get(key);
   const aspect=image.closest('.collage-2,.collage-3 > .collection-tile:first-child')?0.5:1;
   const visibleHeight=Math.min(height,width/aspect),visibleWidth=visibleHeight*aspect;
   const halfWidth=visibleWidth/2,halfHeight=visibleHeight/2;

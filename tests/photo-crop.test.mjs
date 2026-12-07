@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 
 function editor(width=1600,height=900){
  const dialogs=[],draws=[],closed=[];
- const sandbox=vm.createContext({File,Blob,decodeUploadImage:async()=>({width,height,close:()=>closed.push(true)}),getComputedStyle:()=>({backgroundColor:'#101820'}),optimizedImages:new WeakMap(),compatibleImages:new WeakMap(),uploadCanvasFile:async()=>new File(['webp'],'album.webp',{type:'image/webp'}),document:{addEventListener(){},querySelectorAll:()=>[],body:{append(){}},createElement(tag){
+ const sandbox=vm.createContext({File,Blob,URL,decodeUploadImage:async()=>({width,height,close:()=>closed.push(true)}),getComputedStyle:()=>({backgroundColor:'#101820'}),optimizedImages:new WeakMap(),compatibleImages:new WeakMap(),uploadCanvasFile:async()=>new File(['webp'],'album.webp',{type:'image/webp'}),document:{addEventListener(){},querySelectorAll:()=>[],body:{append(){}},createElement(tag){
   if(tag==='canvas'){
    let source;
    return {getContext:()=>({drawImage(image){source=image;},getImageData(){if(!source.pixels)throw new Error('No sample pixels');return {data:source.pixels};}})};
@@ -18,6 +18,16 @@ function editor(width=1600,height=900){
  return {sandbox,dialogs,draws,closed,file:new File(['fixture'],'photo.png',{type:'image/png'})};
 }
 const flush=()=>new Promise(r=>setImmediate(r));
+test('measured square coverage applies only to the verified artwork version and size',()=>{
+ const {verifiedAlbumCrop}=editor().sandbox;
+ const path='https://example.test/media/97eec470-d459-438d-b015-162eec664f83/cover';
+ const v='d0390f8b-2edc-4e2e-bfe1-f8d9b10eef31';
+ assert.deepEqual({...verifiedAlbumCrop(path+'?artwork=track&v='+v,1448,1448)},{x:57,y:58,width:1337,height:1337});
+ assert.equal(verifiedAlbumCrop(path+'?v=replacement',1448,1448),null);
+ assert.equal(verifiedAlbumCrop(path+'?v='+v,1448,1447),null);
+ assert.equal(verifiedAlbumCrop(path+'?artwork=track',1448,1448),null);
+ assert.equal(verifiedAlbumCrop('https://example.test/media/another/cover?v='+v,1448,1448),null);
+});
 test('cancelling a replacement picker preserves the open album editor and its framing',async()=>{
  const h=editor(),pending=h.sandbox.cropPhotoEditor(h.file,{album:true});
  let settled=false;pending.then(()=>{settled=true;},()=>{settled=true;});

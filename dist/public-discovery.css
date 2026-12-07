@@ -50,7 +50,8 @@
 .public-discovery .discover-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px 20px;}
 .public-discovery .discover-track {min-width:0;transition:transform .15s ease;}
 .public-discovery .track-link {display:block;text-decoration:none;border-radius:var(--ds-radius-input);}
-.public-discovery .track-link img {display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;background:var(--ds-panel);border-radius:var(--ds-radius-input);border:var(--af-rule);}
+.public-discovery .track-link .public-track-art {display:block;width:100%;aspect-ratio:1;overflow:hidden;background:var(--ds-panel);border-radius:var(--ds-radius-input);border:var(--af-rule);}
+.public-discovery .track-link img {display:block;width:100%;height:100%;object-fit:cover;}
 .public-discovery .track-meta {display:flex;justify-content:space-between;align-items:center;gap:5px;margin:10px 0 5px;color:var(--ds-muted);font-size:13px;font-variant-numeric:tabular-nums;}
 .public-discovery .track-meta [data-type]{font-weight:650;}
 .public-discovery [data-type=original]{color:var(--about-mint);}
