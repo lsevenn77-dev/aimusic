@@ -145,7 +145,7 @@ async function renderNavigation(event){
   if(serial!==presentationSerial)return;
   ++renderId;navigationController?.abort();
   if(typeof cleanupHome==='function')cleanupHome();
- },{retain:retainPlay||retainCommunity||retainMyPage||retainChart});
+ },{retain:retainPlay||retainCommunity||retainMyPage||retainChart||window.AifectLounge?.canRefreshList(raw)});
  try{
   const outcome=await renderRoute(()=>presentation?.ready(epoch));
   if(serial===presentationSerial){
@@ -186,6 +186,7 @@ async function renderRoute(showCachedRoute){
  const outgoing=$('#main');
  const previousStudioRoute=outgoing.dataset.route,previousStudioAccount=outgoing.dataset.account;
  if(outgoing.dataset.route!==raw||outgoing.dataset.account!==(me?.id||'guest'))cleanupRouteOverlays();
+ if(window.AifectLounge?.canRefreshList(raw))return window.AifectLounge.refreshList(raw,readApi,showCachedRoute);
  if(typeof refreshPlayRoute==='function'&&await refreshPlayRoute(raw,ticket,readApi,showCachedRoute))return;
  if(ticket!==renderId)return;
  if(typeof refreshCommunityRoute==='function'&&await refreshCommunityRoute(raw,ticket,readApi,showCachedRoute))return;

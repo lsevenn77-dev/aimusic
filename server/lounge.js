@@ -197,7 +197,7 @@ export async function loungeRoute(req,env,path,user){
   fail(404,'관리 대상을 찾을 수 없습니다.');
  }
  if(path==='/api/lounge'){
-  if(method==='GET')return json(await loungeList(env,q,user));
+  if(method==='GET')return json(await loungeList(env,q));
   if(method==='POST')return savePost(req,env,user,null,false);
  }
  if(path==='/api/lounge/music'&&method==='GET'){

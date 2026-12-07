@@ -3,7 +3,7 @@ import {fail,one,rows} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {reportVisibleSQL} from './support-visibility.js';
 import {trackList,VISIBLE} from './catalog.js';
-import {loungeCategories,loungeLimits} from '../shared/lounge.js';
+import {loungeCategories,loungeLimits,loungeSearchScopes} from '../shared/lounge.js';
 
 // The same human-account requirement as the session viewer. Notices can have a console author.
 export const loungeMemberSQL=id=>`EXISTS(SELECT 1 FROM users participant WHERE participant.id=${id} AND ${activeHumanSQL('participant')})`;
@@ -15,6 +15,7 @@ export const commentVisible=(c='c')=>`${c}.deleted=0 AND ${commentAllowed(c)} AN
 export const notBlocked=(env,col)=>({sql:env.AIFECT_BLOCKED?.length?` AND ${col} NOT IN (SELECT value FROM json_each(?))`:'',
  args:env.AIFECT_BLOCKED?.length?[JSON.stringify(env.AIFECT_BLOCKED)]:[]});
 const author=`CASE WHEN u.id IS NULL OR u.provider='deleted' THEN '탈퇴한 회원' ELSE ${publicNameSQL('u')} END`;
+const searchFields={title:'p.title',body:'p.body',author:`CASE WHEN p.category='notice' THEN '운영자' ELSE ${author} END`};
 const publicId="CASE WHEN u.provider!='deleted' THEN (SELECT code FROM public_profile_ids pp WHERE pp.user_id=u.id) END";
 const profiles=`CASE WHEN u.provider!='deleted' THEN pr.id END profile_id,CASE WHEN u.provider!='deleted' THEN pr.image_version END image_version,${publicId} public_id`;
 const postFrom='FROM lounge_posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN producers pr ON pr.user_id=u.id';
@@ -34,15 +35,17 @@ function pageParam(q,key='page'){
  if(!Number.isSafeInteger(page)||page<1||page>1000)fail(400,'페이지 번호를 확인해 주세요.');
  return page;
 }
-export async function loungeList(env,q,user){
- const category=q.get('category')||'',term=(q.get('q')||'').trim().slice(0,100),sort=q.get('sort')||'new',mine=q.get('mine')==='1';
- if((category&&!Object.hasOwn(loungeCategories,category))||!['new','popular'].includes(sort))fail(400,'목록 조건을 확인해 주세요.');
- if(mine&&!user)fail(401,'로그인이 필요합니다.');
+export async function loungeList(env,q){
+ const category=q.get('category')||'',term=(q.get('q')||'').trim().slice(0,100),sort=q.get('sort')||'new',scope=q.get('scope')||'all';
+ if((category&&!Object.hasOwn(loungeCategories,category))||!['new','popular'].includes(sort)||!Object.hasOwn(loungeSearchScopes,scope))fail(400,'목록 조건을 확인해 주세요.');
  const page=pageParam(q),block=notBlocked(env,'p.user_id'),comments=countComments(env);
  const where=[postVisible()+block.sql],args=[...block.args];
  if(category){where.push('p.category=?');args.push(category);}
- if(mine){where.push('p.user_id=?');args.push(user.id);}
- if(term){where.push(`(instr(lower(p.title),lower(?))>0 OR instr(lower(p.body),lower(?))>0 OR instr(lower(CASE WHEN p.category='notice' THEN '운영자' ELSE ${author} END),lower(?))>0)`);args.push(term,term,term);}
+ if(term){
+  const fields=scope==='all'?Object.values(searchFields):[searchFields[scope]];
+  where.push('('+fields.map(field=>`instr(lower(${field}),lower(?))>0`).join(' OR ')+')');
+  args.push(...fields.map(()=>term));
+ }
  const ordering=sort==='popular'?
   "CASE WHEN p.category='notice' OR p.created<unixepoch()-2592000 THEN 0 ELSE (4.0*likes+6.0*min(comment_count,50))/(1.0+max(0,unixepoch()-p.created)/172800.0) END DESC,":'';
  const list=await rows(env,`SELECT ${postFields},${comments.sql} ${postFrom}

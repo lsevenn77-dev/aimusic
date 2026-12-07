@@ -31,15 +31,15 @@ export async function loungePage(req,env,path){
  if(!board&&!support)return null;
  if(path.endsWith('/'))return new Response(null,{status:308,headers:{location:path.slice(0,-1)+url.search,'cache-control':'no-store'}});
  const q=url.searchParams,me=await viewer(req,env);
- const gettingMine=q.get('mine')==='1',editing=board&&(board[1]==='write'||!!board[2]);
+ const editing=board&&(board[1]==='write'||!!board[2]);
  let title=support?'고객센터 1:1 문의':'라운지',description=support?'비공개 고객 문의를 작성하거나 답변을 확인합니다.':loungeIntro;
- let html='',status=200,noindex=!!support||!!editing||gettingMine;
+ let html='',status=200,noindex=!!support||!!editing;
  if(support){
   const memberId=support[2];
   const owned=!memberId||!me||await one(env,'SELECT id FROM support_inquiries WHERE id=? AND user_id=?',memberId,me.id);
   if(!owned)status=404;
   html=`<h1>${title}</h1><p>${owned?(me?'문의 내역을 불러오는 중입니다.':'로그인 후 이용할 수 있습니다.'):'문의를 찾을 수 없습니다.'}</p><a href="/contact">고객센터</a>`;
- }else if(editing||gettingMine){
+ }else if(editing){
   html=`<h1>${title}</h1><p>${me?'라운지를 불러오는 중입니다.':'로그인 후 이용할 수 있습니다.'}</p><a href="/lounge">라운지 목록</a>`;
  }else{
   const scoped=await blockedContext(env,me);
@@ -51,9 +51,9 @@ export async function loungePage(req,env,path){
      <p>${esc(post.author)}</p><div class="lounge-body">${loungeBody(post.body)}</div>
      <a href="/lounge">라운지 목록</a></article>`;
    }else{
-    const {items}=await loungeList(scoped,q,me);
+    const {items}=await loungeList(scoped,q);
     noindex=q.size>0;
-    html=`<h1>라운지</h1><p>${loungeIntro}</p>${items.length?'<ul>'+items.map(p=>`<li><a href="/lounge/${esc(p.id)}">${esc(p.title)}</a></li>`).join('')+'</ul>':'<p>아직 게시글이 없습니다.</p>'}`;
+    html=`<h1>라운지</h1>${items.length?'<ul>'+items.map(p=>`<li><a href="/lounge/${esc(p.id)}">${esc(p.title)}</a></li>`).join('')+'</ul>':'<p>아직 게시글이 없습니다.</p>'}`;
    }
   }catch(error){
    if(!error.status)throw error;

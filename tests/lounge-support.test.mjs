@@ -35,8 +35,12 @@ test('public board search, paging, announcement authority and ordering',async t=
  assert.deepEqual(byTitle.body.items.map(i=>i.id),[posted.body.id]);
  assert.equal((await get(f,api+'?q='+encodeURIComponent('도구 노하우'))).body.items[0].id,posted.body.id);
  assert.equal((await get(f,api+'?q=QA')).body.items[0].id,posted.body.id);
- assert.equal((await get(f,api+'?mine=1')).status,401);
- assert.equal((await get(f,api+'?mine=1','other')).body.items.length,0);
+ for(const [scope,term] of [['title','음악 이야기'],['body','도구 노하우'],['author','QA']]){
+  assert.deepEqual((await get(f,api+'?scope='+scope+'&q='+encodeURIComponent(term))).body.items.map(i=>i.id),[posted.body.id]);
+ }
+ assert.equal((await get(f,api+'?scope=title&q=QA')).body.items.length,0);
+ assert.equal((await get(f,api+'?scope=unknown')).status,400);
+ assert.deepEqual((await get(f,api+'?mine=1')).body.items,(await get(f,api)).body.items);
  const at=Math.floor(Date.now()/1000);
  for(let i=0;i<26;i++)f.sql.prepare("INSERT INTO lounge_posts(id,user_id,category,title,body,request_hash,created,updated) VALUES(?,'other','music','정렬 검증','내용','fixture',?,?)").run('item-'+i,at-i,at-i);
  const first=await get(f,api+'?sort=popular'),second=await get(f,api+'?sort=popular&page=2');
@@ -75,7 +79,6 @@ test('Lounge follows session validity and scoped crew restrictions',async t=>{
   assert.equal((await get(f,api,'other')).status,200);
   assert.equal((await get(f,path,'other')).status,200);
   assert.equal((await response(f,path+'/images/'+image,'other','HEAD')).status,200);
-  assert.equal((await get(f,api+'?mine=1','other')).status,401);
   for(const [url,method,body] of operations)assert.equal((await f.call(url,method,body,'other')).status,401,url);
  }
 });
@@ -361,7 +364,9 @@ test('server HTML, canonical address, sitemap and noindex follow current visibil
  const sitemap=async()=>(await response(f,'/lounge-sitemap-1.xml')).text();
  assert.ok((await sitemap()).includes(path));
  assert.equal((await response(f,'/support/inquiries',null,'GET',{ASSETS})).headers.get('x-robots-tag'),'noindex, nofollow');
- assert.equal((await response(f,'/lounge?mine=1','owner','GET',{ASSETS})).headers.get('x-robots-tag'),'noindex, nofollow');
+ const filtered=await response(f,'/lounge?scope=title&q='+encodeURIComponent('라운지 글'),null,'GET',{ASSETS});
+ assert.equal(filtered.headers.get('x-robots-tag'),'noindex, nofollow');
+ assert.match(await filtered.text(),/href="\/lounge\/lp_/);
  const hid=await f.call('/api/admin/lounge/lounge_post/'+id,'POST',{version:1,action:'hide',note:'정책 검토',request_id:key()});
  assert.equal(hid.status,200);
  const hidden=await response(f,path,null,'GET',{ASSETS});

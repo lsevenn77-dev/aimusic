@@ -25,6 +25,27 @@ const picture=Buffer.from('UklGRhYCAABXRUJQVlA4WAoAAAAgAAAAAwAAAwAASUNDUMgBAAAAA
 const snap=async(page,name)=>{if(out)await page.screenshot({path:join(out,name+'.png'),animations:'disabled'});};
 const text=async (page,selector,value)=>page.locator(selector).getByText(value,{exact:false}).first().waitFor();
 const step=name=>process.stdout.write(name+'\n');
+const readyList=page=>page.waitForFunction(()=>{
+ const main=document.querySelector('#main'),results=main?.querySelector('[data-lounge-results]');
+ return main?.dataset.route===location.hash.slice(1)&&results&&!results.hasAttribute('aria-busy');
+});
+async function chooseFilter(page,label,value){
+ await page.locator('[data-lounge-search]').getByRole('combobox',{name:label,exact:true}).click();
+ await page.getByRole('option',{name:value,exact:true}).click();
+ await readyList(page);
+}
+const headerLayout=page=>page.locator('.lounge-board-header').evaluate(header=>{
+ const rect=selector=>header.querySelector(selector).getBoundingClientRect();
+ const heading=rect('h1'),write=rect('.lounge-board-write'),search=rect('input[type=search]');
+ const controls=[...header.querySelectorAll('.aifect-dropdown-trigger')].map(el=>el.getBoundingClientRect());
+ const center=box=>box.top+box.height/2,style=getComputedStyle(header.querySelector('.lounge-board-write'));
+ return {aligned:Math.abs(center(heading)-center(write))<1,
+  oneRow:[...controls,search,write].every(box=>Math.abs(center(box)-center(heading))<1),
+  filtersBelow:controls.every(box=>box.top>=write.bottom),searchWidth:search.width,
+  heights:[...controls,search,write].map(box=>box.height),background:style.backgroundColor,
+  font:style.fontSize,titleFont:getComputedStyle(header.querySelector('h1')).fontSize,
+  radius:style.borderRadius,tableGap:header.parentElement.querySelector('table').getBoundingClientRect().top-header.getBoundingClientRect().bottom};
+});
 try{
  const base=(await mf.ready).origin,db=await mf.getD1Database('DB');
  const f=await fixture({after(fn){cleanups.push(fn);}});
@@ -50,10 +71,15 @@ try{
   const response=await fetch(base+path,{method,headers:{Origin:base,'Content-Type':'application/json',Cookie:'aifect_session='+user},body:JSON.stringify({request_id:crypto.randomUUID(),...body})});
   const data=await response.json();assert.ok(response.ok,JSON.stringify(data));return data;
  };
- const seeded=await send('/api/lounge',{title:'추천하는 제작곡과 커버곡',category:'tracks',body:'함께 감상하고 의견을 나눠요.',track_id:'one'});
+ const seeded=await send('/api/lounge',{title:'추천하는 제작곡과 커버곡',category:'tracks',body:'함께 감상하고 의견을 나눠요.',track_id:'one',images:[picture.toString('base64')]});
  const second=await send('/api/lounge',{title:'가사를 만들 때 쓰는 프롬프트',category:'tips',body:'한 문장씩 쓰고 리듬을 확인합니다.'},'other');
  await send('/api/lounge',{title:'오늘 듣는 곡',category:'music',body:'요즘 즐겨 듣는 곡을 알려 주세요.'},'other');
  await send('/api/admin/lounge',{title:'라운지 이용 안내',body:'서비스 문의는 1:1 문의로 남겨 주세요.',pinned:true});
+ await send('/api/lounge/'+seeded.id+'/comments',{body:'함께 듣고 싶은 곡입니다.'},'other');
+ const earlier=Math.floor(Date.now()/1000)-86400;
+ await db.batch(Array.from({length:26},(_,i)=>db.prepare(
+  "INSERT INTO lounge_posts(id,user_id,category,title,body,request_hash,created,updated) VALUES(?,'other','tips',?,'리듬 연습을 기록합니다.','fixture',?,?)"
+ ).bind('qa-page-'+i,'라운지 검수 게시글 '+(i+1),earlier-i,earlier-i)));
 
  const chrome=await chromium.launch({headless:true});sessions.push(chrome);
  async function context(browser,options){
@@ -68,13 +94,30 @@ try{
  const ctx=await context(chrome,{viewport:{width:1440,height:900}});
  const page=await ctx.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.message));
+ let documents=0;
+ page.on('request',request=>{if(request.resourceType()==='document'&&request.frame()===page.mainFrame())documents++;});
  page.setDefaultTimeout(12000);
  await page.goto(base+'/#home',{waitUntil:'domcontentloaded'});
  await page.locator('#sidebar [data-view="lounge"]').click();
  await text(page,'#main','추천하는 제작곡과 커버곡');
  assert.equal(await page.locator('#sidebar [data-view="lounge"]').getAttribute('aria-current'),'page');
- assert.equal(await page.locator('.lounge-row').first().getByText('라운지 이용 안내').count(),1);
+ assert.equal(await page.locator('.lounge-board-row').first().getByText('라운지 이용 안내').count(),1);
+ assert.deepEqual(await page.getByRole('columnheader').allTextContents(),['No.','제목','작성자','작성일','좋아요','조회수']);
+ const row=page.locator('.lounge-board-row').filter({hasText:'추천하는 제작곡과 커버곡'});
+ assert.equal(await row.locator('[title="이미지 첨부"],[title="음악 첨부"],[aria-label="댓글 1개"]').count(),3);
+ const layout=await headerLayout(page);
+ assert.ok(layout.oneRow&&layout.heights.every(height=>height>=36&&height<=38));
+ assert.ok(layout.searchWidth>=220&&layout.searchWidth<=260);
+ assert.equal(layout.background,'rgb(142, 221, 210)');assert.equal(layout.font,'14px');
+ assert.equal(layout.titleFont,'25px');assert.equal(layout.radius,'8px');assert.ok(Math.abs(layout.tableGap-16)<1);
+ assert.ok(await row.evaluate(el=>{const h=el.getBoundingClientRect().height;return h>=46&&h<=50;}));
+ assert.equal(await page.getByRole('link',{name:'내가 작성한 글'}).count(),0);
  await snap(page,'PC-라운지');
+ await page.setViewportSize({width:1024,height:900});
+ assert.ok((await headerLayout(page)).oneRow);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ await page.setViewportSize({width:1440,height:900});
+ const initialDocuments=documents;
  await page.getByRole('link',{name:'추천하는 제작곡과 커버곡'}).click();
  await page.getByRole('button',{name:'라운지 테스트 제작곡 재생'}).click();
  await page.waitForFunction(()=>!audio.paused&&audio.currentTime>.15);
@@ -84,21 +127,56 @@ try{
  await text(page,'#main','라운지 이용 안내');
  const audioAfter=await page.evaluate(()=>({doc:window.aifectQaDocument,src:audio.currentSrc,pos:audio.currentTime,playing:!audio.paused}));
  assert.equal(audioAfter.doc,audioBefore.doc);assert.equal(audioAfter.src,audioBefore.src);assert.ok(audioAfter.pos>=audioBefore.pos&&audioAfter.playing);
- await page.getByRole('link',{name:'정보·팁',exact:true}).click();
- await text(page,'#main','가사를 만들 때 쓰는 프롬프트');
+ await page.evaluate(()=>{
+  window.loungeListElements=[document.querySelector('.lounge-board-header'),...document.querySelectorAll('.lounge-board-tools .aifect-dropdown-trigger'),
+   document.querySelector('#lounge-search'),document.querySelector('#sidebar'),document.querySelector('.topbar'),document.querySelector('#play-toggle')];
+ });
+ await chooseFilter(page,'말머리','정보·팁');
+ await chooseFilter(page,'정렬','인기글');
+ await chooseFilter(page,'검색 범위','제목');
  const search=page.locator('[data-lounge-search]');
  await search.locator('[name=q]').fill('리듬');
- await search.locator('button[type=submit]').click();
- await page.waitForURL('**/#lounge?**q=**');
- await page.getByRole('link',{name:'가사를 만들 때 쓰는 프롬프트'}).click();
+ await search.getByRole('button',{name:'검색',exact:true}).click();
+ await readyList(page);
+ await page.getByText('검색 결과가 없습니다.',{exact:true}).waitFor();
+ assert.equal(await page.locator('#main').getByRole('link',{name:'글쓰기',exact:true}).count(),1);
+ await chooseFilter(page,'검색 범위','본문');
+ await text(page,'#main','가사를 만들 때 쓰는 프롬프트');
+ await page.getByRole('link',{name:'다음',exact:true}).click();
+ await readyList(page);
+ assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('page'),'2');
+ assert.equal(await page.locator('.lounge-board-row .lounge-board-number').first().textContent(),'26');
+ assert.ok(await page.evaluate(()=>{
+  const nodes=[document.querySelector('.lounge-board-header'),...document.querySelectorAll('.lounge-board-tools .aifect-dropdown-trigger'),
+   document.querySelector('#lounge-search'),document.querySelector('#sidebar'),document.querySelector('.topbar'),document.querySelector('#play-toggle')];
+  return nodes.every((node,i)=>node&&node===window.loungeListElements[i]);
+ }));
+ await page.locator('.lounge-board-title a').first().click();
  await page.locator('.lounge-back').getByRole('link',{name:'목록'}).click();
- await search.locator('[name=q]').waitFor();
+ await readyList(page);
  assert.equal(await search.locator('[name=q]').inputValue(),'리듬');
- assert.equal(await page.getByRole('link',{name:'정보·팁',exact:true}).getAttribute('aria-current'),'page');
+ assert.equal(await search.locator('[name=category]').inputValue(),'tips');
+ assert.equal(await search.locator('[name=sort]').inputValue(),'popular');
+ assert.equal(await search.locator('[name=scope]').inputValue(),'body');
+ assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('page'),'2');
+ await page.getByRole('link',{name:'이전',exact:true}).click();
+ await readyList(page);
+ await page.evaluate(()=>scrollTo({top:300,behavior:'instant'}));
+ const listScroll=await page.evaluate(()=>scrollY);
+ assert.ok(listScroll>0);
+ await page.locator('.lounge-board-title a').nth(10).click();
+ await page.locator('.lounge-back').getByRole('link',{name:'목록'}).click();
+ await readyList(page);
+ await page.waitForFunction(expected=>Math.abs(scrollY-expected)<3,listScroll);
+ assert.equal(documents,initialDocuments);
+ const audioAfterFilters=await page.evaluate(()=>({sameAudio:audio.currentSrc,pos:audio.currentTime,playing:!audio.paused}));
+ assert.equal(audioAfterFilters.sameAudio,audioBefore.src);
+ assert.ok(audioAfterFilters.playing&&audioAfterFilters.pos>=audioBefore.pos);
  await page.locator('#sidebar [data-view="lounge"]').click();
- step('PC 목록, 검색과 말머리 복원, 사이드바, 공지, 플레이어 상태 유지');
+ await readyList(page);
+ step('PC 한 줄 상단, 테이블, 필터·정렬·검색·페이지·스크롤 복원, Document 재요청 0, 상단 노드와 재생 유지');
 
- await page.locator('#main .lounge-header').getByRole('link',{name:'글쓰기'}).click();
+ await page.locator('#main .lounge-board-header').getByRole('link',{name:'글쓰기'}).click();
  await page.getByRole('button',{name:'로그인',exact:true}).click();
  await page.locator('#auth-form input[name=email]').fill('other@example.test');
  await page.locator('#auth-form input[name=password]').fill(userPassword);
@@ -122,7 +200,7 @@ try{
  assert.equal(await compose.locator('[name=title]').inputValue(),'브라우저에서 작성한 라운지 글');
  await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),page.locator('#sidebar [data-view="lounge"]').click()]);
  await text(page,'#main','라운지 이용 안내');
- await page.locator('#main .lounge-header').getByRole('link',{name:'글쓰기'}).click();
+ await page.locator('#main .lounge-board-header').getByRole('link',{name:'글쓰기'}).click();
  assert.equal(await compose.locator('[name=title]').inputValue(),'브라우저에서 작성한 라운지 글');
  await compose.getByRole('button',{name:'등록',exact:true}).click();
  await page.locator('.lounge-post').waitFor();
@@ -249,26 +327,55 @@ try{
   const mobile=await context(browser,{...devices[device],viewport:{width:390,height:844}});
   const devicePage=await mobile.newPage(),failures=[];
   devicePage.on('pageerror',error=>failures.push(error.message));
+  let mobileDocuments=0;
+  devicePage.on('request',request=>{if(request.resourceType()==='document'&&request.frame()===devicePage.mainFrame())mobileDocuments++;});
   devicePage.setDefaultTimeout(12000);
   await devicePage.goto(base+'/#home',{waitUntil:'domcontentloaded'});
   await devicePage.locator('#menu-toggle').click();
   await devicePage.locator('#sidebar [data-view="lounge"]').click();
   await text(devicePage,'#main','추천하는 제작곡과 커버곡');
   assert.ok(await devicePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-  assert.equal(await devicePage.locator('[data-lounge-search] button').evaluate(el=>getComputedStyle(el).whiteSpace),'nowrap');
+  const mobileHeader=await headerLayout(devicePage);
+  assert.ok(mobileHeader.aligned&&mobileHeader.filtersBelow&&!mobileHeader.oneRow);
+  assert.equal(await devicePage.locator('.lounge-board-row').first().evaluate(el=>getComputedStyle(el).display),'flex');
+  assert.equal(await devicePage.locator('.lounge-board-tools select:visible').count(),0);
   await snap(devicePage,name+'-라운지');
+  const beforeMobileBrowse=mobileDocuments;
+  await chooseFilter(devicePage,'말머리','곡 소개');
+  await chooseFilter(devicePage,'정렬','인기글');
+  await chooseFilter(devicePage,'검색 범위','제목');
+  await devicePage.locator('#lounge-search').fill('제작곡');
+  await devicePage.locator('[data-lounge-search]').getByRole('button',{name:'검색',exact:true}).click();
+  await readyList(devicePage);
   await devicePage.getByRole('link',{name:'추천하는 제작곡과 커버곡'}).click();
   await devicePage.getByRole('button',{name:'라운지 테스트 제작곡 재생'}).click();
   await devicePage.waitForFunction(()=>!audio.paused&&audio.currentTime>.1);
   assert.ok(await devicePage.evaluate(()=>document.querySelector('#main .lounge-content').scrollWidth<=innerWidth+1));
   await snap(devicePage,name+'-게시글');
+  await devicePage.locator('.lounge-back').getByRole('link',{name:'목록'}).click();
+  await readyList(devicePage);
+  assert.equal(await devicePage.locator('#lounge-search').inputValue(),'제작곡');
+  assert.ok(await devicePage.evaluate(()=>!audio.paused&&audio.currentTime>.1));
+  assert.equal(mobileDocuments,beforeMobileBrowse);
   for(const width of [320,768]){
    await devicePage.setViewportSize({width,height:844});
    assert.ok(await devicePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   assert.ok((await headerLayout(devicePage)).aligned);
   }
+  await devicePage.setViewportSize({width:390,height:844});
+  await devicePage.getByRole('link',{name:'글쓰기',exact:true}).click();
+  await devicePage.getByRole('button',{name:'로그인',exact:true}).click();
+  await devicePage.locator('#auth-form input[name=email]').fill('other@example.test');
+  await devicePage.locator('#auth-form input[name=password]').fill(userPassword);
+  await devicePage.locator('#auth-submit').click();
+  const mobileEditor=devicePage.locator('[data-lounge-editor]');
+  await mobileEditor.locator('[name=title]').fill(name+' 글쓰기 확인');
+  await mobileEditor.locator('[name=body]').fill('모바일 레이아웃과 게시글 저장 검수입니다.');
+  await mobileEditor.getByRole('button',{name:'등록',exact:true}).click();
+  await text(devicePage,'.lounge-post',name+' 글쓰기 확인');
   assert.deepEqual(failures,[]);
   await mobile.close();
-  step(name+' 메뉴, 목록과 상세, 음원 재생, 390px·320px·768px');
+  step(name+' 제목·글쓰기 첫 줄, 드롭다운·검색·상세 복귀, 재생·Document 유지, 320·390·768px, 로그인 후 글 등록');
  }
  const publicDoc=await fetch(base+'/lounge/'+seeded.id);
  assert.equal(publicDoc.status,200);

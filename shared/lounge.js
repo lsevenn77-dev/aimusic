@@ -1,6 +1,7 @@
 import {escapeHTML as esc} from './site-info.js';
 
 export const loungeCategories=Object.freeze({free:'자유',music:'음악 이야기',tracks:'곡 소개',questions:'질문·답변',tips:'정보·팁',feedback:'피드백',notice:'공지'});
+export const loungeSearchScopes=Object.freeze({all:'전체 검색',title:'제목',body:'본문',author:'작성자'});
 export const loungeLimits=Object.freeze({title:120,body:8000,comment:1000,images:5,imageBytes:700000,page:25});
 export const loungePath='/lounge';
 export const loungeIntro='음악으로 만나고, 이야기로 가까워지는 공간.';
