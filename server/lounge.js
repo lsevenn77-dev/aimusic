@@ -4,26 +4,26 @@ import {isMcpAdmin} from './admin-mcp-auth.js';
 import {attachmentBytes,attachmentResponse} from './case-images.js';
 import {fail,json,now,one,query,rate,rows,run,str} from './db.js';
 import {loungeCategories,loungeLimits,loungeTarget} from '../shared/lounge.js';
+import {loungeAdminDetail,loungeAdminImage,loungeAdminList,loungeAdminMember,loungeSummary} from './lounge-admin.js';
+import {loungeSanction,moderateLounge} from './lounge-moderation.js';
+import {loungePermissions,loungeVersion,loungeWriteSQL,requireLoungeWrite} from './lounge-policy.js';
 import {eraseLoungeComments,eraseLoungePosts} from './lounge-removal.js';
-import {commentVisible,loungeAuthorSQL,loungeComments,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,loungePostAuthorSQL,notBlocked,postVisible,publicLoungePost} from './lounge-read.js';
+import {commentVisible,loungeComments,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,notBlocked,postReadable,postVisible,publicLoungePost} from './lounge-read.js';
 import {requestKey} from './support-inquiries.js';
-import {reportVisibleSQL} from './support-visibility.js';
 
 const validId=s=>typeof s==='string'&&/^[\w-]{1,96}$/.test(s);
-const pageSize=loungeLimits.page;
 const admit=async(env,user)=>{
  requireUser(user);
  if(!await one(env,`SELECT 1 WHERE ${loungeMemberSQL('?')}`,user.id))fail(403,'이 계정은 라운지를 이용할 수 없습니다.');
 };
 const result=(id,replayed=false)=>json({id,...(replayed?{replayed}:{})},replayed?200:201);
 const same=(old,fingerprint)=>{if(old&&old.request_hash!==fingerprint)fail(409,'이미 다른 내용에 사용한 요청입니다.');return old;};
-function versionFor(b){if(!Number.isSafeInteger(b?.version)||b.version<1)fail(400,'내용을 다시 확인해 주세요.');return b.version;}
 
 async function savePost(req,env,user,post,admin){
- if(!admin)await admit(env,user);
+ if(!admin){await admit(env,user);await requireLoungeWrite(env,user.id,'post');}
  if(post&&post.user_id!==user.id)fail(403,'작성자만 게시글을 수정할 수 있습니다.');
  const b=await req.json(),key=await requestKey(user,b?.request_id,'lp');
- const version=post?versionFor(b):0,category=admin?'notice':b.category;
+ const version=post?loungeVersion(b):0,category=admin?'notice':b.category;
  if(!Object.hasOwn(loungeCategories,category)||(category==='notice'&&!admin))fail(400,'말머리를 확인해 주세요.');
  const title=str(b.title,loungeLimits.title),body=str(b.body,loungeLimits.body),track=b.track_id===undefined?post?.track_id||null:b.track_id||null,keep=b.keep_images??[];
  if(track!==null&&!validId(track))fail(400,'첨부 음악을 확인해 주세요.');
@@ -43,23 +43,27 @@ async function savePost(req,env,user,post,admin){
  }
  const serviceOperator=admin&&(isConsoleAdmin(user)||isMcpAdmin(user));
  const write=post?query(env,`UPDATE lounge_posts AS p SET category=?,title=?,body=?,track_id=?,updated=?,version=version+1,
-  last_edit_id=?,last_edit_hash=? WHERE p.id=? AND p.user_id=? AND p.version=? AND ${postVisible()} RETURNING id`,
+  last_edit_id=?,last_edit_hash=?,review_status='' WHERE p.id=? AND p.user_id=? AND p.version=? AND ${postVisible()}
+  AND ${loungeWriteSQL('p.user_id','post')} RETURNING id`,
   category,title,body,track,at,key,fingerprint,postId,user.id,version):
   query(env,`INSERT INTO lounge_posts(id,user_id,category,title,body,track_id,request_hash,pinned,created,updated)
-   SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${serviceOperator?'1':loungeMemberSQL('?')} RETURNING id`,
-   postId,user.id,category,title,body,track,fingerprint,admin&&b.pinned===true?1:0,at,at,...(serviceOperator?[]:[user.id]));
+   SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${serviceOperator?'1':loungeMemberSQL('?')}
+   ${admin?'':'AND '+loungeWriteSQL('?','post')} RETURNING id`,
+   postId,user.id,category,title,body,track,fingerprint,admin&&b.pinned===true?1:0,at,at,...(serviceOperator?[]:[user.id]),...(admin?[]:[user.id]));
  const guard=post?'EXISTS(SELECT 1 FROM lounge_posts WHERE id=? AND last_edit_id=? AND last_edit_hash=?)':'EXISTS(SELECT 1 FROM lounge_posts WHERE id=?)';
  const guardArgs=post?[postId,key,fingerprint]:[postId],imageIds=images.map((_,i)=>key+'-'+i);
  const writes=[write];
  if(post)writes.push(query(env,`DELETE FROM lounge_images WHERE post_id=? AND id NOT IN (SELECT value FROM json_each(?)) AND ${guard}`,postId,JSON.stringify([...keep,...imageIds]),...guardArgs));
  for(const [i,imageId] of keep.entries())writes.push(query(env,`UPDATE lounge_images SET position=? WHERE id=? AND post_id=? AND ${guard}`,i,imageId,postId,...guardArgs));
  for(const [i,data] of images.entries())writes.push(query(env,`INSERT INTO lounge_images(id,post_id,position,data) SELECT ?,?,?,? WHERE ${guard} ON CONFLICT(id) DO NOTHING`,imageIds[i],postId,keep.length+i,data,...guardArgs));
- if(admin)writes.push(query(env,`INSERT INTO lounge_moderation(id,target_kind,target_id,actor_id,action,note,request_hash,created)
-  SELECT ?,?,?,?,?,?,?,? WHERE ${guard}`,'notice:'+key,'lounge_post',postId,user.id,'notice','',fingerprint,at,...guardArgs));
+ if(admin)writes.push(query(env,`INSERT INTO lounge_moderation(id,target_kind,target_id,actor_id,action,note,request_hash,created,member_id,actions,after_state)
+  SELECT ?,?,?,?,'notice','',?,?,?,'["notice"]',? WHERE ${guard}`,'notice:'+key,'lounge_post',postId,user.id,fingerprint,at,user.id,
+  JSON.stringify({content:{visibility:'public',category,pinned:Number(b.pinned===true)}}),...guardArgs));
  try{
   const [written]=await env.DB.batch(writes);
   if(!written.results.length){
    if(!serviceOperator)await admit(env,user);
+   if(!admin)await requireLoungeWrite(env,user.id,'post');
    fail(409,'게시글이 변경되었습니다. 새로 확인해 주세요.');
   }
  }catch(error){if(same(await find(),fingerprint))return result(postId,true);throw error;}
@@ -67,6 +71,7 @@ async function savePost(req,env,user,post,admin){
 }
 
 async function addComment(env,post,user,b){
+ await requireLoungeWrite(env,user.id,'comment');
  const key=await requestKey(user,b?.request_id,'lc'),body=str(b.body,loungeLimits.comment),parent=b.parent_id||null;
  if(parent!==null&&!validId(parent))fail(400,'댓글을 확인해 주세요.');
  const fingerprint=await hash(JSON.stringify([post.id,body,parent]));
@@ -83,7 +88,8 @@ async function addComment(env,post,user,b){
  const block=notBlocked(env,'c.user_id');
  const guard=parent?` AND EXISTS(SELECT 1 FROM lounge_comments c JOIN users u ON u.id=c.user_id WHERE c.id=? AND c.post_id=? AND c.parent_id IS NULL AND u.provider!='deleted' AND ${commentVisible()}${block.sql})`:'';
  const writes=[query(env,`INSERT INTO lounge_comments(id,post_id,user_id,parent_id,body,request_hash,created)
-  SELECT ?,?,?,?,?,?,? WHERE ${shown} AND ${loungeMemberSQL('?')}${guard} RETURNING id`,key,post.id,user.id,parent,body,fingerprint,at,post.id,user.id,...(parent?[parent,post.id,...block.args]:[]))];
+  SELECT ?,?,?,?,?,?,? WHERE ${shown} AND ${loungeMemberSQL('?')} AND ${loungeWriteSQL('?','comment')}${guard} RETURNING id`,
+  key,post.id,user.id,parent,body,fingerprint,at,post.id,user.id,user.id,...(parent?[parent,post.id,...block.args]:[]))];
  const targets=new Map([[post.user_id,'lounge_comment']]);
  if(parentOwner)targets.set(parentOwner,'lounge_reply');
  for(const [recipient,kind] of targets){
@@ -97,22 +103,29 @@ async function addComment(env,post,user,b){
   batchId,recipient,user.id,kind,post.id,key,post.title,kind==='lounge_reply'?'내 댓글에 답글이 등록되었습니다.':'내 게시글에 댓글이 등록되었습니다.',at,
   key,recipient,recipient,user.id,user.id,recipient));
  }
- try{const [saved]=await env.DB.batch(writes);if(!saved.results.length)fail(404,'댓글을 등록할 수 없습니다.');}
+ try{
+  const [saved]=await env.DB.batch(writes);
+  if(!saved.results.length){await requireLoungeWrite(env,user.id,'comment');fail(404,'댓글을 등록할 수 없습니다.');}
+ }
  catch(error){if(same(await find(),fingerprint))return result(key,true);throw error;}
  return result(key);
 }
 
-async function changeComment(req,env,post,user,cid){
- const b=await req.json(),version=versionFor(b),deleteIt=req.method==='DELETE';
- const existing=await one(env,'SELECT user_id FROM lounge_comments WHERE id=? AND post_id=?',cid,post.id);
+async function changeComment(req,env,pid,user,cid){
+ const b=await req.json(),version=loungeVersion(b),deleteIt=req.method==='DELETE';
+ const existing=await one(env,'SELECT user_id FROM lounge_comments WHERE id=? AND post_id=?',cid,pid);
  if(!existing)fail(404,'댓글을 찾을 수 없습니다.');
  if(existing.user_id!==user.id)fail(403,'작성자만 댓글을 변경할 수 있습니다.');
- const at=now(),args=[cid,user.id,post.id,version];
- const scope=`c.id=? AND c.user_id=? AND c.post_id=? AND c.version=? AND ${commentVisible()}
-  AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${postVisible()})`;
- const saved=deleteIt?(await env.DB.batch(eraseLoungeComments(env,scope,args,at))).at(-1).meta.changes:
-  await one(env,`UPDATE lounge_comments AS c SET body=?,edited=?,version=version+1 WHERE ${scope} RETURNING id`,str(b.body,loungeLimits.comment),at,...args);
- if(!saved)fail(409,'댓글이 변경되었습니다. 새로 확인해 주세요.');
+ if(!deleteIt)await requireLoungeWrite(env,user.id,'comment');
+ const at=now(),args=[cid,user.id,pid,version],owned="c.id=? AND c.user_id=? AND c.post_id=? AND c.version=? AND c.body<>''";
+ const saved=deleteIt?(await env.DB.batch(eraseLoungeComments(env,owned,args,at))).at(-1).meta.changes:
+  await one(env,`UPDATE lounge_comments AS c SET body=?,edited=?,review_status='',version=version+1 WHERE ${owned}
+   AND ${commentVisible()} AND ${loungeWriteSQL('c.user_id','comment')}
+   AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${postVisible()}) RETURNING id`,str(b.body,loungeLimits.comment),at,...args);
+ if(!saved){
+  if(!deleteIt)await requireLoungeWrite(env,user.id,'comment');
+  fail(409,'댓글이 변경되었습니다. 새로 확인해 주세요.');
+ }
  return json({ok:true});
 }
 async function countView(req,env,post,user){
@@ -127,83 +140,32 @@ async function countView(req,env,post,user){
  ]);
  return json({counted:!!inserted.results.length});
 }
-async function adminList(env,q){
- const term=(q.get('q')||'').trim().slice(0,100),category=q.get('category')||'',comments=q.get('mode')==='comments',offset=Number(q.get('offset')||0);
- if(!Number.isSafeInteger(offset)||offset<0||offset>25000||(category&&!Object.hasOwn(loungeCategories,category)))fail(400,'목록 조건을 확인해 주세요.');
- const who=comments?loungeAuthorSQL:loungePostAuthorSQL;
- const item=comments?'c':'p',kind=comments?'lounge_comment':'lounge_post';
- const filters=[],args=[];
- if(category){filters.push('p.category=?');args.push(category);}
- if(term){filters.push(`(instr(lower(p.title),lower(?)) OR instr(lower(${item}.body),lower(?)) OR instr(lower(${who}),lower(?)))`);args.push(term,term,term);}
- const items=await rows(env,`SELECT ${item}.id,${item}.version,${item}.created,${item}.deleted,${item}.hidden,${item}.body,${item}.user_id,
- p.category,CASE WHEN p.deleted>0 THEN '삭제된 게시글' ELSE p.title END title,p.id post_id,p.pinned,${who} author,u.provider='deleted' withdrawn,
- ${comments?'':'COALESCE((SELECT sum(v.count) FROM lounge_views v WHERE v.post_id=p.id),0) views,'}
- (SELECT code FROM public_profile_ids k WHERE k.user_id=u.id) public_id,
- CASE WHEN ${reportVisibleSQL(kind,item+'.id')} THEN 0 ELSE 1 END reported_hidden,
- (SELECT count(*) FROM support_reports r WHERE r.target_kind='${kind}' AND r.target_id=${item}.id) reports
- FROM lounge_posts p ${comments?'JOIN lounge_comments c ON p.id=c.post_id':''} LEFT JOIN users u ON u.id=${item}.user_id
- ${filters.length?'WHERE '+filters.join(' AND '):''} ORDER BY ${item}.created DESC,${item}.id DESC LIMIT ? OFFSET ?`,...args,pageSize+1,offset);
- return json({items:items.slice(0,pageSize),more:items.length>pageSize});
-}
-
-async function moderate(env,user,kind,target,b){
- const version=versionFor(b),action=b.action,key=await requestKey(user,b.request_id,'lm');
- if(!['hide','restore','pin','unpin','edit'].includes(action))fail(400,'처리 방식을 선택해 주세요.');
- const edit=action==='edit',note=edit?'':str(b.note,1200);
- const content=edit?[str(b.title,loungeLimits.title),str(b.body,loungeLimits.body)]:[];
- const post=kind==='lounge_post',table=post?'lounge_posts':'lounge_comments';
- const current=await one(env,`SELECT version,deleted${post?',category':''} FROM ${table} WHERE id=?`,target);
- if(!current)fail(404,'대상을 찾을 수 없습니다.');
- const fingerprint=await hash(JSON.stringify([kind,target,action,note,version,...content]));
- const find=()=>one(env,'SELECT request_hash FROM lounge_moderation WHERE id=?',key);
- if(same(await find(),fingerprint))return result(target,true);
- if(current.deleted||current.version!==version)fail(409,'대상이 변경되었습니다. 다시 확인해 주세요.');
- const pin=action==='pin'||action==='unpin';
- if(pin&&current.category!=='notice')fail(400,'공지글만 고정할 수 있습니다.');
- if(edit&&current.category!=='notice')fail(400,'공지글만 제목과 본문을 수정할 수 있습니다.');
- const at=now(),col=pin?'pinned':'hidden',next=action==='hide'||action==='pin'?1:0;
- const guard='EXISTS(SELECT 1 FROM lounge_moderation WHERE id=?)';
- const writes=[
-  query(env,`INSERT INTO lounge_moderation(id,target_kind,target_id,actor_id,action,note,request_hash,created)
-   SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ${table} WHERE id=? AND version=? AND deleted=0) RETURNING id`,
-   key,kind,target,user.id,action,note,fingerprint,at,target,version),
-  edit?query(env,`UPDATE lounge_posts SET title=?,body=?,updated=?,version=version+1 WHERE id=? AND version=? AND ${guard}`, ...content,at,target,version,key):
-   query(env,`UPDATE ${table} SET ${col}=?,version=version+1 WHERE id=? AND version=? AND ${guard}`,next,target,version,key)
- ];
- if(action==='restore'){
-  const selected="target_kind=? AND target_id=? AND status IN ('removed','appealed','upheld')";
-  writes.push(query(env,`INSERT INTO support_report_events(id,report_id,actor_id,action,note,created)
-   SELECT ?||id,id,?,'restored',?,? FROM support_reports WHERE ${selected} AND ${guard}`,key+':',user.id,note,at,kind,target,key));
-  writes.push(query(env,`UPDATE support_reports SET status='restored',decision=?,version=version+1,resolved=? WHERE ${selected} AND ${guard}`,note,at,kind,target,key));
- }
- try{const [saved]=await env.DB.batch(writes);if(!saved.results.length)fail(409,'대상이 변경되었습니다. 다시 확인해 주세요.');}
- catch(error){if(same(await find(),fingerprint))return result(target,true);throw error;}
- return json({ok:true});
-}
-
 export async function loungeRoute(req,env,path,user){
  const admin=path==='/api/admin/lounge'||path.startsWith('/api/admin/lounge/');
  if(!admin&&path!=='/api/lounge'&&!path.startsWith('/api/lounge/'))return null;
  const q=new URL(req.url).searchParams,method=req.method;
  if(admin){
   if(!isAdmin(env,user))fail(403,'관리자만 이용할 수 있습니다.');
-  if(path==='/api/admin/lounge'&&method==='GET')return adminList(env,q);
+  if(path==='/api/admin/lounge/summary'&&method==='GET')return json(await loungeSummary(env));
+  if(path==='/api/admin/lounge'&&method==='GET')return json(await loungeAdminList(env,q));
   if(path==='/api/admin/lounge'&&method==='POST')return savePost(req,env,user,null,true);
-  const match=/^\/api\/admin\/lounge\/(lounge_post|lounge_comment)\/([\w-]{1,96})$/.exec(path);
-  if(match&&loungeTarget(match[1])){
-   if(method==='GET'){
-    const own=await rows(env,'SELECT actor_id,action,note,created FROM lounge_moderation WHERE target_kind=? AND target_id=? ORDER BY created,id',match[1],match[2]);
-    const reports=await rows(env,`SELECT e.actor_id,e.action,e.note,e.created FROM support_report_events e JOIN support_reports r ON r.id=e.report_id WHERE r.target_kind=? AND r.target_id=? ORDER BY e.created,e.id`,match[1],match[2]);
-    return json({history:[...own,...reports].sort((a,b)=>a.created-b.created)});
-   }
-   if(method==='POST')return moderate(env,user,match[1],match[2],await req.json());
+  const image=/^\/api\/admin\/lounge\/lounge_post\/([\w-]{1,96})\/images\/([\w-]{1,96})$/.exec(path);
+  if(image&&['GET','HEAD'].includes(method))return loungeAdminImage(req,env,image[1],image[2]);
+  const match=/^\/api\/admin\/lounge\/(lounge_post|lounge_comment|member)\/([\w-]{1,96})$/.exec(path);
+  if(match){
+   const [,kind,id]=match;
+   if(method==='GET')return json(await (loungeTarget(kind)?loungeAdminDetail(env,user,kind,id,q):loungeAdminMember(env,user,id,q)));
+   if(method==='POST')return moderateLounge(env,user,kind,id,await req.json());
   }
   fail(404,'관리 대상을 찾을 수 없습니다.');
  }
  if(path==='/api/lounge'){
-  if(method==='GET')return json(await loungeList(env,q));
+  if(method==='GET')return json(await loungeList(env,q,user));
   if(method==='POST')return savePost(req,env,user,null,false);
  }
+ if(path==='/api/lounge/permissions'&&method==='GET')return json(await loungePermissions(env,requireUser(user).id));
+ const sanction=/^\/api\/lounge\/sanctions\/([\w-]{1,96})$/.exec(path);
+ if(sanction&&method==='GET')return json(await loungeSanction(env,requireUser(user),sanction[1]));
  if(path==='/api/lounge/music'&&method==='GET'){
   await admit(env,user);
   const trackId=q.get('id');
@@ -221,31 +183,42 @@ export async function loungeRoute(req,env,path,user){
  if(!match)fail(404,'라운지 페이지를 찾을 수 없습니다.');
  const [,pid,section,sub]=match;
  if(method==='GET'&&!section)return json({post:await loungeDetail(env,pid,user)});
- const post=await publicLoungePost(env,pid);
  if((method==='GET'||method==='HEAD')&&section==='images'&&sub){
-  const found=await one(env,`SELECT a.data FROM lounge_images a JOIN lounge_posts p ON p.id=a.post_id WHERE a.post_id=? AND a.id=? AND ${postVisible()}`,pid,sub);
-  if(!found)fail(404,'첨부 이미지를 찾을 수 없습니다.');return attachmentResponse(req,found.data);
+  const access=postReadable(env,user),block=notBlocked(env,'p.user_id');
+  const found=await one(env,`SELECT a.data FROM lounge_images a JOIN lounge_posts p ON p.id=a.post_id
+   WHERE a.post_id=? AND a.id=? AND ${access.sql}${block.sql}`,pid,sub,...access.args,...block.args);
+  if(!found){await publicLoungePost(env,pid);fail(404,'첨부 이미지를 찾을 수 없습니다.');}
+  return attachmentResponse(req,found.data);
+ }
+ if(method==='GET'&&section==='comments'&&!sub)return json(await loungeComments(env,pid,user,q));
+ if(method==='DELETE'&&!section){
+  await admit(env,user);
+  const b=await req.json(),target=await one(env,'SELECT user_id,deleted,admin_deleted FROM lounge_posts WHERE id=?',pid);
+  if(!target)fail(404,'게시글을 찾을 수 없습니다.');
+  if(target.user_id!==user.id)fail(403,'작성자만 게시글을 삭제할 수 있습니다.');
+  if(target.deleted&&!target.admin_deleted)fail(410,'삭제된 게시글입니다.');
+  const writes=eraseLoungePosts(env,`p.id=? AND p.user_id=? AND p.version=? AND (p.deleted=0 OR p.admin_deleted=1)`,[pid,user.id,loungeVersion(b)],now());
+  if(!(await env.DB.batch(writes)).at(-1).meta.changes)fail(409,'게시글이 변경되었습니다. 새로 확인해 주세요.');
+  return json({ok:true});
+ }
+ if(method==='DELETE'&&section==='comments'&&sub){
+  await admit(env,user);return changeComment(req,env,pid,user,sub);
  }
  if(method==='GET'&&section==='music'&&!sub){
+  const access=postReadable(env,user),block=notBlocked(env,'p.user_id');
+  const post=await one(env,`SELECT p.track_id FROM lounge_posts p WHERE p.id=? AND ${access.sql}${block.sql}`,pid,...access.args,...block.args);
+  if(!post){await publicLoungePost(env,pid);fail(404,'게시글을 찾을 수 없습니다.');}
   const track=post.track_id&&(await loungeMusic(env,{id:post.track_id})).items[0];
   if(!track)fail(404,'현재 감상할 수 없는 곡입니다.');
   return json({track});
  }
- if(method==='GET'&&section==='comments'&&!sub)return json(await loungeComments(env,post,user,q));
+ const post=await publicLoungePost(env,pid);
  if(method==='POST'&&section==='views'&&!sub)return countView(req,env,post,user);
  await admit(env,user);
  if(!section&&method==='PATCH')return savePost(req,env,user,post,false);
- if(!section&&method==='DELETE'){
-  if(post.user_id!==user.id)fail(403,'작성자만 게시글을 삭제할 수 있습니다.');
-  const b=await req.json();
-  const writes=eraseLoungePosts(env,`p.id=? AND p.user_id=? AND p.version=? AND ${postVisible()}`,[pid,user.id,versionFor(b)],now());
-  const deleted=(await env.DB.batch(writes)).at(-1).meta.changes;
-  if(!deleted)fail(409,'게시글이 변경되었습니다. 다시 확인해 주세요.');
-  return json({ok:true});
- }
  if(section==='comments'){
   if(method==='POST'&&!sub)return addComment(env,post,user,await req.json());
-  if(sub&&['PATCH','DELETE'].includes(method))return changeComment(req,env,post,user,sub);
+  if(sub&&method==='PATCH')return changeComment(req,env,pid,user,sub);
  }
  if(section==='like'&&!sub&&['PUT','DELETE'].includes(method)){
   await rate(env,'lounge-like:'+user.id,100,3600);

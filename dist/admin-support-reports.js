@@ -1,13 +1,13 @@
 import {targetTypes,reportReasons,reasonsForKind,loungeReportReasons,moderationOptions,musicKinds} from '../shared/support-cases.js';
 import {escapeHTML as esc} from '../shared/site-info.js';
 
-export function setup({api,refreshCounts,openInquiry,openMember}){
+export function setup({api,refreshCounts,openInquiry,openMember,openLounge}){
  const root=document.querySelector('#report-groups'),detail=document.querySelector('#report-group-detail'),filters=document.querySelector('#report-filters');
  const previous=document.querySelector('#report-previous'),next=document.querySelector('#report-next');
- const states={pending:'미처리',appealed:'이의제기',upheld:'제한 유지',...moderationOptions};
+ const states={pending:'미처리',appealed:'이의제기',upheld:'제한 유지',reviewed:'검토 완료',actioned:'제재 연결',...moderationOptions};
  const time=value=>value?new Date(value*1000).toLocaleString('ko-KR'):'—';
  const options=items=>Object.entries(items).map(([k,v])=>'<option value="'+esc(k)+'">'+esc(v)+'</option>').join('');
- for(const [name,choices] of Object.entries({kind:targetTypes,reason:{...reportReasons,hate:loungeReportReasons.hate},status:states}))filters.elements[name].insertAdjacentHTML('beforeend',options(choices));
+ for(const [name,choices] of Object.entries({kind:targetTypes,reason:{...loungeReportReasons,...reportReasons},status:states}))filters.elements[name].insertAdjacentHTML('beforeend',options(choices));
  let offset=0,sequence=0,opened=0;
  document.addEventListener('aifect-admin-locked',()=>{
   ++sequence;++opened;offset=0;root.replaceChildren();detail.replaceChildren();
@@ -39,9 +39,9 @@ export function setup({api,refreshCounts,openInquiry,openMember}){
   if(kind==='crew_notice'&&parent)return '/#crew/'+encodeURIComponent(parent)+'?tab=notice';
   return null;
  }
- async function open(group){
+ async function open(group,groupOffset=0){
   const ticket=++opened;
-  const q=new URLSearchParams({kind:group.target_kind,target:group.target_id});
+  const q=new URLSearchParams({kind:group.target_kind,target:group.target_id,offset:groupOffset});
   try{
    const data=await api(endpoint+'/group?'+q);if(ticket!==opened)return;
    const reports=data.reports;
@@ -49,9 +49,12 @@ export function setup({api,refreshCounts,openInquiry,openMember}){
    const target=destination(group.target_kind,group.target_id,snapshot(reports[0]));
    const labels=reasonsForKind(group.target_kind),lounge=group.target_kind.startsWith('lounge_');
    const tally=new Map();
-   for(const r of reports){const count=tally.get(r.reason)||{pending:0,total:0};count.total++;if(r.status==='pending')count.pending++;tally.set(r.reason,count);}
+   for(const r of data.tally||reports){
+    if(data.tally){tally.set(r.reason,r);continue;}
+    const count=tally.get(r.reason)||{pending:0,total:0};count.total++;if(r.status==='pending')count.pending++;tally.set(r.reason,count);
+   }
    const rows=reports.map((r,i)=>{
-    const snap=snapshot(r);const selectable=['pending','appealed','upheld','removed'].includes(r.status);
+    const snap=snapshot(r);const selectable=lounge?r.status==='pending':['pending','appealed','upheld','removed'].includes(r.status);
     return `<article class="management-card"><label>${selectable?'<input type="checkbox" name="selected" value="'+i+'"> ':''}${esc(labels[r.reason]||r.reason)} · ${esc(states[r.status]||r.status)}</label>
     <p>${esc(r.reporter_name||r.reporter_id)} · ${esc(time(r.created))} <button class="link-button" type="button" data-report-member="${esc(r.reporter_id)}">회원 관리</button></p><p>${esc(r.body||'상세 내용 없음')}</p>
     ${snap.title||snap.excerpt?'<p>접수 당시 · '+esc([snap.title,snap.excerpt].filter(Boolean).join(' · '))+'</p>':''}
@@ -64,12 +67,18 @@ export function setup({api,refreshCounts,openInquiry,openMember}){
    <p>현재 상태 · ${esc(({public:'공개',published:'공개',hidden:'제한',removed:'제한',deleted:'삭제',unknown:'관리 화면에서 확인'})[data.current]||data.current)} ${target?'<a target="_blank" rel="noopener" href="'+esc(target)+'">대상 열기</a>':''}</p>
    ${data.original?'<h4>현재 원문</h4><p class="inquiry-body">'+esc(data.original.body||'삭제된 콘텐츠')+'</p>':''}
    <p>${[...tally].map(([r,v])=>esc(labels[r]||r)+' 미처리 '+v.pending+'건 / 누적 '+v.total+'건').join(' · ')}</p>
-   <form>${rows}<label>처리 방식<select name="action">${options(lounge?{dismissed:moderationOptions.dismissed,removed:moderationOptions.removed,restored:moderationOptions.restored}:{...moderationOptions,request_evidence:'신고자에게 추가 자료 요청'})}</select></label>
+   ${lounge?'<button type="button" class="small-button" data-report-lounge>라운지에서 검토 · 조치</button>':''}
+   <form>${rows}<label>처리 방식<select name="action">${options({...(!lounge?moderationOptions:{}),request_evidence:'신고자에게 추가 자료 요청'})}</select></label>
    <label>처리 사유 또는 추가 자료 요청 내용<textarea name="note" maxlength="1200" required></textarea></label><button class="small-button" type="submit">선택한 신고 처리</button><p role="alert"></p></form>
-   <h4>처리 이력</h4>${data.history.map(h=>'<p>'+esc(time(h.created))+' · '+esc(states[h.action]||({appeal:'이의제기 접수',request_evidence:'추가 자료 요청'})[h.action]||h.action)+' · '+esc(h.note)+'</p>').join('')||'<p>등록된 처리 이력이 없습니다.</p>'}`;
+   ${groupOffset?'<button type="button" class="small-button" data-report-group-prev>이전 신고</button>':''}
+   ${data.more?'<button type="button" class="small-button" data-report-group-next>다음 신고</button>':''}
+   <h4>처리 이력</h4>${data.history.map(h=>'<p>'+esc(time(h.created))+' · '+esc(states[h.action]||({appeal:'이의제기 접수',request_evidence:'추가 자료 요청'})[h.action]||h.action)+(h.note?' · '+esc(h.note):'')+(h.moderation_id?' · '+esc(h.moderation_id):'')+'</p>').join('')||'<p>등록된 처리 이력이 없습니다.</p>'}`;
+   detail.querySelector('[data-report-lounge]')?.addEventListener('click',()=>openLounge(group.target_kind,group.target_id));
+   detail.querySelector('[data-report-group-prev]')?.addEventListener('click',()=>open(group,Math.max(0,groupOffset-30)));
+   detail.querySelector('[data-report-group-next]')?.addEventListener('click',()=>open(group,groupOffset+30));
    detail.querySelectorAll('[data-report-member]').forEach(button=>button.onclick=()=>openMember(button.dataset.reportMember));
    detail.querySelectorAll('[data-evidence-thread]').forEach(button=>button.onclick=()=>openInquiry(button.dataset.evidenceThread));
-   const form=detail.querySelector('form');if(!data.can_restrict){for(const key of ['removed','restored','upheld'])form.elements.action.querySelector('option[value="'+key+'"]').disabled=true;}
+   const form=detail.querySelector('form');if(!lounge&&!data.can_restrict){for(const key of ['removed','restored','upheld'])form.elements.action.querySelector('option[value="'+key+'"]').disabled=true;}
    let nonce=crypto.randomUUID();form.oninput=()=>{nonce=crypto.randomUUID();};
    form.onsubmit=async e=>{
     e.preventDefault();const alert=form.querySelector('[role=alert]'),btn=form.querySelector('button[type=submit]');
@@ -80,13 +89,15 @@ export function setup({api,refreshCounts,openInquiry,openMember}){
     if(action==='removed'&&!window.confirm(group.title+'의 공개를 제한하시겠습니까?'))return;
     btn.disabled=true;
     try{
-     if(action==='request_evidence'){const r=selected[0],v=await api(endpoint+'/'+encodeURIComponent(r.id)+'/request-evidence',{method:'POST',body:JSON.stringify({version:r.version,note:form.elements.note.value,request_id:nonce})});await open(group);await openInquiry(v.id);return;}
+     if(action==='request_evidence'){const r=selected[0],v=await api(endpoint+'/'+encodeURIComponent(r.id)+'/request-evidence',{method:'POST',body:JSON.stringify({version:r.version,note:form.elements.note.value,request_id:nonce})});await open(group,groupOffset);await openInquiry(v.id);return;}
      await api(endpoint+'/decision',{method:'POST',body:JSON.stringify({action,confirm:action==='removed',note:form.elements.note.value,request_id:nonce,reports:selected.map(({id,version})=>({id,version}))})});await Promise.all([load(),open(group),refreshCounts()]);}
     catch(error){alert.textContent=error.message;}finally{btn.disabled=false;}
    };
+   detail.scrollIntoView({block:'nearest'});
   }catch(error){if(ticket===opened)detail.textContent=error.message;}
  }
  filters.onsubmit=e=>{e.preventDefault();offset=0;++opened;detail.replaceChildren();load();};
  previous.onclick=()=>{offset=Math.max(0,offset-30);load();};next.onclick=()=>{offset+=30;load();};
+ load.open=open;
  return load;
 }

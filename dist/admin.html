@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/admin.css?v=contact-inquiries">
   <link rel="stylesheet" href="/promo-consent.css">
   <link rel="stylesheet" href="/admin-products.css?v=product-deletion">
+  <link rel="stylesheet" href="/lounge-moderation.css">
   <link rel="stylesheet" href="/mobile-input.css">
   <link rel="stylesheet" href="/focus.css">
   <script defer src="/focus.js"></script>
@@ -39,6 +40,7 @@
         <button class="admin-nav-item" data-view="dubbing"><span>◉</span><b>더빙 스튜디오</b></button>
         <button class="admin-nav-item" data-view="people"><span>◌</span><b>사용자 · 창작자</b></button>
         <button class="admin-nav-item" data-view="moderation"><span>◇</span><b>신고 · 문의</b><i id="report-badge" aria-label="미처리 신고" hidden></i><i id="inquiry-badge" aria-label="답변 필요 1:1 문의" hidden></i></button>
+        <button class="admin-nav-item" data-view="lounge"><span aria-hidden="true">▤</span><b>라운지 관리</b><span class="lounge-nav-tallies"><i id="lounge-review-badge" aria-label="검토 필요 콘텐츠" hidden></i><i id="lounge-report-badge" aria-label="라운지 미처리 신고" hidden></i></span></button>
 
         <button class="admin-nav-item" data-view="ai-bots"><span>◌</span><b>AI 봇 관리</b></button>
         <button class="admin-nav-item" data-view="cover-compression"><span>♫</span><b>커버 파일 압축</b></button>
@@ -169,6 +171,7 @@
               <p id="member-status" role="status"></p>
               <button type="button" id="member-more" class="link-button" hidden>더 보기</button>
             </article>
+            <article class="admin-card wide-card" id="member-lounge-detail" aria-live="polite" hidden></article>
             <article class="admin-card wide-card"><div class="card-head"><h2>최근 창작자</h2><span class="soft-badge" id="people-creators-count"></span></div><div class="data-table-wrap"><table class="admin-table"><thead><tr><th>활동명</th><th>곡</th><th>팔로워</th><th>등록일</th></tr></thead><tbody id="recent-creator-table"></tbody></table></div></article>
           </section>
 
@@ -194,7 +197,6 @@
             <div class="inline-controls admin-case-tabs" aria-label="신고 · 문의 종류">
               <button type="button" class="small-button" data-case-tab="reports" aria-pressed="true">콘텐츠 신고</button>
               <button type="button" class="small-button" data-case-tab="inquiries" aria-pressed="false">1:1 문의</button>
-              <button type="button" class="small-button" data-case-tab="lounge" aria-pressed="false">라운지 관리</button>
             </div>
             <div data-case-panel="reports">
             <article class="admin-card wide-card"><h2>신고 관리</h2>
@@ -220,20 +222,37 @@
                 <div id="support-thread" class="management-list"></div>
               </article>
             </div>
-            <div data-case-panel="lounge" hidden>
-              <article class="admin-card wide-card" id="admin-lounge">
-                <div class="card-heading"><h2>라운지 관리</h2><button class="small-button" type="button" data-lounge-notice>공지 작성</button></div>
-                <form class="inline-controls" data-admin-lounge-search>
-                  <select name="mode" aria-label="조회 대상"><option value="posts">게시글</option><option value="comments">댓글</option></select>
-                  <select name="category" aria-label="말머리"><option value="">모든 말머리</option></select>
-                  <input name="q" type="search" maxlength="100" aria-label="라운지 검색" placeholder="제목 · 본문 · 작성자 검색">
-                  <button type="submit" class="small-button">조회</button>
-                </form>
-                <div class="management-list" data-lounge-admin-rows aria-live="polite"></div>
-                <div class="inline-controls"><button class="small-button" type="button" data-lounge-prev>이전</button><button class="small-button" type="button" data-lounge-next>다음</button></div>
-                <div data-lounge-admin-detail class="management-list"></div>
-              </article>
+          </section>
+          <section class="view-page hidden" data-page="lounge" id="admin-lounge">
+            <div class="section-heading lounge-admin-heading"><h1>라운지 관리</h1><button class="small-button" type="button" data-lounge-notice>공지 작성</button></div>
+            <div class="kpi-grid lounge-admin-summary" data-lounge-summary aria-live="polite"></div>
+            <div class="inline-controls admin-case-tabs" aria-label="라운지 관리 분류">
+              <button type="button" class="small-button" data-lounge-mode="posts" aria-pressed="true">전체 게시글</button>
+              <button type="button" class="small-button" data-lounge-mode="comments" aria-pressed="false">전체 댓글</button>
+              <button type="button" class="small-button" data-lounge-mode="review" aria-pressed="false">검토 대상 콘텐츠</button>
+              <button type="button" class="small-button" data-lounge-mode="history" aria-pressed="false">제재 이력</button>
             </div>
+            <article class="admin-card wide-card">
+              <form data-admin-lounge-search class="lounge-admin-search">
+                <div class="inline-controls">
+                  <select name="search" aria-label="검색 범위" data-content-filter><option value="all">전체 검색</option><option value="title">제목</option><option value="body">본문</option><option value="comment">댓글 내용</option><option value="author">닉네임</option><option value="member">회원 ID</option></select>
+                  <input name="q" type="search" maxlength="120" aria-label="라운지 검색" placeholder="제목 · 내용 · 닉네임 · 회원 ID 검색">
+                  <button type="submit" class="small-button">조회</button>
+                </div>
+                <div class="inline-controls" data-content-filter>
+                  <select name="category" aria-label="말머리"><option value="">모든 말머리</option></select>
+                  <select name="state" aria-label="공개 상태"><option value="">모든 공개 상태</option><option value="public">공개</option><option value="hidden">비공개</option><option value="deleted">삭제</option></select>
+                  <select name="review" aria-label="검토 상태"><option value="">모든 검토 상태</option><option value="needed">검토 필요</option><option value="reviewed">검토 완료</option><option value="none">미검토</option></select>
+                  <select name="reported" aria-label="신고 여부"><option value="">신고 여부 전체</option><option value="pending">미처리 신고 있음</option><option value="yes">신고 있음</option><option value="no">신고 없음</option></select>
+                  <select name="sanctioned" aria-label="작성자 제재 이력"><option value="">제재 이력 전체</option><option value="yes">제재 이력 있음</option><option value="no">제재 이력 없음</option></select>
+                  <label>작성 시작<input type="date" name="from"></label><label>작성 종료<input type="date" name="to"></label>
+                </div>
+              </form>
+              <p data-lounge-post-filter hidden>게시글 <span data-lounge-post-id></span> <button class="link-button" type="button" data-lounge-post-clear>전체 댓글</button></p>
+              <div class="management-list" data-lounge-admin-rows aria-live="polite"></div>
+              <div class="inline-controls"><button class="small-button" type="button" data-lounge-prev>이전</button><button class="small-button" type="button" data-lounge-next>다음</button></div>
+            </article>
+            <div data-lounge-admin-detail class="management-list"></div>
           </section>
 
           <section class="view-page hidden" data-page="dubbing"><div class="section-heading"><div><p class="eyebrow">DUBBING OPERATIONS</p><h1>더빙 스튜디오</h1><p>제작 가격, 사용량과 비용, 실패 작업을 관리합니다.</p></div></div><div id="dubbing-admin-body"></div></section>
@@ -269,9 +288,11 @@
   <link rel="stylesheet" href="/admin-gift-dispatch.css?v=readability">
   <script defer src="/admin-gift-dispatch.js?v=product-operations"></script>
   <script defer src="/admin-support-reports.js"></script>
+  <script defer src="/lounge-core.js"></script>
+  <script defer src="/lounge-moderation-ui.js"></script>
   <script defer src="/admin-lounge.js"></script>
   <script defer src="/promo-consent.js"></script>
-  <script defer src="/admin.js?v=20261204-promo"></script>
+  <script defer src="/admin.js?v=lounge-moderation"></script>
   <script defer src="/admin-ai-bots.js"></script><script defer src="/admin-cover-compression.js"></script>
 <link rel="stylesheet" href="/popup-close.css">
 <link rel="stylesheet" href="/icon-feedback.css">

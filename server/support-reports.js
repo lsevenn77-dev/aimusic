@@ -95,14 +95,14 @@ async function memberDetail(env,user,id){
   const related=await one(env,'SELECT id FROM support_inquiries WHERE id=? AND user_id=?',await evidenceThread(id),user.id);
   return json({role:'reporter',report:reporterView(r),...(related?{evidence_inquiry:related.id}:{})});
  }
- if(r.owner_id===user.id&&['advice','revision','warning','removed','restored','appealed','upheld'].includes(r.status)){
+ if(!loungeTarget(r.target_kind)&&r.owner_id===user.id&&['advice','revision','warning','removed','restored','appealed','upheld'].includes(r.status)){
   return json({role:'owner',report:{id:r.id,target_kind:r.target_kind,target_id:r.target_id,title:r.title,status:r.status,decision:r.decision,resolved:r.resolved,version:r.version}});
  }
  fail(404,'신고를 찾을 수 없습니다.');
 }
 async function appeal(req,env,user,id){
- const r=await one(env,'SELECT owner_id,status,version FROM support_reports WHERE id=?',id);
- if(!r||r.owner_id!==user.id)fail(404,'신고를 찾을 수 없습니다.');
+ const r=await one(env,'SELECT owner_id,status,version,target_kind FROM support_reports WHERE id=?',id);
+ if(!r||loungeTarget(r.target_kind)||r.owner_id!==user.id)fail(404,'신고를 찾을 수 없습니다.');
  const b=await req.json(),note=str(b.note,2000),key=await requestKey(user,b.request_id,'appeal');
  const existing=await one(env,'SELECT report_id,note FROM support_report_events WHERE id=?',key);
  if(existing){if(existing.report_id!==id||existing.note!==note)fail(409,'이미 사용한 요청입니다.');return json({ok:true});}
@@ -128,9 +128,10 @@ export async function reportRoute(req,env,path,user){
  if(req.method!=='GET')fail(405,'지원하지 않는 요청입니다.');
  if(admin&&!id)return json(await reportQueue(env,params));
  if(admin&&id==='group'&&!action){
-  const kind=params.get('kind'),target=params.get('target'),data=await reportGroup(env,kind,target);
-  const assets=await rows(env,'SELECT id FROM support_reports WHERE target_kind=? AND target_id=? AND image IS NOT NULL',kind,target);
-  const inquiries=await rows(env,`SELECT id,json_extract(context_json,'$.report') report FROM support_inquiries WHERE source='report' AND json_extract(context_json,'$.report') IN (SELECT value FROM json_each(?))`,JSON.stringify(data.reports.map(r=>r.id)));
+  const kind=params.get('kind'),target=params.get('target'),data=await reportGroup(env,kind,target,Number(params.get('offset')||0));
+  const pageIds=JSON.stringify(data.reports.map(r=>r.id));
+  const assets=await rows(env,'SELECT id FROM support_reports WHERE id IN (SELECT value FROM json_each(?)) AND image IS NOT NULL',pageIds);
+  const inquiries=await rows(env,`SELECT id,json_extract(context_json,'$.report') report FROM support_inquiries WHERE source='report' AND json_extract(context_json,'$.report') IN (SELECT value FROM json_each(?))`,pageIds);
   const related=new Map(inquiries.map(i=>[i.report,i.id]));
   for(const r of data.reports)r.evidence_inquiry=related.get(r.id)||null;
   const ids=new Set(assets.map(x=>x.id));
@@ -163,6 +164,7 @@ export async function decideReport(env,user,b){
  const selected=await rows(env,'WITH cases AS ('+reportRows+') SELECT * FROM cases WHERE id IN (SELECT value FROM json_each(?))',JSON.stringify(ids));
  if(selected.length!==ids.length)fail(404,'선택한 신고를 찾을 수 없습니다.');
  const first=selected[0];
+ if(loungeTarget(first.target_kind))fail(409,'라운지 관리에서 이 콘텐츠를 검토하고 처리해 주세요.');
  if(selected.some(r=>r.target_kind!==first.target_kind||r.target_id!==first.target_id||r.reason!==first.reason))fail(400,'한 대상의 같은 사유만 함께 처리할 수 있습니다.');
  if(['removed','restored','upheld'].includes(action)&&!canRestrict(first.target_kind))fail(409,'이 유형의 공개 범위는 기존 관리 화면에서 검토해 주세요.');
  const allowed=action==='restored'?restrictive:action==='upheld'?['appealed']:['pending'];
@@ -210,10 +212,10 @@ export async function decideReport(env,user,b){
    writes.push(checked('UPDATE tracks SET status=? WHERE id=? AND status=?'+(action==='restored'?' AND '+remaining:''),next,tid,prev,...(action==='restored'?[first.target_kind,tid]:[])));
   }
  }
- if(first.status==='pending'&&!loungeTarget(first.target_kind)){
+ if(first.status==='pending'){
   writes.push(reportCompletionNotices(env,`SELECT id,reporter_id FROM support_reports WHERE id IN (SELECT value FROM json_each(?)) AND ${guard}`,nowAt,JSON.stringify(ids),op));
  }
- if(action!=='dismissed'&&first.owner_id&&!loungeTarget(first.target_kind)){
+ if(action!=='dismissed'&&first.owner_id){
   const [title,detail]=noticeText.report_action;
   writes.push(query(env,`INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created)
    SELECT ?,?,'report_action','report',?,?,?,? WHERE ${guard} AND EXISTS(SELECT 1 FROM users WHERE id=? AND provider!='deleted')`,

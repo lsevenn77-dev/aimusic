@@ -1,6 +1,7 @@
 import {one,rows,fail} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {reportReasons,loungeReportReasons} from '../shared/support-cases.js';
+import {loungeTarget} from '../shared/lounge.js';
 
 const legacyTrackKind="CASE WHEN t.kind='cover' THEN CASE WHEN t.cover_mode='duet' THEN CASE WHEN t.duet_parent_id IS NULL THEN 'duet_wait' ELSE 'duet_cover' END ELSE 'solo_cover' END ELSE 'original' END";
 export const reportRows=`SELECT id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,status,decision,version,created,resolved FROM support_reports
@@ -33,10 +34,17 @@ export async function reportQueue(env,params){
  }
  return {items:page,more:items.length>30};
 }
-export async function reportGroup(env,kind,target){
- const list=await rows(env,`WITH cases AS (${reportRows}) SELECT c.*,${publicNameSQL('u')} reporter_name FROM cases c LEFT JOIN users u ON u.id=c.reporter_id WHERE target_kind=? AND target_id=? ORDER BY created DESC,id`,kind,target);
+export async function reportGroup(env,kind,target,offset=0){
+ const lounge=loungeTarget(kind),limit=lounge?' LIMIT 31 OFFSET ?':'';
+ if(!Number.isSafeInteger(offset)||offset<0)fail(400,'신고 목록 위치를 확인해 주세요.');
+ const list=await rows(env,`WITH cases AS (${reportRows}) SELECT c.*,${publicNameSQL('u')} reporter_name FROM cases c LEFT JOIN users u ON u.id=c.reporter_id
+  WHERE target_kind=? AND target_id=? ORDER BY created DESC,id${limit}`,kind,target,...(lounge?[offset]:[]));
  if(!list.length)fail(404,'신고 대상을 찾을 수 없습니다.');
- const history=await rows(env,`WITH cases AS (${reportRows}) SELECT e.* FROM support_report_events e JOIN cases c ON c.id=e.report_id WHERE c.target_kind=? AND c.target_id=? ORDER BY e.created,e.id`,kind,target);
- return {reports:list,history};
+ const reports=lounge?list.slice(0,30):list;
+ const history=lounge?await rows(env,`SELECT * FROM support_report_events WHERE report_id IN (SELECT value FROM json_each(?))
+  ORDER BY created DESC,id DESC LIMIT 90`,JSON.stringify(reports.map(r=>r.id))):
+  await rows(env,`WITH cases AS (${reportRows}) SELECT e.* FROM support_report_events e JOIN cases c ON c.id=e.report_id WHERE c.target_kind=? AND c.target_id=? ORDER BY e.created,e.id`,kind,target);
+ const tally=lounge?await rows(env,"SELECT reason,count(*) total,sum(status='pending') pending FROM support_reports WHERE target_kind=? AND target_id=? GROUP BY reason",kind,target):null;
+ return {reports,history,...(lounge?{tally,more:list.length>30,offset}:{})};
 }
 export const findReport=(env,id)=>one(env,'WITH cases AS ('+reportRows+') SELECT * FROM cases WHERE id=?',id);

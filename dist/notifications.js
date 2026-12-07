@@ -2,7 +2,7 @@ let activityResume=null;
 let activityAccount=null,activityCount=null,activityBusy=false,activityReadRevision=0,activityReadObserver=null;
 function activityDate(at,short=false){return new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'long',day:'numeric',...(short?{}:{hour:'2-digit',minute:'2-digit'})});}
 function activityRowHTML(n){
- if(n.target_kind==='inquiry'||n.target_kind==='report'){
+ if(['inquiry','report','lounge_sanction'].includes(n.target_kind)){
   const completed=n.kind==='report_resolved',tag=completed?'div':'a';
   const link=completed?'':` data-activity-open="${esc(n.id)}" href="${esc(n.href||'#notifications')}"`;
   return `<${tag} data-list-row class="activity-row${n.read_at?'':' is-unread'}" data-activity-id="${esc(n.id)}"${link}><div class="activity-copy activity-case-copy">
@@ -56,6 +56,30 @@ async function notificationsView(base,raw,readApi=api){
  if(base!=='notifications')return null;
  if(!me)return {html:empty('로그인하면 알림을 볼 수 있습니다','내 음악에 도착한 참여와 선물을 모아 드립니다.','#account','로그인'),tracks:[]};
  const q=new URLSearchParams(raw.split('?')[1]||'');
+ if(q.has('sanction')){
+  const title='라운지 제재 안내';
+  try{
+   const record=await readApi('/api/lounge/sanctions/'+encodeURIComponent(q.get('sanction')),'GET',undefined,{fresh:true});
+   const {loungeActions,loungeReasons,loungeScopes}=AifectLoungeCore;
+   const {states,duration}=AifectLoungeModeration;
+   const kind={lounge_post:'게시글',lounge_comment:'댓글',member:'회원 이용'}[record.target_kind];
+   const status={active:'제한 적용 중',released:'해제됨',expired:'기간 만료'}[record.restriction_status];
+   const cancelled=record.actions.includes('cancel');
+   const values=[['대상',kind],['게시글 제목',record.title],
+    ['조치',record.actions.map(action=>action==='restrict'?loungeScopes[record.scope]:loungeActions[action]).join(' · ')],
+    [cancelled?'취소 사유':'제재 사유',loungeReasons[record.reason]],['상세 안내',record.public_note],['시작',activityDate(record.created)],
+    ['종료',duration(record.ends_at)],['현재 상태',[status,cancelled||record.guidance_cancelled?'경고·수정 권고 취소됨':'',states[record.content_status]].filter(Boolean).join(' · ')||
+     (record.actions.includes('release')?'해제됨':'안내 완료')]];
+   const target=record.post_id&&(record.content_status==='public'||record.content_status==='hidden'&&
+    (record.target_kind==='lounge_post'||record.post_public))?'#lounge/'+encodeURIComponent(record.post_id)+
+    (record.target_kind==='lounge_comment'?'?comment='+encodeURIComponent(record.target_id):''):'';
+   return {tracks:[],html:heading(title)+`<section class="activity-page"><article class="lounge-sanction-detail">
+    <dl>${values.filter(([,value])=>value).map(([key,value])=>'<div><dt>'+esc(key)+'</dt><dd>'+esc(value)+'</dd></div>').join('')}</dl>
+    <div class="lounge-actions"><a class="primary-button" href="#support/new?category=general&amp;page=lounge&amp;sanction_id=${encodeURIComponent(record.id)}">고객센터 1:1 문의</a>
+    ${target?'<a class="small-button" href="'+esc(target)+'">게시글 보기</a>':''}
+    <a class="small-button" href="#notifications">알림함</a></div></article></section>`};
+  }catch(error){return {html:heading(title)+empty('제재 안내를 열 수 없습니다',error.message,'#notifications','알림함'),tracks:[]};}
+ }
  if(q.has('compose')||q.has('target_type')||q.has('inquiry')||q.has('report')){
   const label=q.has('compose')||q.has('inquiry')?'고객 문의':'신고 안내';
   return {supportQuery:q,tracks:[],html:heading(label)+'<section class="activity-page"><button type="button" class="small-button" data-open-case>다시 열기</button></section>'};

@@ -1,6 +1,6 @@
 import {reportVisibleSQL} from './support-visibility.js';
 import {noticeText} from '../shared/support-cases.js';
-import {loungeTeam} from '../shared/lounge.js';
+import {loungeSanctionHref,loungeTarget,loungeTeam} from '../shared/lounge.js';
 import {namedArtistSQL} from './artist-identity.js';
 import {one,rows,run,now,fail,json,rate} from './db.js';
 import {requireUser} from './auth.js';
@@ -71,7 +71,7 @@ export async function notificationsRoute(req,env,path,user){
  if(before&&!cursor)fail(400,'알림 목록을 새로 열어 주세요.');
  const type=filter==='gifts'?"AND n.kind IN ('gift','person_gift')":filter==='participation'?"AND n.kind IN ('cover','duet','dubbing_participation','dubbing_complete','work_status')":filter==='comments'?"AND n.kind IN ('comment','fan_comment','fan_post','lounge_comment','lounge_reply')":filter==='works'?"AND n.kind IN ('cover','duet','dubbing_participation','dubbing_complete','work_status')":filter==='artists'?"AND n.kind IN ('follow','artist_follower','artist_release')":filter==='crew'?"AND n.kind IN ('crew_notice','crew_invite','crew_approved','crew_request')":'';
  const {read_through}=await one(env,'SELECT COALESCE(MAX(rowid),0) read_through FROM activity_notifications WHERE recipient=?',user.id);
- const items=await rows(env,`SELECT n.*,((u.provider='deleted') OR (u.id IS NULL AND n.kind!='work_status' AND n.target_kind NOT IN ('report','inquiry'))) actor_withdrawn,
+ const items=await rows(env,`SELECT n.*,((u.provider='deleted') OR (u.id IS NULL AND n.kind!='work_status' AND n.target_kind NOT IN ('report','inquiry','lounge_sanction'))) actor_withdrawn,
  CASE WHEN n.kind='work_status' AND n.actor_id IS NULL THEN 'AIFECT' WHEN u.id IS NULL OR u.provider='deleted' THEN '탈퇴한 회원' ELSE ${publicNameSQL('u')} END actor_name,
  CASE WHEN u.provider!='deleted' THEN p.id END actor_profile_id,CASE WHEN u.provider!='deleted' THEN p.image_version ELSE '' END actor_image_version,
  ${giftFields},CASE WHEN n.artist_id!='' THEN COALESCE((SELECT a.name FROM artists a JOIN producers ap ON ap.id=a.producer_id JOIN users au ON au.id=ap.user_id WHERE a.id=n.artist_id AND au.provider!='deleted' AND ${namedArtistSQL()}),'삭제된 아티스트') END artist_name
@@ -123,6 +123,9 @@ async function resolveGift(env,n,opening){
 
 // Revalidate at click/dispatch time: stored history never grants access to content.
 export async function resolveNotification(env,n,{opening=false}={}){
+ if(n.target_kind==='lounge_sanction'){
+  return {actor_name:'AIFECT',available:1,href:loungeSanctionHref(n.target),unavailable:''};
+ }
  if(n.target_kind==='report'){
   if(n.kind==='report_resolved'){
    const [source_title,detail]=noticeText.report_resolved;
@@ -130,7 +133,7 @@ export async function resolveNotification(env,n,{opening=false}={}){
   }
   const {findReport}=await import('./support-report-queue.js');
   const report=await findReport(env,n.target);
-  const owned=report&&(report.reporter_id===n.recipient||report.owner_id===n.recipient&&!['pending','dismissed'].includes(report.status));
+  const owned=report&&(report.reporter_id===n.recipient||!loungeTarget(report.target_kind)&&report.owner_id===n.recipient&&!['pending','dismissed'].includes(report.status));
   return {actor_name:'AIFECT',available:Number(!!owned),href:owned?'#notifications?report='+encodeURIComponent(n.target):'',unavailable:owned?'':'신고 처리 내용을 확인할 수 없습니다.'};
  }
  if(n.target_kind==='inquiry'){
@@ -146,7 +149,7 @@ export async function resolveNotification(env,n,{opening=false}={}){
   const scope=await blockedContext(env,{id:n.recipient});
   const target=await loungeReportTarget(scope,'lounge_comment',n.entity_id);
   const available=target?.post_id===n.target;
-  const official=available&&isLoungeTeamComment(env,{category:target.category,user_id:target.post_owner},target.owner);
+  const official=available&&isLoungeTeamComment(env,{category:target.category,user_id:target.post_owner,official_notice:target.official_notice},target.owner);
   return {available:Number(available),href:available?'#lounge/'+enc(n.target)+'?comment='+enc(n.entity_id):'',
    ...(official?{actor_name:loungeTeam.name,actor_avatar:loungeTeam.avatar,actor_user_id:null,actor_profile_id:null,actor_image_version:''}:{}),
    ...(!available?{source_title:'',unavailable:'삭제·비공개 또는 접근 권한이 변경된 콘텐츠입니다.'}:{})};

@@ -30,7 +30,8 @@ export const supportReportRequests=sqliteTable('support_report_requests',{
 });
 export const supportReportEvents=sqliteTable('support_report_events',{
  id:text('id').primaryKey(),reportId:text('report_id').notNull(),actorId:text('actor_id').notNull(),
- action:text('action').notNull(),note:text('note').notNull(),created:integer('created').notNull()
+ action:text('action').notNull(),note:text('note').notNull(),created:integer('created').notNull(),
+ moderationId:text('moderation_id')
 },t=>[index('support_report_history').on(t.reportId,t.created)]);
 export const supportInquiries = sqliteTable('support_inquiries', {
  id:text('id').primaryKey(), userId:text('user_id').notNull(), category:text('category').notNull(),
@@ -60,15 +61,18 @@ export const loungePosts=sqliteTable('lounge_posts',{
  title:text('title').notNull(),body:text('body').notNull(),trackId:text('track_id'),requestHash:text('request_hash').notNull(),
  created:integer('created').notNull(),updated:integer('updated').notNull(),version:integer('version').notNull().default(1),
  lastEditId:text('last_edit_id'),lastEditHash:text('last_edit_hash'),
- pinned:integer('pinned').notNull().default(0),deleted:integer('deleted').notNull().default(0),hidden:integer('hidden').notNull().default(0)
+ pinned:integer('pinned').notNull().default(0),deleted:integer('deleted').notNull().default(0),hidden:integer('hidden').notNull().default(0),
+ adminDeleted:integer('admin_deleted').notNull().default(0),reviewStatus:text('review_status').notNull().default('')
 },t=>[index('lounge_posts_public').on(t.deleted,t.hidden,t.pinned,t.created,t.id),index('lounge_posts_category').on(t.category,t.deleted,t.hidden,t.created),
  index('lounge_posts_member').on(t.userId,t.created)]);
 export const loungeComments=sqliteTable('lounge_comments',{
  id:text('id').primaryKey(),postId:text('post_id').notNull().references(()=>loungePosts.id),userId:text('user_id').notNull().references(()=>users.id),
  parentId:text('parent_id'),body:text('body').notNull(),requestHash:text('request_hash').notNull(),
  created:integer('created').notNull(),edited:integer('edited').notNull().default(0),deleted:integer('deleted').notNull().default(0),
- hidden:integer('hidden').notNull().default(0),version:integer('version').notNull().default(1)
-},t=>[index('lounge_comments_thread').on(t.postId,t.parentId,t.created,t.id),index('lounge_comments_member').on(t.userId,t.deleted)]);
+ hidden:integer('hidden').notNull().default(0),version:integer('version').notNull().default(1),
+ adminDeleted:integer('admin_deleted').notNull().default(0),reviewStatus:text('review_status').notNull().default('')
+},t=>[index('lounge_comments_thread').on(t.postId,t.parentId,t.created,t.id),index('lounge_comments_member').on(t.userId,t.deleted),
+ index('lounge_comments_author_time').on(t.userId,t.created)]);
 export const loungeImages=sqliteTable('lounge_images',{
  id:text('id').primaryKey(),postId:text('post_id').notNull().references(()=>loungePosts.id,{onDelete:'cascade'}),
  position:integer('position').notNull(),data:blob('data').notNull()
@@ -86,8 +90,17 @@ export const loungeViews=sqliteTable('lounge_views',{
 export const loungeModeration=sqliteTable('lounge_moderation',{
  id:text('id').primaryKey(),targetKind:text('target_kind').notNull(),targetId:text('target_id').notNull(),
  actorId:text('actor_id').notNull(),action:text('action').notNull(),note:text('note').notNull(),
- requestHash:text('request_hash').notNull(),created:integer('created').notNull()
-},t=>[index('lounge_moderation_target').on(t.targetKind,t.targetId,t.created)]);
+ requestHash:text('request_hash').notNull(),created:integer('created').notNull(),
+ memberId:text('member_id'),actions:text('actions').notNull().default('[]'),reason:text('reason'),
+ publicNote:text('public_note').notNull().default(''),contentKey:text('content_key'),
+ beforeState:text('before_state'),afterState:text('after_state'),
+ scope:text('scope'),endsAt:integer('ends_at'),releasesId:text('releases_id'),cancelsId:text('cancels_id'),
+ notified:integer('notified').notNull().default(0),pushResult:text('push_result').notNull().default('')
+},t=>[index('lounge_moderation_target').on(t.targetKind,t.targetId,t.created),
+ index('lounge_moderation_member').on(t.memberId,t.created),
+ index('lounge_moderation_scope').on(t.memberId,t.scope,t.endsAt),
+ uniqueIndex('lounge_moderation_release').on(t.releasesId).where(sql`${t.releasesId} IS NOT NULL`),
+ uniqueIndex('lounge_moderation_cancel').on(t.cancelsId).where(sql`${t.cancelsId} IS NOT NULL`)]);
 // Local lyric semantics are independent of uploader metadata and audio classification.
 export const lyricAnalysisJobs=sqliteTable('lyric_analysis_jobs',{
  trackId:text('track_id').primaryKey().references(()=>tracks.id,{onDelete:'cascade'}),state:text('state').notNull().default('queued'),version:text('version').notNull().default(''),lyricsHash:text('lyrics_hash').notNull().default(''),analyzedAt:integer('analyzed_at').notNull().default(0),updated:integer('updated').notNull().default(0),attempts:integer('attempts').notNull().default(0),leaseToken:text('lease_token').notNull().default(''),leaseUntil:integer('lease_until').notNull().default(0),error:text('error').notNull().default(''),resultJson:text('result_json').notNull().default(''),durationMs:real('duration_ms').notNull().default(0)

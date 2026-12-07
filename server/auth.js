@@ -14,6 +14,7 @@ import {mobileAuthRoute,finishMobile} from './mobile-auth.js';
 import {nativeAuthRoute} from './native-auth.js';
 import {isConsoleAdmin} from './admin-session.js';
 import {isMcpAdmin} from './admin-mcp-auth.js';
+import {restrictionExists} from './lounge-policy.js';
 const enc=new TextEncoder();
 export const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
 const cookie=(name,value,age,secure=true)=>`${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secure?'; Secure':''}`;
@@ -24,9 +25,10 @@ export const isAdmin=(env,user)=>isConsoleAdmin(user)||isMcpAdmin(user)||!!user&
 // Moderation operators have no access to payout accounts or other administrator data.
 export const isTrackModerator=(env,user)=>isAdmin(env,user)||!!user&&(env.TRACK_REVIEW_USER_IDS||'').split(',').map(s=>s.trim()).filter(Boolean).includes(user.id);
 // Request-local security context, never serialized or reused across requests.
-const viewerBlocks=new WeakMap(),viewerArtistBlocks=new WeakMap();
+const viewerBlocks=new WeakMap(),viewerArtistBlocks=new WeakMap(),serviceRestrictedViewers=new WeakSet();
 export const viewerBlockedArtists=user=>viewerArtistBlocks.get(user);
 export const viewerBlockedIds=user=>viewerBlocks.get(user);
+export const viewerServiceRestricted=user=>serviceRestrictedViewers.has(user);
 export const activeHumanSQL=alias=>`${alias}.provider!='deleted' AND ${alias}.account_type='human'`;
 export async function viewer(req,env){
  const token=cookies(req).aifect_session;if(!token)return null;
@@ -34,14 +36,15 @@ export async function viewer(req,env){
 }
 export async function viewerForSessionHash(env,sessionHash){
  // Resolve the session and public nickname together on every request; no auth cache.
- const record=await one(env,`SELECT u.id,(SELECT code FROM public_profile_ids WHERE user_id=u.id) public_id,u.email,u.provider,u.premium_until,u.apple_premium_until,${passUntilSQL} gold_pass_until,${eventUntilSQL} event_premium_until,COALESCE(${producerNameSQL()},CASE WHEN u.provider='email' THEN u.name ELSE '리스너 '||substr(u.id,1,8) END) name,${publicNameSQL()} display_name,p.id profile_id,COALESCE(p.image_version,'') image_version,(SELECT json_group_array(CASE WHEN b.user_id=u.id THEN b.blocked_id ELSE b.user_id END) FROM user_blocks b WHERE b.user_id=u.id OR b.blocked_id=u.id) blocked_ids,(SELECT json_group_array(ab.artist_id) FROM artist_follow_blocks ab WHERE ab.user_id=u.id AND ab.direction='artist') blocked_artists FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN producers p ON p.user_id=u.id WHERE s.token=? AND s.expires>? AND ${activeHumanSQL('u')}`,sessionHash,now());
+ const record=await one(env,`SELECT u.id,${restrictionExists('u.id',"'service'")} service_restricted,(SELECT code FROM public_profile_ids WHERE user_id=u.id) public_id,u.email,u.provider,u.premium_until,u.apple_premium_until,${passUntilSQL} gold_pass_until,${eventUntilSQL} event_premium_until,COALESCE(${producerNameSQL()},CASE WHEN u.provider='email' THEN u.name ELSE '리스너 '||substr(u.id,1,8) END) name,${publicNameSQL()} display_name,p.id profile_id,COALESCE(p.image_version,'') image_version,(SELECT json_group_array(CASE WHEN b.user_id=u.id THEN b.blocked_id ELSE b.user_id END) FROM user_blocks b WHERE b.user_id=u.id OR b.blocked_id=u.id) blocked_ids,(SELECT json_group_array(ab.artist_id) FROM artist_follow_blocks ab WHERE ab.user_id=u.id AND ab.direction='artist') blocked_artists FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN producers p ON p.user_id=u.id WHERE s.token=? AND s.expires>? AND ${activeHumanSQL('u')}`,sessionHash,now());
  if(!record)return null;
- const {blocked_ids,blocked_artists,...user}=record;
+ const {blocked_ids,blocked_artists,service_restricted,...user}=record;
  if(reviewAccount(env,user))user.billing_review_retired=!!await one(env,'SELECT 1 FROM admin_audit WHERE id=?','billing-review-retired:'+user.id);
  const granted=await applyPremiumGrant(env,user);
  const resolved={...granted,base_premium_until:granted.premium_until,premium_until:resolvePremiumUntil(granted,now())};
  viewerBlocks.set(resolved,JSON.parse(blocked_ids||'[]'));
  viewerArtistBlocks.set(resolved,JSON.parse(blocked_artists||'[]'));
+ if(service_restricted)serviceRestrictedViewers.add(resolved);
  return resolved;
 }
 export const requireUser=u=>{if(!u)fail(401,AifectMessages.signIn);return u;};

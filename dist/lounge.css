@@ -52,6 +52,20 @@
 .lounge-replies{color:var(--ds-progress,#8EDDD2);white-space:nowrap;font-size:13px}
 .lounge-row-meta,.lounge-post-meta,.lounge-comment-meta{color:var(--ds-muted);font-size:var(--pc-font-meta,13px)}
 .lounge-row-meta{justify-content:flex-end;gap:8px 12px}
+.lounge-board-row[data-lounge-managed]>td:last-child{position:relative}
+.lounge-board-row .lounge-operator{position:absolute;inset-inline-end:-34px;inset-block-start:50%;transform:translateY(-50%)}
+.lounge-operator .aifect-dropdown-trigger{min-width:32px;width:32px;height:32px;min-height:32px;justify-content:center;padding:0;border:0;background:transparent}
+.lounge-operator .aifect-dropdown-trigger :is(.aifect-dropdown-label,.aifect-dropdown-chevron){display:none}
+.lounge-operator .aifect-dropdown-trigger svg{width:16px;height:16px;min-width:16px;flex:none;color:var(--ds-text)}
+.lounge-comment-meta .lounge-operator{margin-inline-start:auto}
+@media(max-width:800px){
+ .lounge-board-row[data-lounge-managed]{position:relative}
+ .lounge-board-row[data-lounge-managed]>td:last-child{position:static}
+ .lounge-board-row .lounge-operator{inset-inline-end:0;inset-block-start:0;transform:none}
+ .lounge-board-row[data-lounge-managed] .lounge-board-title-line{margin-inline-end:44px}
+ .lounge-operator .aifect-dropdown{min-width:44px}
+ .lounge-operator .aifect-dropdown-trigger{width:44px;min-height:44px}
+}
 .lounge-row-meta > span,.lounge-author{display:inline-flex;align-items:center;gap:5px}
 .lounge-author{color:inherit;text-decoration:none;min-width:0;max-width:180px}
 .lounge-author > span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

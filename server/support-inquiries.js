@@ -53,6 +53,13 @@ async function send(req,env,user,admin,caseId,content){
  if(creating&&!Object.hasOwn(inquiryLabels,category))fail(400,'문의 유형을 선택해 주세요.');
  const title=creating?str(b.title,160):null;
  const {source,ctx}=creating?contextFor(b,category,req):{source:null,ctx:null};
+ const sanction=creating?b.context?.sanction_id:null;
+ if(sanction){
+  if(typeof sanction!=='string'||!/^[\w-]{1,96}$/.test(sanction)||
+   !await one(env,'SELECT 1 FROM lounge_moderation WHERE id=? AND member_id=? AND notified=1',sanction,user.id))
+   fail(404,'제재 안내를 찾을 수 없습니다.');
+  ctx.sanction_id=sanction;
+ }
  const version=creating?0:b.version;
  if(!Number.isSafeInteger(version)||version<0||(!creating&&!version))fail(400,'문의 내용을 새로 확인해 주세요.');
  if(!['open','answer','request','close','followup'].includes(action))fail(400,'답변 처리 방법을 선택해 주세요.');

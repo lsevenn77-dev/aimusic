@@ -46,10 +46,15 @@ export async function loungePage(req,env,path){
   try{
    if(board[1]){
     const post=await loungeDetail(scoped,board[1],me);
-    title=post.title;description=post.body.replace(/\s+/g,' ').slice(0,160);
-    html=`<article>${loungeCategoryBadge(post.category)}<h1>${esc(title)}</h1>
-     <p>${post.category==='notice'?loungeTeamByline:esc(post.author)}</p><div class="lounge-body">${loungeBody(post.body)}</div>
-     <a href="/lounge">라운지 목록</a></article>`;
+    if(post.state==='public'){
+     title=post.title;description=post.body.replace(/\s+/g,' ').slice(0,160);
+     html=`<article>${loungeCategoryBadge(post.category)}<h1>${esc(title)}</h1>
+      <p>${post.category==='notice'?loungeTeamByline:esc(post.author)}</p><div class="lounge-body">${loungeBody(post.body)}</div>
+      <a href="/lounge">라운지 목록</a></article>`;
+    }else{
+     noindex=true;
+     html='<h1>라운지</h1><p>공개가 제한된 게시글입니다.</p><a href="/lounge">라운지 목록</a>';
+    }
    }else{
     const {items}=await loungeList(scoped,q);
     noindex=q.size>0;

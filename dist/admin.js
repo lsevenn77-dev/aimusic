@@ -54,7 +54,7 @@
   function showLogin(message=''){
     state.data=null;state.me=null;state.review=null;
     reviewRequest++;supportSummaryRequest++;
-    for(const name of ['track','report','payout','inquiry'])setBadge(name,0);
+    for(const name of ['track','report','payout','inquiry','lounge-review','lounge-report'])setBadge(name,0);
     directory.request++;
     directory.selected.clear();updateMemberSelection();
     document.dispatchEvent(new CustomEvent('aifect-admin-notices-reset'));
@@ -89,12 +89,13 @@
     if(state.view==='notice-chat'&&view!=='notice-chat'&&
       !document.dispatchEvent(new Event('aifect-admin-notices-leave',{cancelable:true})))return;
     state.view=view;
-    $('#period-select').hidden=['people','notice-chat','products','gift-dispatch'].includes(view);
+    $('#period-select').hidden=['people','lounge','notice-chat','products','gift-dispatch'].includes(view);
     $$('.view-page').forEach(page=>page.classList.toggle('hidden',page.dataset.page!==view));
     $$('.admin-nav-item').forEach(btn=>btn.classList.toggle('active',btn.dataset.view===view));
     if(view==='tracks')loadTrackReview();else stopTrackPreview();
     if(view==='people')loadMembers();
-    if(view==='moderation'){void showCaseTab(caseTab);void updateSupportSummary();}
+    if(view==='lounge')void lounge.load();
+    if(view==='moderation'){void showCaseTab(caseTab);void updateSupportSummary();void lounge.summary();}
     if(view==='dubbing')loadDubbing();
     if(['tracks','moderation','dubbing'].includes(view))void loadReviewCounts();
     if(view==='payouts')loadPayouts();
@@ -384,6 +385,7 @@
         const eventLabel=until?'<small>'+ (until>page.as_of?'이벤트 적용 중':'이벤트 만료')+' · '+eventTime.format((until-1)*1000)+' KST까지</small>':'';
         html+='<div class="member-row"><div><label class="notice-member-picker"><input type="checkbox" data-member-select value="'+esc(member.id)+'" aria-label="'+esc(member.name)+' 선택"><strong>'+esc(member.name)+'</strong></label>'+
           (member.public_id?' <code>#'+esc(member.public_id)+'</code>':'')+' <code class="member-uid">'+esc(member.id)+'</code> <button type="button" class="link-button" data-member-copy="'+esc(member.id)+'" aria-label="회원 ID 복사">ID 복사</button>'+
+          '<button type="button" class="link-button" data-member-lounge="'+esc(member.id)+'">라운지 제재 이력</button>'+
           (member.login_email?'<small>'+esc(member.login_email)+'</small>':'')+eventLabel+'</div><span>'+esc(providers[member.provider]||member.provider)+'<small class="member-source">'+esc(sourceLabel(member.signup_source))+'</small></span>'+
           '<span>'+(member.other_premium?'Premium':member.premium?'이벤트 Premium':'무료')+'</span><time datetime="'+date.toISOString()+'">'+memberTime.format(date)+'</time></div>';
       }
@@ -617,14 +619,14 @@
   function openMember(id){
     directory.group='all'; directory.query=id;
     $('#member-search-query').value=id;$('#member-day').value='';navigate('people');
+    return lounge.member(id);
   }
   async function showCaseTab(name){
     caseTab=name;
     for(const button of $$('[data-case-tab]'))button.setAttribute('aria-pressed',String(button.dataset.caseTab===name));
     for(const panel of $$('[data-case-panel]'))panel.hidden=panel.dataset.casePanel!==name;
     if(name==='reports')return Promise.all([loadReportGroups(),loadDubbingReports()]);
-    if(name==='inquiries')return Promise.all([loadSupportInquiries(),updateSupportSummary()]);
-    return loadLounge();
+    return Promise.all([loadSupportInquiries(),updateSupportSummary()]);
   }
   const supportSources={pc_web:'PC 웹',mobile_web:'모바일 웹',android:'Android',ios:'iOS',email:'이메일',report:'신고 추가 자료'};
   const dateSupport=at=>at?new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'—';
@@ -749,8 +751,14 @@
   $('#support-back').onclick=()=>{supportOffset=Math.max(0,supportOffset-50);loadSupportInquiries();};
   $('#support-next').onclick=()=>{supportOffset+=50;loadSupportInquiries();};
   $('#support-inquiries').onclick=e=>{const b=e.target.closest('[data-support-id]');if(b)openSupportInquiry(b.dataset.supportId);};
-  const loadReportGroups=AifectAdminReports.setup({api,openMember,refreshCounts:loadReviewCounts,openInquiry:async id=>{await showCaseTab('inquiries');await openSupportInquiry(id);$('#support-thread').scrollIntoView({block:'nearest'});}});
-  const loadLounge=AifectAdminLounge.setup({api,openMember,refreshReports:loadReviewCounts});
+  const loadReportGroups=AifectAdminReports.setup({api,openMember,refreshCounts:loadReviewCounts,
+   openLounge:(kind,id)=>{navigate('lounge');return lounge.open(kind,id);},
+   openInquiry:async id=>{await showCaseTab('inquiries');await openSupportInquiry(id);$('#support-thread').scrollIntoView({block:'nearest'});}});
+  const lounge=AifectAdminLounge.setup({api,openMember,refreshReports:loadReviewCounts,toast,
+   openReports:item=>{
+    caseTab='reports';navigate('moderation');
+    return loadReportGroups.open({target_kind:item.kind,target_id:item.id,title:item.title,owner_id:item.user_id});
+   }});
   for(const button of $$('[data-case-tab]'))button.onclick=()=>showCaseTab(button.dataset.caseTab);
 
   function payoutStatusClass(status){return status==='paid'?'good':status==='held'?'danger':'';}
@@ -816,7 +824,9 @@
       $('#operator-heading').textContent='관리자';
       $('#access-gate').hidden=true;
       $('#admin-content').hidden=false;
-      await Promise.all([loadDashboard(),updateSupportSummary()]);
+      await Promise.all([loadDashboard(),updateSupportSummary(),lounge.summary()]);
+      const member=new URLSearchParams(location.search).get('member');
+      if(member&&/^[\w-]{1,96}$/.test(member))await openMember(member);
     }catch(error){showLogin(error.message||'로그인 상태를 확인하지 못했습니다.');}
   }
 
@@ -944,8 +954,11 @@
       if(filter===directoryParams().toString())updateMemberIds([...new Set([...directory.selected,...ids])]);
     }catch(error){toast(error.message);}finally{button.disabled=false;}
   };
-  app.addEventListener('click',e=>{const jump=e.target.closest('[data-jump]');if(jump&&app.contains(jump))navigate(jump.dataset.jump);});
-  async function refreshCurrentView(){if(state.view==='cover-compression')document.dispatchEvent(new CustomEvent('aifect-admin-cover-compression'));if(state.view==='ai-bots')document.dispatchEvent(new CustomEvent('aifect-admin-ai-bots'));await loadDashboard(true);if(state.view==='dubbing')await loadDubbing();if(state.view==='tracks')await loadTrackReview();if(state.view==='moderation')await Promise.all([showCaseTab(caseTab),updateSupportSummary()]);}
+  app.addEventListener('click',e=>{
+    const jump=e.target.closest('[data-jump]');if(jump&&app.contains(jump))navigate(jump.dataset.jump);
+    const member=e.target.closest('[data-member-lounge]');if(member)void lounge.member(member.dataset.memberLounge);
+  });
+  async function refreshCurrentView(){if(state.view==='cover-compression')document.dispatchEvent(new CustomEvent('aifect-admin-cover-compression'));if(state.view==='ai-bots')document.dispatchEvent(new CustomEvent('aifect-admin-ai-bots'));await loadDashboard(true);if(state.view==='dubbing')await loadDubbing();if(state.view==='tracks')await loadTrackReview();if(state.view==='moderation')await Promise.all([showCaseTab(caseTab),updateSupportSummary()]);if(state.view==='lounge')await lounge.load();else await lounge.summary();}
   $('#period-select').addEventListener('change',async e=>{state.days=Number(e.target.value)||7;await refreshCurrentView();});
   $('#refresh-button').addEventListener('click',()=>{
     if(state.view==='notice-chat'){document.dispatchEvent(new CustomEvent('aifect-admin-notices-refresh'));return;}

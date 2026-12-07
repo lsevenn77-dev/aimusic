@@ -202,6 +202,7 @@ function bindPage({q,inquiry}){
    feedback('추가 문의가 접수되었습니다.');void render();
   }else{
    const context={page:q.get('page')||'support',content_id:q.get('content_id')};
+   if(q.get('sanction_id'))context.sanction_id=q.get('sanction_id');
    if(q.get('error_at'))context.error_at=Number(q.get('error_at'));
    if(q.get('error_code'))context.error_code=q.get('error_code');
    await api(path,'POST',{...body,title:values.get('title'),category:values.get('category'),context});

@@ -1,5 +1,6 @@
 (() => {
- const {loungeCategories:categories,loungeLimits:limits,loungeSearchScopes:searchScopes,loungeBody,loungeCategoryBadge,loungeTeamByline,unavailableTrack}=AifectLoungeCore;
+ const {loungeCategories:categories,loungeLimits:limits,loungeSearchScopes:searchScopes,loungeBody,loungeCategoryBadge,loungeTeamByline,unavailableTrack,loungeActions,loungeReasons,loungeMemberHref,loungeSanctionHref}=AifectLoungeCore;
+ const moderation=AifectLoungeModeration;
  const endpoint='/api/lounge',listRoute='#lounge',draftPrefix='aifect-lounge-draft:',draftFiles=new Map(),scrollPositions=new Map();
  const sorts={new:'최신글',popular:'인기글'},filterDefaults={category:'',sort:'new',scope:'all'};
  let editor,mountedList,activeListReturn='';
@@ -23,6 +24,45 @@
  const titleBar=(title,desc='',actions='')=>`<header class="lounge-header"><div><h1>${esc(title)}</h1>${desc?'<p>'+esc(desc)+'</p>':''}</div>${actions}</header>`;
  const link=(hash,text,style='small-button',real='')=>`<a class="${style}" href="${esc(real||hash)}"${real?' data-lounge-route="'+esc(hash)+'"':''}>${esc(text)}</a>`;
  const noticeLink=()=>link('#support/new','1:1 문의','lounge-text-link','/support/new');
+ const staff=()=>!!me&&!!authConfig.admin;
+ const menuSlot=(item,kind)=>staff()?`<span class="lounge-operator"><span data-lounge-operator data-kind="${kind}" data-id="${esc(item.id)}"></span></span>`:'';
+ const stateTag=item=>item.state&&item.state!=='public'?`<span class="lounge-status">${moderation.states[item.state]}</span>`:'';
+ function mountManagement(root){
+  if(!staff())return;
+  for(const slot of root.querySelectorAll('[data-lounge-operator]:not([data-mounted])')){
+   const {kind,id}=slot.dataset;
+   slot.dataset.mounted='1';
+   const isPost=kind==='lounge_post';
+   const item=JSON.parse(slot.closest('[data-lounge-managed]').dataset.loungeManaged);
+   const acts=moderation.actions({...item,kind});
+   const choices=acts.map(value=>({value,label:['hide','delete','restore'].includes(value)?(isPost?'게시글 ':'댓글 ')+loungeActions[value]:loungeActions[value]}));
+   if(moderation.removable(item))choices.push({value:'member',label:'작성자 회원 관리'},{value:'history',label:'작성자 제재 이력'});
+   if(!choices.length)continue;
+   const dropdown=AifectDropdown.mount(slot,{options:choices,value:'','aria-label':isPost?'게시글 관리':'댓글 관리',width:32,
+    renderIcon:value=>value===''?icon('more'):'',onChange:async value=>{
+     dropdown.set({value:''});
+     if(value==='member'||value==='history'){
+      window.open(loungeMemberHref(item.user_id)+(value==='history'?'#lounge-history':''),'_blank','noopener');
+      return;
+     }
+     try{
+      const data=await api('/api/admin/lounge/'+kind+'/'+encodeURIComponent(id),'GET',undefined,{fresh:true});
+      if(!slot.isConnected||!staff())return;
+      if(!moderation.actions(data.item).includes(value)){toast('대상의 상태가 변경되었습니다.');await render();return;}
+      moderation.open({kind,id,version:data.item.version,title:data.item.title||'라운지 댓글',action:value,
+       allowRestriction:moderation.removable(data.item),allowService:data.can_restrict_service,
+       popup:AifectSupport.popup,request:(path,body)=>api(path,'POST',body),saved:async()=>{
+        invalidateReads();
+        toast('조치를 기록했습니다.');
+        await render();
+       }});
+     }catch(error){toast(error.message);}
+    }});
+  }
+ }
+ const managed=item=>staff()?' data-lounge-managed="'+esc(JSON.stringify({
+  id:item.id,category:item.category,pinned:item.pinned,state:item.state,admin_deleted:item.admin_deleted,user_id:item.user_id
+ }))+'"':'';
  const author=(row)=> {
   if(row.category==='notice'||row.official)return loungeTeamByline;
   const p={id:row.profile_id,image_version:row.image_version};
@@ -52,7 +92,7 @@
   let position=(data.page-1)*limits.page;
   const rows=data.items.map(p=>{
    const notice=p.category==='notice',pinLabel=p.pinned?'상단 고정':'공지';
-   return `<tr class="lounge-board-row${notice?' lounge-board-row-notice':''}">
+   return `<tr class="lounge-board-row${notice?' lounge-board-row-notice':''}"${managed(p)}>
    <td class="lounge-board-number">${notice?`<span class="lounge-board-pin" role="img" aria-label="${pinLabel}" title="${pinLabel}">${icon('dmPin',16)}</span>`:++position}</td>
    <td class="lounge-board-title"><div class="lounge-board-title-line">
     ${loungeCategoryBadge(p.category)}
@@ -63,7 +103,7 @@
    </div></td>
    <td class="lounge-board-author">${author(p)}</td>
    <td class="lounge-board-date">${date(p.created,true)}</td>
-   <td class="lounge-board-metric"><span class="lounge-board-mobile-stat">${icon('heart',14)}<span class="sr-only">좋아요 </span></span>${number(p.likes)}</td>
+   <td class="lounge-board-metric"><span class="lounge-board-mobile-stat">${icon('heart',14)}<span class="sr-only">좋아요 </span></span>${number(p.likes)}${menuSlot(p,'lounge_post')}</td>
    </tr>`;
   }).join('');
   const blank=q.get('q')?AifectMessages.searchEmpty:q.get('category')?'이 말머리에 게시글이 없습니다.':'아직 게시글이 없습니다.';
@@ -115,6 +155,7 @@
    const data=await read(endpoint+'?'+q);
    if(current()){
     results.innerHTML=listResults(data,q);
+    mountManagement(results);
     if(changed)restoreListScroll(hash,top);
    }
   }catch(error){
@@ -170,30 +211,36 @@
    <p role="alert" class="form-error"></p><div class="lounge-actions"><button class="small-button" type="submit">${version?'저장':'등록'}</button>
    ${parent?'<button type="button" class="small-button" data-lounge-close-form>취소</button>':''}</div></form>`;
  }
- function commentRows(rows,reply=false){
-  return rows.map(c=>`<article class="lounge-comment comment${reply?' lounge-reply':''}" id="lounge-comment-${esc(c.id)}" data-lounge-comment="${esc(c.id)}" data-version="${c.version||''}">
-   ${c.deleted?'<p class="lounge-deleted">삭제된 댓글입니다.</p>':`<div class="comment-meta lounge-comment-meta">${author(c)}${date(c.created)}${c.edited?'<span>수정됨</span>':''}</div>
+ function commentRows(rows,reply=false,restricted=false,postPrivate=false){
+  return rows.map(c=>`<article class="lounge-comment comment${reply?' lounge-reply':''}" id="lounge-comment-${esc(c.id)}" data-lounge-comment="${esc(c.id)}" data-version="${c.version||''}"${managed(c)}>
+   ${c.deleted?'<p class="lounge-deleted">삭제된 댓글입니다.</p>':`<div class="comment-meta lounge-comment-meta">${author(c)}${date(c.created)}${stateTag(c)}${c.edited?'<span>수정됨</span>':''}${menuSlot(c,'lounge_comment')}</div>
    <p class="lounge-comment-body">${esc(c.body)}</p>
-   <div class="lounge-comment-actions">${!reply?'<button class="small-button" type="button" data-lounge-reply>답글</button>':''}
-    ${c.own?'<button class="small-button" type="button" data-lounge-edit-comment>수정</button><button class="small-button" type="button" data-lounge-delete-comment>삭제</button>':AifectSupport.reportMenu('lounge_comment',c.id,false)}</div>`}
+   <div class="lounge-comment-actions">${!reply&&!restricted&&!postPrivate&&(!c.state||c.state==='public')?'<button class="small-button" type="button" data-lounge-reply>답글</button>':''}
+    ${c.own?(!restricted&&!postPrivate&&(!c.state||c.state==='public')?'<button class="small-button" type="button" data-lounge-edit-comment>수정</button>':'')+'<button class="small-button" type="button" data-lounge-delete-comment>삭제</button>':
+     !postPrivate&&(!c.state||c.state==='public')?AifectSupport.reportMenu('lounge_comment',c.id,false):''}</div>`}
    ${!reply&&c.has_replies?'<button type="button" class="small-button" data-lounge-show-replies>답글 보기</button>':''}
    ${!reply?'<div data-lounge-replies></div>':''}
    </article>`).join('');
  }
- function postView(p,comments,q){
+ function postView(p,comments,q,permissions){
   const returnRoute=activeListReturn||listRoute;
-  const edit=p.category==='notice'?'':p.own?link('#lounge/'+p.id+'/edit','수정')+'<button type="button" class="small-button" data-lounge-delete-post>삭제</button>':AifectSupport.reportMenu('lounge_post',p.id,false);
+  const privatePost=p.state!=='public',reason=p.restriction_reason;
+  const edit=p.own?(p.category!=='notice'&&!privatePost&&!permissions.post?link('#lounge/'+p.id+'/edit','수정'):'')+
+   (p.category!=='notice'?'<button type="button" class="small-button" data-lounge-delete-post>삭제</button>':''):
+   !privatePost&&p.category!=='notice'?AifectSupport.reportMenu('lounge_post',p.id,false):'';
   return {html:board(`<div class="lounge-back">${link(returnRoute,'목록','small-button')}</div>
-   <article class="lounge-post">${loungeCategoryBadge(p.category)}
-   ${titleBar(p.title)}<div class="lounge-post-meta">${author(p)}${date(p.created)}
-   <div class="lounge-actions lounge-post-tools"><button type="button" class="small-button" data-lounge-share>링크 복사</button>${edit}</div></div>
+   <article class="lounge-post"${managed(p)}>${loungeCategoryBadge(p.category)} ${stateTag(p)}
+   ${titleBar(p.title,'',menuSlot(p,'lounge_post'))}<div class="lounge-post-meta">${author(p)}${date(p.created)}
+   <div class="lounge-actions lounge-post-tools">${privatePost?'':'<button type="button" class="small-button" data-lounge-share>링크 복사</button>'}${edit}</div></div>
+   ${privatePost?`<div class="lounge-restriction"><strong>${moderation.states[p.state]} 처리된 게시글입니다.</strong>
+    ${reason?`<p>${esc(loungeReasons[reason.reason])}${reason.public_note?' · '+esc(reason.public_note):''}</p><a href="${esc(loungeSanctionHref(reason.id))}">제재 안내 보기</a>`:''}</div>`:''}
    <div class="lounge-body">${loungeBody(p.body,{copy:true})}</div>${imageGrid(p)}
    ${p.track?music(p.track,'detail'):p.has_music?'<p class="lounge-track-unavailable">'+unavailableTrack+'</p>':''}
-   <div class="lounge-actions"><button type="button" class="small-button" data-lounge-like aria-pressed="${!!p.liked}"><i data-icon="heart"></i>좋아요 <span>${p.likes}</span></button></div></article>
+   ${privatePost?'':`<div class="lounge-actions"><button type="button" class="small-button" data-lounge-like aria-pressed="${!!p.liked}"><i data-icon="heart"></i>좋아요 <span>${p.likes}</span></button></div>`}</article>
    <section class="comments-panel lounge-comments"><h2>댓글 <span>${p.comment_count}</span></h2>
-   ${me?commentForm():'<button class="small-button" type="button" data-lounge-login>로그인하고 댓글 쓰기</button>'}
-   <div data-lounge-comment-list>${commentRows(comments.items)||'<p>아직 댓글이 없습니다.</p>'}</div>
-   ${comments.more?'<button type="button" class="small-button" data-lounge-more-comments>댓글 더 보기</button>':''}</section>`),lounge:{type:'detail',post:p,q},tracks:[]};
+   ${privatePost?'':me?permissions.comment?moderation.restrictionInfo(permissions.comment):commentForm():'<button class="small-button" type="button" data-lounge-login>로그인하고 댓글 쓰기</button>'}
+   <div data-lounge-comment-list>${commentRows(comments.items,false,!!permissions.comment,privatePost)||(privatePost?'':'<p>아직 댓글이 없습니다.</p>')}</div>
+   ${comments.more?'<button type="button" class="small-button" data-lounge-more-comments>댓글 더 보기</button>':''}</section>`),lounge:{type:'detail',post:p,q,permissions},tracks:[]};
  }
  async function view(base,param,raw,read){
   if(base!=='lounge')return null;
@@ -204,14 +251,19 @@
     const data=await read(endpoint+'?'+q);
     return {html:listMarkup(data,q),lounge:{type:'list',hash:'#'+raw}};
    }
+   const editing=raw.split('?')[0].endsWith('/edit');
+   const permissions=me?await read(endpoint+'/permissions','GET',undefined,{fresh:true}):{};
+   if((param==='write'||editing)&&permissions.post)return {html:board(titleBar(editing?'게시글 수정':'글쓰기')+
+    moderation.restrictionInfo(permissions.post)+link(listRoute,'라운지 목록')),lounge:{type:'limited'}};
    if(param==='write')return await editorView(null,read);
    const {post}=await read(endpoint+'/'+encodeURIComponent(param));
-   if(raw.split('?')[0].endsWith('/edit')){
-    if(!post.own||post.category==='notice')return errorView(Object.assign(Error('작성자만 게시글을 수정할 수 있습니다.'),{status:404}));
+   if(editing){
+    if(!post.own||post.category==='notice'||post.state!=='public')return errorView(Object.assign(Error('공개된 본인 게시글만 수정할 수 있습니다.'),{status:404}));
     return await editorView(post,read);
    }
-   const q=query(raw),comments=await read(endpoint+'/'+encodeURIComponent(param)+'/comments?'+q);
-   return postView(post,comments,q);
+   const q=query(raw),params=new URLSearchParams(q);if(staff())params.set('manage','1');
+   const comments=post.state==='public'||staff()?await read(endpoint+'/'+encodeURIComponent(param)+'/comments?'+params):{items:[]};
+   return postView(post,comments,q,permissions);
   }catch(error){return errorView(error);}
  }
  function guard(route){
@@ -331,17 +383,19 @@
    discard(key);editor=null;toast(post?'게시글을 수정했습니다.':'게시글을 등록했습니다.');go('#lounge/'+saved.id);
   });
  }
- function bindDetail(root,{post,q}){
+ function bindDetail(root,{post,q,permissions}){
   const path=endpoint+'/'+encodeURIComponent(post.id),commentList=root.querySelector('[data-lounge-comment-list]'),comment=q.get('comment')||'';
   let commentPage=1;
-  if(!post.own)void api(path+'/views','POST',{}).catch(()=>{});
-  const load=async params=>api(path+'/comments?'+new URLSearchParams(params));
+  if(!post.own&&post.state==='public')void api(path+'/views','POST',{}).catch(()=>{});
+  const load=async params=>api(path+'/comments?'+new URLSearchParams({...params,...(staff()?{manage:'1'}:{})}));
+  const rows=(items,reply)=>commentRows(items,reply,!!permissions.comment,post.state!=='public');
   const replies=async (row,page=1,scroll=false)=>{
    const container=row.querySelector('[data-lounge-replies]');
    const response=await load({parent:row.dataset.loungeComment,replies:page,comment});
    if(page===1)container.replaceChildren();
    container.querySelector('[data-lounge-more-replies]')?.remove();
-   container.insertAdjacentHTML('beforeend',commentRows(response.items,true)+(response.more?`<button class="small-button" type="button" data-lounge-more-replies="${page+1}">답글 더 보기</button>`:''));
+   container.insertAdjacentHTML('beforeend',rows(response.items,true)+(response.more?`<button class="small-button" type="button" data-lounge-more-replies="${page+1}">답글 더 보기</button>`:''));
+   mountManagement(container);
    icons();
    if(scroll)focusComment();
   };
@@ -401,7 +455,7 @@
      }else{await api(path,'DELETE',{version:post.version});go(activeListReturn||listRoute);}
     }else if(button.hasAttribute('data-lounge-more-comments')){
      const page=await load({comments:commentPage+1,comment});commentPage++;
-     commentList.insertAdjacentHTML('beforeend',commentRows(page.items));if(!page.more)button.remove();icons();
+     commentList.insertAdjacentHTML('beforeend',rows(page.items,false));mountManagement(commentList);if(!page.more)button.remove();icons();
     }else if(button.hasAttribute('data-lounge-show-replies')){
      if(button.getAttribute('aria-expanded')==='true'){row.querySelector('[data-lounge-replies]').replaceChildren();button.setAttribute('aria-expanded','false');}
      else {await replies(row);button.setAttribute('aria-expanded','true');}
@@ -412,6 +466,7 @@
  function bind(state){
   if(!state)return;
   const root=document.querySelector('.lounge-content');
+  mountManagement(root);
   if(state.type==='editor'){bindEditor(root,state);return;}
   if(state.type==='detail'){bindDetail(root,state);return;}
   if(state.type==='list'){

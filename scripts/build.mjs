@@ -17,7 +17,7 @@ await mkdir('dist/client',{recursive:true});
 await build({entryPoints:['dist/support-ui.js'],outfile:'dist/client/support-ui.js',bundle:true,format:'iife',target:'es2022'});
 await cp('dist/support-ui.css','dist/client/support-ui.css');
 await build({entryPoints:['shared/lounge.js'],outfile:'dist/client/lounge-core.js',bundle:true,globalName:'AifectLoungeCore',format:'iife',target:'es2022'});
-for(const file of ['case-images.js','lounge.js','lounge.css'])await cp('dist/'+file,'dist/client/'+file);
+for(const file of ['case-images.js','lounge.js','lounge.css','lounge-moderation-ui.js','lounge-moderation.css'])await cp('dist/'+file,'dist/client/'+file);
 await build({entryPoints:['dist/admin-support-reports.js'],outfile:'dist/client/admin-support-reports.js',bundle:true,globalName:'AifectAdminReports',format:'iife',target:'es2022'});
 await build({entryPoints:['dist/admin-lounge.js'],outfile:'dist/client/admin-lounge.js',bundle:true,globalName:'AifectAdminLounge',format:'iife',target:'es2022'});
 for(const file of ['app-download.css','app-download.js'])await cp('dist/'+file,'dist/client/'+file);

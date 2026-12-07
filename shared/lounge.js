@@ -11,6 +11,18 @@ export const loungePath='/lounge';
 export const loungeIntro='음악으로 만나고, 이야기로 가까워지는 공간.';
 export const unavailableTrack='현재 감상할 수 없는 곡입니다.';
 export const loungeTarget=kind=>kind==='lounge_post'||kind==='lounge_comment';
+export const loungeReasons=Object.freeze({
+ abuse:'욕설 및 비방',attack:'인신공격',hate:'혐오 및 차별',privacy:'개인정보 노출',spam:'광고 및 도배',
+ copyright:'저작권 침해',sexual:'음란 및 부적절한 콘텐츠',fraud:'사기 및 피싱',other:'기타 이용 수칙 위반',correction:'운영 조치 정정'
+});
+export const loungeActions=Object.freeze({
+ advise:'수정 권고',warn:'경고',hide:'비공개',delete:'삭제',restore:'공개 복구',restrict:'이용 제한',release:'이용 제한 해제',
+ cancel:'경고·수정 권고 취소',
+ notice:'공지로 변경',edit:'공지 수정',pin:'상단 고정',unpin:'고정 해제',flag:'검토 대상으로 지정',review:'검토 완료',dismiss:'신고 기각',memo:'내부 메모'
+});
+export const loungeScopes=Object.freeze({post:'게시글 작성 제한',comment:'댓글 작성 제한',both:'게시글 및 댓글 작성 제한',service:'서비스 이용 제한'});
+export const loungeSanctionHref=id=>'#notifications?sanction='+encodeURIComponent(id);
+export const loungeMemberHref=id=>'/admin/dashboard?member='+encodeURIComponent(id);
 
 function inline(text){
  return text.split(/(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^\s)]+\))/g).map(token=>{

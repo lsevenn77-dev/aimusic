@@ -12,7 +12,9 @@ import {adminGiftDispatchRoute} from './admin-gift-dispatch.js';
 import {noticeJsonLimit} from '../shared/official-notice-content.js';
 import {cspReport} from './csp-report.js';
 import {loungeRoute} from './lounge.js';
+import {serviceRestrictionAllowed} from './lounge-policy.js';
 import {loungePage,loungeSitemap} from './lounge-pages.js';
+import {expireLoungeOriginals} from './lounge-removal.js';
 import {attachmentJSONLimit} from './case-images.js';
 import {inquiryRoute} from './support-inquiries.js';
 import {reportRoute} from './support-reports.js';
@@ -76,7 +78,7 @@ import {commentModerationRoute} from './comment-moderation.js';
 import {trackModerationRoute} from './track-moderation.js';
 import {promoConsentRoute} from './promo-consent.js';
 import {json,fail,rate,query,now,one,rows} from './db.js';
-import {viewer,authRoute,hash,isAdmin} from './auth.js';
+import {viewer,authRoute,hash,isAdmin,viewerServiceRestricted} from './auth.js';
 import {catalogRoute} from './catalog.js';
 import {homeTracks,homePlaylists} from './home-shelves.js';
 import {musicLibraryRoute} from './music-library.js';
@@ -166,6 +168,7 @@ async function fetchRequest(req,env,ctx){
     if(path==='/internal/jobs/claim'&&req.method==='POST'){
      queueConfiguredBoxRetirement(env,ctx);queueBotHeartbeat(env,ctx);retryPush(env,ctx);queueLyricAnalysis(env,ctx);
      continueNoticeJob(env,ctx);
+     ctx.waitUntil(expireLoungeOriginals(env).catch(()=>console.error('Lounge retention cleanup pending')));
      ctx.waitUntil(retrySignupWelcomes(env).catch(()=>console.error('Signup welcome delivery is pending')));
     }
     if(env.GEMINI_API_KEY&&(path==='/internal/jobs/claim'||path.endsWith('/finish')))ctx.waitUntil(classifyNext(env).catch(()=>console.error('Music classification pending')));
@@ -249,6 +252,8 @@ async function fetchRequest(req,env,ctx){
   if(path==='/api/visits')return await recordVisit(req,env);
   const adminSession=await adminSessionRoute(req,env,path);if(adminSession)return adminSession;
   const user=(path.startsWith('/api/admin/')?await consoleViewer(req,env):null)||await viewer(req,env);
+  if(user&&viewerServiceRestricted(user)&&!serviceRestrictionAllowed(path,req.method))
+   fail(403,'서비스 이용이 제한된 상태입니다. 알림에서 사유와 기간을 확인해 주세요.');
   const promo=await promoConsentRoute(req,env,path,user);if(promo)return promo;
   const inquiry=await inquiryRoute(req,env,path,user);if(inquiry)return inquiry;
   if(path==='/api/gold/toss/confirm')return await tossGoldConfirmRoute(req,env,user);
@@ -276,7 +281,12 @@ async function fetchRequest(req,env,ctx){
   const bots=await aiBotsRoute(req,env,path,user);if(bots)return bots;
   const coverCompression=await coverCompressionAdmin(req,env,path,user);if(coverCompression)return coverCompression;
   env=await blockedContext(env,user);
-  const lounge=await loungeRoute(req,env,path,user);if(lounge)return lounge;
+  const lounge=await loungeRoute(req,env,path,user);
+  if(lounge){
+   if(lounge.ok&&req.method==='POST'&&/^\/api\/admin\/lounge\/(?:lounge_post|lounge_comment|member)\//.test(path))
+    ctx?.waitUntil?.(dispatchPush(env).catch(()=>console.error('Lounge push pending')));
+   return lounge;
+  }
   const reportCase=await reportRoute(req,env,path,user);if(reportCase)return reportCase;
   if(publicContentRequest(req,url))env=publicContentContext(env);
   // Keep the home feed in the API Worker. The public HTML renderer shares
@@ -414,6 +424,7 @@ export default {fetch:serve,async scheduled(event,env,ctx){
  ctx.waitUntil(tossGoldTick(env));
  ctx.waitUntil(runNoticeJobs(env));ctx.waitUntil(retrySignupWelcomes(env));
  ctx.waitUntil(checkPendingDeletions(env));ctx.waitUntil(runProductPurgeJobs(env));
+ ctx.waitUntil(expireLoungeOriginals(env));
 }};
 
 async function syncActorCrew(env,uid){const membership=await one(env,'SELECT crew_id FROM crew_members WHERE user_id=?',uid);if(membership)await syncCrewGrowth(env,membership.crew_id);}
