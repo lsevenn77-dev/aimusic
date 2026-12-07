@@ -106,7 +106,9 @@ for(const path of ['/music/','/music/one/','/about/','/guide/recording/']){
 const detail=await mf.dispatchFetch('http://localhost/music/one');const detailHTML=await detail.text();
 assert.equal(detail.status,200);assert.match(detailHTML,/href="\/design-system\.css"/);
 const tokens=await mf.dispatchFetch('http://localhost/design-system.css');assert.equal(tokens.status,200);
-assert.match(await tokens.text(),/--ds-text:#F8FAFC/);
+const palette=await tokens.text();
+assert.match(palette,/--ds-bg:#090C12/);
+assert.match(palette,/--ds-text:#F1F2F5/);
 assert.equal((await mf.dispatchFetch('http://localhost/music?page=500')).status,404);
 console.log('Verified asset-first homepage GET/HEAD/navigation, index alias, fresh visibility, client bundle, ads.txt, media HEAD and hidden-track denial.');
 if(process.argv.includes('--check')){

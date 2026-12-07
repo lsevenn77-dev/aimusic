@@ -10,7 +10,7 @@
 #main .message-workspace .dm-section-heading h2{margin:0;font-size:var(--dm-title);font-weight:700;white-space:nowrap}
 #main .message-workspace .dm-friends-trigger{display:inline-grid;place-items:center;flex:0 0 36px;box-sizing:border-box;width:36px;min-width:36px;height:36px;min-height:36px;margin:0;padding:0;border:0;border-radius:10px;background:transparent;box-shadow:none;color:var(--ds-body);cursor:pointer}
 #main .message-workspace .dm-friends-trigger svg{display:block;width:20px;height:20px}
-#main .message-workspace .dm-friends-trigger:hover{color:var(--ds-selected);background:var(--ds-panel-raised,var(--ds-bg))}
+#main .message-workspace .dm-friends-trigger:hover{color:var(--ds-selected);background:var(--ds-hover)}
 #main .message-workspace .dm-mobile-exit{display:none}
 #main .message-workspace .dm-search{display:flex;align-items:center;flex:none;gap:10px;margin:0 8px 14px;padding:0 12px;border:1px solid var(--ds-line);border-radius:12px;background:var(--ds-bg);color:var(--ds-muted)}
 .dm-search svg{width:18px;height:18px;flex:none}
@@ -20,7 +20,7 @@
 #main #dm-conversations .conversation-row{position:relative;display:flex;align-items:center;gap:16px;flex:none;min-width:0;min-height:84px;margin:0;padding:16px;border:0;border-radius:0;background:transparent;box-shadow:none}
 #main #dm-conversations :is(.pinned-notice,.pinned-crew){background:color-mix(in srgb,var(--ds-accent-lavender) 3%,transparent)}
 #main #dm-conversations .pinned-crew{margin-bottom:10px}
-#main #dm-conversations .conversation-row:hover{background:color-mix(in srgb,#8eddd2 5%,transparent)}
+#main #dm-conversations .conversation-row:hover{background:var(--ds-hover)}
 #main #dm-conversations .conversation-row.is-selected{background:color-mix(in srgb,#8eddd2 10%,transparent);box-shadow:inset 2px 0 #8eddd2}
 #main #dm-conversations .conversation-row::before,#main #dm-conversations .conversation-row::after{content:none}
 #main #dm-conversations .conversation-open{display:flex;align-items:center;flex:1;min-width:0;gap:20px;min-height:44px}

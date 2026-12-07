@@ -28,7 +28,7 @@
   font-size:var(--pc-font-control,14px);font-weight:500;line-height:1.5;
 }
 #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-toolbar > .activity-settings-trigger:hover {
-  background:var(--ds-soft);border-color:var(--ds-lavender);color:var(--ds-text);
+  background:var(--ds-hover);border-color:var(--ds-lavender);color:var(--ds-text);
 }
 #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-inbox > #activity-list {
   min-width:0;padding:0;
@@ -57,7 +57,7 @@
   background:transparent;
 }
 #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-inbox a.activity-row:hover {
-  background:var(--ds-soft);
+  background:var(--ds-hover);
 }
 #main:is([data-route="notifications"],[data-route^="notifications?"]) .activity-inbox .activity-avatar {
   flex:none;width:48px;height:48px;

@@ -332,7 +332,7 @@ dialog.duet-editor-dialog{height:auto;max-height:80dvh;padding:20px;border-radiu
 
 @media(min-width:1024px){
  .page-wrap:has(#sing.web-studio:not(.is-reviewing):not(.is-punch-page)){height:auto;min-height:100dvh;overflow:visible}
- .page-wrap #main:has(#sing.web-studio:not(.is-reviewing):not(.is-punch-page)){display:flex;justify-content:center;align-items:flex-start;height:auto;min-height:calc(100dvh - 80px);padding:clamp(16px,calc((100dvh - 800px)*.17),48px) 20px 48px!important;overflow:visible;background:#0b131e!important}
+ .page-wrap #main:has(#sing.web-studio:not(.is-reviewing):not(.is-punch-page)){display:flex;justify-content:center;align-items:flex-start;height:auto;min-height:calc(100dvh - 80px);padding:clamp(16px,calc((100dvh - 800px)*.17),48px) 20px 48px!important;overflow:visible;background:var(--ds-bg)!important}
  #main #sing.web-studio:not(.is-reviewing):not(.is-punch-page){width:100%;max-width:1096px!important;height:748px;min-height:0;margin:0!important;grid-template-columns:minmax(0,64fr) minmax(0,44fr);grid-template-rows:92px minmax(0,1fr);gap:0 18px;overflow:visible}
  #main #sing.web-studio:not(.is-reviewing):not(.is-punch-page)::before{content:'';position:absolute;z-index:-1;inset:0 auto 0 0;width:calc((100% - 18px)*64/108);background:var(--record-panel);border:1px solid var(--record-border);border-radius:16px;box-sizing:border-box}
  #main #sing.web-studio:not(.is-reviewing):not(.is-punch-page) #sing-live-settings{display:grid;grid-template-rows:auto auto minmax(max-content,1fr);gap:12px;padding:0;border:0;background:none;align-self:stretch;overflow:visible;margin:0}
@@ -345,7 +345,7 @@ dialog.duet-editor-dialog{height:auto;max-height:80dvh;padding:20px;border-radiu
 }
 @media(max-width:1023px){
  body:has(#sing.web-studio:not(.is-reviewing):not(.is-punch-page)) :is(.mobile-navigation,.topbar,.mini-player){display:none!important}
- .page-wrap #main:has(#sing.web-studio:not(.is-reviewing):not(.is-punch-page)){position:fixed;inset:0;z-index:30;box-sizing:border-box;width:100%;max-width:none;height:100dvh;margin:0;padding:0!important;background:#0b131e!important;overflow:hidden}
+ .page-wrap #main:has(#sing.web-studio:not(.is-reviewing):not(.is-punch-page)){position:fixed;inset:0;z-index:30;box-sizing:border-box;width:100%;max-width:none;height:100dvh;margin:0;padding:0!important;background:var(--ds-bg)!important;overflow:hidden}
  #main #sing.web-studio:not(.is-reviewing):not(.is-punch-page){--record-line:clamp(34px,5.46dvh,48px);display:grid!important;height:100%;width:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:0;padding:max(env(safe-area-inset-top),clamp(8px,5.8dvh,50px)) max(env(safe-area-inset-right),16px) max(env(safe-area-inset-bottom),clamp(12px,7.35dvh,64px)) max(env(safe-area-inset-left),16px)!important;overflow:hidden}
  #main #sing.web-studio:not(.is-reviewing):not(.is-punch-page) .sing-head{padding:0!important;gap:10px!important;min-height:50px}
  #main #sing.web-studio:not(.is-reviewing):not(.is-punch-page) .sing-back{width:20px;flex-basis:20px}

@@ -34,7 +34,7 @@ main[data-route^="karaoke"],main[data-route^="studio"],main[data-route^="upload"
 .gift-shop-intro{box-shadow:inset 0 1px #f3b7d918,0 18px 60px #0002}.gift-shop-intro .gift-shop-art{filter:drop-shadow(0 7px 28px #ed91bc20)}
 .social-side-card,.community-feed-column .music-card{box-shadow:inset 0 1px #cedfff05;background-image:radial-gradient(ellipse at 100% 0,var(--mood-glow),transparent 65%),linear-gradient(130deg,#1b2533,#151e2a)}
 /* Keep the recorder neutral so lyrics and audio tools stay in focus. */
-.page-wrap:has(main[data-route^="sing/"]){background:#0c141f}
+.page-wrap:has(main[data-route^="sing/"]){background:var(--ds-bg)}
 main[data-route^="sing/"]{background:none!important;padding-top:22px!important;padding-bottom:55px!important}
 main[data-route^="sing/"]::before{display:none}
 main[data-route^="sing/"]>.page-heading{margin-bottom:18px;min-height:65px}

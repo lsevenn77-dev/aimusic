@@ -11,7 +11,7 @@
   overflow-wrap: anywhere;
 }
 .about-page .about-wrap { width: min(100%, var(--about-width)); margin-inline: auto; padding-inline: var(--about-gutter); }
-.about-page .about-header { background: var(--af-bg, var(--ds-bg)); border-bottom: 1px solid var(--ds-line); }
+.about-page .about-header { background: var(--ds-shell); border-bottom: 1px solid var(--ds-line); }
 .about-page .about-header-row { display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 72px; }
 .about-page .legal-brand { display: inline-flex; align-items: center; min-height: 44px; }
 .about-page .legal-brand img { display: block; width: 118px; height: auto; }
@@ -20,7 +20,7 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 13px;
   font-size: var(--pc-font-control, 14px); font-weight: 600; color: var(--ds-body); text-decoration: none; border-radius: var(--ds-radius-input);
 }
-.about-page .public-nav a:hover, .about-page summary:hover { color: var(--ds-text); background: var(--ds-soft); }
+.about-page .public-nav a:hover, .about-page summary:hover { color: var(--ds-text); background: var(--ds-hover); }
 .about-page .public-nav a[aria-current="page"] { background: color-mix(in srgb, var(--about-mint) 10%, transparent); color: var(--about-mint); }
 .about-page .about-menu { display: none; }
 .about-page .about-main { display: grid; gap: 36px; padding-block: 36px 44px; }

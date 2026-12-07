@@ -340,7 +340,7 @@ dialog .primary-button[aria-disabled="true"] {
   line-height:1.5;
 }
 .comment-context-dialog .comment-context-options button:enabled:hover {
-  background:var(--popup-soft);
+  background:var(--ds-hover,var(--popup-soft));
   color:var(--popup-text);
 }
 .comment-context-dialog .comment-context-options [data-menu-action="delete"] {
@@ -379,8 +379,11 @@ dialog .primary-button[aria-disabled="true"] {
   background:var(--popup-panel);
   color:var(--popup-text);
 }
-#chart-track-menu .track-option:is(:hover,:focus-visible) {
+#chart-track-menu .track-option:focus-visible {
   background:var(--popup-soft);
+}
+#chart-track-menu .track-option:hover {
+  background:var(--ds-hover,var(--popup-soft));
 }
 #chart-track-menu .track-option-delete {
   color:var(--popup-social);
@@ -479,7 +482,7 @@ dialog .primary-button[aria-disabled="true"] {
   border-top:1px solid var(--popup-line);
   pointer-events:none;
 }
-#dialog.compact-popup .playlist-picker-row[aria-disabled="false"]:hover { background:var(--popup-soft); }
+#dialog.compact-popup .playlist-picker-row[aria-disabled="false"]:hover { background:var(--ds-hover,var(--popup-soft)); }
 #dialog.compact-popup .playlist-picker-row[aria-disabled="true"] { cursor:default; }
 #dialog.compact-popup :is(.playlist-picker-row,.playlist-picker-new,.playlist-picker-more,.chart-confirm):focus-visible {
   outline:1px solid var(--popup-progress);

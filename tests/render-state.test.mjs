@@ -156,6 +156,16 @@ test('bare home URL is normalized without pushing history and no-JS fallback rem
  assert.match(css,/html\[data-render-state="ready"\]:not\(:has\(\[data-render-target\]:target,[^\n]+\[data-song-cover-route-target\]:target\)\) #main\{display:none!important\}/);
 });
 
+test('first-paint colors match the shared palette before the stylesheet loads',()=>{
+ const theme=readFileSync('dist/design-system.css','utf8'),critical=readFileSync('dist/render-state.css','utf8');
+ const fallbacks=[...critical.matchAll(/var\((--ds-[\w-]+),(#[\da-f]{6})\)/gi)];
+ assert.ok(fallbacks.some(([,token])=>token==='--ds-bg'));
+ for(const [,token,fallback] of fallbacks){
+  const themeToken=token==='--ds-line'?'--ds-border':token;
+  assert.equal(theme.match(new RegExp(`${themeToken}\\s*:\\s*(#[\\da-f]{6})`,'i'))?.[1],fallback,token);
+ }
+});
+
 test('malformed UTF-8 fragments use the browser tolerant decoding and keep literal plus signs',()=>{
  const marker={id:'',targeted:false,matches(){return this.targeted;}},raw='search/%E0%A4%A+tag&filter=all',c=boot({marker,hash:'#'+raw,route:raw});
  c.api.ready(c.api.begin(raw,'home',()=>{}));assert.equal(marker.id,'search/�%A+tag&filter=all');assert.equal(c.root.dataset.renderState,'ready');

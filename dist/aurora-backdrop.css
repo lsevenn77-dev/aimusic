@@ -57,7 +57,7 @@
       --aurora-height:clamp(360px, 60vw, 480px);
     }
 
-    &::before { opacity:.18; }
+    &::before { opacity:.054; }
   }
 
   /* Reuse #main's existing isolated context; the header keeps its higher z-index.
