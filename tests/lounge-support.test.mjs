@@ -60,6 +60,49 @@ test('public board search, paging, announcement authority and ordering',async t=
  assert.equal((await get(f,api+'?sort=popular')).body.items[0].id,'item-12');
 });
 
+test('staff edits a Lounge notice in place, preserving public order and engagement',async t=>{
+ const f=await fixture(t,creds);
+ await extraMember(f,'operator');
+ const notices='/api/admin/lounge';
+ const original=await f.call(notices,'POST',form({title:'이용 안내',pinned:true,images:[picture],track_id:'one'}));
+ const newer=await f.call(notices,'POST',form({title:'새 공지',pinned:true}));
+ const regular=await f.call(api,'POST',form({title:'새 일반 글'}),'other');
+ for(const result of [original,newer,regular])assert.equal(result.status,201,JSON.stringify(result.body));
+ const {id}=original.body,path=api+'/'+id,edit=notices+'/lounge_post/'+id;
+ const ids=[id,newer.body.id,regular.body.id];
+ for(const [index,postId] of ids.entries())f.sql.prepare('UPDATE lounge_posts SET created=?,updated=? WHERE id=?').run(index+1,index+1,postId);
+ assert.equal((await f.call(path+'/comments','POST',{request_id:key(),body:'기존 댓글'},'other')).status,201);
+ assert.equal((await f.call(path+'/like','PUT',null,'other')).body.likes,1);
+ assert.equal((await f.call(path+'/views','POST',{},null)).body.counted,true);
+ const {post:before}=(await get(f,path,'other')).body;
+ const comments=(await get(f,path+'/comments','other')).body;
+ assert.deepEqual([before.views,before.likes,before.comment_count,before.images.length,before.track.id],[1,1,1,1,'one']);
+ const update={request_id:key(),action:'edit',version:before.version,title:'수정된 이용 안내',body:'첫 줄\n\n**둘째 줄**'};
+ assert.equal((await f.call(edit,'POST',update,'other')).status,403);
+ assert.equal((await f.call(notices+'/lounge_post/'+regular.body.id,'POST',update,'operator')).status,400);
+ assert.equal((await f.call(edit,'POST',{...update,body:' '},'operator')).status,400);
+ const attempts=await Promise.all([f.call(edit,'POST',update,'operator'),f.call(edit,'POST',update,'operator')]);
+ assert.deepEqual(attempts.map(item=>item.status),[200,200]);
+ assert.equal(attempts.filter(item=>item.body.replayed).length,1);
+ assert.equal((await f.call(edit,'POST',{...update,request_id:key(),title:'오래된 편집'},'operator')).status,409);
+ const {post:after}=(await get(f,path,'other')).body;
+ assert.ok(after.updated>before.updated);
+ assert.deepEqual(after,{...before,title:update.title,body:update.body,updated:after.updated,version:before.version+1});
+ assert.deepEqual((await get(f,path+'/comments','other')).body,comments);
+ for(const sort of ['new','popular']){
+  const listing=await get(f,api+'?sort='+sort);
+  assert.deepEqual(listing.body.items.map(item=>item.id),[newer.body.id,id,regular.body.id]);
+ }
+ const {history}=(await get(f,edit,'operator')).body;
+ assert.deepEqual(history.filter(entry=>entry.action==='edit').map(entry=>entry.actor_id),['operator']);
+ const ASSETS={fetch:async()=>new Response('<html><head><title>App</title><link rel="canonical" href="/"></head><body><main id="main"></main></body></html>')};
+ const page=await response(f,'/lounge/'+id,null,'GET',{ASSETS});
+ assert.equal(page.status,200);
+ const html=await page.text();
+ assert.ok(html.includes('https://aifect.co.kr/lounge/'+id));
+ assert.match(html,/<strong>둘째 줄<\/strong>/);
+});
+
 test('Lounge follows session validity and scoped crew restrictions',async t=>{
  const f=await fixture(t,creds);
  const post=await f.call(api,'POST',form({images:[picture]})),path=api+'/'+post.body.id;

@@ -147,24 +147,28 @@ async function adminList(env,q){
 }
 
 async function moderate(env,user,kind,target,b){
- const version=versionFor(b),action=b.action,note=str(b.note,1200),key=await requestKey(user,b.request_id,'lm');
- if(!['hide','restore','pin','unpin'].includes(action))fail(400,'처리 방식을 선택해 주세요.');
+ const version=versionFor(b),action=b.action,key=await requestKey(user,b.request_id,'lm');
+ if(!['hide','restore','pin','unpin','edit'].includes(action))fail(400,'처리 방식을 선택해 주세요.');
+ const edit=action==='edit',note=edit?'':str(b.note,1200);
+ const content=edit?[str(b.title,loungeLimits.title),str(b.body,loungeLimits.body)]:[];
  const post=kind==='lounge_post',table=post?'lounge_posts':'lounge_comments';
  const current=await one(env,`SELECT version,deleted${post?',category':''} FROM ${table} WHERE id=?`,target);
  if(!current)fail(404,'대상을 찾을 수 없습니다.');
- const fingerprint=await hash(JSON.stringify([kind,target,action,note,version]));
+ const fingerprint=await hash(JSON.stringify([kind,target,action,note,version,...content]));
  const find=()=>one(env,'SELECT request_hash FROM lounge_moderation WHERE id=?',key);
  if(same(await find(),fingerprint))return result(target,true);
  if(current.deleted||current.version!==version)fail(409,'대상이 변경되었습니다. 다시 확인해 주세요.');
  const pin=action==='pin'||action==='unpin';
  if(pin&&current.category!=='notice')fail(400,'공지글만 고정할 수 있습니다.');
+ if(edit&&current.category!=='notice')fail(400,'공지글만 제목과 본문을 수정할 수 있습니다.');
  const at=now(),col=pin?'pinned':'hidden',next=action==='hide'||action==='pin'?1:0;
  const guard='EXISTS(SELECT 1 FROM lounge_moderation WHERE id=?)';
  const writes=[
   query(env,`INSERT INTO lounge_moderation(id,target_kind,target_id,actor_id,action,note,request_hash,created)
    SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ${table} WHERE id=? AND version=? AND deleted=0) RETURNING id`,
    key,kind,target,user.id,action,note,fingerprint,at,target,version),
-  query(env,`UPDATE ${table} SET ${col}=?,version=version+1 WHERE id=? AND version=? AND ${guard}`,next,target,version,key)
+  edit?query(env,`UPDATE lounge_posts SET title=?,body=?,updated=?,version=version+1 WHERE id=? AND version=? AND ${guard}`, ...content,at,target,version,key):
+   query(env,`UPDATE ${table} SET ${col}=?,version=version+1 WHERE id=? AND version=? AND ${guard}`,next,target,version,key)
  ];
  if(action==='restore'){
   const selected="target_kind=? AND target_id=? AND status IN ('removed','appealed','upheld')";
