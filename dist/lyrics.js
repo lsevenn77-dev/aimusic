@@ -50,14 +50,14 @@ function cleanLyricsTextInput(input,preserveLrc=false){
  if(cleaned.removed){const direction=input.selectionDirection;input.value=cleaned.text;input.setSelectionRange(cleaned.selectionStart,cleaned.selectionEnd,direction||'none');}
  return cleaned.removed;
 }
-function lyricsEditorHTML(t={},afterFields=''){
+function lyricsEditorHTML(t={},afterFields='',{heading=true}={}){
  const mode=t.alignment&&['queued','processing','ready','failed','applied'].includes(t.alignment.state)?'auto':t.lyrics_mode||(t.id?'none':'auto');
  const mark=t.id?'':uploadRequiredMark;
  const listeningNote='가사를 등록하기 전까지는 감상용으로 제공되며, 노래방에는 표시되지 않아요.';
  const later=mode==='none'?'none':'later';
  const choices=[['auto','가사 입력하고 자동 싱크 (추천)'],['no_lyrics','가사가 없는 노래'],[later,'나중에 등록'],['synced','직접 싱크 등록 / LRC']];
  return `<section id="lyrics-editor" class="lyrics-editor ${t.id?'':'upload-section'}" data-track="${esc(t.id||'')}" data-duration="${Number(t.duration)||1200}" data-published="${esc(t.lyrics||'')}">
- ${t.id?'<div class="form-section-heading"><h2>가사 및 싱크</h2></div>':'<h2><span class="upload-step" aria-hidden="true">02</span>가사와 노래방 반주</h2><p class="upload-section-help">가사를 등록한 곡만 노래방에서 이용할 수 있습니다. 가사가 없는 곡도 감상용으로 등록할 수 있습니다.</p>'}
+ ${t.id?(heading?'<div class="form-section-heading"><h2>가사 및 싱크</h2></div>':''):(heading?'<h2><span class="upload-step" aria-hidden="true">02</span>가사와 노래방 반주</h2>':'')+'<p class="upload-section-help">가사와 반주가 준비된 곡은 노래방에서 이용할 수 있습니다. 가사가 없는 곡도 감상용으로 등록할 수 있습니다.</p>'}
  <label class="form-field"><span>가사 등록 방식${mark}</span><select name="lyrics_mode" id="lyrics-mode"${t.id?'':' required'}>${choices.map(([value,label])=>`<option value="${value}" ${mode===value?'selected':''}>${label}</option>`).join('')}</select></label>
  <p class="field-help lyrics-mode-note" data-lyrics-note="no_lyrics" ${mode==='no_lyrics'?'':'hidden'}>${t.id?'이 곡은 감상용으로 등록되며 노래방에는 등록되지 않습니다.':listeningNote}</p>
  <p class="field-help lyrics-mode-note" data-lyrics-note="later" ${['none','later'].includes(mode)?'':'hidden'}>${!t.id?listeningNote:mode==='none'&&t.lyrics?'등록된 가사는 그대로 유지됩니다. 스튜디오에서 가사를 수정할 수 있습니다.':'음원은 먼저 등록할 수 있습니다. 가사를 추가하기 전까지 노래방에는 등록되지 않습니다.'}</p>
@@ -131,7 +131,7 @@ function bindLyricsEditor(){
  source.addEventListener('compositionend',()=>{directCount();state.dirty=true;state.sourceEdited=true;state.manualChanged=true;});
  box.addEventListener('input',e=>{state.importRevision++;state.manualChanged=true;if(!e.isComposing&&e.target.matches('.lyric-text-input'))cleanLyricsTextInput(e.target);});
  box.addEventListener('compositionend',e=>{if(e.target.matches('.lyric-text-input'))cleanLyricsTextInput(e.target);});
- $('#lyrics-build').onclick=()=>{try{buildRows();}catch(e){lyricInputIssue(e,error,source);}};
+ $('#lyrics-build').onclick=()=>{try{buildRows();root.closest('form')?._updateWorkspace?.();}catch(e){lyricInputIssue(e,error,source);}};
  $('#lyrics-file').onchange=async e=>{
   const revision=++state.importRevision,file=e.target.files[0];
   const current=()=>root.isConnected&&state.importRevision===revision&&mode.value==='synced';
@@ -152,7 +152,7 @@ function bindLyricsEditor(){
  player.onerror=()=>{if(root.dataset.track||mode.value==='synced'&&!error.textContent)error.textContent='이 브라우저에서 원본을 미리 듣지 못했습니다. LRC로 등록하거나 음원 변환 후 스튜디오에서 시간을 지정해 주세요.';};
  $('#lyrics-preview-play').onclick=async()=>{try{if(player.paused)await player.play();else player.pause();}catch{error.textContent='음원을 먼저 선택해 주세요.';}};
  $('#lyrics-preview-seek').oninput=e=>{player.currentTime=Number(e.target.value);};
- function stamp(row){if(!Number.isFinite(player.duration))throw new Error('음원을 먼저 선택해 주세요.');state.importRevision++;const input=row.querySelector('.lyric-time-input');input.value=AifectLyrics.timestamp(player.currentTime);input.setCustomValidity('');row.classList.add('has-time');state.manualChanged=true;}
+ function stamp(row){if(!Number.isFinite(player.duration))throw new Error('음원을 먼저 선택해 주세요.');state.importRevision++;const input=row.querySelector('.lyric-time-input');input.value=AifectLyrics.timestamp(player.currentTime);input.setCustomValidity('');row.classList.add('has-time');state.manualChanged=true;root.closest('form')?._updateWorkspace?.();}
  root.addEventListener('click',e=>{const previewButton=e.target.closest('[data-preview-row]');if(previewButton){const input=previewButton.closest('.lyric-edit-row').querySelector('.lyric-time-input');const parts=input.value.split(':');if(parts.length===2&&Number.isFinite(Number(parts[1]))){player.currentTime=Number(parts[0])*60+Number(parts[1]);player.play().catch(()=>{error.textContent='음원이 준비된 뒤 다시 미리 들어 주세요.';});}return;}const button=e.target.closest('[data-stamp-row]');if(!button)return;try{stamp(button.closest('.lyric-edit-row'));}catch(err){error.textContent=err.message;}});
  $('#lyrics-stamp-next').onclick=()=>{try{if(state.dirty||!box.children.length)buildRows();const row=[...box.children].find(row=>!row.querySelector('.lyric-time-input').value);if(!row){error.textContent='모든 줄의 시간이 지정되었습니다. 각 줄의 시간을 직접 수정할 수 있습니다.';return;}stamp(row);row.scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){error.textContent=e.message;}};
  const fileInput=$('#upload-form input[name="audio"]');if(fileInput)fileInput.addEventListener('change',()=>{player.pause();if(state.url)URL.revokeObjectURL(state.url);const file=fileInput.files[0];if(file){state.url=URL.createObjectURL(file);player.src=state.url;if(preview?.open)player.load();}else{player.removeAttribute('src');player.load();}ready();});

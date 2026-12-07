@@ -99,25 +99,26 @@ export async function queueClassification(env,tid){
  await run(env,`INSERT INTO music_classification_jobs(track_id,state,updated) VALUES(?,'queued',?) ON CONFLICT(track_id) DO UPDATE SET state='queued',attempts=0,lease_until=0,lease_token='',error='',updated=excluded.updated`,tid,now());
  return {queued:true};
 }
+async function analyzeStoredTrack(env,trackId){
+ let key=`stream/${trackId}.m4a`,head=await env.BUCKET.head(key),sample=false;
+ if(!head||head.size>MAX_AUDIO){key=`preview/${trackId}.m4a`;head=await env.BUCKET.head(key);sample=true;}
+ if(!head||head.size>MAX_AUDIO)fail(404,'분석할 감상용 음원이 없습니다.');
+ const model=env.GEMINI_MUSIC_MODEL||CLASSIFICATION_MODEL,cacheKey=`${model}:${CLASSIFICATION_VERSION}:${head.etag}`;
+ const cached=await one(env,'SELECT result_json FROM music_classification_cache WHERE cache_key=?',cacheKey);
+ if(cached)return {result:JSON.parse(cached.result_json),cached:true};
+ await rate(env,'gemini-music-daily',dailyMusicLimit(env),86400);
+ const audio=await env.BUCKET.get(key);if(!audio)fail(404,'분석할 음원이 없습니다.');
+ const result=await analyzeMusic(env,new Uint8Array(await audio.arrayBuffer()),{sample});
+ await run(env,'INSERT OR IGNORE INTO music_classification_cache(cache_key,result_json,created) VALUES(?,?,?)',cacheKey,JSON.stringify(result),now());
+ return {result,cached:false};
+}
 export async function classifyNext(env){
  if(!env.GEMINI_API_KEY)return {configured:false};
  const token=id(),job=await query(env,`UPDATE music_classification_jobs SET state='processing',lease_token=?,lease_until=?,attempts=attempts+1,updated=? WHERE track_id=(SELECT j.track_id FROM music_classification_jobs j JOIN tracks t ON t.id=j.track_id WHERE j.attempts<3 AND ((j.state='queued' AND j.lease_until<=?) OR (j.state='processing' AND j.lease_until<?)) AND t.kind='original' AND t.status IN ('published','hidden') ORDER BY j.updated,j.track_id LIMIT 1) RETURNING *`,token,now()+120,now(),now(),now()).first();
  if(!job)return {idle:true};
  const t=await one(env,'SELECT * FROM tracks WHERE id=?',job.track_id);
  try{
-  let key=`stream/${t.id}.m4a`,head=await env.BUCKET.head(key),sample=false;
-  if(!head||head.size>MAX_AUDIO){key=`preview/${t.id}.m4a`;head=await env.BUCKET.head(key);sample=true;}
-  if(!head||head.size>MAX_AUDIO)fail(404,'분석할 감상용 음원이 없습니다.');
-  const model=env.GEMINI_MUSIC_MODEL||CLASSIFICATION_MODEL,cacheKey=`${model}:${CLASSIFICATION_VERSION}:${head.etag}`;
-  const cached=await one(env,'SELECT result_json FROM music_classification_cache WHERE cache_key=?',cacheKey);
-  let result;
-  if(cached)result=JSON.parse(cached.result_json);
-  else{
-   await rate(env,'gemini-music-daily',dailyMusicLimit(env),86400);
-   const audio=await env.BUCKET.get(key);if(!audio)fail(404,'분석할 음원이 없습니다.');
-   result=await analyzeMusic(env,new Uint8Array(await audio.arrayBuffer()),{sample});
-   await run(env,'INSERT OR IGNORE INTO music_classification_cache(cache_key,result_json,created) VALUES(?,?,?)',cacheKey,JSON.stringify(result),now());
-  }
+  const {result,cached}=await analyzeStoredTrack(env,t.id);
   const before=JSON.stringify({genre:t.genre,genres:parseList(t.genres_json),moods:parseList(t.moods_json),source:t.classification_source});
   // A manual edit or deletion while the API was running must win over an old result.
   const guard=`id=? AND kind='original' AND classification_revision=? AND status IN ('published','hidden') AND EXISTS(SELECT 1 FROM music_classification_jobs j WHERE j.track_id=tracks.id AND j.lease_token=?)`;
@@ -130,7 +131,7 @@ export async function classifyNext(env){
    ...coverClassificationWrites(env,{originalId:t.id}),
    query(env,"UPDATE music_classification_jobs SET state='done',lease_until=0,result_json=?,error='',updated=? WHERE track_id=? AND lease_token=?",after,now(),t.id,token)
   ]);
-  return {id:t.id,title:t.title,...result,cached:!!cached};
+  return {id:t.id,title:t.title,...result,cached};
  }catch(e){
   const permanent=e.status===404;
   await run(env,"UPDATE music_classification_jobs SET state=?,lease_until=?,error=?,updated=? WHERE track_id=? AND lease_token=?",permanent||job.attempts>=3?'failed':'queued',now()+60,e.status?e.message:'음악 분석 처리에 실패했습니다.',now(),t.id,token);
@@ -160,6 +161,16 @@ export async function musicClassificationRoute(req,env,path,user){
  const match=path.match(/^\/api\/studio\/tracks\/([\w-]+)\/classification$/);if(!match)return null;
  requireUser(user);const t=await one(env,"SELECT * FROM tracks WHERE id=? AND user_id=? AND status!='deleted'",match[1],user.id);if(!t)fail(404,'내 음원을 찾을 수 없습니다.');
  if(req.method==='GET')return json({track:trackClassification(t),job:await one(env,'SELECT state,error,result_json FROM music_classification_jobs WHERE track_id=?',t.id)});
- if(req.method==='POST'){await rate(env,'music-reclassify:'+user.id,5,3600);if(!['published','hidden'].includes(t.status))fail(409,'음원 변환이 끝나면 분석할 수 있습니다.');return json(await queueClassification(env,t.id));}
+ if(req.method==='POST'){
+  await rate(env,'music-reclassify:'+user.id,5,3600);
+  if(!['published','hidden'].includes(t.status))fail(409,'음원 변환이 끝나면 분석할 수 있습니다.');
+  if(new URL(req.url).searchParams.get('suggest')==='1'){
+   if(t.kind!=='original')fail(400,'원곡만 자동 재분류할 수 있습니다.');
+   if(!env.GEMINI_API_KEY)fail(503,'AI 음악 분류 연결을 준비하고 있습니다.');
+   const {result}=await analyzeStoredTrack(env,t.id);
+   return json({genres:result.genres,moods:result.moods});
+  }
+  return json(await queueClassification(env,t.id));
+ }
  return null;
 }

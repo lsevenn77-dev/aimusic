@@ -14,7 +14,7 @@
   document.body.append(button);
 
   const listSelector = '.live-directory .talk-scroll, #dm-conversations, #welcome-guide-scroll';
-  const overlaySelector = '.player, #player-extension, #player-action-panel, #player-lyric';
+  const overlaySelector = '.player, #player-extension, #player-action-panel, #player-lyric, .track-editor-workspace:not([data-editor-keyboard]) .track-editor-actions';
   const observed = new Set();
   let frame = 0, lastScrolled = null, target = window;
 

@@ -57,6 +57,7 @@ function bindAlignmentEditor(){
    if(pending){
     if(job?.id===root.dataset.track+'-'+pending.request_id&&data.revision===pending.expected_revision+1){
      form.dataset.revision=data.revision;state.initialAuto=[pending.lyrics_source,pending.lyrics_language];
+     form._acceptStudioLyricRequest?.(state.initialAuto);
      requestNote='이미 접수된 싱크 요청을 확인했습니다.';
     }else if(data.revision===pending.expected_revision)requestNote='아직 접수된 변경이 없습니다. 입력한 가사로 다시 시도할 수 있습니다.';
     else requestNote='다른 변경이 확인되었습니다. 입력한 내용을 보관한 뒤 최신 곡 정보를 확인해 주세요.';
@@ -101,6 +102,7 @@ function bindAlignmentEditor(){
    const data=await api(path,'POST',body,{signal:AbortSignal.timeout(30000)});
    if(!valid())return;
    form.dataset.revision=data.revision;job=data.alignment;state.loadedJobId=null;state.initialAuto=[body.lyrics_source,body.lyrics_language];requestNote='';
+   form._acceptStudioLyricRequest?.(state.initialAuto);
   }catch(err){
    if(!valid())return;
    requestNote=studioRequestMessage(err);

@@ -33,13 +33,18 @@ export async function encodeStaticImage(env,image){
  if(!response?.ok||response.headers.get('content-type')!=='image/webp')fail(503,'이미지 변환을 완료하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
  return readImage(response);
 }
-export async function storeImage(req,env,kind,entityId,validate){
- let {data,type}=await readImage(req);const version=id(),key=`images/${kind}/${entityId}/${version}`;
+export async function storeImage(req,env,kind,entityId,validate,requestVersion){
+ let {data,type}=await readImage(req);const version=requestVersion||id(),key=`images/${kind}/${entityId}/${version}`;
  if(validate)validate(data,type);
  // A published build must never silently save a static PNG/JPEG if the encoder is unavailable.
  if(env.CAFE24_ORIGIN_KEY||release){
   ({data,type}=await encodeStaticImage(env,{data,type}));
  }
- await env.BUCKET.put(key,data,{httpMetadata:{contentType:type}});
+ const saved=await env.BUCKET.put(key,data,{httpMetadata:{contentType:type},...(requestVersion?{onlyIf:{etagDoesNotMatch:'*'}}:{})});
+ if(requestVersion&&saved===null){
+  const existing=await env.BUCKET.get(key);
+  const bytes=existing?.size===data.length?new Uint8Array(await existing.arrayBuffer()):null;
+  if(!bytes||existing.httpMetadata?.contentType!==type||!bytes.every((byte,i)=>byte===data[i]))fail(409,'앨범 커버 요청이 바뀌었습니다. 이미지를 다시 선택해 주세요.');
+ }
  return {version,type};
 }

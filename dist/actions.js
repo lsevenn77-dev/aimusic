@@ -13,13 +13,13 @@ function uploadStage(form,label,value=null,state='working'){
 function busyForm(form,work){return async ev=>{
  ev.preventDefault();if(form._busy)return;
  const button=ev.submitter||form.querySelector('button[type="submit"],button.primary-button:not([type="button"])'),error=formError(form),label=button?.innerHTML,isUpload=!!form.querySelector('.upload-progress');
- form._busy=true;if(button){button.disabled=true;button.setAttribute('aria-busy','true');if(isUpload)button.textContent='업로드 준비 중…';}if(error)error.textContent='';
+ form._busy=true;form._lockWorkspace?.(true);if(button){button.disabled=true;button.setAttribute('aria-busy','true');if(isUpload)button.textContent='업로드 준비 중…';}if(error)error.textContent='';
  uploadStage(form,'입력한 정보와 파일을 확인하고 있습니다.');
  const warn=e=>{e.preventDefault();e.returnValue='';};if(isUpload)window.addEventListener('beforeunload',warn);
  try{await work(new FormData(form));}
  catch(e){if(isUpload)window.AifectUploadAds?.cancel();if(error)error.textContent=e.message;else toast(e.message);uploadStage(form,'업로드를 완료하지 못했습니다. 아래 내용을 확인해 주세요.',null,'error');
-  if(e.field){const field=form.querySelector(e.field);field?.setAttribute('aria-invalid','true');field?.focus();field?.scrollIntoView({block:'center',behavior:'smooth'});if(!e.inlineLyrics)toast(e.message);}else error?.scrollIntoView({block:'nearest',behavior:'smooth'});
- }finally{form._busy=false;if(button){button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=label;}window.removeEventListener('beforeunload',warn);}
+  if(e.field){const field=form.querySelector(e.field);form._lockWorkspace?.(false);if(form._updateWorkspace)revealTrackEditorField(field);field?.setAttribute('aria-invalid','true');field?.focus();field?.scrollIntoView({block:'center',behavior:'smooth'});if(!e.inlineLyrics)toast(e.message);}else error?.scrollIntoView({block:'nearest',behavior:'smooth'});
+ }finally{form._busy=false;if(button){button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=label;}form._lockWorkspace?.(false);window.removeEventListener('beforeunload',warn);}
 };}
 function bindUploadForm(form,work){
  form.onsubmit=busyForm(form,work);
@@ -35,6 +35,7 @@ function bindUploadForm(form,work){
   if(form.id==='upload-form'){
    const lyricError=field.id==='auto-lyrics-source'?'#alignment-error':field.id==='lyrics-source'?'#lyrics-editor-error':null;
    if(lyricError)form.querySelector(lyricError).textContent=message;
+   if(form._updateWorkspace)revealTrackEditorField(field);
    field.setAttribute('aria-invalid','true');field.focus({preventScroll:true});field.scrollIntoView({block:'center'});
    toast(message);
   }
@@ -201,6 +202,8 @@ async function upload(fd){
  uploadStage(form,'1 / 3 · 곡 정보와 프로필을 저장하고 있습니다.');form.querySelector('#upload-submit').textContent='업로드 중…';
  const audioKey=JSON.stringify([file.name,file.size,file.lastModified]);
  const fingerprint=JSON.stringify([body,file.name,file.lastModified]);
+ if(form._draft?.completing&&await existingUploadSubmitted(form,form._draft.fingerprint))return;
+ if(form._draft)form._draft.completing=false;
  if(form._draft?.audioKey===audioKey&&form._draft.fingerprint!==fingerprint){
   if(await existingUploadSubmitted(form,form._draft.fingerprint))return;
   const prior=form._draft;
@@ -209,12 +212,23 @@ async function upload(fd){
  }else if(await existingUploadSubmitted(form,fingerprint))return;
  let draft=form._draft;
  if(!draft||draft.fingerprint!==fingerprint){
-  if(form._request?.fingerprint!==fingerprint)form._request={fingerprint,id:crypto.randomUUID()};
-  draft={...await uploadRequest('/api/uploads','POST',{...body,request_id:form._request.id}),fingerprint,audioKey};form._draft=draft;
+  if(form._request?.audioKey!==audioKey)form._request={fingerprint,audioKey,id:crypto.randomUUID()};
+  const {id:requestId}=form._request;
+  const created=await uploadRequest('/api/uploads','POST',{...body,request_id:requestId});
+  draft={...created,fingerprint,audioKey};form._draft=draft;
   if(['queued','processing','published','hidden'].includes(draft.status)){form._submitted=true;toast('이미 전송이 완료된 곡입니다.');location.hash='studio';return;}
+  if(created.status==='uploading'&&form._request.fingerprint!==fingerprint){
+   const {profile}=await uploadRequest('/api/studio/tracks/'+draft.id);
+   draft.fingerprint=form._request.fingerprint;draft.revision=profile.classification_revision;
+   Object.assign(draft,await uploadRequest('/api/uploads','POST',{...body,request_id:requestId,resume:true,expected_revision:draft.revision}),{fingerprint});
+  }
+  form._request.fingerprint=fingerprint;
  }
  const {id,producer_id}=draft;
- await uploadRequest('/api/studio/profile','PUT',{name:body.producer,bio:body.producer_bio});
+ const producer=JSON.stringify([body.producer,body.producer_bio]);
+ if(form._producerBaseline!==producer){
+  await uploadRequest('/api/studio/profile','PUT',{name:body.producer,bio:body.producer_bio});form._producerBaseline=producer;
+ }
  for(const [name,kind,entityId] of [['producer_image','producers',producer_id]]){if(entityId&&fd.get(name)?.size&&draft[name]!==entityId+':'+[fd.get(name).name,fd.get(name).size,fd.get(name).lastModified].join(':')){uploadStage(form,'1 / 3 · 프로필 사진을 올리고 있습니다.');await uploadFile(`/api/studio/${kind}/${entityId}/image`,fd.get(name));draft[name]=entityId+':'+[fd.get(name).name,fd.get(name).size,fd.get(name).lastModified].join(':');}}
  window.AifectUploadAds?.duringOriginalUpload(id,form);
  const direct=fd.get('initial_mr');
@@ -222,8 +236,9 @@ async function upload(fd){
   const ext=direct.name.split('.').pop().toLowerCase();
   try{
    if(!['wav','flac','mp3'].includes(ext)||direct.size>80*1024*1024)throw Error('직접 반주는 80MB 이하 WAV·FLAC·MP3를 선택해 주세요.');
-   await uploadFile('/api/studio/tracks/'+id+'/karaoke/mr?'+new URLSearchParams({ext,name:direct.name}),direct);draft.sentMr=direct;
-  }catch(error){toast(error.message+' 원곡 등록을 계속합니다.');}
+   uploadStage(form,'노래방 반주를 전송하고 있습니다.');
+   await uploadFile('/api/studio/tracks/'+id+'/karaoke/mr?'+new URLSearchParams({ext,name:direct.name}),direct,p=>uploadStage(form,'노래방 반주를 전송하고 있습니다.',p));draft.sentMr=direct;
+  }catch(error){throw invalid('initial_mr','노래방 반주 · '+error.message+' 파일을 다시 올리거나 선택을 해제해 주세요.');}
  }
  await sendUploadFiles(form,id,file,image);
 }
@@ -248,6 +263,7 @@ async function sendUploadFiles(form,id,file,image){
  if(draft.sentAudio!==file){await uploadFile(`/api/uploads/${id}/audio`,file,value=>uploadStage(form,value>=100?'2 / 3 · 전송 100% · 서버에 파일을 저장하고 있습니다.':`2 / 3 · 음원 전송 ${Math.floor(value)}% · 화면을 닫지 마세요.`,value));draft.sentAudio=file;}
  if(image?.size&&draft.sentCover!==image){uploadStage(form,'2 / 3 · 앨범 이미지를 올리고 있습니다.');const saved=await uploadFile(`/api/uploads/${id}/cover`,image);draft.sentCover=image;form._rememberAlbumCover?.(image,id,saved?.version);}
  uploadStage(form,'3 / 3 · 전송한 파일을 확인하고 음원 변환을 요청하고 있습니다.');
+ draft.completing=true;
  const completed=await uploadRequest(`/api/uploads/${id}/complete`,'POST',form.id==='upload-form'?{require_cover:true}:undefined);form._submitted=true;uploadStage(form,'업로드 완료 · 음원 변환이 끝나면 공개됩니다.',100,'done');
  toast('전송 완료! 음원 변환은 화면을 닫아도 계속됩니다. 스튜디오에서 상태를 확인해 주세요.');location.hash='studio';if(completed.show_upload_ad)window.AifectUploadAds?.afterCoverUpload(id);
 }

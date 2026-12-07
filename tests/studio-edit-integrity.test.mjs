@@ -2,9 +2,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './fixture.mjs';
 import {ORIGINAL_UPLOAD_TERMS_VERSION} from '../shared/site-info.js';
+import worker from '../server/index.js';
 
 const trackPath='/api/studio/tracks/one';
 const profile={title:'곡 정보',genre:'Rock',ai_tool:'QA',artist_id:'artist'};
+test('a partial save keeps untouched legacy fields, public cues, source and release records',async t=>{
+ const f=await fixture(t);
+ f.sql.exec(`UPDATE tracks SET genres_json='[]', classification_source='legacy', tags='기존태그', description='이전 소개',
+  lyrics_mode='synced',lyrics='[00:01.000]기존',lyrics_input='[Verse]\n기존',participation='믹싱',created=111,uploaded_at=222 WHERE id='one'`);
+ const before=f.sql.prepare('SELECT * FROM tracks WHERE id=?').get('one');
+ const edit={title:'새 이름',release_date:'2026-11-30',expected_revision:0};
+ assert.equal((await f.call(trackPath,'PATCH',edit,'other')).status,404);
+ assert.equal((await f.call(trackPath,'PATCH',edit)).status,200);
+ assert.equal((await f.call(trackPath,'PATCH',edit)).status,409);
+ const after=f.sql.prepare('SELECT * FROM tracks WHERE id=?').get('one');
+ assert.deepEqual({...after},{...before,title:edit.title,release_date:edit.release_date,classification_revision:1});
+});
+test('cover replacement guards the visible version and preserves the previous object',async t=>{
+ const f=await fixture(t),files=new Map([['images/track/one/previous','old']]);
+ f.sql.exec("UPDATE tracks SET has_cover=1,cover_version='previous',cover_type='image/webp' WHERE id='one'");
+ const env={DB:f.DB,BUCKET:{async put(key,data){files.set(key,data);},async delete(key){files.delete(key);}}};
+ const webp=Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA','base64');
+ const save=(expected,user='owner')=>worker.fetch(new Request('https://aifect.test'+trackPath+'/image?expected_version='+expected,{
+  method:'PUT',headers:{Origin:'https://aifect.test',Cookie:'aifect_session='+user,'Content-Type':'image/webp'},body:webp
+ }),env,{waitUntil(){}});
+ assert.equal((await save('previous','other')).status,404);
+ assert.equal((await save('stale')).status,409);
+ assert.equal(files.size,1);
+ const saved=await save('previous'),{version}=await saved.json();
+ assert.equal(saved.status,200);
+ assert.equal((await f.call(trackPath)).body.profile.cover_version,version);
+ assert.equal((await save('previous')).status,409);
+ assert.equal(files.get('images/track/one/previous'),'old');
+ assert.ok(files.has('images/track/one/'+version));
+});
+test('genre reclassification returns suggestions without replacing saved custom values or queuing a write',async t=>{
+ const f=await fixture(t,{GEMINI_API_KEY:'mock',BUCKET:{head:async()=>({size:120,etag:'local-suggestion'})}});
+ f.sql.exec(`UPDATE tracks SET genre='맞춤 장르',genres_json='["맞춤 장르","Rock"]',moods_json='["night"]' WHERE id='one';
+ INSERT INTO music_classification_cache(cache_key,result_json,created) VALUES('gemini-3.5-flash-lite:music-v1:local-suggestion','{"genres":["Dance"],"moods":["drive"]}',0)`);
+ const path=trackPath+'/classification?suggest=1';
+ assert.equal((await f.call(path,'POST',{},'other')).status,404);
+ const result=await f.call(path,'POST',{});
+ assert.equal(result.status,200);assert.deepEqual(result.body,{genres:['Dance'],moods:['drive']});
+ assert.deepEqual((await f.call(trackPath)).body.profile.genres,['맞춤 장르','Rock']);
+ assert.equal(f.sql.prepare('SELECT count(*) AS n FROM music_classification_jobs').get().n,0);
+});
 test('only one concurrent edit commits, and its lyric job and user source commit with it',async t=>{
  const f=await fixture(t);
  const save=(title,language)=>f.call(trackPath,'PUT',{...profile,title,expected_revision:0,lyrics_mode:'auto',lyrics_language:language,lyrics_source:'[Intro]\n첫 줄'});

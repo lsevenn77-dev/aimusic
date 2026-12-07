@@ -20,30 +20,27 @@ function promoUploadHTML(){
  <p>동의하지 않아도 음원 등록이 가능하며, 스튜디오에서 언제든 변경할 수 있습니다.</p></div></div>`;
 }
 function promoStudioHTML(t){
- return `<section class="edit-section promo-studio"><label><span><strong>내 음악 홍보하기</strong><span id="studio-promo-copy">아이팩트 공식 SNS를 통해 이 음악을 소개할 수 있도록 허용합니다.</span></span>
+ return `<div class="promo-studio"><label><span><strong>내 음악 홍보하기</strong><span id="studio-promo-copy">아이팩트 공식 SNS를 통해 이 음악을 소개할 수 있도록 허용합니다.</span></span>
  <input type="checkbox" role="switch" aria-label="내 음악 홍보하기" aria-describedby="studio-promo-copy" data-studio-promo data-revision="${Number(t.promo_revision)||0}" ${t.promo_consent?'checked':''}></label>
- <p role="status" aria-live="polite" data-promo-feedback></p></section>`;
+ <a href="${promoGuideURL}" target="_blank" rel="noopener">홍보 동의 범위 보기</a>
+ <p role="status" aria-live="polite" data-promo-feedback>${esc(promoLabels[t.promo_consent==null?'unanswered':t.promo_consent?'agreed':'declined'])}</p></div>`;
 }
 function bindStudioPromo(form){
  const field=form.querySelector('[data-studio-promo]');
  if(!field)return;
  const note=form.querySelector('[data-promo-feedback]'),path='/api/studio/tracks/'+encodeURIComponent(form.dataset.id);
- const reflect=row=>{field.checked=!!row.promo_consent;field.dataset.revision=String(row.promo_revision||0);};
- field.addEventListener('change',async()=>{
-  if(field.disabled)return;
-  const choice=field.checked;
-  field.disabled=true;note.textContent='저장 중입니다.';
+ const reflect=row=>{field.dataset.revision=String(row.promo_revision||0);};
+ form._saveStudioPromo=async choice=>{
   try{
    reflect(await api(path+'/promo-consent','PUT',{promo_consent:choice,expected_revision:Number(field.dataset.revision)}));
-   note.textContent=choice?'홍보 동의를 저장했습니다.':'홍보 동의를 철회했습니다.';
   }catch(error){
-   field.checked=!choice;note.textContent='저장 여부를 확인해 주세요. 다시 시도할 수 있습니다.';
-   try{
-    const {profile}=await api(path,'GET',undefined,{fresh:true});reflect(profile);
-    note.textContent=error.status===409?'다른 화면에서 변경한 상태를 표시합니다.':field.checked===choice?'현재 동의 상태를 확인했습니다.':'저장하지 못했습니다. 다시 시도해 주세요.';
-   }catch{}
-  }finally{field.disabled=false;}
- });
+   const result=await api(path,'GET',undefined,{fresh:true}).catch(()=>null);
+   if(!result)throw error;
+   reflect(result.profile);
+   if(!!result.profile.promo_consent!==choice){note.textContent=promoLabels[result.profile.promo_consent?'agreed':'declined'];throw error;}
+  }
+  note.textContent=choice?'홍보 동의를 저장했습니다.':'홍보 미동의를 저장했습니다.';
+ };
 }
 
 function promoSymbol(name){

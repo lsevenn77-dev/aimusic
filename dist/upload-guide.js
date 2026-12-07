@@ -1,6 +1,6 @@
 const uploadGuideSteps = [
  {
-  title:'음원과 커버 고르기', intro:'파일 두 개를 고르고, 곡 제목을 입력해 주세요.',
+  title:'음원과 커버 고르기', intro:'PC에서는 왼쪽에서 파일 두 개를 고르고 오른쪽에서 곡 제목을 입력해 주세요. 모바일에서는 파일 아래에 곡 제목 입력란이 있습니다.',
   groups:[{
    images:'files',
    actions:['음원 선택','커버 선택','제목 입력'],

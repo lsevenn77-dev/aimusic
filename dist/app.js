@@ -372,7 +372,7 @@ function trackStats(t,cls='card-stats'){return '<div class="public-track-stats '
 // timeline, volume and media menu in the browser's control.
 function decorateNativeAudioPlay(){
  if(typeof CSS==='undefined'||!CSS.supports?.('selector(audio::-webkit-media-controls-play-button)'))return;
- document.querySelectorAll('audio[controls]').forEach(media=>{
+ document.querySelectorAll('audio[controls]:not([data-editor-preview])').forEach(media=>{
   if(media.parentElement.classList.contains('native-audio-play'))return;
   const frame=document.createElement('span'),art=document.createElement('span');
   frame.className='native-audio-play';art.className='native-audio-play-art';
