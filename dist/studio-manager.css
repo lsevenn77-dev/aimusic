@@ -32,7 +32,7 @@
 :root:not([data-aifect-native]) .page-wrap:has(> #main > .studio-manager) {
   &::before { content: none; }
   &::after {
-    --studio-backdrop-shade: color-mix(in srgb, var(--af-bg, var(--ds-bg, #0c121b)) 40%, transparent);
+    --studio-backdrop-shade: color-mix(in srgb, var(--af-bg, var(--ds-bg, #0c121b)) 65%, transparent);
     height: calc(100svh - var(--topbar-height, 88px));
     max-height: calc(100% - var(--topbar-height, 88px));
     background: linear-gradient(var(--studio-backdrop-shade), var(--studio-backdrop-shade)) no-repeat,
