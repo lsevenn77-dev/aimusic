@@ -188,6 +188,7 @@
   gap:clamp(7px,1cqi,14px);font-size:clamp(12px,1.36cqi,16px);font-weight:750;line-height:1.4
  }
  #home-release.home-promo-wide [data-wide-banner] .home-promo-cta svg{width:clamp(14px,1.7cqi,20px);height:auto;aspect-ratio:1}
+ #home-release.home-promo-wide [data-home-banner=studio] .home-promo-cta{width:max-content}
  @container(max-width:840px){
   #home-release.home-promo-wide .home-feature{--home-promo-control-height:28px;--home-promo-copy-inset:28px}
   #home-release.home-promo-wide .home-feature-arrow{width:34px;height:44px;top:calc(50% - 22px);bottom:auto}

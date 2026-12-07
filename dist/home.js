@@ -117,7 +117,7 @@ const homeBanners=[
   mobile:'/assets/home-banners/open-event-refined-20261125/aifect_open_event_refined_mobile_1170x672.webp'
  }},
  {id:'app-download',title:'앱 다운로드',headline:'아이팩트 앱 지금 다운로드하세요',subtitle:'AI 음악 · 커버 · 더빙을 더 가까이.',cta:'앱 다운로드'},
- {id:'studio',title:'스튜디오',headline:'스튜디오에서 내 제작곡을 올려 보세요',subtitle:'완성한 음악을 직접 공개합니다.',cta:'제작곡 올리기',href:'#studio'},
+ {id:'studio',title:'스튜디오',headline:'스튜디오에서 내 제작곡을 올려 보세요',subtitle:'완성한 음악을 직접 공개합니다.',cta:'무료로 제작곡 올리기',href:'#studio'},
  {id:'play',title:'플레이',headline:'플레이에서 마음에드는 노래를 불러 보세요',subtitle:'내 목소리로 커버곡을 남깁니다.',cta:'노래하러 가기',href:'#karaoke'},
  {id:'participate',title:'듀엣·더빙',headline:'듀엣·더빙으로 함께 작품을 완성해 보세요',subtitle:'원하는 파트에 목소리를 더합니다.',cta:'참여하기',href:'#karaoke/dubbing?tab=discover'},
  {id:'artists',title:'AI 아티스트',headline:'AI 아티스트를 팔로우하고 응원해 보세요',subtitle:'팬라운지에서 응원을 전합니다.',cta:'아티스트 만나기',href:'#artists'},
