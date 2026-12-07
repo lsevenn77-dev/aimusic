@@ -197,6 +197,18 @@ try{
  assert.equal(await ops.locator('#inquiry-badge').textContent(),'1');
  await ops.evaluate(()=>scrollTo(0,0));
  await snap(ops,'PC-어드민-문의');
+ await ops.locator('[data-support-image]').click();
+ const imageDialog=ops.locator('.admin-case-image');
+ await imageDialog.waitFor({state:'visible'});
+ await snap(ops,'PC-문의-첨부-파기');
+ ops.once('dialog',dialog=>dialog.dismiss());
+ await imageDialog.getByRole('button',{name:'첨부 파기'}).click();
+ assert.equal(await imageDialog.isVisible(),true);
+ ops.once('dialog',dialog=>dialog.accept());
+ await imageDialog.getByRole('button',{name:'첨부 파기'}).click();
+ await imageDialog.waitFor({state:'detached'});
+ await text(ops,'#support-thread','처리 및 보존 필요가 끝난 첨부 이미지를 파기했습니다.');
+ assert.equal(await ops.locator('[data-support-image]').count(),0);
  await ops.getByRole('button',{name:'라운지 관리',exact:true}).click();
  await ops.getByRole('button',{name:'공지 작성'}).click();
  await ops.locator('[data-lounge-admin-detail] input[name=title]').fill('로컬 운영자 공지');
@@ -217,7 +229,7 @@ try{
  await ops.locator('#report-groups').getByRole('button',{name:'추천하는 제작곡과 커버곡'}).click();
  await text(ops,'#report-group-detail','함께 감상하고 의견을 나눠요.');
  assert.deepEqual(errors,[]);
- step('고객센터, 비공개 이미지, 답변, 메모, 추가 문의, 미처리 수, 공지, 신고 원문');
+ step('고객센터, 비공개 이미지와 파기 확인, 답변, 메모, 추가 문의, 미처리 수, 공지, 신고 원문');
 
  const safari=await webkit.launch({headless:true});sessions.push(safari);
  for(const [browser,name,device] of [[chrome,'모바일-Chrome','Pixel 7'],[safari,'모바일-WebKit','iPhone 13']]){

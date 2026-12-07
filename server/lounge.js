@@ -1,9 +1,12 @@
 import {hash,isAdmin,requireUser} from './auth.js';
+import {isConsoleAdmin} from './admin-session.js';
+import {isMcpAdmin} from './admin-mcp-auth.js';
 import {attachmentBytes,attachmentResponse} from './case-images.js';
 import {fail,json,now,one,query,rate,rows,run,str} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {loungeCategories,loungeLimits,loungeTarget} from '../shared/lounge.js';
-import {commentVisible,loungeComments,loungeDetail,loungeList,loungeMusic,notBlocked,postVisible,publicLoungePost} from './lounge-read.js';
+import {eraseLoungeComments,eraseLoungePosts} from './lounge-removal.js';
+import {commentVisible,loungeComments,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,notBlocked,postVisible,publicLoungePost} from './lounge-read.js';
 import {requestKey} from './support-inquiries.js';
 import {reportVisibleSQL} from './support-visibility.js';
 
@@ -11,7 +14,7 @@ const validId=s=>typeof s==='string'&&/^[\w-]{1,96}$/.test(s);
 const pageSize=loungeLimits.page;
 const admit=async(env,user)=>{
  requireUser(user);
- if(!await one(env,"SELECT 1 FROM users WHERE id=? AND provider!='deleted' AND account_type='human'",user.id))fail(403,'이 계정은 라운지를 이용할 수 없습니다.');
+ if(!await one(env,`SELECT 1 WHERE ${loungeMemberSQL('?')}`,user.id))fail(403,'이 계정은 라운지를 이용할 수 없습니다.');
 };
 const result=(id,replayed=false)=>json({id,...(replayed?{replayed}:{})},replayed?200:201);
 const same=(old,fingerprint)=>{if(old&&old.request_hash!==fingerprint)fail(409,'이미 다른 내용에 사용한 요청입니다.');return old;};
@@ -39,21 +42,27 @@ async function savePost(req,env,user,post,admin){
   const found=await one(env,'SELECT count(*) n FROM lounge_images WHERE post_id=? AND id IN (SELECT value FROM json_each(?))',postId,JSON.stringify(keep));
   if(found.n!==keep.length)fail(400,'첨부 이미지를 확인해 주세요.');
  }
+ const serviceOperator=admin&&(isConsoleAdmin(user)||isMcpAdmin(user));
  const write=post?query(env,`UPDATE lounge_posts AS p SET category=?,title=?,body=?,track_id=?,updated=?,version=version+1,
   last_edit_id=?,last_edit_hash=? WHERE p.id=? AND p.user_id=? AND p.version=? AND ${postVisible()} RETURNING id`,
   category,title,body,track,at,key,fingerprint,postId,user.id,version):
-  query(env,'INSERT INTO lounge_posts(id,user_id,category,title,body,track_id,request_hash,pinned,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id',
-   postId,user.id,category,title,body,track,fingerprint,admin&&b.pinned===true?1:0,at,at);
+  query(env,`INSERT INTO lounge_posts(id,user_id,category,title,body,track_id,request_hash,pinned,created,updated)
+   SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${serviceOperator?'1':loungeMemberSQL('?')} RETURNING id`,
+   postId,user.id,category,title,body,track,fingerprint,admin&&b.pinned===true?1:0,at,at,...(serviceOperator?[]:[user.id]));
  const guard=post?'EXISTS(SELECT 1 FROM lounge_posts WHERE id=? AND last_edit_id=? AND last_edit_hash=?)':'EXISTS(SELECT 1 FROM lounge_posts WHERE id=?)';
  const guardArgs=post?[postId,key,fingerprint]:[postId],imageIds=images.map((_,i)=>key+'-'+i);
  const writes=[write];
  if(post)writes.push(query(env,`DELETE FROM lounge_images WHERE post_id=? AND id NOT IN (SELECT value FROM json_each(?)) AND ${guard}`,postId,JSON.stringify([...keep,...imageIds]),...guardArgs));
  for(const [i,imageId] of keep.entries())writes.push(query(env,`UPDATE lounge_images SET position=? WHERE id=? AND post_id=? AND ${guard}`,i,imageId,postId,...guardArgs));
  for(const [i,data] of images.entries())writes.push(query(env,`INSERT INTO lounge_images(id,post_id,position,data) SELECT ?,?,?,? WHERE ${guard} ON CONFLICT(id) DO NOTHING`,imageIds[i],postId,keep.length+i,data,...guardArgs));
- if(admin)writes.push(query(env,'INSERT INTO lounge_moderation(id,target_kind,target_id,actor_id,action,note,request_hash,created) VALUES(?,?,?,?,?,?,?,?)','notice:'+key,'lounge_post',postId,user.id,'notice','',fingerprint,at));
+ if(admin)writes.push(query(env,`INSERT INTO lounge_moderation(id,target_kind,target_id,actor_id,action,note,request_hash,created)
+  SELECT ?,?,?,?,?,?,?,? WHERE ${guard}`,'notice:'+key,'lounge_post',postId,user.id,'notice','',fingerprint,at,...guardArgs));
  try{
   const [written]=await env.DB.batch(writes);
-  if(!written.results.length)fail(409,'게시글이 변경되었습니다. 새로 확인해 주세요.');
+  if(!written.results.length){
+   if(!serviceOperator)await admit(env,user);
+   fail(409,'게시글이 변경되었습니다. 새로 확인해 주세요.');
+  }
  }catch(error){if(same(await find(),fingerprint))return result(postId,true);throw error;}
  return post?json({id:postId}):result(postId);
 }
@@ -75,7 +84,7 @@ async function addComment(env,post,user,b){
  const block=notBlocked(env,'c.user_id');
  const guard=parent?` AND EXISTS(SELECT 1 FROM lounge_comments c JOIN users u ON u.id=c.user_id WHERE c.id=? AND c.post_id=? AND c.parent_id IS NULL AND u.provider!='deleted' AND ${commentVisible()}${block.sql})`:'';
  const writes=[query(env,`INSERT INTO lounge_comments(id,post_id,user_id,parent_id,body,request_hash,created)
-  SELECT ?,?,?,?,?,?,? WHERE ${shown}${guard} RETURNING id`,key,post.id,user.id,parent,body,fingerprint,at,post.id,...(parent?[parent,post.id,...block.args]:[]))];
+  SELECT ?,?,?,?,?,?,? WHERE ${shown} AND ${loungeMemberSQL('?')}${guard} RETURNING id`,key,post.id,user.id,parent,body,fingerprint,at,post.id,user.id,...(parent?[parent,post.id,...block.args]:[]))];
  const targets=new Map([[post.user_id,'lounge_comment']]);
  if(parentOwner)targets.set(parentOwner,'lounge_reply');
  for(const [recipient,kind] of targets){
@@ -99,10 +108,11 @@ async function changeComment(req,env,post,user,cid){
  const existing=await one(env,'SELECT user_id FROM lounge_comments WHERE id=? AND post_id=?',cid,post.id);
  if(!existing)fail(404,'댓글을 찾을 수 없습니다.');
  if(existing.user_id!==user.id)fail(403,'작성자만 댓글을 변경할 수 있습니다.');
- const at=now(),body=deleteIt?'':str(b.body,loungeLimits.comment);
- const saved=await one(env,`UPDATE lounge_comments AS c SET body=?,edited=?,deleted=?,version=version+1
-  WHERE c.id=? AND c.user_id=? AND c.post_id=? AND c.version=? AND ${commentVisible()}
-  AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${postVisible()}) RETURNING id`,body,at,deleteIt?at:0,cid,user.id,post.id,version);
+ const at=now(),args=[cid,user.id,post.id,version];
+ const scope=`c.id=? AND c.user_id=? AND c.post_id=? AND c.version=? AND ${commentVisible()}
+  AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${postVisible()})`;
+ const saved=deleteIt?(await env.DB.batch(eraseLoungeComments(env,scope,args,at))).at(-1).meta.changes:
+  await one(env,`UPDATE lounge_comments AS c SET body=?,edited=?,version=version+1 WHERE ${scope} RETURNING id`,str(b.body,loungeLimits.comment),at,...args);
  if(!saved)fail(409,'댓글이 변경되었습니다. 새로 확인해 주세요.');
  return json({ok:true});
 }
@@ -127,7 +137,7 @@ async function adminList(env,q){
  if(category){filters.push('p.category=?');args.push(category);}
  if(term){filters.push(`(instr(lower(p.title),lower(?)) OR instr(lower(${item}.body),lower(?)) OR instr(lower(${who}),lower(?)))`);args.push(term,term,term);}
  const items=await rows(env,`SELECT ${item}.id,${item}.version,${item}.created,${item}.deleted,${item}.hidden,${item}.body,${item}.user_id,
- p.category,p.title,p.id post_id,p.pinned,${who} author,u.provider='deleted' withdrawn,
+ p.category,CASE WHEN p.deleted>0 THEN '삭제된 게시글' ELSE p.title END title,p.id post_id,p.pinned,${who} author,u.provider='deleted' withdrawn,
  (SELECT code FROM public_profile_ids k WHERE k.user_id=u.id) public_id,
  CASE WHEN ${reportVisibleSQL(kind,item+'.id')} THEN 0 ELSE 1 END reported_hidden,
  (SELECT count(*) FROM support_reports r WHERE r.target_kind='${kind}' AND r.target_id=${item}.id) reports
@@ -224,7 +234,8 @@ export async function loungeRoute(req,env,path,user){
  if(!section&&method==='DELETE'){
   if(post.user_id!==user.id)fail(403,'작성자만 게시글을 삭제할 수 있습니다.');
   const b=await req.json();
-  const deleted=await one(env,`UPDATE lounge_posts AS p SET deleted=?,version=version+1 WHERE id=? AND p.user_id=? AND version=? AND ${postVisible()} RETURNING id`,now(),pid,user.id,versionFor(b));
+  const writes=eraseLoungePosts(env,`p.id=? AND p.user_id=? AND p.version=? AND ${postVisible()}`,[pid,user.id,versionFor(b)],now());
+  const deleted=(await env.DB.batch(writes)).at(-1).meta.changes;
   if(!deleted)fail(409,'게시글이 변경되었습니다. 다시 확인해 주세요.');
   return json({ok:true});
  }
@@ -235,7 +246,7 @@ export async function loungeRoute(req,env,path,user){
  if(section==='like'&&!sub&&['PUT','DELETE'].includes(method)){
   await rate(env,'lounge-like:'+user.id,100,3600);
   if(method==='PUT')await run(env,`INSERT INTO lounge_likes(post_id,user_id,created) SELECT ?,?,? WHERE EXISTS(
-   SELECT 1 FROM lounge_posts p WHERE p.id=? AND ${postVisible()}) ON CONFLICT DO NOTHING`,pid,user.id,now(),pid);
+   SELECT 1 FROM lounge_posts p WHERE p.id=? AND ${postVisible()}) AND ${loungeMemberSQL('?')} ON CONFLICT DO NOTHING`,pid,user.id,now(),pid,user.id);
   else await run(env,'DELETE FROM lounge_likes WHERE post_id=? AND user_id=?',pid,user.id);
   const current=await loungeDetail(env,pid,user);
   return json({liked:!!current.liked,likes:current.likes});

@@ -56,6 +56,30 @@ test('public board search, paging, announcement authority and ordering',async t=
  assert.equal((await get(f,api+'?sort=popular')).body.items[0].id,'item-12');
 });
 
+test('Lounge follows session validity and scoped crew restrictions',async t=>{
+ const f=await fixture(t,creds);
+ const post=await f.call(api,'POST',form({images:[picture]})),path=api+'/'+post.body.id;
+ assert.equal(post.status,201);
+ const image=(await get(f,path)).body.post.images[0];
+ f.sql.exec("INSERT INTO crews(id,owner_id,name,created) VALUES('crew','owner','테스트 크루',0); INSERT INTO crew_bans(crew_id,user_id,created) VALUES('crew','other',1)");
+ const own=await f.call(api,'POST',form(),'other');
+ assert.equal(own.status,201);
+ const ownPath=api+'/'+own.body.id,token=await hash('other');
+ const operations=[
+  [api,'POST',form()], [ownPath,'PATCH',{...form(),version:1}], [ownPath,'DELETE',{version:1}],
+  [path+'/comments','POST',{request_id:key(),body:'인증 확인'}], [path+'/like','PUT',null], [path+'/like','DELETE',null],
+  ['/api/support/reports','POST',{type:'lounge_post',target_id:post.body.id,reason:'spam',request_id:key()}]
+ ];
+ for(const endSession of ['UPDATE sessions SET expires=1 WHERE token=?','DELETE FROM sessions WHERE token=?']){
+  f.sql.prepare(endSession).run(token);
+  assert.equal((await get(f,api,'other')).status,200);
+  assert.equal((await get(f,path,'other')).status,200);
+  assert.equal((await response(f,path+'/images/'+image,'other','HEAD')).status,200);
+  assert.equal((await get(f,api+'?mine=1','other')).status,401);
+  for(const [url,method,body] of operations)assert.equal((await f.call(url,method,body,'other')).status,401,url);
+ }
+});
+
 test('post, comment and attachment ownership, idempotence, likes and parent visibility',async t=>{
  const f=await fixture(t,creds);
  await extraMember(f,'third');
@@ -117,7 +141,7 @@ test('public originals and completed covers revalidate catalog and block rules b
  assert.equal((await get(f,api+'/'+id,'owner')).status,404);
  assert.equal((await get(f,api+'/music?id=two','other')).status,404);
  f.sql.exec("DELETE FROM user_blocks; UPDATE users SET provider='deleted',name='탈퇴한 회원' WHERE id='other'");
- const retired=(await get(f,api+'/'+id)).body.post;assert.equal(retired.author,'탈퇴한 회원');assert.equal(retired.profile_id,null);
+ assert.equal((await get(f,api+'/'+id)).status,404);
  assert.equal((await f.call(api,'POST',form(),'other')).status,401);
 });
 
@@ -145,6 +169,79 @@ test('lounge moderation groups unique reporters and suppresses decision notifica
  assert.equal((await get(f,'/api/admin/lounge','other')).status,403);
  assert.equal((await f.call('/api/admin/lounge/lounge_post/'+id,'POST',{request_id:key(),version:2,action:'hide',note:'신고 외 콘텐츠 검토'})).status,200);
  assert.equal((await get(f,p)).status,404);
+});
+
+test('author removal and withdrawal erase Lounge originals while keeping other members and report evidence',async t=>{
+ const f=await fixture(t,creds);await extraMember(f,'third');
+ const report='/api/support/reports',reports='/api/admin/support/reports';
+ const remaining=(await f.call(api,'POST',form())).body.id;
+ const own=(await f.call(api,'POST',form({title:'삭제 대상 제목',body:'삭제 대상 원문',images:[picture],track_id:'one'}),'other')).body.id;
+ const hidden=(await f.call(api,'POST',form({images:[picture]}),'other')).body.id;
+ const gone=(await f.call(api,'POST',form({title:'직접 지운 글',images:[picture]}),'other')).body.id;
+ const add=(id,user,body,parent_id)=>f.call(api+'/'+id+'/comments','POST',{request_id:key(),body,parent_id},user);
+ const root=(await add(remaining,'other','작성자 댓글 원문')).body.id;
+ const reply=(await add(remaining,'third','다른 회원의 답글',root)).body.id;
+ const preserved=(await add(own,'owner','다른 회원의 댓글')).body.id;
+ const file=async(kind,id)=>{
+  const result=await f.call(report,'POST',{request_id:key(),type:kind,target_id:id,reason:'spam',details:'신고자가 별도로 적은 자료',evidence:null});
+  assert.equal(result.status,201,JSON.stringify(result.body));return result.body.id;
+ };
+ const caseId=await file('lounge_post',own),commentCase=await file('lounge_comment',root),deletedCase=await file('lounge_post',gone);
+ const thread=await f.call(reports+'/'+caseId+'/request-evidence','POST',{version:1,note:'필요한 자료를 보내 주세요.',request_id:key()});
+ assert.equal(thread.status,201);
+ assert.doesNotMatch((await get(f,admin+'/'+thread.body.id,'owner')).body.inquiry.title,/삭제 대상 제목/);
+ f.sql.prepare("UPDATE support_inquiries SET title='신고 추가 자료 요청 · 삭제 대상 제목' WHERE id=?").run(thread.body.id);
+ assert.equal((await f.call('/api/admin/lounge/lounge_post/'+hidden,'POST',{version:1,action:'hide',request_id:key(),note:'운영 검토 기록'})).status,200);
+ assert.equal((await get(f,api+'/'+hidden)).status,404);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM lounge_images WHERE post_id=?').get(hidden).n,1);
+ const assets=f.sql.prepare('SELECT id,post_id FROM lounge_images ORDER BY post_id').all();
+ const gonePath=api+'/'+gone;
+ assert.equal((await f.call(gonePath,'DELETE',{version:2},'other')).status,409);
+ assert.equal((await get(f,gonePath)).status,200);
+ assert.equal((await f.call(gonePath,'DELETE',{version:1},'other')).status,200);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM lounge_images WHERE post_id=?').get(gone).n,0);
+ assert.equal(f.sql.prepare('SELECT title FROM support_reports WHERE id=?').get(deletedCase).title,'라운지 게시글');
+ const withdrawal=await f.call('/api/account/delete','POST',{confirmation:'DELETE'},'other');
+ assert.equal(withdrawal.status,200,JSON.stringify(withdrawal.body));
+ for(const {id,post_id} of assets){
+  assert.equal((await get(f,api+'/'+post_id)).status,410);
+  assert.equal((await response(f,api+'/'+post_id+'/images/'+id,null,'HEAD')).status,410);
+  assert.deepEqual({...f.sql.prepare('SELECT title,body,track_id FROM lounge_posts WHERE id=?').get(post_id)},{title:'',body:'',track_id:null});
+ }
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM lounge_images').get().n,0);
+ assert.equal((await get(f,api+'?q=삭제')).body.items.length,0);
+ assert.equal((await f.call(api,'POST',form(),'other')).status,401);
+ const source=f.sql.prepare('SELECT body FROM lounge_comments WHERE id=?');
+ assert.equal(source.get(root).body,'');
+ assert.equal(source.get(preserved).body,'다른 회원의 댓글');
+ assert.equal((await get(f,api+'/'+remaining+'/comments?parent='+root)).body.items[0].id,reply);
+ for(const id of [caseId,commentCase,deletedCase]){
+  const record=f.sql.prepare('SELECT title,body,snapshot,status FROM support_reports WHERE id=?').get(id);
+  assert.match(record.title,/^라운지 (게시글|댓글)$/);
+  assert.deepEqual(JSON.parse(record.snapshot),{post_id:id===caseId?own:id===commentCase?remaining:gone});
+  assert.equal(record.body,'신고자가 별도로 적은 자료');assert.equal(record.status,'pending');
+ }
+ const staffThread=(await get(f,admin+'/'+thread.body.id,'owner')).body;
+ assert.equal(staffThread.inquiry.title,'신고 추가 자료 요청 · 라운지 게시글');
+ assert.equal(staffThread.messages[0].body,'필요한 자료를 보내 주세요.');
+ assert.equal((await get(f,'/api/admin/lounge/lounge_post/'+hidden,'owner')).body.history[0].note,'운영 검토 기록');
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM activity_notifications WHERE target=? AND source_title!=''").get(own).n,0);
+});
+
+test('a report cannot recreate an excerpt after its source is erased',async t=>{
+ const f=await fixture(t,creds);
+ const {id}=(await f.call(api,'POST',form(),'other')).body;
+ const batch=f.DB.batch.bind(f.DB);
+ let removed;
+ f.DB.batch=async statements=>{
+  f.DB.batch=batch;
+  removed=await f.call(api+'/'+id,'DELETE',{version:1},'other');
+  return batch(statements);
+ };
+ const result=await f.call('/api/support/reports','POST',{request_id:key(),type:'lounge_post',target_id:id,reason:'spam'});
+ assert.equal(removed?.status,200);
+ assert.equal(result.status,404);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM support_reports WHERE target_id=?').get(id).n,0);
 });
 
 test('comment notifications group, open the latest comment, and handle deletion without leaking titles',async t=>{
@@ -213,6 +310,39 @@ test('private inquiry images, filters, unread state, history and concurrent staf
  assert.equal((await get(f,support+'?status=pending','other')).body.items[0].status,'followup');
  assert.deepEqual((await get(f,admin+'?summary=1','owner')).body.summary,{total:1,open:1,waiting:0,answered:0});
  assert.doesNotMatch(JSON.stringify((await get(f,own,'other')).body),/운영 메모|수정 전 답변/);
+});
+
+test('staff can purge one confirmed inquiry attachment and keep the private thread and audit',async t=>{
+ const f=await fixture(t,creds);await extraMember(f,'operator');
+ const open=async()=>f.call(support,'POST',inquiry({images:[picture,picture]}),'other');
+ const first=await open(),second=await open();assert.equal(first.status,201);assert.equal(second.status,201);
+ const id=first.body.id,own=support+'/'+id,staff=admin+'/'+id;
+ const message=(await get(f,own,'other')).body.messages[0].id;
+ const foreign=(await get(f,support+'/'+second.body.id,'other')).body.messages[0].id;
+ const asset=own+'/image/'+message,payload={action:'purge_image',version:1,message_id:message,position:0,request_id:key(),confirmation:true};
+ const manage=(body,user='owner')=>f.call(staff+'/manage','POST',body,user);
+ assert.equal((await manage(payload,'other')).status,403);
+ assert.equal((await manage({...payload,confirmation:false})).status,400);
+ assert.equal((await manage({...payload,message_id:foreign})).status,404);
+ assert.equal((await manage({...payload,position:9})).status,400);
+ const done=await Promise.all([manage(payload),manage(payload)]);
+ assert.ok(done.every(r=>r.status===200));
+ assert.ok(done.some(r=>r.body.replayed));
+ assert.equal((await manage({...payload,position:1,request_id:key()},'operator')).status,409);
+ for(const method of ['GET','HEAD'])assert.equal((await response(f,asset+'/0','other',method)).status,404);
+ assert.equal((await response(f,asset+'/1','other')).status,200);
+ const legacy=Uint8Array.from([137,80,78,71,13,10,26,10]);
+ f.sql.prepare('UPDATE support_inquiry_messages SET image=? WHERE id=?').run(legacy,message);
+ assert.equal((await response(f,asset,'other')).status,200);
+ assert.equal((await manage({...payload,position:null,version:2,request_id:key()})).status,200);
+ assert.equal((await response(f,asset,'other','HEAD')).status,404);
+ assert.equal((await response(f,support+'/'+second.body.id+'/image/'+foreign+'/0','other')).status,200);
+ const detail=(await get(f,staff,'owner')).body;
+ assert.equal(detail.inquiry.status,'open');assert.equal(detail.messages[0].body,inquiry().body);
+ assert.deepEqual(detail.messages[0].images,[1]);assert.equal(detail.messages[0].has_image,0);
+ assert.deepEqual(detail.history.map(row=>JSON.parse(row.target).position),[0,null]);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM admin_audit WHERE action='support:purge_image'").get().n,2);
+ assert.equal((await get(f,own,'other')).body.history,undefined);
 });
 
 test('server HTML, canonical address, sitemap and noindex follow current visibility',async t=>{

@@ -2,6 +2,7 @@ import {SUPPORT_MESSAGE_PREFIX} from '../shared/site-info.js';
 import {one,rows,query,now,fail,str,json,rate} from './db.js';
 import {hash,isAdmin,requireUser} from './auth.js';
 import {inquiryLabels,inquiryTypes,noticeText} from '../shared/support-cases.js';
+import {loungeLimits} from '../shared/lounge.js';
 import {attachmentBytes,attachmentResponse} from './case-images.js';
 import {evidencePNG,imageResponse} from './support-evidence.js';
 import {accountPayments} from './account-overview.js';
@@ -142,12 +143,16 @@ async function inquiryList(env,q,user,admin){
 
 async function manageInquiry(req,env,user,item){
  const b=await req.json(),key=await requestKey(user,b?.request_id,'ia'),{action,version}=b;
- if(!['note','status','edit'].includes(action)||!Number.isSafeInteger(version)||version<1)fail(400,'처리할 내용을 확인해 주세요.');
+ if(!['note','status','edit','purge_image'].includes(action)||!Number.isSafeInteger(version)||version<1)fail(400,'처리할 내용을 확인해 주세요.');
+ const purge=action==='purge_image',position=purge?b.position:null;
+ if(purge&&(b.confirmation!==true||position!==null&&(!Number.isSafeInteger(position)||position<0||position>=loungeLimits.images)))
+  fail(400,'첨부 이미지의 파기 조건을 확인해 주세요.');
  const status=action==='status'?b.status:null;
  if(status&&!['open','waiting','answered'].includes(status)||action==='status'&&!status)fail(400,'처리 상태를 선택해 주세요.');
- const body=action==='status'?'':str(b.body,4000);
- const target=action==='edit'?str(b.message_id,100):null;
- const fingerprint=await hash(JSON.stringify([item.id,action,version,body,status,target]));
+ const body=purge?'처리 및 보존 필요가 끝난 첨부 이미지를 파기했습니다.':action==='status'?'':str(b.body,4000);
+ const target=action==='edit'||purge?str(b.message_id,100):null;
+ const recordedTarget=purge?JSON.stringify({message:target,position}):target;
+ const fingerprint=await hash(JSON.stringify([item.id,action,version,body,status,recordedTarget]));
  const prior=async()=>{
   const found=await one(env,'SELECT request_hash FROM support_inquiry_actions WHERE id=?',key);
   if(found&&found.request_hash!==fingerprint)fail(409,'이미 다른 내용에 사용한 요청입니다.');
@@ -155,21 +160,30 @@ async function manageInquiry(req,env,user,item){
  };
  const replay=await prior();if(replay)return replay;
  if(item.version!==version)fail(409,'다른 사람이 먼저 처리했습니다. 문의를 다시 확인해 주세요.');
- const previous=target?await one(env,"SELECT body FROM support_inquiry_messages WHERE inquiry_id=? AND id=? AND author_role='operator'",item.id,target):null;
- if(target&&!previous)fail(404,'수정할 답변을 찾을 수 없습니다.');
+ const previous=action==='edit'?await one(env,"SELECT body FROM support_inquiry_messages WHERE inquiry_id=? AND id=? AND author_role='operator'",item.id,target):null;
+ if(action==='edit'&&!previous)fail(404,'수정할 답변을 찾을 수 없습니다.');
+ if(purge){
+  const found=position===null?await one(env,'SELECT 1 FROM support_inquiry_messages WHERE inquiry_id=? AND id=? AND image IS NOT NULL',item.id,target):
+   await one(env,`SELECT 1 FROM support_inquiry_images a JOIN support_inquiry_messages m ON m.id=a.message_id
+    WHERE m.inquiry_id=? AND m.id=? AND a.position=?`,item.id,target,position);
+  if(!found)fail(404,'첨부 이미지를 찾을 수 없습니다.');
+ }
  if(status==='answered'&&!item.answered_at)fail(409,'답변을 등록한 뒤 답변 완료로 변경해 주세요.');
  await rate(env,'support-inquiry:'+user.id,120,3600);
  const at=now(),guard='EXISTS(SELECT 1 FROM support_inquiry_actions WHERE id=?)';
  const writes=[
   query(env,`INSERT INTO support_inquiry_actions(id,inquiry_id,actor_id,action,body,target,request_hash,created)
   SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiries WHERE id=? AND version=?) RETURNING id`,
-   key,item.id,user.id,action,previous?.body??status??body,target,fingerprint,at,item.id,version),
-  query(env,`UPDATE support_inquiries SET version=version+1,status=COALESCE(?,status),updated=CASE WHEN ?='note' THEN updated ELSE ? END
+   key,item.id,user.id,action,previous?.body??status??body,recordedTarget,fingerprint,at,item.id,version),
+  query(env,`UPDATE support_inquiries SET version=version+1,status=COALESCE(?,status),updated=CASE WHEN ? IN ('note','purge_image') THEN updated ELSE ? END
    WHERE id=? AND version=? AND ${guard}`,status,action,at,item.id,version,key),
   query(env,`INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,?,?,? WHERE ${guard}`,
-   'audit:'+key,user.id,'support:'+action,JSON.stringify({inquiry:item.id,message:target}),at,key)
+   'audit:'+key,user.id,'support:'+action,JSON.stringify({inquiry:item.id,message:target,...(purge?{position}:{})}),at,key)
  ];
- if(target)writes.push(query(env,`UPDATE support_inquiry_messages SET body=?,edited_at=? WHERE inquiry_id=? AND id=? AND ${guard}`,body,at,item.id,target,key));
+ if(action==='edit')writes.push(query(env,`UPDATE support_inquiry_messages SET body=?,edited_at=? WHERE inquiry_id=? AND id=? AND ${guard}`,body,at,item.id,target,key));
+ if(purge&&position===null)writes.push(query(env,`UPDATE support_inquiry_messages SET image=NULL WHERE inquiry_id=? AND id=? AND ${guard}`,item.id,target,key));
+ if(purge&&position!==null)writes.push(query(env,`DELETE FROM support_inquiry_images WHERE message_id IN
+  (SELECT id FROM support_inquiry_messages WHERE inquiry_id=? AND id=?) AND position=? AND ${guard}`,item.id,target,position,key));
  try{const [written]=await env.DB.batch(writes);if(!written.results.length)fail(409,'문의 상태가 변경되었습니다. 다시 확인해 주세요.');}
  catch(error){const previous=await prior();if(previous)return previous;throw error;}
  return json({ok:true});

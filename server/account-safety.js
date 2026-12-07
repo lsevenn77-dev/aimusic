@@ -1,3 +1,4 @@
+import {eraseLoungeComments,eraseLoungePosts} from './lounge-removal.js';
 import {sharedDuetSQL,sharedDubbingsSQL,closeDubbingParticipation,recordDuetWithdrawal,withdrawalReason} from './collaboration-withdrawal.js';
 import {retainedDubbingSQL} from './dubbing-access.js';
 import {reportRows} from './support-report-queue.js';
@@ -188,7 +189,8 @@ export async function deleteAccount(env,user){
  // Retain only an anonymous root where a different member's visible reply needs its parent.
  writes.push(q('DELETE FROM comments WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM comments child WHERE child.parent_id=comments.id AND child.deleted_at=0 AND child.user_id!=?)',uid,uid),
   q("UPDATE comments SET body='',timestamp=NULL,edited=NULL,deleted_at=MAX(deleted_at,?),deleted_by=NULL WHERE user_id=?",now(),uid),
-  q("UPDATE lounge_comments SET body='',deleted=MAX(deleted,?),version=version+1 WHERE user_id=?",now(),uid),
+  ...eraseLoungePosts(env,'p.user_id=?',[uid],now()),
+  ...eraseLoungeComments(env,'c.user_id=?',[uid],now()),
   q('DELETE FROM lounge_likes WHERE user_id=?',uid),
   q("UPDATE crew_messages SET body='삭제된 메시지입니다.',image_id=NULL,author_role='member' WHERE user_id=? AND kind!='system'",uid),
   q("DELETE FROM crew_messages WHERE user_id=? AND kind='system'",uid),

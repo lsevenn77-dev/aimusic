@@ -17,7 +17,7 @@ export async function requestReportEvidence(req,env,admin,id){
  const prior=await replay();if(prior)return prior;
  if(await one(env,'SELECT id FROM support_inquiries WHERE id=?',thread))return json({id:thread,existing:true});
  if(report.status!=='pending'||b.version!==report.version)fail(409,'미처리 신고 상태를 다시 확인해 주세요.');
- const at=now(),title='신고 추가 자료 요청 · '+report.title.slice(0,120);
+ const at=now(),title='신고 추가 자료 요청 · '+(report.target_kind==='lounge_post'?'라운지 게시글':report.title.slice(0,120));
  const guard='EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=?)';
  try{
   const result=await env.DB.batch([

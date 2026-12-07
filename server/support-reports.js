@@ -5,6 +5,7 @@ import {requestKey} from './support-inquiries.js';
 import {evidencePNG,imageResponse} from './support-evidence.js';
 import {VISIBLE} from './catalog.js';
 import {resolveReportTarget} from './support-targets.js';
+import {commentVisible,loungeMemberSQL,postVisible} from './lounge-read.js';
 import {reportRows,findReport,reportQueue,reportGroup} from './support-report-queue.js';
 import {reportCompletionNotices} from './report-notifications.js';
 import {moderationOptions,musicKinds,reasonsFor,noticeText} from '../shared/support-cases.js';
@@ -63,13 +64,18 @@ async function createReport(env,user,b,legacyComment=false){
  await rate(env,'support-report:'+user.id,20,3600);
  const image=await evidencePNG(b.evidence),at=now();
  const targetSQL=musicKinds.includes(t.kind)?`EXISTS(SELECT 1 FROM tracks t WHERE t.id=? AND ${VISIBLE()})`
-  :t.kind==='comment'?'EXISTS(SELECT 1 FROM comments WHERE id=? AND deleted_at=0)':'';
+  :t.kind==='comment'?'EXISTS(SELECT 1 FROM comments WHERE id=? AND deleted_at=0)'
+  :t.kind==='lounge_post'?`EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=? AND ${postVisible()})`
+  :t.kind==='lounge_comment'?`EXISTS(SELECT 1 FROM lounge_comments c JOIN lounge_posts p ON p.id=c.post_id
+    WHERE c.id=? AND ${commentVisible()} AND ${postVisible()} AND ${loungeMemberSQL('c.user_id')})`:'';
+ const actorSQL=lounge?' AND '+loungeMemberSQL('?'):'';
 
  try{
   const result=await env.DB.batch([
    query(env,`INSERT INTO support_reports(id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,image,request_hash,created)
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(${sameTarget}) ${targetSQL?'AND '+targetSQL:''} RETURNING id`,
-    key,t.kind,t.id,t.owner,user.id,b.reason,t.title||'',body,JSON.stringify(t),image?new Uint8Array(image):null,signature,at,...duplicates,...(targetSQL?[t.id]:[])),
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(${sameTarget}) ${targetSQL?'AND '+targetSQL:''}${actorSQL} RETURNING id`,
+    key,t.kind,t.id,t.owner,user.id,b.reason,t.title||'',body,JSON.stringify(t),image?new Uint8Array(image):null,signature,at,
+    ...duplicates,...(targetSQL?[t.id]:[]),...(lounge?[user.id]:[])),
    receiptIfSaved(env,'support_reports',key,key,user.id,at)
   ]);
   if(!result[0].results.length){

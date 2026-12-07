@@ -1,10 +1,14 @@
+import {activeHumanSQL} from './auth.js';
 import {fail,one,rows} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {reportVisibleSQL} from './support-visibility.js';
 import {trackList,VISIBLE} from './catalog.js';
 import {loungeCategories,loungeLimits} from '../shared/lounge.js';
 
-export const postVisible=(p='p')=>`${p}.deleted=0 AND ${p}.hidden=0 AND ${reportVisibleSQL('lounge_post',p+'.id')}`;
+// The same human-account requirement as the session viewer. Notices can have a console author.
+export const loungeMemberSQL=id=>`EXISTS(SELECT 1 FROM users participant WHERE participant.id=${id} AND ${activeHumanSQL('participant')})`;
+export const postVisible=(p='p')=>`${p}.deleted=0 AND ${p}.hidden=0 AND (${loungeMemberSQL(p+'.user_id')} OR
+ (${p}.category='notice' AND NOT EXISTS(SELECT 1 FROM users WHERE id=${p}.user_id))) AND ${reportVisibleSQL('lounge_post',p+'.id')}`;
 const commentAllowed=(c='c')=>`${c}.hidden=0 AND ${reportVisibleSQL('lounge_comment',c+'.id')}`;
 export const commentVisible=(c='c')=>`${c}.deleted=0 AND ${commentAllowed(c)} AND
  (${c}.parent_id IS NULL OR EXISTS(SELECT 1 FROM lounge_comments root WHERE root.id=${c}.parent_id AND ${commentAllowed('root')}))`;
