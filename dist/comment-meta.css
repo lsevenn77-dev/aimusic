@@ -80,7 +80,7 @@
 
 #main .comment-edit-actions > button { width: auto; min-height: 44px; margin: 0; }
 
-#main:has(.comment-edit-form:focus-within)::after {
+#main:has(:is(.comment-edit-form,[data-comment-reveal]):focus-within)::after {
  content: '';
  display: block;
  block-size: var(--comment-edit-scroll-room, 0px);

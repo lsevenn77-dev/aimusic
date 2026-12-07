@@ -18,7 +18,7 @@ export const loungeReasons=Object.freeze({
 export const loungeActions=Object.freeze({
  advise:'수정 권고',warn:'경고',hide:'비공개',delete:'삭제',restore:'공개 복구',restrict:'이용 제한',release:'이용 제한 해제',
  cancel:'경고·수정 권고 취소',
- notice:'공지로 변경',edit:'공지 수정',pin:'상단 고정',unpin:'고정 해제',flag:'검토 대상으로 지정',review:'검토 완료',dismiss:'신고 기각',memo:'내부 메모'
+ notice:'공지로 변경',unnotice:'공지 해제',edit:'공지 수정',pin:'상단 고정',unpin:'고정 해제',flag:'검토 대상으로 지정',review:'검토 완료',dismiss:'신고 기각',memo:'내부 메모'
 });
 export const loungeScopes=Object.freeze({post:'게시글 작성 제한',comment:'댓글 작성 제한',both:'게시글 및 댓글 작성 제한',service:'서비스 이용 제한'});
 export const loungeSanctionHref=id=>'#notifications?sanction='+encodeURIComponent(id);

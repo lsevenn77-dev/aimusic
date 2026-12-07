@@ -452,8 +452,9 @@ function openCommentEditor(trigger,save){
 }
 
 // The visual viewport shrinks above the mobile keyboard even when the page height stays fixed.
+const commentRevealForm='.comment-edit-form,[data-comment-reveal]';
 function revealFocusedCommentEditor(){
- const form=document.activeElement?.closest('.comment-edit-form');
+ const form=document.activeElement?.closest(commentRevealForm);
  if(!form||!window.matchMedia('(max-width:800px), (pointer:coarse)').matches)return;
  const viewport=window.visualViewport;
  const offset=viewport?.offsetTop||0;
@@ -469,7 +470,7 @@ function revealFocusedCommentEditor(){
 }
 let commentEditorFrame;
 function scheduleCommentEditorReveal(){
- if(commentEditorFrame||!document.activeElement?.closest('.comment-edit-form'))return;
+ if(commentEditorFrame||!document.activeElement?.closest(commentRevealForm))return;
  commentEditorFrame=requestAnimationFrame(()=>{commentEditorFrame=0;revealFocusedCommentEditor();});
 }
 document.addEventListener('focusin',scheduleCommentEditorReveal);

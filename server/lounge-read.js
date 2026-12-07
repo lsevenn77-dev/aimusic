@@ -1,4 +1,4 @@
-import {activeHumanSQL,configuredAdminIds,isAdmin} from './auth.js';
+import {activeHumanSQL,isAdmin} from './auth.js';
 import {fail,one,rows} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {reportVisibleSQL} from './support-visibility.js';
@@ -24,8 +24,9 @@ export const loungeAuthorSQL=`CASE WHEN u.id IS NULL OR u.provider='deleted' THE
 export const loungePostAuthorSQL=`CASE WHEN p.category='notice' THEN '${loungeTeam.name}' ELSE ${loungeAuthorSQL} END`;
 export const officialLoungeNoticeSQL=id=>`EXISTS(SELECT 1 FROM lounge_moderation n
  WHERE n.id='notice:'||${id} AND n.target_kind='lounge_post' AND n.action='notice')`;
-export const isLoungeTeamComment=(env,post,authorId)=>post.category==='notice'&&
- (configuredAdminIds(env).includes(authorId)||post.official_notice&&post.user_id===authorId);
+export const loungeCommentsOpenSQL="p.category<>'notice'";
+export const loungeNoticeOriginSQL=id=>`(SELECT json_extract(n.before_state,'$.content.category') FROM lounge_moderation n
+ WHERE n.target_kind='lounge_post' AND n.target_id=${id} AND n.action='notice' ORDER BY n.rowid DESC LIMIT 1)`;
 const searchFields={title:'p.title',body:'p.body',author:loungePostAuthorSQL};
 const publicId="CASE WHEN u.provider!='deleted' THEN (SELECT code FROM public_profile_ids pp WHERE pp.user_id=u.id) END";
 const profiles=`CASE WHEN u.provider!='deleted' THEN pr.id END profile_id,CASE WHEN u.provider!='deleted' THEN pr.image_version END image_version,${publicId} public_id`;
@@ -38,8 +39,10 @@ const postFields=`p.id,p.category,p.title,p.created,p.updated,p.version,p.pinned
  p.track_id IS NOT NULL has_music,
  EXISTS(SELECT 1 FROM lounge_images a WHERE a.post_id=p.id) has_images,
  (SELECT count(*) FROM lounge_likes l JOIN users lu ON lu.id=l.user_id AND lu.provider!='deleted' WHERE l.post_id=p.id) likes`;
-const countComments=(env)=>{const c=notBlocked(env,'c.user_id'),root=notBlocked(env,'root.user_id');return {sql:`(SELECT count(*) FROM lounge_comments c JOIN users cu ON cu.id=c.user_id AND cu.provider!='deleted'
- WHERE c.post_id=p.id AND ${commentVisible()} ${c.sql} AND NOT EXISTS(SELECT 1 FROM lounge_comments root WHERE root.id=c.parent_id AND NOT (1=1 ${root.sql}))) comment_count`,args:[...c.args,...root.args]};};
+const countComments=(env)=>{const c=notBlocked(env,'c.user_id'),root=notBlocked(env,'root.user_id');return {sql:`CASE WHEN ${loungeCommentsOpenSQL}
+ THEN (SELECT count(*) FROM lounge_comments c JOIN users cu ON cu.id=c.user_id AND cu.provider!='deleted'
+ WHERE c.post_id=p.id AND ${commentVisible()} ${c.sql} AND NOT EXISTS(SELECT 1 FROM lounge_comments root WHERE root.id=c.parent_id AND NOT (1=1 ${root.sql})))
+ ELSE 0 END comment_count`,args:[...c.args,...root.args]};};
 function pageParam(q,key='page'){
  const page=Number(q.get(key)||1);
  if(!Number.isSafeInteger(page)||page<1||page>1000)fail(400,'페이지 번호를 확인해 주세요.');
@@ -99,10 +102,11 @@ export async function loungeMusic(env,{id,term,kind,page=1}){
 export async function loungeComments(env,id,user,q){
  const staff=isAdmin(env,user)&&q.get('manage')==='1';
  const access=staff?postReadable(env,user):{sql:postVisible(),args:[]};
- const postBlock=notBlocked(env,'p.user_id');
- const post=await one(env,`SELECT p.category,p.user_id,${officialLoungeNoticeSQL('p.id')} official_notice
-  FROM lounge_posts p WHERE p.id=? AND ${access.sql}${postBlock.sql}`,id,...access.args,...postBlock.args);
+ const postBlock=notBlocked(env,'p.user_id'),total=countComments(env);
+ const post=await one(env,`SELECT p.category,${total.sql}
+  FROM lounge_posts p WHERE p.id=? AND ${access.sql}${postBlock.sql}`,...total.args,id,...access.args,...postBlock.args);
  if(!post){await publicLoungePost(env,id);fail(404,'게시글을 찾을 수 없습니다.');}
+ if(post.category==='notice')return {items:[],more:false,comment_count:0};
  const block=notBlocked(env,'c.user_id'),replyBlock=notBlocked(env,'child.user_id');
  const own=!staff&&user;
  const owned=(c)=>own?` OR (${c}.user_id=? AND ${c}.deleted=0 AND ${c}.body<>'')`:'';
@@ -111,35 +115,37 @@ export async function loungeComments(env,id,user,q){
  const parent=q.get('parent')||'';
  if(parent&&!await one(env,`SELECT 1 FROM lounge_comments c WHERE c.id=? AND c.post_id=? AND c.parent_id IS NULL
   AND (${staff?'1':commentAllowed()}${owned('c')})${block.sql}`,parent,id,...ownerArgs,...block.args))fail(404,'댓글을 찾을 수 없습니다.');
- const replies=`SELECT 1 FROM lounge_comments child JOIN users cu ON cu.id=child.user_id AND cu.provider!='deleted'
+ const replies=`FROM lounge_comments child JOIN users cu ON cu.id=child.user_id AND cu.provider!='deleted'
   WHERE child.parent_id=c.id AND (${staff?"child.body<>''":commentVisible('child')}${owned('child')})${replyBlock.sql}`;
- const visible=staff?`(c.body<>'' AND u.provider!='deleted' OR EXISTS(${replies}))`:
-  `((${commentAllowed()} AND (${commentVisible()} AND u.provider!='deleted' OR EXISTS(${replies})))${owned('c')})`;
+ const hasReplies=`EXISTS(SELECT 1 ${replies})`;
+ const visible=staff?`(c.body<>'' AND u.provider!='deleted' OR ${hasReplies})`:
+  `((${commentAllowed()} AND (${commentVisible()} AND u.provider!='deleted' OR ${hasReplies}))${owned('c')})`;
  const scrubbed=staff?"c.body='' OR u.provider='deleted'":"c.deleted>0 OR u.provider='deleted'";
  const list=await rows(env,`SELECT c.id,c.parent_id,c.created,c.edited,c.version,c.user_id, c.user_id=? own,
- EXISTS(${replies}) has_replies,
+ (SELECT count(*) ${replies}) reply_count,
  CASE WHEN ${scrubbed} THEN '' ELSE c.body END body,
  CASE WHEN ${scrubbed} THEN '' ELSE ${loungeAuthorSQL} END author,
  ${profiles},CASE WHEN c.deleted>0 THEN 'deleted' WHEN NOT (${commentVisible()}) THEN 'hidden' ELSE 'public' END state
  ${staff?',c.admin_deleted':''}
  FROM lounge_comments c JOIN users u ON u.id=c.user_id LEFT JOIN producers pr ON pr.user_id=u.id
  WHERE c.post_id=? AND c.parent_id IS ? AND ${visible}${block.sql}
- AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${access.sql})
- ORDER BY (c.id=? OR c.id=(SELECT parent_id FROM lounge_comments WHERE id=? AND post_id=c.post_id)) DESC,c.created,c.id
+ AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${loungeCommentsOpenSQL} AND ${access.sql})
+ ORDER BY (c.id=? OR c.id=(SELECT parent_id FROM lounge_comments WHERE id=? AND post_id=c.post_id)) DESC,
+  ${parent?'c.created,c.id':'c.created DESC,c.id DESC'}
  LIMIT 31 OFFSET ?`,user?.id||'',...ownerArgs,...replyBlock.args,id,parent||null,...ownerArgs,...replyBlock.args,...ownerArgs,...block.args,...access.args,
  target,target,((parent?replyPage:page)-1)*30);
  const items=list.slice(0,30).map(({user_id,...c})=>{
-  if(!c.body)return {id:c.id,parent_id:c.parent_id,created:c.created,has_replies:c.has_replies,deleted:true};
+  c.has_replies=Number(c.reply_count>0);
+  if(!c.body)return {id:c.id,parent_id:c.parent_id,created:c.created,has_replies:c.has_replies,reply_count:c.reply_count,deleted:true};
   if(staff)c.user_id=user_id;
-  return isLoungeTeamComment(env,post,user_id)?
-   {...c,official:true,author:loungeTeam.name,profile_id:null,image_version:null,public_id:null}:c;
+  return c;
  });
- return {items,more:list.length>30};
+ return {items,more:list.length>30,comment_count:post.comment_count};
 }
 export async function loungeDetail(env,id,user){
  const comments=countComments(env),access=postReadable(env,user),block=notBlocked(env,'p.user_id'),staff=isAdmin(env,user);
  const post=await one(env,`SELECT ${postFields},${comments.sql},p.body,p.user_id=? own,p.track_id,${postState} state
- ${staff?',p.user_id,p.admin_deleted':''},
+ ${staff?",p.user_id,p.admin_deleted,CASE WHEN p.category='notice' THEN "+loungeNoticeOriginSQL('p.id')+" END notice_from":''},
  EXISTS(SELECT 1 FROM lounge_likes l WHERE l.post_id=p.id AND l.user_id=?) liked
  ${postFrom} WHERE p.id=? AND ${access.sql}${block.sql}`,...comments.args,user?.id||'',user?.id||'',id,...access.args,...block.args);
  if(!post){
@@ -160,9 +166,9 @@ export async function loungeReportTarget(env,kind,id){
   return post&&{id,owner:post.user_id,title:post.title,excerpt:post.body.slice(0,800),post_id:id};
  }
  const scope=notBlocked(env,'c.user_id'),parentScope=notBlocked(env,'p.user_id');
- return one(env,`SELECT c.id,c.user_id owner,c.post_id,p.category,p.user_id post_owner,${officialLoungeNoticeSQL('p.id')} official_notice,
+ return one(env,`SELECT c.id,c.user_id owner,c.post_id,
  '라운지 댓글' title,substr(c.body,1,800) excerpt
  FROM lounge_comments c JOIN lounge_posts p ON p.id=c.post_id JOIN users u ON u.id=c.user_id
- WHERE c.id=? AND u.provider!='deleted' AND ${commentVisible()}${scope.sql} AND ${postVisible()}${parentScope.sql}
+ WHERE c.id=? AND u.provider!='deleted' AND ${loungeCommentsOpenSQL} AND ${commentVisible()}${scope.sql} AND ${postVisible()}${parentScope.sql}
  AND NOT EXISTS(SELECT 1 FROM lounge_comments p WHERE p.id=c.parent_id AND NOT(1=1 ${parentScope.sql}))`,id,...scope.args,...parentScope.args,...parentScope.args);
 }

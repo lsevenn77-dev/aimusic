@@ -1,6 +1,6 @@
 import {reportVisibleSQL} from './support-visibility.js';
 import {noticeText} from '../shared/support-cases.js';
-import {loungeSanctionHref,loungeTarget,loungeTeam} from '../shared/lounge.js';
+import {loungeSanctionHref,loungeTarget} from '../shared/lounge.js';
 import {namedArtistSQL} from './artist-identity.js';
 import {one,rows,run,now,fail,json,rate} from './db.js';
 import {requireUser} from './auth.js';
@@ -24,7 +24,8 @@ export async function notificationsRoute(req,env,path,user){
  if(!path.startsWith('/api/notifications'))return null;
  requireUser(user);
  // Native clients that use the standalone API agent expect song destinations.
- const clientScope=/^AIFECT-(?:Android|iOS)\//i.test(req.headers.get('user-agent')||'')?" AND n.target_kind!='lounge'":'';
+ const clientScope=/^AIFECT-(?:Android|iOS)\//i.test(req.headers.get('user-agent')||'')?" AND n.target_kind!='lounge'":
+  " AND NOT EXISTS(SELECT 1 FROM lounge_posts p WHERE n.target_kind='lounge' AND p.id=n.target AND p.category='notice')";
  if(path==='/api/notifications/crew-requests'&&req.method==='POST'){
   const b=await req.json();if(!/^[\w-]{16,80}$/.test(b.request_id||''))fail(400,'요청 ID를 확인해 주세요.');
   await rate(env,'crew-request:'+user.id,30,3600);
@@ -144,14 +145,12 @@ export async function resolveNotification(env,n,{opening=false}={}){
  const enc=encodeURIComponent,blocked=async uid=>uid&&await one(env,'SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)',n.recipient,uid,uid,n.recipient);
  let href='',ok=false;
  if(n.target_kind==='lounge'){
-  const {isLoungeTeamComment,loungeReportTarget}=await import('./lounge-read.js');
+  const {loungeReportTarget}=await import('./lounge-read.js');
   const {blockedContext}=await import('./account-safety.js');
   const scope=await blockedContext(env,{id:n.recipient});
   const target=await loungeReportTarget(scope,'lounge_comment',n.entity_id);
   const available=target?.post_id===n.target;
-  const official=available&&isLoungeTeamComment(env,{category:target.category,user_id:target.post_owner,official_notice:target.official_notice},target.owner);
   return {available:Number(available),href:available?'#lounge/'+enc(n.target)+'?comment='+enc(n.entity_id):'',
-   ...(official?{actor_name:loungeTeam.name,actor_avatar:loungeTeam.avatar,actor_user_id:null,actor_profile_id:null,actor_image_version:''}:{}),
    ...(!available?{source_title:'',unavailable:'삭제·비공개 또는 접근 권한이 변경된 콘텐츠입니다.'}:{})};
  }
  if(n.target_kind==='fan'){

@@ -8,7 +8,7 @@ import {loungeAdminDetail,loungeAdminImage,loungeAdminList,loungeAdminMember,lou
 import {loungeSanction,moderateLounge} from './lounge-moderation.js';
 import {loungePermissions,loungeVersion,loungeWriteSQL,requireLoungeWrite} from './lounge-policy.js';
 import {eraseLoungeComments,eraseLoungePosts} from './lounge-removal.js';
-import {commentVisible,loungeComments,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,notBlocked,postReadable,postVisible,publicLoungePost} from './lounge-read.js';
+import {commentVisible,loungeComments,loungeCommentsOpenSQL,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,notBlocked,postReadable,postVisible,publicLoungePost} from './lounge-read.js';
 import {requestKey} from './support-inquiries.js';
 
 const validId=s=>typeof s==='string'&&/^[\w-]{1,96}$/.test(s);
@@ -18,6 +18,7 @@ const admit=async(env,user)=>{
 };
 const result=(id,replayed=false)=>json({id,...(replayed?{replayed}:{})},replayed?200:201);
 const same=(old,fingerprint)=>{if(old&&old.request_hash!==fingerprint)fail(409,'이미 다른 내용에 사용한 요청입니다.');return old;};
+const requireOpenComments=post=>{if(post.category==='notice')fail(403,'공지글에는 댓글과 답글을 작성할 수 없습니다.');};
 
 async function savePost(req,env,user,post,admin){
  if(!admin){await admit(env,user);await requireLoungeWrite(env,user.id,'post');}
@@ -84,7 +85,7 @@ async function addComment(env,post,user,b){
   if(!p||p.provider==='deleted')fail(404,'답글을 달 수 없는 댓글입니다.');parentOwner=p.user_id;
  }
  await rate(env,'lounge-comment:'+user.id,24,600);
- const at=now(),shown=`EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=? AND ${postVisible()})`;
+ const at=now(),shown=`EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=? AND ${loungeCommentsOpenSQL} AND ${postVisible()})`;
  const block=notBlocked(env,'c.user_id');
  const guard=parent?` AND EXISTS(SELECT 1 FROM lounge_comments c JOIN users u ON u.id=c.user_id WHERE c.id=? AND c.post_id=? AND c.parent_id IS NULL AND u.provider!='deleted' AND ${commentVisible()}${block.sql})`:'';
  const writes=[query(env,`INSERT INTO lounge_comments(id,post_id,user_id,parent_id,body,request_hash,created)
@@ -96,18 +97,23 @@ async function addComment(env,post,user,b){
   if(recipient===user.id||(env.AIFECT_BLOCKED||[]).includes(recipient))continue;
   const batchId=['lounge',recipient,post.id,kind,Math.floor(at/300)].join(':');
   writes.push(query(env,`INSERT INTO activity_notifications(id,recipient,actor_id,kind,target_kind,target,entity_id,source_title,detail,created)
-  SELECT ?,?,?,?,'lounge',?,?,?,?,? WHERE EXISTS(SELECT 1 FROM lounge_comments WHERE id=?)
+  SELECT ?,?,?,?,'lounge',?,?,?,?,? WHERE EXISTS(SELECT 1 FROM lounge_comments WHERE id=?) AND ${shown}
    AND EXISTS(SELECT 1 FROM users WHERE id=? AND provider!='deleted')
    AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?))
   ON CONFLICT(id) DO UPDATE SET actor_id=excluded.actor_id,entity_id=excluded.entity_id,created=excluded.created,read_at=0`,
   batchId,recipient,user.id,kind,post.id,key,post.title,kind==='lounge_reply'?'내 댓글에 답글이 등록되었습니다.':'내 게시글에 댓글이 등록되었습니다.',at,
-  key,recipient,recipient,user.id,user.id,recipient));
+  key,post.id,recipient,recipient,user.id,user.id,recipient));
  }
+ let saved;
  try{
-  const [saved]=await env.DB.batch(writes);
-  if(!saved.results.length){await requireLoungeWrite(env,user.id,'comment');fail(404,'댓글을 등록할 수 없습니다.');}
+  [saved]=await env.DB.batch(writes);
  }
  catch(error){if(same(await find(),fingerprint))return result(key,true);throw error;}
+ if(!saved.results.length){
+  requireOpenComments(await publicLoungePost(env,post.id));
+  await requireLoungeWrite(env,user.id,'comment');
+  fail(404,'댓글을 등록할 수 없습니다.');
+ }
  return result(key);
 }
 
@@ -121,7 +127,7 @@ async function changeComment(req,env,pid,user,cid){
  const saved=deleteIt?(await env.DB.batch(eraseLoungeComments(env,owned,args,at))).at(-1).meta.changes:
   await one(env,`UPDATE lounge_comments AS c SET body=?,edited=?,review_status='',version=version+1 WHERE ${owned}
    AND ${commentVisible()} AND ${loungeWriteSQL('c.user_id','comment')}
-   AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${postVisible()}) RETURNING id`,str(b.body,loungeLimits.comment),at,...args);
+   AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${loungeCommentsOpenSQL} AND ${postVisible()}) RETURNING id`,str(b.body,loungeLimits.comment),at,...args);
  if(!saved){
   if(!deleteIt)await requireLoungeWrite(env,user.id,'comment');
   fail(409,'댓글이 변경되었습니다. 새로 확인해 주세요.');
@@ -217,6 +223,7 @@ export async function loungeRoute(req,env,path,user){
  await admit(env,user);
  if(!section&&method==='PATCH')return savePost(req,env,user,post,false);
  if(section==='comments'){
+  requireOpenComments(post);
   if(method==='POST'&&!sub)return addComment(env,post,user,await req.json());
   if(sub&&method==='PATCH')return changeComment(req,env,pid,user,sub);
  }

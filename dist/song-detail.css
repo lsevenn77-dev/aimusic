@@ -321,37 +321,37 @@
 }
 
 /* The song conversation keeps its composer and actions compact at every width. */
-.song-main-column .comments-panel>.section-heading{display:block;margin:0 0 12px}
-.song-main-column .comments-panel>.section-heading h2{margin:0;line-height:1.5}
+:is(.song-main-column,.lounge-discussion) .comments-panel>.section-heading{display:block;margin:0 0 12px}
+:is(.song-main-column,.lounge-discussion) .comments-panel>.section-heading h2{margin:0;line-height:1.5}
 .song-comment-compose-row{--ui-control-height:44px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px}
-.song-main-column .comments-panel .song-comment-compose-row textarea{background:var(--ds-panel);border-radius:var(--ds-radius-input)}
-.song-main-column .comments-panel .song-comment-compose-row textarea::placeholder{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.song-main-column .comments-panel .song-comment-submit{display:inline-flex;align-items:center;justify-content:center;min-width:124px;min-height:44px;height:44px;margin:0;padding:0 16px;white-space:nowrap;font-size:.95rem;line-height:1.5}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-compose-row textarea{background:var(--ds-panel);border-radius:var(--ds-radius-input)}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-compose-row textarea::placeholder{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-submit{display:inline-flex;align-items:center;justify-content:center;min-width:124px;min-height:44px;height:44px;margin:0;padding:0 16px;white-space:nowrap;font-size:.95rem;line-height:1.5}
 .song-main-column .comments-panel .comment-compose-bottom{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;margin:8px 0 0;gap:0}
 .song-main-column .comments-panel .comment-compose-bottom label{position:relative;min-height:32px;margin:0;gap:6px;line-height:1.5}
 .song-main-column .comments-panel .comment-compose-bottom label::after{content:'';position:absolute;inset-inline:0;top:50%;height:44px;transform:translateY(-50%)}
 .song-main-column .comments-panel .comment-compose-bottom input{margin:0;flex:none}
-.song-main-column .comments-panel .form-error{margin:8px 0 0}
-.song-main-column .comments-panel .form-error:empty{display:none}
+:is(.song-main-column,.lounge-discussion) .comments-panel .form-error{margin:8px 0 0}
+:is(.song-main-column,.lounge-discussion) .comments-panel .form-error:empty{display:none}
 .song-main-column .comments-panel #comments{margin-top:8px}
-.song-main-column .comments-panel .live-comment>div:last-child{flex:1;min-width:0;overflow-wrap:anywhere}
-.song-main-column .comments-panel .live-comment{gap:12px;padding-block:10px;border-top-color:var(--ds-border)}
-.song-main-column .comments-panel .live-comment:first-child{border-top:0}
-.song-main-column .comments-panel .song-comment-meta{min-height:28px}
-.song-main-column .comments-panel .song-comment-meta>strong{color:var(--ds-text)}
-.song-main-column .comments-panel .song-comment-body{margin:6px 0 4px;line-height:1.65}
-.song-main-column .comments-panel .song-comment-actions{gap:2px 8px;align-items:center;margin:0}
-.song-main-column .comments-panel .song-comment-actions>.text-link{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:32px;min-height:32px;margin:0;padding:0 3px;border:0;border-radius:var(--ds-radius-sm);background:transparent;box-shadow:none;color:var(--ds-muted);line-height:1.5;text-decoration:none;cursor:pointer}
-.song-main-column .comments-panel .song-comment-actions>.text-link:hover{background:transparent;color:var(--ds-text)}
+:is(.song-main-column,.lounge-discussion) .comments-panel .live-comment>div:last-child{flex:1;min-width:0;overflow-wrap:anywhere}
+:is(.song-main-column,.lounge-discussion) .comments-panel .live-comment{gap:12px;padding-block:10px;border-top-color:var(--ds-border)}
+:is(.song-main-column,.lounge-discussion) .comments-panel .live-comment:first-child{border-top:0}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-meta{min-height:28px}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-meta>strong{color:var(--ds-text)}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-body{margin:6px 0 4px;line-height:1.65}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-actions{gap:2px 8px;align-items:center;margin:0}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-actions>.text-link{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:32px;min-height:32px;margin:0;padding:0 3px;border:0;border-radius:var(--ds-radius-sm);background:transparent;box-shadow:none;color:var(--ds-muted);line-height:1.5;text-decoration:none;cursor:pointer}
+:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-actions>.text-link:hover{background:transparent;color:var(--ds-text)}
 .song-main-column .comments-panel [data-comment-like] svg{color:inherit;fill:none;stroke:currentColor}
 .song-main-column .comments-panel [data-comment-like].is-active{color:var(--ds-selected)!important}
 .song-main-column .comments-panel [data-comment-like][aria-pressed=true] svg{fill:currentColor}
 @media(max-width:767px){
  .song-comment-compose-row{gap:8px}
- .song-main-column .comments-panel .song-comment-submit{min-width:88px;padding:0 10px;font-size:14px}
- .song-main-column .comments-panel .live-comment{gap:10px;padding-block:8px}
- .song-main-column .comments-panel .song-comment-actions{justify-content:flex-end;gap:4px}
- .song-main-column .comments-panel .song-comment-actions>.text-link{min-height:44px;min-width:44px}
+ :is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-submit{min-width:88px;padding:0 10px;font-size:14px}
+ :is(.song-main-column,.lounge-discussion) .comments-panel .live-comment{gap:10px;padding-block:8px}
+ :is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-actions{justify-content:flex-end;gap:4px}
+ :is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-actions>.text-link{min-height:44px;min-width:44px}
 }
 
 /* Only user-authored comments and replies opt in, including those inside dialogs. */

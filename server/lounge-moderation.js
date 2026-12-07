@@ -1,12 +1,12 @@
 import {hash} from './auth.js';
 import {fail,json,now,one,query,str} from './db.js';
 import {activeRestriction,canRestrictService,guidanceCancelled,loungeVersion,restrictionExists} from './lounge-policy.js';
-import {commentVisible,loungeMemberSQL,officialLoungeNoticeSQL,postVisible} from './lounge-read.js';
+import {commentVisible,loungeMemberSQL,loungeNoticeOriginSQL,officialLoungeNoticeSQL,postVisible} from './lounge-read.js';
 import {requestKey} from './support-inquiries.js';
 import {reportVisibleSQL} from './support-visibility.js';
-import {loungeActions,loungeLimits,loungeReasons,loungeScopes,loungeTarget} from '../shared/lounge.js';
+import {loungeActions,loungeCategories,loungeLimits,loungeReasons,loungeScopes,loungeTarget} from '../shared/lounge.js';
 
-const controlActions=['notice','edit','pin','unpin','flag','review','dismiss','memo'];
+const controlActions=['notice','unnotice','edit','pin','unpin','flag','review','dismiss','memo'];
 const guidanceActions=['advise','warn'];
 const scopeConflicts={post:"'post','both','service'",comment:"'comment','both','service'",both:"'post','comment','both','service'",service:"'post','comment','both','service'"};
 const scopedTitle=(scope)=>scope==='service'?'서비스 이용 제한 안내':'라운지 이용 제한 안내';
@@ -34,7 +34,7 @@ function moderationInput(b,kind){
  if(actions.filter(a=>['hide','delete','restore'].includes(a)).length>1||
    ((control||actions.includes('release')||actions.includes('cancel')||visibility==='restore')&&actions.length!==1)||
    (kind==='member'?actions.some(a=>!['restrict','release','cancel','memo'].includes(a)):actions.includes('cancel'))||
-   (kind==='lounge_comment'&&actions.some(a=>['advise','notice','edit','pin','unpin'].includes(a))))fail(400,'대상에 맞는 처리 방식을 선택해 주세요.');
+   (kind==='lounge_comment'&&actions.some(a=>['advise','notice','unnotice','edit','pin','unpin'].includes(a))))fail(400,'대상에 맞는 처리 방식을 선택해 주세요.');
  const note=str(b.note??'',1200,actions.includes('memo')||actions.includes('flag'));
  const reason=b.reason??null,publicNote=str(b.public_note??'',1200,false);
  if(!control&&(typeof reason!=='string'||!Object.hasOwn(loungeReasons,reason)||b.confirm!==true||
@@ -67,6 +67,7 @@ export async function moderateLounge(env,user,kind,target,b){
  if(!memberOnly&&!item)fail(404,'대상을 찾을 수 없습니다.');
  if(item&&item.version!==version)fail(409,'다른 운영자 또는 작성자가 처리했습니다. 새로 확인해 주세요.');
  if(edit&&(!item.official_notice||item.category!=='notice'||item.deleted))fail(400,'운영 공지로 작성한 게시글의 제목과 본문만 수정할 수 있습니다.');
+ const origin=control==='unnotice'&&await one(env,`SELECT ${loungeNoticeOriginSQL('p.id')} category FROM lounge_posts p WHERE p.id=?`,target);
  const member=memberOnly?target:item.user_id;
  const recipient=!!await one(env,`SELECT 1 WHERE ${loungeMemberSQL('?')}`,member);
  if((memberOnly||scope||release)&&!recipient)fail(404,'대상 회원을 찾을 수 없습니다.');
@@ -87,6 +88,7 @@ export async function moderateLounge(env,user,kind,target,b){
    visibility==='delete'&&previous==='deleted'||
    visibility==='restore'&&previous==='public'||
    control==='notice'&&(item.category==='notice'||item.deleted)||
+   control==='unnotice'&&(item.category!=='notice'||item.deleted||origin?.category==='notice'||!Object.hasOwn(loungeCategories,origin?.category))||
    control==='pin'&&(item.category!=='notice'||item.pinned||item.deleted)||
    control==='unpin'&&!item.pinned))fail(409,'현재 상태에서 적용할 수 없는 조치입니다.');
  const guardArgs=[],conditions=[];
@@ -117,7 +119,8 @@ export async function moderateLounge(env,user,kind,target,b){
  const resolvedStatus=visibility==='restore'?'restored':control==='dismiss'?'dismissed':control==='review'?'reviewed':'actioned';
  const after=item?{
   visibility:visibility?{restore:'public',hide:'hidden',delete:'deleted'}[visibility]:previous,
-  category:control==='notice'?'notice':item.category,pinned:control==='pin'?1:control==='unpin'?0:item.pinned,
+  category:control==='notice'?'notice':origin?.category||item.category,
+  pinned:control==='pin'?1:control==='unpin'||control==='unnotice'?0:item.pinned,
   review:control==='flag'?'flagged':edit?'':resolveReports?'reviewed':item.review_status,updated:edit?at:undefined
  }:null;
  const notified=Number(!control&&recipient),sendPush=notified&&!!env.FCM_SERVICE_ACCOUNT;

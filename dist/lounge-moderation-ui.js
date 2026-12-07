@@ -5,7 +5,7 @@
  const duration=ends=>ends===0?'무기한':ends?time(ends):'해당 없음';
  const states={public:'공개',hidden:'비공개',deleted:'삭제'};
  const reviews={none:'미검토',needed:'검토 필요',reviewed:'검토 완료'};
- const control=['notice','pin','unpin','flag','review','dismiss','memo'];
+ const control=['notice','unnotice','pin','unpin','flag','review','dismiss','memo'];
  const option=(value,label)=>'<option value="'+esc(value)+'">'+esc(label)+'</option>';
  const options=items=>Object.entries(items).map(([value,label])=>option(value,label)).join('');
  const button=(label,key,primary=false)=>'<button type="button" class="'+(primary?'primary-button':'small-button')+'" data-'+key+'>'+label+'</button>';
@@ -15,7 +15,10 @@
   const available=[];
   if(state!=='deleted'){
    if(post&&item.category!=='notice')available.push('notice');
-   if(post&&item.category==='notice')available.push(item.pinned?'unpin':'pin');
+   if(post&&item.category==='notice'){
+    available.push(item.pinned?'unpin':'pin');
+    if(item.notice_from)available.push('unnotice');
+   }
    if(post)available.push('advise');
    available.push('warn',state==='hidden'?'restore':'hide','delete');
   }else if(item.admin_deleted)available.push('restore');

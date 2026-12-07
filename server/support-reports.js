@@ -5,7 +5,7 @@ import {requestKey} from './support-inquiries.js';
 import {evidencePNG,imageResponse} from './support-evidence.js';
 import {VISIBLE} from './catalog.js';
 import {resolveReportTarget} from './support-targets.js';
-import {commentVisible,loungeMemberSQL,postVisible} from './lounge-read.js';
+import {commentVisible,loungeCommentsOpenSQL,loungeMemberSQL,postVisible} from './lounge-read.js';
 import {reportRows,findReport,reportQueue,reportGroup} from './support-report-queue.js';
 import {reportCompletionNotices} from './report-notifications.js';
 import {moderationOptions,musicKinds,reasonsFor,noticeText} from '../shared/support-cases.js';
@@ -67,7 +67,7 @@ async function createReport(env,user,b,legacyComment=false){
   :t.kind==='comment'?'EXISTS(SELECT 1 FROM comments WHERE id=? AND deleted_at=0)'
   :t.kind==='lounge_post'?`EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=? AND ${postVisible()})`
   :t.kind==='lounge_comment'?`EXISTS(SELECT 1 FROM lounge_comments c JOIN lounge_posts p ON p.id=c.post_id
-    WHERE c.id=? AND ${commentVisible()} AND ${postVisible()} AND ${loungeMemberSQL('c.user_id')})`:'';
+    WHERE c.id=? AND ${loungeCommentsOpenSQL} AND ${commentVisible()} AND ${postVisible()} AND ${loungeMemberSQL('c.user_id')})`:'';
  const actorSQL=lounge?' AND '+loungeMemberSQL('?'):'';
 
  try{

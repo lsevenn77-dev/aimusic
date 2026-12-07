@@ -25,27 +25,38 @@
  const link=(hash,text,style='small-button',real='')=>`<a class="${style}" href="${esc(real||hash)}"${real?' data-lounge-route="'+esc(hash)+'"':''}>${esc(text)}</a>`;
  const noticeLink=()=>link('#support/new','1:1 문의','lounge-text-link','/support/new');
  const staff=()=>!!me&&!!authConfig.admin;
- const menuSlot=(item,kind)=>staff()?`<span class="lounge-operator"><span data-lounge-operator data-kind="${kind}" data-id="${esc(item.id)}"></span></span>`:'';
+ const memberLabels={share:'링크 복사',report:'신고하기',edit:'수정하기',remove:'삭제하기'};
+ const menuSlot=(item,kind,actions=[])=>actions.length||staff()?`<span class="lounge-operator">
+  <span data-lounge-operator data-kind="${kind}" data-id="${esc(item.id)}" data-actions="${actions.join(' ')}"></span></span>`:'';
  const stateTag=item=>item.state&&item.state!=='public'?`<span class="lounge-status">${moderation.states[item.state]}</span>`:'';
- function mountManagement(root){
-  if(!staff())return;
+ function mountMenus(root,perform,changed=render){
   for(const slot of root.querySelectorAll('[data-lounge-operator]:not([data-mounted])')){
-   const {kind,id}=slot.dataset;
+   const {kind,id,actions}=slot.dataset;
    slot.dataset.mounted='1';
-   const isPost=kind==='lounge_post';
-   const item=JSON.parse(slot.closest('[data-lounge-managed]').dataset.loungeManaged);
-   const acts=moderation.actions({...item,kind});
-   const choices=acts.map(value=>({value,label:['hide','delete','restore'].includes(value)?(isPost?'게시글 ':'댓글 ')+loungeActions[value]:loungeActions[value]}));
-   if(moderation.removable(item))choices.push({value:'member',label:'작성자 회원 관리'},{value:'history',label:'작성자 제재 이력'});
+   const isPost=kind==='lounge_post',ownActions=actions?actions.split(' '):[];
+   const choices=ownActions.map(value=>({value,label:memberLabels[value]}));
+   const item=staff()?JSON.parse(slot.closest('[data-lounge-managed]').dataset.loungeManaged):null;
+   if(item){
+    choices.push(...moderation.actions({...item,kind}).map(value=>({
+     value,label:['hide','delete','restore'].includes(value)?(isPost?'게시글 ':'댓글 ')+loungeActions[value]:loungeActions[value]
+    })));
+    if(moderation.removable(item))choices.push({value:'member',label:'작성자 회원 관리'},{value:'history',label:'작성자 제재 이력'});
+   }
    if(!choices.length)continue;
-   const dropdown=AifectDropdown.mount(slot,{options:choices,value:'','aria-label':isPost?'게시글 관리':'댓글 관리',width:32,
-    renderIcon:value=>value===''?icon('more'):'',onChange:async value=>{
+   const dropdown=AifectDropdown.mount(slot,{options:choices,value:'','aria-label':perform?(isPost?'게시글 더보기':'댓글 더보기'):'게시글 관리',width:32,
+    renderIcon:value=>value===''?(perform?'<span class="lounge-ellipsis" aria-hidden="true">⋯</span>':icon('more')):'',onChange:async value=>{
      dropdown.set({value:''});
      if(value==='member'||value==='history'){
       window.open(loungeMemberHref(item.user_id)+(value==='history'?'#lounge-history':''),'_blank','noopener');
       return;
      }
      try{
+      if(ownActions.includes(value)){
+       if(value==='remove')dropdown.set({disabled:true});
+       try{await perform(value,slot,dropdown.button);}
+       finally{if(value==='remove')dropdown.set({disabled:false});}
+       return;
+      }
       const data=await api('/api/admin/lounge/'+kind+'/'+encodeURIComponent(id),'GET',undefined,{fresh:true});
       if(!slot.isConnected||!staff())return;
       if(!moderation.actions(data.item).includes(value)){toast('대상의 상태가 변경되었습니다.');await render();return;}
@@ -54,20 +65,20 @@
        popup:AifectSupport.popup,request:(path,body)=>api(path,'POST',body),saved:async()=>{
         invalidateReads();
         toast('조치를 기록했습니다.');
-        await render();
+        await changed(kind,slot);
        }});
      }catch(error){toast(error.message);}
     }});
   }
  }
  const managed=item=>staff()?' data-lounge-managed="'+esc(JSON.stringify({
-  id:item.id,category:item.category,pinned:item.pinned,state:item.state,admin_deleted:item.admin_deleted,user_id:item.user_id
+  id:item.id,category:item.category,pinned:item.pinned,state:item.state,admin_deleted:item.admin_deleted,user_id:item.user_id,notice_from:item.notice_from
  }))+'"':'';
+ const authorRoute=row=>row.profile_id?'#producer/'+encodeURIComponent(row.profile_id):row.public_id?'#member/'+encodeURIComponent(row.public_id):'';
+ const authorPhoto=row=>avatarImage({id:row.profile_id,image_version:row.image_version,name:row.author},'producer',false,false);
  const author=(row)=> {
-  if(row.category==='notice'||row.official)return loungeTeamByline;
-  const p={id:row.profile_id,image_version:row.image_version};
-  const inside=avatarImage(p,'producer',false,false)+'<span>'+esc(row.author)+'</span>';
-  const route=row.profile_id?'#producer/'+encodeURIComponent(row.profile_id):row.public_id?'#member/'+encodeURIComponent(row.public_id):'';
+  if(row.category==='notice')return loungeTeamByline;
+  const inside=authorPhoto(row)+'<span>'+esc(row.author)+'</span>',route=authorRoute(row);
   return route?'<a class="lounge-author" href="'+route+'">'+inside+'</a>':'<span class="lounge-author">'+inside+'</span>';
  };
  const imageGrid=(p)=>p.images.length?`<div class="lounge-images">${p.images.map((image,i)=>{
@@ -97,7 +108,7 @@
    <td class="lounge-board-title"><div class="lounge-board-title-line">
     ${loungeCategoryBadge(p.category)}
     <a href="${esc(canonical(p.id))}" data-lounge-route="#lounge/${esc(p.id)}">${esc(p.title)}</a>
-    ${p.comment_count?`<span class="lounge-board-count" aria-label="댓글 ${p.comment_count}개">(${p.comment_count})</span>`:''}
+    ${!notice&&p.comment_count?`<span class="lounge-board-count" aria-label="댓글 ${p.comment_count}개">(${p.comment_count})</span>`:''}
     ${p.has_images?`<span class="lounge-board-attachment" title="이미지 첨부" aria-label="이미지 첨부">${icon('image',14)}</span>`:''}
     ${p.has_music?`<span class="lounge-board-attachment" title="음악 첨부" aria-label="음악 첨부">${icon('music',14)}</span>`:''}
    </div></td>
@@ -155,7 +166,7 @@
    const data=await read(endpoint+'?'+q);
    if(current()){
     results.innerHTML=listResults(data,q);
-    mountManagement(results);
+    mountMenus(results);
     if(changed)restoreListScroll(hash,top);
    }
   }catch(error){
@@ -205,42 +216,66 @@
    <button class="primary-button" type="submit">${id?'저장':'등록'}</button>${link(id?'#lounge/'+id:activeListReturn||listRoute,'취소')}</div></form>`;
   return {html:board(markup),lounge:{type:'editor',post,values,key,saved},tracks:[]};
  }
- function commentForm(parent='',text='',version=0){
-  return `<form class="lounge-comment-form" data-lounge-comment-form data-parent="${esc(parent)}" data-version="${version}">
-   <label>${version?'댓글 수정':parent?'답글 작성':'댓글 작성'}<textarea name="body" rows="2" maxlength="${limits.comment}" required>${esc(text)}</textarea></label>
-   <p role="alert" class="form-error"></p><div class="lounge-actions"><button class="small-button" type="submit">${version?'저장':'등록'}</button>
-   ${parent?'<button type="button" class="small-button" data-lounge-close-form>취소</button>':''}</div></form>`;
+ function commentForm(mode='root'){
+  const label=mode==='edit'?'댓글 수정':mode==='reply'?'답글을 남겨 주세요.':'댓글을 남겨 주세요.';
+  return `<form class="lounge-comment-form song-comment-compose-row" data-lounge-comment-form data-comment-reveal>
+   ${mode==='edit'?'':`<span class="comment-avatar profile-avatar">${avatarImage(me||{},'producer',false)}</span>`}
+   <div class="lounge-compose-field"><textarea data-comment-input name="body" rows="1" maxlength="${limits.comment}" required
+    aria-label="${label}" placeholder="${label}"${me?'':' readonly'}></textarea>
+    <div class="lounge-compose-actions">${mode==='root'?'':`<button class="text-link" type="button" data-lounge-cancel aria-label="취소">${icon('x',16)}</button>`}
+     <button class="primary-button song-comment-submit" ${me?'type="submit" disabled':'type="button" data-lounge-login'}>${me?(mode==='edit'?'저장':'등록'):'로그인'}</button></div></div>
+   <p role="alert" class="form-error"></p></form>`;
  }
- function commentRows(rows,reply=false,restricted=false,postPrivate=false){
-  return rows.map(c=>`<article class="lounge-comment comment${reply?' lounge-reply':''}" id="lounge-comment-${esc(c.id)}" data-lounge-comment="${esc(c.id)}" data-version="${c.version||''}"${managed(c)}>
-   ${c.deleted?'<p class="lounge-deleted">삭제된 댓글입니다.</p>':`<div class="comment-meta lounge-comment-meta">${author(c)}${date(c.created)}${stateTag(c)}${c.edited?'<span>수정됨</span>':''}${menuSlot(c,'lounge_comment')}</div>
-   <p class="lounge-comment-body">${esc(c.body)}</p>
-   <div class="lounge-comment-actions">${!reply&&!restricted&&!postPrivate&&(!c.state||c.state==='public')?'<button class="small-button" type="button" data-lounge-reply>답글</button>':''}
-    ${c.own?(!restricted&&!postPrivate&&(!c.state||c.state==='public')?'<button class="small-button" type="button" data-lounge-edit-comment>수정</button>':'')+'<button class="small-button" type="button" data-lounge-delete-comment>삭제</button>':
-     !postPrivate&&(!c.state||c.state==='public')?AifectSupport.reportMenu('lounge_comment',c.id,false):''}</div>`}
-   ${!reply&&c.has_replies?'<button type="button" class="small-button" data-lounge-show-replies>답글 보기</button>':''}
-   ${!reply?'<div data-lounge-replies></div>':''}
-   </article>`).join('');
+ const moreComments=label=>`<button type="button" class="text-link lounge-comments-more" data-lounge-more hidden>${label}</button>`;
+ function commentRow(c,{restricted,privatePost}){
+  const child=!!c.parent_id,visible=!c.deleted&&(!c.state||c.state==='public')&&!privatePost,replyable=visible&&!restricted;
+  const choices=c.own?[...(visible&&!restricted?['edit']:[]),'remove']:visible?['report']:[];
+  const route=authorRoute(c),authorName=`<strong class="comment-author">${route?`<a href="${route}">${esc(c.author)}</a>`:esc(c.author)}</strong>`;
+  const count=c.reply_count||0;
+  return `<article class="lounge-comment live-comment${child?' is-reply':''}${c.deleted?' lounge-deleted':''}" id="lounge-comment-${esc(c.id)}"
+    data-lounge-comment="${esc(c.id)}" data-version="${c.version||''}" data-state="${esc(c.state||'')}" data-replyable="${replyable}"${managed(c)}>
+   ${child?'<span class="song-reply-icon" aria-hidden="true">'+icon('corner-down-right')+'</span>':''}
+   <span class="comment-avatar profile-avatar">${c.deleted?avatarImage({},'producer',false,false):authorPhoto(c)}</span>
+   <div class="lounge-comment-copy">${c.deleted?'<p class="song-comment-body">삭제된 댓글입니다.</p>':`
+    ${commentMetaHTML(c,authorName,{className:'song-comment-meta',extra:stateTag(c)})}
+    <p class="song-comment-body" data-lounge-comment-body>${esc(c.body)}</p>`}
+    <div class="inline-actions song-comment-actions">
+     ${replyable?`<button type="button" class="text-link" data-lounge-reply aria-expanded="false" aria-controls="lounge-reply-form-${esc(c.parent_id||c.id)}">${icon('message',16)}<span>답글</span></button>`:''}
+     ${child?'':`<button type="button" class="text-link" data-lounge-show-replies data-count="${count}" aria-controls="lounge-replies-${esc(c.id)}" aria-expanded="false"${count?'':' hidden'}>답글 ${number(count)}개 보기</button>`}</div>
+    ${c.deleted?'':menuSlot(c,'lounge_comment',choices)}
+   </div></article>`;
+ }
+ function commentThread(c,context){
+  return `<div class="song-comment-thread" data-lounge-thread="${esc(c.id)}">${commentRow(c,context)}
+   <div class="lounge-reply-compose" id="lounge-reply-form-${esc(c.id)}"></div>
+   <div class="song-comment-replies" id="lounge-replies-${esc(c.id)}" hidden><div data-lounge-replies></div>${moreComments('답글 더 보기')}</div></div>`;
  }
  function postView(p,comments,q,permissions){
   const returnRoute=activeListReturn||listRoute;
-  const privatePost=p.state!=='public',reason=p.restriction_reason;
-  const edit=p.own?(p.category!=='notice'&&!privatePost&&!permissions.post?link('#lounge/'+p.id+'/edit','수정'):'')+
-   (p.category!=='notice'?'<button type="button" class="small-button" data-lounge-delete-post>삭제</button>':''):
-   !privatePost&&p.category!=='notice'?AifectSupport.reportMenu('lounge_post',p.id,false):'';
-  return {html:board(`<div class="lounge-back">${link(returnRoute,'목록','small-button')}</div>
-   <article class="lounge-post"${managed(p)}>${loungeCategoryBadge(p.category)} ${stateTag(p)}
-   ${titleBar(p.title,'',menuSlot(p,'lounge_post'))}<div class="lounge-post-meta">${author(p)}${date(p.created)}
-   <div class="lounge-actions lounge-post-tools">${privatePost?'':'<button type="button" class="small-button" data-lounge-share>링크 복사</button>'}${edit}</div></div>
+  const privatePost=p.state!=='public',notice=p.category==='notice',reason=p.restriction_reason;
+  const choices=privatePost?[]:['share'];
+  if(!notice){
+   if(p.own){if(!privatePost&&!permissions.post)choices.push('edit');choices.push('remove');}
+   else if(!privatePost)choices.push('report');
+  }
+  return {html:board(`<div class="lounge-back"><a class="lounge-back-link" href="${esc(returnRoute)}">${icon('chevron-left',18)}<span>목록</span></a></div>
+   <article class="lounge-post"${managed(p)}>
+   <header class="lounge-post-heading"><div class="lounge-post-title">${loungeCategoryBadge(p.category)}<h1>${esc(p.title)}</h1></div>
+   ${menuSlot(p,'lounge_post',choices)}</header>
+   <div class="lounge-post-meta">${author(p)}${date(p.created)}${stateTag(p)}</div>
    ${privatePost?`<div class="lounge-restriction"><strong>${moderation.states[p.state]} 처리된 게시글입니다.</strong>
     ${reason?`<p>${esc(loungeReasons[reason.reason])}${reason.public_note?' · '+esc(reason.public_note):''}</p><a href="${esc(loungeSanctionHref(reason.id))}">제재 안내 보기</a>`:''}</div>`:''}
    <div class="lounge-body">${loungeBody(p.body,{copy:true})}</div>${imageGrid(p)}
    ${p.track?music(p.track,'detail'):p.has_music?'<p class="lounge-track-unavailable">'+unavailableTrack+'</p>':''}
-   ${privatePost?'':`<div class="lounge-actions"><button type="button" class="small-button" data-lounge-like aria-pressed="${!!p.liked}"><i data-icon="heart"></i>좋아요 <span>${p.likes}</span></button></div>`}</article>
-   <section class="comments-panel lounge-comments"><h2>댓글 <span>${p.comment_count}</span></h2>
-   ${privatePost?'':me?permissions.comment?moderation.restrictionInfo(permissions.comment):commentForm():'<button class="small-button" type="button" data-lounge-login>로그인하고 댓글 쓰기</button>'}
-   <div data-lounge-comment-list>${commentRows(comments.items,false,!!permissions.comment,privatePost)||(privatePost?'':'<p>아직 댓글이 없습니다.</p>')}</div>
-   ${comments.more?'<button type="button" class="small-button" data-lounge-more-comments>댓글 더 보기</button>':''}</section>`),lounge:{type:'detail',post:p,q,permissions},tracks:[]};
+   ${privatePost?'':`<div class="lounge-post-actions"><button type="button" class="small-button" data-lounge-like aria-pressed="${!!p.liked}">
+    ${icon('heart',18)}<span>좋아요</span><span data-lounge-like-count>${number(p.likes)}</span></button></div>`}</article>
+   ${notice?'':`<div class="lounge-discussion"><section class="comments-panel lounge-comments" aria-labelledby="lounge-comments-heading">
+    <header class="section-heading"><h2 id="lounge-comments-heading">댓글 <span data-lounge-comment-count aria-live="polite">${number(p.comment_count)}</span></h2></header>
+    ${privatePost?'':permissions.comment?moderation.restrictionInfo(permissions.comment):commentForm()}
+    <div data-lounge-comment-list data-pages="1">${comments.items.map(c=>commentThread(c,{restricted:!!permissions.comment,privatePost})).join('')}</div>
+    <p class="quiet lounge-comments-empty" data-lounge-empty${privatePost||comments.items.length?' hidden':''}>아직 댓글이 없습니다.</p>
+    ${moreComments('댓글 더 보기')}<button type="button" class="text-link lounge-comments-more" data-lounge-retry-comments hidden>댓글 다시 불러오기</button>
+   </section></div>`}`),lounge:{type:'detail',post:p,q,permissions,commentsMore:comments.more},tracks:[]};
  }
  async function view(base,param,raw,read){
   if(base!=='lounge')return null;
@@ -262,7 +297,7 @@
     return await editorView(post,read);
    }
    const q=query(raw),params=new URLSearchParams(q);if(staff())params.set('manage','1');
-   const comments=post.state==='public'||staff()?await read(endpoint+'/'+encodeURIComponent(param)+'/comments?'+params):{items:[]};
+   const comments=post.category!=='notice'&&(post.state==='public'||staff())?await read(endpoint+'/'+encodeURIComponent(param)+'/comments?'+params):{items:[]};
    return postView(post,comments,q,permissions);
   }catch(error){return errorView(error);}
  }
@@ -383,92 +418,243 @@
    discard(key);editor=null;toast(post?'게시글을 수정했습니다.':'게시글을 등록했습니다.');go('#lounge/'+saved.id);
   });
  }
- function bindDetail(root,{post,q,permissions}){
-  const path=endpoint+'/'+encodeURIComponent(post.id),commentList=root.querySelector('[data-lounge-comment-list]'),comment=q.get('comment')||'';
-  let commentPage=1;
-  if(!post.own&&post.state==='public')void api(path+'/views','POST',{}).catch(()=>{});
-  const load=async params=>api(path+'/comments?'+new URLSearchParams({...params,...(staff()?{manage:'1'}:{})}));
-  const rows=(items,reply)=>commentRows(items,reply,!!permissions.comment,post.state!=='public');
-  const replies=async (row,page=1,scroll=false)=>{
-   const container=row.querySelector('[data-lounge-replies]');
-   const response=await load({parent:row.dataset.loungeComment,replies:page,comment});
-   if(page===1)container.replaceChildren();
-   container.querySelector('[data-lounge-more-replies]')?.remove();
-   container.insertAdjacentHTML('beforeend',rows(response.items,true)+(response.more?`<button class="small-button" type="button" data-lounge-more-replies="${page+1}">답글 더 보기</button>`:''));
-   mountManagement(container);
-   icons();
-   if(scroll)focusComment();
+ function bindComments(panel,path,{post,q,permissions,commentsMore},mount){
+  const list=panel.querySelector('[data-lounge-comment-list]'),count=panel.querySelector('[data-lounge-comment-count]');
+  const empty=panel.querySelector('[data-lounge-empty]'),retry=panel.querySelector('[data-lounge-retry-comments]'),moreRoots=panel.querySelector(':scope > [data-lounge-more]');
+  const context={restricted:!!permissions.comment,privatePost:post.state!=='public'};
+  const target=q.get('comment')||'',threadOf=node=>node.closest('[data-lounge-thread]');
+  const asNode=html=>{
+   const template=document.createElement('template');
+   template.innerHTML=html;
+   return template.content.firstElementChild;
   };
-  const focusComment=()=>{const node=document.getElementById('lounge-comment-'+comment);if(node){node.tabIndex=-1;node.scrollIntoView({block:'center'});node.focus({preventScroll:true});return true;}return false;};
-  if(comment)requestAnimationFrame(()=>{
-   if(focusComment())return;
-   const row=commentList.querySelector('[data-lounge-comment]');
-   if(row?.querySelector('[data-lounge-show-replies]'))void replies(row,1,true).catch(()=>{});
-  });
-  const localForms=new WeakMap();
-  function setupComment(form){
-   let key=crypto.randomUUID();
-   form.oninput=()=>{key=crypto.randomUUID();};
-   form.onsubmit=busyForm(form,async fd=>{
-    const parent=form.dataset.parent,version=Number(form.dataset.version);
-    const body={body:fd.get('body'),request_id:key};
-    if(version)await api(path+'/comments/'+encodeURIComponent(parent),'PATCH',{...body,version});
-    else{
-     const saved=await api(path+'/comments','POST',{...body,parent_id:parent||null});
-     go('#lounge/'+post.id+'?comment='+encodeURIComponent(saved.id));return;
-    }
-    go('#lounge/'+post.id+'?comment='+encodeURIComponent(parent));
-   });
+  moreRoots.hidden=!commentsMore;
+  let pending=Promise.resolve();
+  const queue=work=>{
+   const next=pending.then(()=>panel.isConnected&&work());
+   pending=next.catch(()=>{});
+   return next;
+  };
+  function paintThread(thread,replyCount,expanded){
+   const button=thread.firstElementChild.querySelector('[data-lounge-show-replies]');
+   const container=thread.querySelector('[data-lounge-replies]').parentElement;
+   button.dataset.count=replyCount;
+   button.hidden=!replyCount;
+   container.hidden=!replyCount||!expanded;
+   button.setAttribute('aria-expanded',String(!container.hidden));
+   button.textContent='답글 '+number(replyCount)+'개 '+(container.hidden?'보기':'접기');
   }
-  const initial=root.querySelector('[data-lounge-comment-form]');if(initial)setupComment(initial);
+  function paintRows(holder,items,append,parent){
+   const key=parent?'loungeComment':'loungeThread',focus=document.activeElement;
+   const rows=new Map([...holder.children].map(node=>[node.dataset[key],node]));
+   let before=append?null:holder.firstElementChild;
+   for(const c of new Map(items.map(item=>[item.id,item])).values()){
+    let node=rows.get(c.id);
+    if(append&&node)continue;
+    rows.delete(c.id);
+    const row=parent?node:node?.firstElementChild;
+    if(!node)node=asNode(parent?commentRow(c,context):commentThread(c,context));
+    else if(row.dataset.version!==String(c.version||'')||row.dataset.state!==(c.state||'')){
+     const replacement=asNode(commentRow(c,context));
+     row.replaceWith(replacement);
+     if(parent){if(before===row)before=replacement;node=replacement;}
+    }
+    if(node!==before)holder.insertBefore(node,before);
+    before=node.nextElementSibling;
+    if(!parent)paintThread(node,c.reply_count||0,!node.querySelector('[data-lounge-replies]').parentElement.hidden);
+   }
+   if(!append)for(const node of rows.values())node.remove();
+   if(focus!==document.activeElement&&holder.contains(focus))focus.focus({preventScroll:true});
+   mount(holder);
+  }
+  async function loadRows(holder,{append=false}={}){
+   const parent=holder===list?'':threadOf(holder).dataset.loungeThread;
+   const loaded=Number(holder.dataset.pages||0);
+   const pages=append?[loaded+1]:Array.from({length:Math.max(1,loaded)},(_,i)=>i+1);
+   const loadedPages=await Promise.all(pages.map(page=>{
+    const params=new URLSearchParams(parent?{parent,replies:page}:{comments:page});
+    if(target)params.set('comment',target);
+    if(staff())params.set('manage','1');
+    return api(path+'/comments?'+params,'GET',undefined,{fresh:true});
+   }));
+   if(!holder.isConnected)return;
+   const last=loadedPages.at(-1);
+   paintRows(holder,loadedPages.flatMap(page=>page.items),append,parent);
+   holder.dataset.pages=pages.at(-1);
+   const more=parent?holder.nextElementSibling:moreRoots;
+   more.hidden=!last.more;
+   count.textContent=number(last.comment_count);
+   if(!parent)empty.hidden=context.privatePost||!!list.childElementCount;
+  }
+  const dirty=new Set();
+  async function refresh(thread){
+   dirty.add(list);
+   const replies=thread?.querySelector('[data-lounge-replies]');
+   if(replies?.dataset.pages)dirty.add(replies);
+   try{
+    for(const holder of dirty){if(holder.isConnected)await loadRows(holder);dirty.delete(holder);}
+    retry.hidden=true;
+   }catch{retry.hidden=false;}
+  }
+  function focusComment(){
+   const node=document.getElementById('lounge-comment-'+target);
+   if(!panel.contains(node))return false;
+   node.tabIndex=-1;node.scrollIntoView({block:'center'});node.focus({preventScroll:true});
+   return true;
+  }
+  async function toggleReplies(thread,show,reload=true){
+   const holder=thread.querySelector('[data-lounge-replies]'),toggle=thread.firstElementChild.querySelector('[data-lounge-show-replies]');
+   if(show&&reload)await loadRows(holder);
+   if(thread.isConnected)paintThread(thread,Number(toggle.dataset.count),show);
+  }
+  if(target)requestAnimationFrame(()=>{
+   if(!panel.isConnected||focusComment())return;
+   const thread=list.firstElementChild;
+   if(!thread?.querySelector('[data-lounge-show-replies]:not([hidden])'))return;
+   void queue(async()=>{await toggleReplies(thread,true);focusComment();}).catch(error=>toast(error.message));
+  });
+  function setupForm(form,mode,row=null,trigger=null){
+   const thread=row&&threadOf(row),id=mode==='edit'?row.dataset.loungeComment:thread?.dataset.loungeThread;
+   const uid=me.id,key=draftPrefix+uid+':comment:'+post.id+':'+mode+':'+(id||'');
+   const input=form.elements.body,submit=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-lounge-cancel]');
+   const body=mode==='edit'?row.querySelector('[data-lounge-comment-body]'):null;
+   let draft=readDraft(key)||{};
+   input.value=draft.text??body?.textContent??'';
+   if(body)body.hidden=true;
+   const persist=()=>{try{sessionStorage.setItem(key,JSON.stringify(draft));}catch{}};
+   const remember=()=>{
+    const text=input.value;
+    if(draft.text?.trim()!==text.trim())draft.requestId=null;
+    draft.text=text;
+    persist();
+   };
+   const update=()=>{submit.disabled=form._busy||!input.value.trim();};
+   const finish=()=>{
+    const latest=readDraft(key);
+    if(form.isConnected||latest?.text===draft.text&&latest?.requestId===draft.requestId)discard(key);
+    if(mode==='root'){draft={};form.reset();return;}
+    const restore=form.contains(document.activeElement)||document.activeElement===document.body;
+    if(body)body.hidden=false;
+    form.remove();
+    if(mode==='reply')trigger?.setAttribute('aria-expanded','false');
+    if(restore)trigger?.focus({preventScroll:true});
+   };
+   input.oninput=()=>{remember();update();};
+   if(cancel)cancel.onclick=finish;
+   if(cancel)form.onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing&&!form._busy){e.preventDefault();finish();}};
+   const send=busyForm(form,fd=>queue(async()=>{
+    if(!form.isConnected||uid!==me?.id)return;
+    const text=String(fd.get('body')||'').trim();
+    if(mode==='edit'){
+     const version=Number(row.dataset.version);
+     await api(path+'/comments/'+encodeURIComponent(id),'PATCH',{body:text,version});
+     if(row.isConnected){
+      row.dataset.version=version+1;body.textContent=text;
+      const meta=row.querySelector('.comment-meta');
+      if(!meta.querySelector('.comment-edited'))meta.insertAdjacentHTML('beforeend','<span class="comment-edited">· 수정됨</span>');
+     }
+     finish();
+    }else{
+     draft.text=input.value;draft.requestId||=crypto.randomUUID();persist();
+     await api(path+'/comments','POST',{body:text,request_id:draft.requestId,parent_id:id||null});
+     finish();
+     if(!panel.isConnected)return;
+     if(thread){
+      const holder=thread.querySelector('[data-lounge-replies]');
+      holder.dataset.pages||='1';
+     }
+     await refresh(thread);
+     if(thread?.isConnected&&!dirty.size)await toggleReplies(thread,true,false);
+     if(typeof refreshActivityBadge==='function')void refreshActivityBadge();
+    }
+    if(panel.isConnected)toast(mode==='edit'?'댓글을 수정했습니다.':mode==='reply'?'답글을 등록했습니다.':'댓글을 등록했습니다.');
+   }));
+   form.onsubmit=async event=>{
+    event.preventDefault();
+    if(form._busy||!input.value.trim())return;
+    input.readOnly=true;if(cancel)cancel.disabled=true;
+    try{await send(event);}
+    finally{input.readOnly=false;if(cancel)cancel.disabled=false;update();}
+   };
+   update();sizeCommentInput(input);
+  }
+  if(me){const form=panel.querySelector('[data-lounge-comment-form]');if(form)setupForm(form,'root');}
+  function openForm(mode,row,trigger){
+   if(!me){askLogin();return;}
+   const holder=mode==='reply'?threadOf(row).querySelector('.lounge-reply-compose'):row.querySelector('.lounge-comment-copy');
+   let form=holder.querySelector('[data-lounge-comment-form]');
+   if(!form){
+    form=asNode(commentForm(mode));
+    if(mode==='edit')row.querySelector('[data-lounge-comment-body]').after(form);
+    else{holder.append(form);trigger.setAttribute('aria-expanded','true');}
+    setupForm(form,mode,row,trigger);
+   }
+   form.elements.body.focus();
+  }
+  panel.onclick=async e=>{
+   const button=e.target.closest('button');
+   if(!button||button.disabled)return;
+   if(button.hasAttribute('data-lounge-reply')){openForm('reply',button.closest('[data-lounge-comment]'),button);return;}
+   const thread=threadOf(button),show=button.hasAttribute('data-lounge-show-replies');
+   if(!show&&!button.hasAttribute('data-lounge-more')&&button!==retry)return;
+   button.disabled=true;
+   try{
+    await queue(()=>show?toggleReplies(thread,button.getAttribute('aria-expanded')!=='true'):
+     button===retry?refresh():loadRows(thread?thread.querySelector('[data-lounge-replies]'):list,{append:true}));
+   }catch(error){toast(error.message);}
+   finally{button.disabled=false;}
+  };
+  return {
+   edit:(row,trigger)=>openForm('edit',row,trigger),
+   remove:row=>queue(async()=>{
+    if(!row.isConnected||!confirm('댓글을 삭제하시겠습니까?'))return;
+    await api(path+'/comments/'+encodeURIComponent(row.dataset.loungeComment),'DELETE',{version:Number(row.dataset.version)});
+    await refresh(threadOf(row));toast('댓글을 삭제했습니다.');
+   }),
+   changed:row=>queue(()=>refresh(threadOf(row)))
+  };
+ }
+ function bindDetail(root,state){
+  const {post}=state,path=endpoint+'/'+encodeURIComponent(post.id);
+  if(!post.own&&post.state==='public')void api(path+'/views','POST',{}).catch(()=>{});
+  const panel=root.querySelector('.lounge-comments');
+  const comments=panel&&bindComments(panel,path,state,holder=>mountMenus(holder,perform,changed));
+  function changed(kind,slot){return kind==='lounge_comment'?comments.changed(slot):render();}
+  async function perform(value,slot,trigger){
+   const {kind,id}=slot.dataset,row=slot.closest('[data-lounge-comment]');
+   if(value==='share')return clipboard(new URL(canonical(post.id),location.origin).href,'링크가 복사되었습니다.');
+   if(value==='report')return AifectSupport.report(kind,id);
+   if(value==='edit')return row?comments.edit(row,trigger):go('#lounge/'+post.id+'/edit');
+   if(row)return comments.remove(row);
+   if(!confirm('게시글을 삭제하시겠습니까?'))return;
+   await api(path,'DELETE',{version:post.version});go(activeListReturn||listRoute);
+  }
+  mountMenus(root,perform,changed);
   root.onclick=async e=>{
    const button=e.target.closest('button');if(!button||button.disabled)return;
-   const row=button.closest('[data-lounge-comment]');
    if(button.hasAttribute('data-lounge-login')){askLogin();return;}
    if(button.classList.contains('lounge-zoom')){const img=button.querySelector('img');photoLightbox(img.src,img.alt);return;}
    if(button.hasAttribute('data-lounge-copy')){await clipboard(button.parentElement.querySelector('code').textContent,'텍스트를 복사했습니다.');return;}
-   if(button.hasAttribute('data-lounge-share')){await clipboard(new URL(canonical(post.id),location.origin).href,'게시글 링크를 복사했습니다.');return;}
-   if(button.hasAttribute('data-lounge-close-form')){button.closest('form').remove();return;}
-   if(button.hasAttribute('data-lounge-edit-comment')||button.hasAttribute('data-lounge-reply')){
-    if(!me){askLogin();return;}
-    if(localForms.get(row)?.isConnected){localForms.get(row).querySelector('textarea').focus();return;}
-    const edit=button.hasAttribute('data-lounge-edit-comment');
-    const box=document.createElement('div');
-    box.innerHTML=commentForm(row.dataset.loungeComment,edit?row.querySelector('.lounge-comment-body').textContent:'',edit?Number(row.dataset.version):0);
-    const form=box.firstElementChild;row.append(form);localForms.set(row,form);setupComment(form);form.querySelector('textarea').focus();return;
-   }
-   const remove=button.hasAttribute('data-lounge-delete-post')||button.hasAttribute('data-lounge-delete-comment');
-   if(remove&&!confirm(row?'댓글을 삭제하시겠습니까?':'게시글을 삭제하시겠습니까?'))return;
+   if(!button.hasAttribute('data-lounge-like')&&!button.dataset.loungePlay)return;
    button.disabled=true;
    try{
     if(button.hasAttribute('data-lounge-like')){
      if(!me){askLogin();return;}
      const result=await api(path+'/like',button.getAttribute('aria-pressed')==='true'?'DELETE':'PUT');
-     button.setAttribute('aria-pressed',String(result.liked));button.querySelector('span').textContent=result.likes;
-    }else if(button.dataset.loungePlay){
+     button.setAttribute('aria-pressed',String(result.liked));button.querySelector('[data-lounge-like-count]').textContent=number(result.likes);
+    }else{
      try{await playMusic(button.dataset.loungePlay,post.id);}
      catch(error){if(![403,404].includes(error.status))throw error;const message=document.createElement('p');message.className='lounge-track-unavailable';message.textContent=unavailableTrack;button.closest('.lounge-music').replaceWith(message);}
-    }else if(remove){
-     if(row){
-      await api(path+'/comments/'+encodeURIComponent(row.dataset.loungeComment),'DELETE',{version:Number(row.dataset.version)});
-      go('#lounge/'+post.id);
-     }else{await api(path,'DELETE',{version:post.version});go(activeListReturn||listRoute);}
-    }else if(button.hasAttribute('data-lounge-more-comments')){
-     const page=await load({comments:commentPage+1,comment});commentPage++;
-     commentList.insertAdjacentHTML('beforeend',rows(page.items,false));mountManagement(commentList);if(!page.more)button.remove();icons();
-    }else if(button.hasAttribute('data-lounge-show-replies')){
-     if(button.getAttribute('aria-expanded')==='true'){row.querySelector('[data-lounge-replies]').replaceChildren();button.setAttribute('aria-expanded','false');}
-     else {await replies(row);button.setAttribute('aria-expanded','true');}
-    }else if(button.hasAttribute('data-lounge-more-replies'))await replies(row,Number(button.dataset.loungeMoreReplies));
+    }
    }catch(error){toast(error.message);}finally{button.disabled=false;}
   };
  }
  function bind(state){
   if(!state)return;
   const root=document.querySelector('.lounge-content');
-  mountManagement(root);
-  if(state.type==='editor'){bindEditor(root,state);return;}
   if(state.type==='detail'){bindDetail(root,state);return;}
+  mountMenus(root);
+  if(state.type==='editor'){bindEditor(root,state);return;}
   if(state.type==='list'){
    const form=root.querySelector('[data-lounge-search]'),results=root.querySelector('[data-lounge-results]');
    mountedList={root,form,results,account:me?.id||''};

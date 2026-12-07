@@ -2,7 +2,7 @@ import {attachmentResponse} from './case-images.js';
 import {fail,json,one,rows} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {canRestrictService,guidanceCancelled,loungePermissions} from './lounge-policy.js';
-import {loungeAuthorSQL,loungeMusic,loungePostAuthorSQL,officialLoungeNoticeSQL,postVisible} from './lounge-read.js';
+import {loungeAuthorSQL,loungeMusic,loungeNoticeOriginSQL,loungePostAuthorSQL,officialLoungeNoticeSQL,postVisible} from './lounge-read.js';
 import {reportVisibleSQL} from './support-visibility.js';
 import {loungeCategories,loungeLimits} from '../shared/lounge.js';
 
@@ -163,7 +163,9 @@ export async function loungeAdminList(env,q){
 export async function loungeAdminDetail(env,user,kind,id,q){
  const comment=kind===kinds.comments;
  const item=await one(env,`WITH content AS (${candidates(comment,(comment?'c':'p')+'.id=?')})${monitorSQL()}
-  SELECT *,${postNumber} FROM monitored`,id,...monitorArgs(env));
+  SELECT *,${postNumber},
+   CASE WHEN kind='lounge_post' AND category='notice' THEN ${loungeNoticeOriginSQL('monitored.id')} END notice_from
+   FROM monitored`,id,...monitorArgs(env));
  if(!item)fail(404,'대상을 찾을 수 없습니다.');
  const [post,images,track,permissions,history,reports]=await Promise.all([
   comment?one(env,'SELECT id,title,body FROM lounge_posts WHERE id=?',item.post_id):null,
