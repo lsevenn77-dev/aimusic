@@ -388,3 +388,20 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(4px)}
  .mr-review-line .mr-listen{min-width:28px}
  .mr-review-line .small-button{padding-inline:6px}
 }
+.admin-case-tabs{margin:0 0 16px}
+.admin-case-tabs button[aria-pressed=true]{border-color:var(--ds-progress,#8EDDD2);color:var(--ds-progress,#8EDDD2)}
+.admin-case-count{display:grid;gap:4px}
+.admin-case-count strong{font-size:21px}
+#support-filters{margin:12px 0}
+#support-filters[hidden], [data-case-panel][hidden]{display:none}
+#support-thread form,#admin-lounge form:has(textarea){display:grid;gap:10px;margin:10px 0}
+#support-thread form label,#admin-lounge form:has(textarea) label{display:grid;gap:5px}
+#support-thread form :is(textarea,select),#admin-lounge form:has(textarea) :is(textarea,select,input:not([type=checkbox])){padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);min-height:var(--admin-compact-control-height)}
+#support-thread form textarea,#admin-lounge textarea{display:block;width:100%;resize:vertical;min-height:64px}
+#support-thread form p[role=alert]:empty,#admin-lounge form p[role=alert]:empty{display:none}
+#support-thread form button,#admin-lounge form:has(textarea) button{justify-self:start}
+#support-thread .inquiry-body,#admin-lounge .inquiry-body,#report-group-detail .inquiry-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.admin-case-photo img{display:block;width:72px;height:60px;object-fit:cover}
+.admin-case-image{color:var(--ds-text,#F1F2F5);background:var(--ds-surface,#0C1017);border:1px solid var(--ds-line,#272d37);border-radius:10px;max-width:94vw}
+.admin-case-image img{display:block;max-width:88vw;max-height:75vh;object-fit:contain;margin:8px auto 0}
+.admin-case-image::backdrop{background:rgba(0,0,0,.65)}

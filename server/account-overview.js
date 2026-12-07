@@ -115,7 +115,7 @@ const goldLedger=`SELECT g.id sort_id,'gold' kind,
  AND (g.channel!='apple' OR a.environment='Production')
  AND (g.channel!='google_play' OR pp.kind IN ('inapp_verified','inapp_unpriced'))`;
 
-async function accountPayments(env,user,params){
+export async function accountPayments(env,user,params){
  const kind=params.get('kind')??'all',offset=Number(params.get('offset')??0);
  if(!['all','premium','gold'].includes(kind)||!Number.isSafeInteger(offset)||offset<0)fail(400,'결제 내역 조회 범위를 확인해 주세요.');
  const parts=[],bindings=[];

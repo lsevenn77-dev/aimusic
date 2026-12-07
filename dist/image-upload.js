@@ -26,13 +26,13 @@ async function uploadCanvasFile(canvas,file,allowFallback=false){
  const ext={'image/webp':'webp','image/png':'png','image/jpeg':'jpg'}[blob.type];
  return new File([blob],(file.name||'image').replace(/\.[^.]+$/,'')+'.'+ext,{type:blob.type,lastModified:file.lastModified});
 }
-async function optimizeUploadImage(file,{allowFallback=false}={}){
+async function optimizeUploadImage(file,{allowFallback=false,maxInput=5*1024*1024}={}){
  if(!file?.size||!file.type?.startsWith('image/'))return file;
+ if(file.size>maxInput)throw new Error('이미지는 '+maxInput/1024/1024+'MB 이하로 업로드해 주세요.');
  const cache=allowFallback?compatibleImages:optimizedImages;
  if(cache.has(file))return cache.get(file);
  const pending=(async()=>{
   if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('JPG·PNG·WebP 이미지를 선택해 주세요.');
-  if(file.size>5*1024*1024)throw new Error('이미지는 5MB 이하로 업로드해 주세요.');
   const bitmap=await decodeUploadImage(file);let canvas;
   try{if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>64000000)throw new Error('이미지가 너무 큽니다. 가로·세로 크기를 줄여 주세요.');
    const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));canvas=document.createElement('canvas');

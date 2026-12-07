@@ -1,5 +1,5 @@
 import {BUSINESS,escapeHTML as esc} from '../shared/site-info.js';
-import {inquiryTypes,inquiryStates,noticeText,reportReasons,reasonsFor,targetTypes,moderationOptions} from '../shared/support-cases.js';
+import {inquiryLabels,inquiryFormTypes,inquiryDisplayStates,noticeText,reasonsFor,reasonsForKind,targetTypes,moderationOptions} from '../shared/support-cases.js';
 
 const email='mailto:'+BUSINESS.email;
 let publicMember=false,publicMemberId=null,memberLookup,lookupDone=false;
@@ -59,26 +59,21 @@ function sourceContext(){
  const publicSong=/^\/music\/([\w-]{1,96})\/?$/.exec(location.pathname);
  return publicSong?{page:'music',content_id:publicSong[1]}:match?{page:match[1],content_id:match[2]}:{page:location.pathname.slice(1).replace(/\//g,'-')};
 }
+function supportNavigate(path){
+ document.querySelector('dialog#dialog[open],dialog#support-popup[open]')?.close();
+ if(document.querySelector('#main')&&typeof render==='function'){
+  const hash='#'+path.slice(1);
+  if(location.hash===hash)void render();else location.hash=hash;
+ }else location.assign(path);
+}
 function inquiry(category='general',context=sourceContext(),mail=email,technical={}){
- const content=`<form><label class="form-field">문의 유형<select name="category">${opt(inquiryTypes,category)}</select></label>
-  <label class="form-field">문의 제목<input name="title" maxlength="160" required></label>
-  <label class="form-field">문의 내용<textarea name="body" maxlength="4000" rows="4" required></textarea></label>
-  <label class="form-field" data-order>주문번호 (선택)<input name="order_id" maxlength="80" autocomplete="off"></label>
-  ${evidenceInput}<p class="form-error" role="alert"></p><button type="submit" class="primary-button">문의 접수</button>
-  <a href="${esc(mail)}" data-support-email>이메일로 문의하기</a></form>`;
- const modal=popup('고객 문의',content),form=modal.querySelector('form');
- const select=form.elements.category,order=form.querySelector('[data-order]');
- const change=()=>{order.hidden=select.value!=='billing';form.elements.order_id.disabled=order.hidden;};
- select.addEventListener('change',change);change();
- onSubmit(form,async (values,nonce,evidence)=>{
-  await apiJSON('/api/support/inquiries',{request_id:nonce,category:values.get('category'),title:values.get('title'),body:values.get('body'),
-   order_id:values.get('order_id')||'',context:{...context,...(values.get('category')==='technical'?technical:{})},evidence});
-  modal.close();feedback(noticeText.inquiry_received[0]);
- });
+ const params=new URLSearchParams({category});
+ for(const [key,value] of Object.entries({...context,...technical}))if(value)params.set(key,value);
+ supportNavigate('/support/new?'+params);
 }
 function report(type,id,roomId){
  if(!signedIn()){if(typeof askLogin==='function')askLogin();else location.assign('/#account');return;}
- const labels=Object.fromEntries(reasonsFor(type).map(k=>[k,reportReasons[k]]));
+ const labels=Object.fromEntries(reasonsFor(type).map(k=>[k,reasonsForKind(type)[k]]));
  const modal=popup('신고하기','<form><label class="form-field">신고 사유<select name="reason" required><option value="">선택해 주세요</option>'+opt(labels,'')+'</select></label><label class="form-field"><span data-details-label>상세 내용 (선택)</span><textarea name="details" maxlength="2000"></textarea></label>'+evidenceInput+'<p>신고자와 증빙은 상대에게 공개되지 않습니다.</p><p class="form-error" role="alert"></p><button type="submit" class="primary-button">신고 접수</button></form>');
  const form=modal.querySelector('form');form.elements.reason.onchange=()=>{
   const required=form.elements.reason.value==='other';form.elements.details.required=required;
@@ -86,7 +81,7 @@ function report(type,id,roomId){
  };
  onSubmit(form,async(values,nonce,evidence)=>{
   const result=await apiJSON('/api/support/reports',{type,target_id:id,room_id:roomId,reason:values.get('reason'),details:values.get('details'),request_id:nonce,evidence});
-  modal.close();feedback(result.duplicate?'이미 같은 사유로 접수된 신고입니다.':noticeText.report_received[0]);
+  modal.close();feedback(result.duplicate?'이미 접수된 신고입니다.':noticeText.report_received[0]);
  });
 }
 async function reportDetail(id){
@@ -113,7 +108,7 @@ function reportMenu(type,id,owner,roomId=''){
 async function openLink(q){
  const id=q.get('target_id'),type=q.get('target_type'),category=q.get('compose');
  const valid=id=>typeof id==='string'&&/^[A-Za-z0-9_:-]{1,160}$/.test(id);
- if(category&&Object.hasOwn(inquiryTypes,category)){
+ if(category&&Object.hasOwn(inquiryLabels,category)){
   const pages=['listen','search','play','community','library','messages','account','studio','music'];
   const errorPage=category==='technical'&&pages.includes(q.get('page'))?q.get('page'):null;
   const at=Number(q.get('error_at')),technical=errorPage&&Number.isSafeInteger(at)&&at>0?{error_at:at}:{};
@@ -132,15 +127,86 @@ function categoryFor(subject){
  if(/오류|기술|장애/.test(subject))return 'technical';
  return 'general';
 }
-async function thread(id){
- const path='/api/support/inquiries/'+encodeURIComponent(id);
- const {inquiry:item,messages}=await apiJSON(path);
- const list=messages.map(m=>`<article><strong>${m.author_role==='operator'?'고객센터':'내 문의'}</strong> <time>${esc(new Date(m.created*1000).toLocaleString('ko-KR'))}</time><p>${esc(m.body)}</p>${m.has_image?'<a target="_blank" rel="noopener" href="'+path+'/image/'+encodeURIComponent(m.id)+'">첨부 이미지 보기</a>':''}</article>`).join('');
- const form=item.status==='closed'?'':'<form><label class="form-field">추가 문의<textarea name="body" maxlength="4000" required></textarea></label>'+evidenceInput+'<p role="alert"></p><button class="primary-button" type="submit">추가 문의 접수</button></form>';
- const modal=popup(item.title,'<p>'+esc(inquiryTypes[item.category])+' · '+esc(inquiryStates[item.status])+'</p>'+list+form);
- if(form)onSubmit(modal.querySelector('form'),async(values,nonce,evidence)=>{
-  await apiJSON(path+'/messages',{version:item.version,request_id:nonce,body:values.get('body'),evidence});
-  feedback('추가 문의가 접수되었습니다.');await thread(id);
+function thread(id){supportNavigate('/support/inquiries/'+encodeURIComponent(id));}
+const memberPath='/api/support/inquiries',inbox='#support/inquiries',privacyLine='문의하신 내용은 운영자만 확인할 수 있으며, 답변은 내 문의 내역에서 확인하실 수 있습니다.';
+function composeForm(category,followup=false){
+ const types=category==='rights'?{...inquiryFormTypes,rights:inquiryLabels.rights}:inquiryFormTypes;
+ return `<form class="lounge-form" data-support-form>
+  ${followup?'':`<label class="form-field">문의 유형<select name="category" required><option value="">선택해 주세요</option>${opt(types,category)}</select></label>
+   <label class="form-field">제목<input name="title" maxlength="160" required></label>`}
+  <label class="form-field">${followup?'추가 문의':'문의 내용'}<textarea name="body" maxlength="4000" rows="${followup?4:7}" required></textarea></label>
+  ${window.AifectCaseImages.input(10,5)}
+  <small>비밀번호, 인증 코드, 카드번호 전체, 주민등록번호는 입력하거나 첨부하지 마세요.</small>
+  <p class="form-error" role="alert"></p><div class="lounge-actions">
+   <button type="submit" class="primary-button">${followup?'추가 문의 등록':'문의 등록'}</button>
+   ${followup?'':window.AifectLounge.link(inbox,'취소')}</div></form>`;
+}
+const supportNav=active=>`<nav class="lounge-tabs" aria-label="고객센터 메뉴">
+ <a href="/contact#support-notices">공지사항</a><a href="/contact#support-faq">자주 묻는 질문</a>
+ <a href="#support/new"${active==='new'?' aria-current="page"':''}>1:1 문의</a>
+ <a href="${inbox}"${active==='inquiries'?' aria-current="page"':''}>내 문의 내역</a></nav>`;
+function supportImages(path,m){
+ const prefix=path+'/image/'+encodeURIComponent(m.id),links=[...(m.has_image?[prefix]:[]),...m.images.map(i=>prefix+'/'+i)];
+ return links.map((src,i)=>`<button type="button" class="lounge-zoom"><img src="${esc(src)}" alt="문의 첨부 이미지 ${i+1}" loading="lazy"></button>`).join('');
+}
+async function view(base,param,raw,read){
+ if(base!=='support')return null;
+ const {board,titleBar,link,labelDate,pager,withParams,loginGate,errorView}=window.AifectLounge;
+ if(!me){
+  const gate=loginGate(param==='new'?'1:1 문의':'내 문의 내역');
+  gate.html=gate.html.replace('</section>',`<p>로그인하기 어려우시면 <a href="${email}" data-support-email>${esc(BUSINESS.email)}</a>로 문의해 주세요.</p></section>`);
+  return gate;
+ }
+ const [,query='']=raw.split('?'),q=new URLSearchParams(query),parts=raw.split('?')[0].split('/');
+ const section=titleBar(param==='new'?'1:1 문의':'내 문의 내역')+supportNav(param);
+ try{
+  if(param==='new')return {html:board(section+'<p>'+privacyLine+'</p>'+composeForm(q.get('category'))),supportPage:{q}};
+  const id=parts[2];
+  if(id){
+   const path=memberPath+'/'+encodeURIComponent(id),{inquiry,messages}=await read(path);
+   const timeline=messages.map(m=>`<article class="lounge-comment"><div class="lounge-comment-meta">
+    <strong>${m.author_role==='operator'?'고객센터':'내 문의'}</strong><span>${esc(labelDate(m.created))}</span>${m.edited_at?'<span>수정됨</span>':''}</div>
+    <p class="lounge-comment-body">${esc(m.body)}</p><div class="lounge-images">${supportImages(path,m)}</div></article>`).join('');
+   return {html:board(section+`<div class="lounge-back">${link(inbox,'목록')}</div><h2>${esc(inquiry.title)}</h2>
+    <p>${esc(inquiryLabels[inquiry.category])} · ${esc(inquiryDisplayStates[inquiry.status])}</p>${timeline}`+(inquiry.status==='closed'?'':composeForm(null,true))),supportPage:{q,inquiry}};
+  }
+  const page=Math.max(1,Math.min(1000,Number(q.get('page'))||1)),status=q.get('status')||'';
+  const data=await read(memberPath+'?'+new URLSearchParams({status,offset:(page-1)*50}));
+  const tabs=Object.entries({'':'전체',pending:'답변 대기',answered:'답변 완료'}).map(([key,label])=>
+   `<a href="${esc(withParams(q,{status:key,page:1},inbox))}"${key===status?' aria-current="page"':''}>${label}</a>`).join('');
+  const rows=data.items.map(item=>`<li class="lounge-row"><span class="lounge-category">${esc(inquiryLabels[item.category])}</span>
+    <div class="lounge-row-title"><a href="${inbox}/${encodeURIComponent(item.id)}">${esc(item.title)}</a>${item.unread?'<span class="lounge-replies">새 답변</span>':''}</div>
+    <div class="lounge-row-meta"><span>${esc(inquiryDisplayStates[item.status])}</span><span>접수 ${esc(labelDate(item.created))}</span>
+    ${item.answered_at?'<span>답변 '+esc(labelDate(item.answered_at))+'</span>':''}</div></li>`).join('');
+  return {html:board(section+`<nav class="lounge-tabs" aria-label="처리 상태">${tabs}</nav>`+
+   (rows?'<ul class="lounge-list">'+rows+'</ul>':'<div class="lounge-empty"><p>문의 내역이 없습니다.</p>'+link('#support/new','1:1 문의 작성')+'</div>')+
+   pager(q,page,data.more,inbox)),supportPage:{q}};
+ }catch(error){return errorView(error,'고객센터');}
+}
+function bindPage({q,inquiry}){
+ const root=document.querySelector('.lounge-content');
+ root.querySelectorAll('.lounge-zoom').forEach(button=>button.onclick=()=>{
+  const img=button.querySelector('img');photoLightbox(img.src,img.alt);
+ });
+ const path=inquiry?memberPath+'/'+encodeURIComponent(inquiry.id):memberPath;
+ if(inquiry)void api(path+'/read','POST',{sequence:inquiry.version}).catch(()=>{});
+ const form=root.querySelector('[data-support-form]');if(!form)return;
+ const files=[],encode=window.AifectCaseImages.mount(form,{max:10,files});
+ registerRouteCleanup(()=>window.AifectCaseImages.clear(files));
+ let request=crypto.randomUUID();
+ form.addEventListener('input',()=>{request=crypto.randomUUID();});
+ form.onsubmit=busyForm(form,async values=>{
+  const body={body:values.get('body'),request_id:request,images:await encode()};
+  if(inquiry){
+   await api(path+'/messages','POST',{...body,version:inquiry.version});
+   feedback('추가 문의가 접수되었습니다.');void render();
+  }else{
+   const context={page:q.get('page')||'support',content_id:q.get('content_id')};
+   if(q.get('error_at'))context.error_at=Number(q.get('error_at'));
+   if(q.get('error_code'))context.error_code=q.get('error_code');
+   await api(path,'POST',{...body,title:values.get('title'),category:values.get('category'),context});
+   feedback(noticeText.inquiry_received[0]);location.hash=inbox;
+  }
  });
 }
 document.addEventListener('click',async e=>{
@@ -175,4 +241,4 @@ document.addEventListener('click',async e=>{
  inquiry(isContact?'rights':categoryFor(subject),context,isMail?link.href:email);
 },true);
 if(!document.querySelector('#main'))void session();
-window.AifectSupport={openLink,inquiry,thread,report,reportDetail,reportButton,reportMenu,feedback,apiJSON,popup,onSubmit,evidenceInput,sourceContext,signedIn};
+window.AifectSupport={openLink,inquiry,thread,report,reportDetail,reportButton,reportMenu,feedback,apiJSON,popup,onSubmit,evidenceInput,sourceContext,signedIn,view,bindPage};

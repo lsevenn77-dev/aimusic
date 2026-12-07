@@ -188,6 +188,8 @@ export async function deleteAccount(env,user){
  // Retain only an anonymous root where a different member's visible reply needs its parent.
  writes.push(q('DELETE FROM comments WHERE user_id=? AND NOT EXISTS(SELECT 1 FROM comments child WHERE child.parent_id=comments.id AND child.deleted_at=0 AND child.user_id!=?)',uid,uid),
   q("UPDATE comments SET body='',timestamp=NULL,edited=NULL,deleted_at=MAX(deleted_at,?),deleted_by=NULL WHERE user_id=?",now(),uid),
+  q("UPDATE lounge_comments SET body='',deleted=MAX(deleted,?),version=version+1 WHERE user_id=?",now(),uid),
+  q('DELETE FROM lounge_likes WHERE user_id=?',uid),
   q("UPDATE crew_messages SET body='삭제된 메시지입니다.',image_id=NULL,author_role='member' WHERE user_id=? AND kind!='system'",uid),
   q("DELETE FROM crew_messages WHERE user_id=? AND kind='system'",uid),
   q("UPDATE crew_messages SET body='탈퇴한 회원에 대한 크루 운영 안내입니다.' WHERE kind='system' AND EXISTS(SELECT 1 FROM crew_audit a WHERE a.crew_id=crew_messages.crew_id AND a.actor_id=crew_messages.user_id AND a.created=crew_messages.created AND ((a.action='member_removed' AND a.detail=? AND crew_messages.body LIKE '%님이 크루에서 내보내졌습니다.') OR (a.action='role_changed' AND substr(a.detail,1,instr(a.detail,':')-1)=? AND crew_messages.body LIKE '%님의 직책이 %')))",uid,uid),

@@ -79,12 +79,14 @@ function pricing(body,signedIn) {
 }
 
 function support(signedIn) {
+  const types=['general','billing','payout','account','rights','technical'];
   const help=[['/pricing','이용권 · 가격'],['/refund','환불 · 해지 정책'],['/privacy','개인정보처리방침'],['/account/recovery','로그인 · 비밀번호 도움말'],['/account/delete','계정 삭제'],['/#membership','내 구독 관리'],['/terms','이용약관']];
-  const cards=SUPPORT_TOPICS.map(([glyph,title,description,subject])=>
-    `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><a class="guide-btn" ${signedIn?'aria-haspopup="dialog"':''} aria-label="${esc(title)} 문의하기" href="${mail(subject)}">문의하기</a></article>`).join('');
-  return {title:'무엇을 도와드릴까요?',label:'고객센터',lead:'문의 유형을 선택해 주세요. 로그인 회원은 알림함에서 고객센터 답변을 확인할 수 있습니다.',body:`<div class="guide-support"><section><h2>문의 유형 선택</h2><div class="guide-requests">${cards}</div></section>
-    <aside class="guide-help"><h2>자주 찾는 도움말</h2>${help.map(([url,label])=>link(url,label)).join('')}</aside></div>
-    <section class="guide-block"><h2>문의 전 준비해 주세요</h2><p>관련 곡이나 페이지, 오류 발생 시각을 알면 함께 보내 주세요. 비밀번호, 인증 코드, 카드번호, 주민등록번호는 보내지 마세요.</p><p>콘텐츠 자체를 신고하려면 해당 작품의 더보기에서 신고를 선택해 주세요. 로그인하기 어려운 회원, 탈퇴 회원, 외부 권리자와 법정대리인은 이메일로 접수할 수 있습니다. 개인정보 열람·정정·삭제·처리정지·동의 철회는 개인정보 문의에서, 저작권 침해에 따른 전송 중단·재개 요청은 권리 침해 문의에서 접수해 주세요. 로그인 회원도 이메일을 선택할 수 있습니다. 이전에 메시지로 주고받은 문의는 <a href="/#dm">메시지함</a>에 보관됩니다.</p><p>법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>`};
+  const cards=SUPPORT_TOPICS.map(([glyph,title,description,subject],i)=>
+    `<article class="guide-card guide-request"><span class="guide-tile">${icon(glyph)}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><a class="guide-btn" aria-label="${esc(title)} 문의하기" href="${signedIn?'/support/new?category='+types[i]:mail(subject)}">문의하기</a></article>`).join('');
+  return {title:'무엇을 도와드릴까요?',label:'고객센터',lead:'1:1 문의를 접수하거나 자주 찾는 도움말을 확인해 주세요.',body:`<div class="support-actions" aria-label="고객센터 메뉴"><a href="#support-notices">공지사항</a><a href="#support-faq">자주 묻는 질문</a><a href="/support/new">1:1 문의</a><a href="/support/inquiries">내 문의 내역</a></div><div class="guide-support"><section><h2>문의 유형 선택</h2><div class="guide-requests">${cards}</div></section>
+    <aside class="guide-help" id="support-faq"><h2>자주 묻는 질문</h2>${help.map(([url,label])=>link(url,label)).join('')}</aside></div>
+    <section class="guide-block" id="support-notices"><h2>공지사항</h2><div class="support-actions"><a href="/#dm/notice">공식 안내 채널</a><a href="/lounge?category=notice">라운지 공지</a></div></section>
+    <section class="guide-block"><h2>문의 전 준비해 주세요</h2><p>관련 곡이나 페이지, 오류 발생 시각을 알면 함께 보내 주세요. 비밀번호, 인증 코드, 카드번호, 주민등록번호는 보내지 마세요.</p><p>콘텐츠 자체를 신고하려면 해당 작품의 더보기에서 신고를 선택해 주세요. 로그인하기 어려운 회원, 탈퇴 회원, 외부 권리자와 법정대리인은 이메일로 접수할 수 있습니다. 개인정보 열람·정정·삭제·처리정지·동의 철회는 개인정보 문의에서, 저작권 침해에 따른 전송 중단·재개 요청은 권리 침해 문의에서 접수해 주세요. 답변은 내 문의 내역에서 확인해 주세요. 이전에 메시지로 주고받은 문의는 <a href="/#dm">메시지함</a>에 보관됩니다.</p><p>법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다.</p></section>`};
 }
 
 // Same presentation boundary as /about: both supported renderers supply the

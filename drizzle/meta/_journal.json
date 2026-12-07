@@ -911,6 +911,13 @@
       "when": 1796322542684,
       "tag": "0129_track_promo_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "6",
+      "when": 1796617950761,
+      "tag": "0130_lounge_support",
+      "breakpoints": true
     }
   ]
 }

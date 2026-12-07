@@ -38,7 +38,7 @@
         <button class="admin-nav-item" data-view="tracks"><span>♫</span><b>음원 관리</b><i id="track-badge" hidden></i></button>
         <button class="admin-nav-item" data-view="dubbing"><span>◉</span><b>더빙 스튜디오</b></button>
         <button class="admin-nav-item" data-view="people"><span>◌</span><b>사용자 · 창작자</b></button>
-        <button class="admin-nav-item" data-view="moderation"><span>◇</span><b>신고 · 문의</b><i id="report-badge" hidden></i></button>
+        <button class="admin-nav-item" data-view="moderation"><span>◇</span><b>신고 · 문의</b><i id="report-badge" aria-label="미처리 신고" hidden></i><i id="inquiry-badge" aria-label="답변 필요 1:1 문의" hidden></i></button>
 
         <button class="admin-nav-item" data-view="ai-bots"><span>◌</span><b>AI 봇 관리</b></button>
         <button class="admin-nav-item" data-view="cover-compression"><span>♫</span><b>커버 파일 압축</b></button>
@@ -191,12 +191,50 @@
 
           <section class="view-page hidden" data-page="moderation">
             <div class="section-heading"><h1>신고 · 문의</h1></div>
+            <div class="inline-controls admin-case-tabs" aria-label="신고 · 문의 종류">
+              <button type="button" class="small-button" data-case-tab="reports" aria-pressed="true">콘텐츠 신고</button>
+              <button type="button" class="small-button" data-case-tab="inquiries" aria-pressed="false">1:1 문의</button>
+              <button type="button" class="small-button" data-case-tab="lounge" aria-pressed="false">라운지 관리</button>
+            </div>
+            <div data-case-panel="reports">
             <article class="admin-card wide-card"><h2>신고 관리</h2>
               <form class="inline-controls" id="report-filters"><select name="kind" aria-label="대상 유형"><option value="">모든 대상</option></select><select name="reason" aria-label="신고 사유"><option value="">모든 사유</option></select><select name="status" aria-label="처리 상태"><option value="">모든 상태</option></select><select name="sort" aria-label="정렬"><option value="priority">우선 검토 · 최신순</option><option value="latest">최신 신고순</option><option value="pending">미처리 많은 순</option><option value="total">누적 많은 순</option></select><input type="search" name="q" placeholder="작품명 · 대상 회원 검색"><button type="submit" class="small-button">조회</button></form>
               <div class="management-list" id="report-groups" aria-live="polite"></div><div class="inline-controls"><button class="small-button" id="report-previous">이전</button><button class="small-button" id="report-next">다음</button></div><section id="report-group-detail"></section>
             </article>
-            <article class="admin-card wide-card"><div class="card-heading"><h2>고객 문의</h2><select id="support-source" aria-label="문의 접수 경로"><option value="internal">내부 문의</option><option value="legacy_contact">기존 고객센터 메시지</option><option value="email">이메일 접수</option></select></div><div id="support-inquiries" class="management-list" aria-live="polite"></div><div class="inline-controls"><button type="button" class="small-button" id="support-back">이전</button><button type="button" class="small-button" id="support-next">다음</button></div><div id="support-thread" class="management-list"></div></article>
-          <article class="admin-card"><div class="card-heading"><h2>더빙 권리 신고 · 이의신청</h2><select id="dubbing-rights-status" aria-label="권리 신고 상태"><option value="pending">접수</option><option value="appealed">이의신청</option><option value="removed">공개 중단</option><option value="upheld">중단 유지</option><option value="restored">복원</option><option value="dismissed">종결</option></select></div><div id="dubbing-rights-list" class="management-list"></div></article></section>
+            <article class="admin-card"><div class="card-heading"><h2>더빙 권리 신고 · 이의신청</h2><select id="dubbing-rights-status" aria-label="권리 신고 상태"><option value="pending">접수</option><option value="appealed">이의신청</option><option value="removed">공개 중단</option><option value="upheld">중단 유지</option><option value="restored">복원</option><option value="dismissed">종결</option></select></div><div id="dubbing-rights-list" class="management-list"></div></article>
+            </div>
+            <div data-case-panel="inquiries" hidden>
+              <div class="kpi-grid" id="support-summary"></div>
+              <article class="admin-card wide-card">
+                <div class="card-heading"><h2>1:1 문의 목록</h2><select id="support-source" aria-label="문의 접수 경로"><option value="internal">1:1 문의</option><option value="legacy_contact">기존 고객센터 메시지</option><option value="email">이메일 접수</option></select></div>
+                <form class="inline-controls" id="support-filters">
+                  <input type="search" id="support-keyword" name="q" maxlength="160" aria-label="회원 닉네임, ID, 제목 또는 문의 내용" placeholder="회원 · 제목 · 내용 검색">
+                  <select name="category" aria-label="문의 유형"><option value="">모든 유형</option></select>
+                  <select name="status" aria-label="처리 상태"><option value="">모든 상태</option><option value="pending">답변 대기</option><option value="open">접수 완료</option><option value="waiting">검토 중</option><option value="answered">답변 완료</option></select>
+                  <label>접수 시작일 <input type="date" name="from"></label><label>접수 종료일 <input type="date" name="to"></label>
+                  <input type="hidden" name="member"><button type="submit" class="small-button">조회</button>
+                  <button type="button" class="small-button" id="support-member-clear" hidden>이전 문의 필터 해제</button>
+                </form>
+                <div id="support-inquiries" class="management-list" aria-live="polite"></div>
+                <div class="inline-controls"><button type="button" class="small-button" id="support-back">이전</button><button type="button" class="small-button" id="support-next">다음</button></div>
+                <div id="support-thread" class="management-list"></div>
+              </article>
+            </div>
+            <div data-case-panel="lounge" hidden>
+              <article class="admin-card wide-card" id="admin-lounge">
+                <div class="card-heading"><h2>라운지 관리</h2><button class="small-button" type="button" data-lounge-notice>공지 작성</button></div>
+                <form class="inline-controls" data-admin-lounge-search>
+                  <select name="mode" aria-label="조회 대상"><option value="posts">게시글</option><option value="comments">댓글</option></select>
+                  <select name="category" aria-label="말머리"><option value="">모든 말머리</option></select>
+                  <input name="q" type="search" maxlength="100" aria-label="라운지 검색" placeholder="제목 · 본문 · 작성자 검색">
+                  <button type="submit" class="small-button">조회</button>
+                </form>
+                <div class="management-list" data-lounge-admin-rows aria-live="polite"></div>
+                <div class="inline-controls"><button class="small-button" type="button" data-lounge-prev>이전</button><button class="small-button" type="button" data-lounge-next>다음</button></div>
+                <div data-lounge-admin-detail class="management-list"></div>
+              </article>
+            </div>
+          </section>
 
           <section class="view-page hidden" data-page="dubbing"><div class="section-heading"><div><p class="eyebrow">DUBBING OPERATIONS</p><h1>더빙 스튜디오</h1><p>제작 가격, 사용량과 비용, 실패 작업을 관리합니다.</p></div></div><div id="dubbing-admin-body"></div></section>
           <section class="view-page hidden" data-page="payouts">
@@ -230,6 +268,7 @@
   <link rel="stylesheet" href="/admin-gift-dispatch.css?v=readability">
   <script defer src="/admin-gift-dispatch.js?v=product-operations"></script>
   <script defer src="/admin-support-reports.js"></script>
+  <script defer src="/admin-lounge.js"></script>
   <script defer src="/promo-consent.js"></script>
   <script defer src="/admin.js?v=20261204-promo"></script>
   <script defer src="/admin-ai-bots.js"></script><script defer src="/admin-cover-compression.js"></script>

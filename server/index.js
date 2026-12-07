@@ -11,6 +11,9 @@ import {continueNoticeJob,runNoticeJobs} from './notice-delivery.js';
 import {adminGiftDispatchRoute} from './admin-gift-dispatch.js';
 import {noticeJsonLimit} from '../shared/official-notice-content.js';
 import {cspReport} from './csp-report.js';
+import {loungeRoute} from './lounge.js';
+import {loungePage,loungeSitemap} from './lounge-pages.js';
+import {attachmentJSONLimit} from './case-images.js';
 import {inquiryRoute} from './support-inquiries.js';
 import {reportRoute} from './support-reports.js';
 import {imageOriginRequest,imageExportRequest} from './image-mirror.js';
@@ -185,6 +188,7 @@ async function fetchRequest(req,env,ctx){
   const songPath=path.match(/^\/song\/([\w-]+)\/?$/);
   if(songPath&&['GET','HEAD'].includes(req.method))return Response.redirect(new URL('/#song/'+songPath[1]+url.search,url),302);
   const downloadPage=appDownloadRoute(req,path);if(downloadPage)return downloadPage;
+  const casesPage=await loungePage(req,env,path)??await loungeSitemap(req,env,path);if(casesPage)return casesPage;
   const originPage=await publicDiscoveryRoute(req,env,path)??await tryPublicOrigin(req,env,path);if(originPage)return originPage;
   const accountPage=accountPageRoute(req,path);if(accountPage)return accountPage;
   const musicResponse=await publicMusicRoute(req,env,path);if(musicResponse)return musicResponse;
@@ -221,7 +225,8 @@ async function fetchRequest(req,env,ctx){
   const noticesAdmin=path==='/api/admin/notices'||path.startsWith('/api/admin/notices/');
   const supportWrite=req.method==='POST'&&/^\/api\/(?:admin\/)?support\/(?:inquiries|reports)(?:\/[\w-]+\/(?:messages|appeal))?$/.test(path);
   const artistProfileWrite=/^\/api\/studio\/artists(?:\/[\w-]+)?$/.test(path)&&['POST','PUT'].includes(req.method);
-  const maxJson=artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:path==='/api/visits'?256:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
+  const attachmentWrite=(req.method==='POST'&&/^\/api\/(?:support\/inquiries(?:\/[\w-]+\/messages)?|(?:admin\/)?lounge)$/.test(path))||(req.method==='PATCH'&&/^\/api\/lounge\/[\w-]+$/.test(path));
+  const maxJson=attachmentWrite?attachmentJSONLimit:artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:path==='/api/visits'?256:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
   const binary=path==='/api/listening/photos'||path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
   // Some ingress requests expose an empty stream for HEAD/GET (Content-Length: 0).
   // Rebuilding those with a body throws before the public media handler runs.
@@ -271,6 +276,7 @@ async function fetchRequest(req,env,ctx){
   const bots=await aiBotsRoute(req,env,path,user);if(bots)return bots;
   const coverCompression=await coverCompressionAdmin(req,env,path,user);if(coverCompression)return coverCompression;
   env=await blockedContext(env,user);
+  const lounge=await loungeRoute(req,env,path,user);if(lounge)return lounge;
   const reportCase=await reportRoute(req,env,path,user);if(reportCase)return reportCase;
   if(publicContentRequest(req,url))env=publicContentContext(env);
   // Keep the home feed in the API Worker. The public HTML renderer shares

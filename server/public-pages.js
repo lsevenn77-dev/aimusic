@@ -128,7 +128,7 @@ const robotsText=[
  'Allow: /api/decorations/avatars?',
  'Allow: /api/playlists$','Allow: /api/playlists?',
  'Allow: /api/playlists/','Disallow: /api/playlists/*/',
- 'Sitemap: https://aifect.co.kr/sitemap.xml',''
+ 'Sitemap: https://aifect.co.kr/sitemap.xml','Sitemap: https://aifect.co.kr/lounge-sitemap.xml',''
 ].join('\n');
 export function publicPageRoute(req,path,options){
  if(!['GET','HEAD'].includes(req.method))return null;

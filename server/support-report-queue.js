@@ -1,6 +1,6 @@
 import {one,rows,fail} from './db.js';
 import {publicNameSQL} from './identity.js';
-import {reportReasons} from '../shared/support-cases.js';
+import {reportReasons,loungeReportReasons} from '../shared/support-cases.js';
 
 const legacyTrackKind="CASE WHEN t.kind='cover' THEN CASE WHEN t.cover_mode='duet' THEN CASE WHEN t.duet_parent_id IS NULL THEN 'duet_wait' ELSE 'duet_cover' END ELSE 'solo_cover' END ELSE 'original' END";
 export const reportRows=`SELECT id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,status,decision,version,created,resolved FROM support_reports
@@ -15,7 +15,7 @@ const metrics="COUNT(*) total,COUNT(DISTINCT reporter_id) reporters,SUM(status='
 export async function reportQueue(env,params){
  const kind=params.get('kind')||'',reason=params.get('reason')||'',state=params.get('status')||'',term=(params.get('q')||'').slice(0,120);
  const sort=params.get('sort')||'latest',offset=Number(params.get('offset')||0);
- if(reason&&!Object.hasOwn(reportReasons,reason)||!['latest','pending','total','priority'].includes(sort)||!Number.isSafeInteger(offset)||offset<0)fail(400,'신고 필터를 확인해 주세요.');
+ if(reason&&!Object.hasOwn(reportReasons,reason)&&!Object.hasOwn(loungeReportReasons,reason)||!['latest','pending','total','priority'].includes(sort)||!Number.isSafeInteger(offset)||offset<0)fail(400,'신고 필터를 확인해 주세요.');
  const where=[],args=[];
  if(kind){where.push('target_kind=?');args.push(kind);}
  if(reason){where.push('reason=?');args.push(reason);}

@@ -38,7 +38,7 @@ function invalidateBlockReads(){
  if(typeof clearCrewNavigation==='function')clearCrewNavigation();
 }
 function invalidatesBrowseReads(path,method){
- if(method==='GET'||path==='/api/notifications/read'||/^\/api\/(playback|listens)\//.test(path))return false;
+ if(method==='GET'||path==='/api/notifications/read'||/^\/api\/support\/inquiries\/[\w-]+\/read$/.test(path)||/^\/api\/lounge\/[\w-]+\/views$/.test(path)||/^\/api\/(playback|listens)\//.test(path))return false;
  if(method==='POST'&&shopTransactionKind(path))return false;
  // Delivery/read receipts cannot invalidate unrelated music or navigation.
  if(/^\/api\/dm\/[\w-]+$/.test(path)&&['POST','PATCH'].includes(method))return false;

@@ -22,6 +22,8 @@ const giftFields=`COALESCE(g.gift_type,f.gift_type) gift_type,
 export async function notificationsRoute(req,env,path,user){
  if(!path.startsWith('/api/notifications'))return null;
  requireUser(user);
+ // Native clients that use the standalone API agent expect song destinations.
+ const clientScope=/^AIFECT-(?:Android|iOS)\//i.test(req.headers.get('user-agent')||'')?" AND n.target_kind!='lounge'":'';
  if(path==='/api/notifications/crew-requests'&&req.method==='POST'){
   const b=await req.json();if(!/^[\w-]{16,80}$/.test(b.request_id||''))fail(400,'요청 ID를 확인해 주세요.');
   await rate(env,'crew-request:'+user.id,30,3600);
@@ -42,7 +44,7 @@ export async function notificationsRoute(req,env,path,user){
  }
  const open=path.match(/^\/api\/notifications\/([^/]+)\/open$/);
  if(open&&req.method==='POST'){
-  const n=await one(env,`SELECT n.* FROM activity_notifications n WHERE n.id=? AND n.recipient=? AND ${allowed}`,decodeURIComponent(open[1]),user.id);
+  const n=await one(env,`SELECT n.* FROM activity_notifications n WHERE n.id=? AND n.recipient=? AND ${allowed}${clientScope}`,decodeURIComponent(open[1]),user.id);
   if(!n)fail(404,'알림을 찾을 수 없습니다.');
   const resolved=await resolveNotification(env,n,{opening:true});await run(env,'UPDATE activity_notifications SET read_at=? WHERE id=? AND recipient=?',now(),n.id,user.id);
   return json(resolved);
@@ -51,22 +53,22 @@ export async function notificationsRoute(req,env,path,user){
   const b=await req.json();
   if(b.through!==undefined){
    if(!Number.isSafeInteger(b.through)||b.through<0)fail(400,'읽음 처리 범위를 확인해 주세요.');
-   await run(env,'UPDATE activity_notifications SET read_at=? WHERE recipient=? AND read_at=0 AND rowid<=?',now(),user.id,b.through);
+   await run(env,'UPDATE activity_notifications AS n SET read_at=? WHERE recipient=? AND read_at=0 AND rowid<=?'+clientScope,now(),user.id,b.through);
   }else{
   if(!Array.isArray(b.ids)||b.ids.length>50||b.ids.some(x=>typeof x!=='string'||x.length>200))fail(400,'읽음 처리할 알림을 확인해 주세요.');
-  if(b.ids.length)await run(env,`UPDATE activity_notifications SET read_at=? WHERE recipient=? AND read_at=0 AND id IN (${b.ids.map(()=>'?').join(',')})`,now(),user.id,...b.ids);
+  if(b.ids.length)await run(env,`UPDATE activity_notifications AS n SET read_at=? WHERE recipient=? AND read_at=0 AND id IN (${b.ids.map(()=>'?').join(',')})${clientScope}`,now(),user.id,...b.ids);
   }
-  const {unread}=await one(env,`SELECT count(*) unread FROM activity_notifications n WHERE recipient=? AND read_at=0 AND ${allowed}`,user.id);
+  const {unread}=await one(env,`SELECT count(*) unread FROM activity_notifications n WHERE recipient=? AND read_at=0 AND ${allowed}${clientScope}`,user.id);
   return json({ok:true,unread});
  }
  if(req.method!=='GET'||!['/api/notifications','/api/notifications/summary'].includes(path))fail(404,'알림을 찾을 수 없습니다.');
- const {unread}=await one(env,`SELECT count(*) unread FROM activity_notifications n WHERE recipient=? AND read_at=0 AND ${allowed}`,user.id);
+ const {unread}=await one(env,`SELECT count(*) unread FROM activity_notifications n WHERE recipient=? AND read_at=0 AND ${allowed}${clientScope}`,user.id);
  if(path.endsWith('/summary'))return json({unread});
  const q=new URL(req.url).searchParams,filter=q.get('filter')||'all';
  if(!['all','gifts','participation','comments','works','artists','crew'].includes(filter))fail(400,'알림 종류를 확인해 주세요.');
  const before=q.get('before'),cursor=before?await one(env,'SELECT created,id FROM activity_notifications WHERE id=? AND recipient=?',before,user.id):null;
  if(before&&!cursor)fail(400,'알림 목록을 새로 열어 주세요.');
- const type=filter==='gifts'?"AND n.kind IN ('gift','person_gift')":filter==='participation'?"AND n.kind IN ('cover','duet','dubbing_participation','dubbing_complete','work_status')":filter==='comments'?"AND n.kind IN ('comment','fan_comment','fan_post')":filter==='works'?"AND n.kind IN ('cover','duet','dubbing_participation','dubbing_complete','work_status')":filter==='artists'?"AND n.kind IN ('follow','artist_follower','artist_release')":filter==='crew'?"AND n.kind IN ('crew_notice','crew_invite','crew_approved','crew_request')":'';
+ const type=filter==='gifts'?"AND n.kind IN ('gift','person_gift')":filter==='participation'?"AND n.kind IN ('cover','duet','dubbing_participation','dubbing_complete','work_status')":filter==='comments'?"AND n.kind IN ('comment','fan_comment','fan_post','lounge_comment','lounge_reply')":filter==='works'?"AND n.kind IN ('cover','duet','dubbing_participation','dubbing_complete','work_status')":filter==='artists'?"AND n.kind IN ('follow','artist_follower','artist_release')":filter==='crew'?"AND n.kind IN ('crew_notice','crew_invite','crew_approved','crew_request')":'';
  const {read_through}=await one(env,'SELECT COALESCE(MAX(rowid),0) read_through FROM activity_notifications WHERE recipient=?',user.id);
  const items=await rows(env,`SELECT n.*,((u.provider='deleted') OR (u.id IS NULL AND n.kind!='work_status' AND n.target_kind NOT IN ('report','inquiry'))) actor_withdrawn,
  CASE WHEN n.kind='work_status' AND n.actor_id IS NULL THEN 'AIFECT' WHEN u.id IS NULL OR u.provider='deleted' THEN '탈퇴한 회원' ELSE ${publicNameSQL('u')} END actor_name,
@@ -74,7 +76,7 @@ export async function notificationsRoute(req,env,path,user){
  ${giftFields},CASE WHEN n.artist_id!='' THEN COALESCE((SELECT a.name FROM artists a JOIN producers ap ON ap.id=a.producer_id JOIN users au ON au.id=ap.user_id WHERE a.id=n.artist_id AND au.provider!='deleted' AND ${namedArtistSQL()}),'삭제된 아티스트') END artist_name
  FROM activity_notifications n LEFT JOIN users u ON u.id=n.actor_id LEFT JOIN producers p ON p.user_id=n.actor_id
  ${giftJoins}
- WHERE n.recipient=? AND ${allowed} ${type} ${cursor?'AND (n.created<? OR (n.created=? AND n.id<?))':''}
+ WHERE n.recipient=? AND ${allowed}${clientScope} ${type} ${cursor?'AND (n.created<? OR (n.created=? AND n.id<?))':''}
  ORDER BY n.created DESC,n.id DESC LIMIT 21`,user.id,...(cursor?[cursor.created,cursor.created,cursor.id]:[]));
  const more=items.length>20;items.length=Math.min(items.length,20);
  return json({items:await Promise.all(items.map(async n=>{const {recipient,actor_id,...item}=n;if(n.actor_withdrawn){item.detail='';if(['comment','fan_post','fan_comment','follow','artist_follower'].includes(n.kind))item.source_title='';}if(item.artist_name==='삭제된 아티스트'){item.artist_id=null;if(['artist_follower','artist_release','fan_comment','fan_post'].includes(n.kind))item.source_title='';}const resolved=await resolveNotification(env,n);if(['gift','person_gift'].includes(n.kind)&&['profile','artist'].includes(resolved.source_type))item.source_title=resolved.gift_source_title;return {...item,actor_user_id:n.actor_withdrawn?null:actor_id,...resolved};})),unread,read_through,next:more?items.at(-1).id:null});
@@ -137,6 +139,15 @@ export async function resolveNotification(env,n,{opening=false}={}){
  if(n.kind==='gift'||n.kind==='person_gift')return resolveGift(env,n,opening);
  const enc=encodeURIComponent,blocked=async uid=>uid&&await one(env,'SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)',n.recipient,uid,uid,n.recipient);
  let href='',ok=false;
+ if(n.target_kind==='lounge'){
+  const {loungeReportTarget}=await import('./lounge-read.js');
+  const {blockedContext}=await import('./account-safety.js');
+  const scope=await blockedContext(env,{id:n.recipient});
+  const target=await loungeReportTarget(scope,'lounge_comment',n.entity_id);
+  const available=target?.post_id===n.target;
+  return {available:Number(available),href:available?'#lounge/'+enc(n.target)+'?comment='+enc(n.entity_id):'',
+   ...(!available?{source_title:'',unavailable:'삭제·비공개 또는 접근 권한이 변경된 콘텐츠입니다.'}:{})};
+ }
  if(n.target_kind==='fan'){
   const p=await one(env,`SELECT f.*,pr.user_id owner FROM artist_fan_posts f JOIN artists a ON a.id=f.artist_id JOIN producers pr ON pr.id=a.producer_id JOIN users u ON u.id=f.user_id JOIN users owner_user ON owner_user.id=pr.user_id WHERE f.id=? AND f.deleted=0 AND owner_user.provider!='deleted' AND ${namedArtistSQL()} AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')} AND u.provider!='deleted' AND (f.parent_id IS NULL OR EXISTS(SELECT 1 FROM artist_fan_posts root WHERE root.id=f.parent_id AND root.deleted=0))`,n.target);
   ok=!!p&&!await blocked(p.user_id)&&!await blocked(p.owner);href='#artist/'+enc(p?.artist_id||n.artist_id)+'?tab=lounge&post='+enc(n.target);

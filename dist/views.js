@@ -63,6 +63,8 @@ function bindRenderedRoute(base,param,explorer,ticket){
   const label=document.querySelector('.nav-link[data-view="'+CSS.escape(base)+'"]')?.textContent?.trim()||region.querySelector('h2')?.textContent||'AIFECT';
   const title=document.createElement('h1');title.className='sr-only';title.textContent=label;region.prepend(title);
  }
+ if(explorer?.lounge)window.AifectLounge?.bind(explorer.lounge);
+ if(explorer?.supportPage)window.AifectSupport?.bindPage(explorer.supportPage);
  if(explorer?.accountSummary)bindAccountSettings(explorer.accountSummary);
  if(explorer?.accountPaymentHistory)bindAccountPayments(region.querySelector('.ac-payment-history'));
  if(explorer?.followPage)bindFollowManagement(explorer.followPage);
@@ -110,6 +112,7 @@ function render(event){
  });
 }
 async function renderNavigation(event){
+ if(window.AifectLounge?.guard(location.hash))return;
  if(typeof document!=='undefined'&&document.querySelector?.('#track-edit-form')?._retainEditor?.())return;
  if(window.handleEmbeddedProfile&&await window.handleEmbeddedProfile())return;
  if(typeof handleProfileEditRoute==='function'&&await handleProfileEditRoute())return;
@@ -217,7 +220,7 @@ async function renderRoute(showCachedRoute){
  let refreshWatch=null;
  if(restored){routeTracks=remember(cached.tracks);main.innerHTML=cached.html;refreshCommentTimes(main);main.removeAttribute('aria-busy');bindRenderedRoute(base,param,cached.explorer,ticket);window.scrollTo({top:cached.scroll||0,behavior:'instant'});refreshWatch=watchCachedNavigation(main);}
  else main.setAttribute('aria-busy','true');
- if(!restored&&base!=='home'){const titles={inventory:'인벤토리',charts:'차트',karaoke:'플레이',community:'커뮤니티',library:'내 보관함',following:'팔로우',gifts:'상점',gold:'골드',dm:'DM 메시지',crew:'크루',payouts:'정산',rewards:'오늘의 실버',producer:'프로필',artist:'AI 아티스트',profile:'내 프로필',account:'내 계정',upload:'음원 업로드',studio:'스튜디오',search:'음악 검색',discover:'음악 발견',history:'최근 들은 음악'};main.classList.remove('motion-enter');main.innerHTML=pendingView?.html||(['dm','song','notifications'].includes(base)?'':heading(titles[base]||'음악 둘러보기'))+'<div class="route-loading" role="status"><span>불러오는 중…</span><div></div><div></div><div></div></div>';window.scrollTo({top:0,behavior:'instant'});}
+ if(!restored&&base!=='home'){const titles={inventory:'인벤토리',charts:'차트',karaoke:'플레이',community:'커뮤니티',lounge:'라운지',support:'고객센터',library:'내 보관함',following:'팔로우',gifts:'상점',gold:'골드',dm:'DM 메시지',crew:'크루',payouts:'정산',rewards:'오늘의 실버',producer:'프로필',artist:'AI 아티스트',profile:'내 프로필',account:'내 계정',upload:'음원 업로드',studio:'스튜디오',search:'음악 검색',discover:'음악 발견',history:'최근 들은 음악'};main.classList.remove('motion-enter');main.innerHTML=pendingView?.html||(['dm','song','notifications'].includes(base)?'':heading(titles[base]||'음악 둘러보기'))+'<div class="route-loading" role="status"><span>불러오는 중…</span><div></div><div></div><div></div></div>';window.scrollTo({top:0,behavior:'instant'});}
  main.dataset.account=account;
  if(pendingView?.play)bindPlayBanner(pendingView.play);
  main.classList.toggle('secondary-page',['charts','search','discover','collections','artists','producers','library','history','playlist','mybox','following','studio','manage','upload','cover','account','membership','rewards','payouts','inventory','gold'].includes(base)||base==='karaoke'&&param==='drafts');
@@ -240,6 +243,8 @@ async function renderRoute(showCachedRoute){
   const readRevision=apiRevision;
   const profileHeader=base==='library'?libraryProfileHTML(readApi).catch(error=>({error})):null;
   const loaders=[
+   ()=>window.AifectLounge?.view(base,param,raw,readApi),
+   ()=>window.AifectSupport?.view(base,param,raw,readApi),
    ()=>typeof songEntryView==='function'?songEntryView(base,param,raw,readApi):null,
    ()=>typeof integratedMenuView==='function'?integratedMenuView(base,param,raw,readApi):null,
    ()=>typeof profileCollectionView==='function'?profileCollectionView(base,param,raw,readApi):null,

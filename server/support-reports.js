@@ -1,3 +1,4 @@
+import {loungeTarget} from '../shared/lounge.js';
 import {one,rows,query,now,fail,json,rate,str} from './db.js';
 import {hash,isAdmin,requireUser} from './auth.js';
 import {requestKey} from './support-inquiries.js';
@@ -48,7 +49,10 @@ async function createReport(env,user,b,legacyComment=false){
  const t=await resolveReportTarget(env,user,b.type,b.target_id,b.room_id);
  if(!reasonsFor(t.kind).includes(b.reason))fail(400,'대상에 맞는 신고 사유를 선택해 주세요.');
  const pendingArgs=[t.kind,t.id,user.id,b.reason];
- const match=()=>one(env,pendingSame,...pendingArgs);
+ const lounge=loungeTarget(t.kind);
+ const sameTarget=lounge?'SELECT id FROM support_reports WHERE target_kind=? AND target_id=? AND reporter_id=? LIMIT 1':pendingSame;
+ const duplicates=lounge?pendingArgs.slice(0,3):pendingArgs;
+ const match=()=>one(env,sameTarget,...duplicates);
  const acknowledge=async row=>{
   await query(env,'INSERT INTO support_report_requests(id,report_id,request_hash) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING',key,row.id,signature).run();
   const saved=await one(env,'SELECT report_id,request_hash FROM support_report_requests WHERE id=?',key);
@@ -64,8 +68,8 @@ async function createReport(env,user,b,legacyComment=false){
  try{
   const result=await env.DB.batch([
    query(env,`INSERT INTO support_reports(id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,image,request_hash,created)
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(${pendingSame}) ${targetSQL?'AND '+targetSQL:''} RETURNING id`,
-    key,t.kind,t.id,t.owner,user.id,b.reason,t.title||'',body,JSON.stringify(t),image?new Uint8Array(image):null,signature,at,...pendingArgs,...(targetSQL?[t.id]:[])),
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(${sameTarget}) ${targetSQL?'AND '+targetSQL:''} RETURNING id`,
+    key,t.kind,t.id,t.owner,user.id,b.reason,t.title||'',body,JSON.stringify(t),image?new Uint8Array(image):null,signature,at,...duplicates,...(targetSQL?[t.id]:[])),
    receiptIfSaved(env,'support_reports',key,key,user.id,at)
   ]);
   if(!result[0].results.length){
@@ -127,8 +131,9 @@ export async function reportRoute(req,env,path,user){
   for(const r of data.reports)r.has_image=ids.has(r.id);
   const legacy=await rows(env,`SELECT 'track:'||r.id id,r.evidence_json,r.appeal,r.appeal_evidence_json,r.rightsholder,r.contact FROM track_reports r WHERE 'track:'||r.id IN (SELECT value FROM json_each(?))`,JSON.stringify(data.reports.filter(r=>r.id.startsWith('track:')).map(r=>r.id)));
   const legacyMap=new Map(legacy.map(v=>[v.id,v]));for(const r of data.reports)if(legacyMap.has(r.id))r.legacy=legacyMap.get(r.id);
-  const status=musicKinds.includes(kind)?await one(env,'SELECT status state FROM tracks WHERE id=?',target):kind==='comment'?await one(env,'SELECT CASE WHEN deleted_at>0 THEN ? ELSE ? END state FROM comments WHERE id=?','hidden','public',target):Object.hasOwn(visibilityTables,kind)?await one(env,`SELECT CASE WHEN ${reportVisibleSQL(kind,'content.id')} THEN 'public' ELSE 'hidden' END state FROM ${visibilityTables[kind]} content WHERE content.id=?`,target):null;
-  return json({...data,current:status?.state||(canRestrict(kind)?'deleted':'unknown'),can_restrict:canRestrict(kind)});
+  const original=loungeTarget(kind)?await one(env,`SELECT content.body,content.user_id,content.created,content.deleted,content.hidden,${reportVisibleSQL(kind,'content.id')} visible FROM ${visibilityTables[kind]} content WHERE content.id=?`,target):null;
+  const status=original?{state:original.deleted?'deleted':original.hidden||!original.visible?'hidden':'public'}:musicKinds.includes(kind)?await one(env,'SELECT status state FROM tracks WHERE id=?',target):kind==='comment'?await one(env,'SELECT CASE WHEN deleted_at>0 THEN ? ELSE ? END state FROM comments WHERE id=?','hidden','public',target):Object.hasOwn(visibilityTables,kind)?await one(env,`SELECT CASE WHEN ${reportVisibleSQL(kind,'content.id')} THEN 'public' ELSE 'hidden' END state FROM ${visibilityTables[kind]} content WHERE content.id=?`,target):null;
+  return json({...data,current:status?.state||(canRestrict(kind)?'deleted':'unknown'),can_restrict:canRestrict(kind),...(original?{original}:{})});
  }
  if(id&&action==='image'){
   const r=await one(env,'SELECT image FROM support_reports WHERE id=? AND image IS NOT NULL AND (? OR reporter_id=?)',id,admin?1:0,user.id);
@@ -199,10 +204,10 @@ export async function decideReport(env,user,b){
    writes.push(checked('UPDATE tracks SET status=? WHERE id=? AND status=?'+(action==='restored'?' AND '+remaining:''),next,tid,prev,...(action==='restored'?[first.target_kind,tid]:[])));
   }
  }
- if(first.status==='pending'){
+ if(first.status==='pending'&&!loungeTarget(first.target_kind)){
   writes.push(reportCompletionNotices(env,`SELECT id,reporter_id FROM support_reports WHERE id IN (SELECT value FROM json_each(?)) AND ${guard}`,nowAt,JSON.stringify(ids),op));
  }
- if(action!=='dismissed'&&first.owner_id){
+ if(action!=='dismissed'&&first.owner_id&&!loungeTarget(first.target_kind)){
   const [title,detail]=noticeText.report_action;
   writes.push(query(env,`INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created)
    SELECT ?,?,'report_action','report',?,?,?,? WHERE ${guard} AND EXISTS(SELECT 1 FROM users WHERE id=? AND provider!='deleted')`,

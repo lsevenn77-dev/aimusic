@@ -1,0 +1,240 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../server/index.js';
+import {fixture} from './fixture.mjs';
+import {hash} from '../server/auth.js';
+import {loungeBody} from '../shared/lounge.js';
+
+const api='/api/lounge',support='/api/support/inquiries',admin='/api/admin/support/inquiries';
+const creds={ADMIN_USER_IDS:'owner,operator'};
+const picture='UklGRhYCAABXRUJQVlA4WAoAAAAgAAAAAwAAAwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggKAAAAHABAJ0BKgQABAABQCYloAJ0AUAAAP72gRFXq8yr/5Sv/jd/uy5hAAA=';
+const key=()=>crypto.randomUUID();
+const form=(fields={})=>({request_id:key(),title:'첫 음악 이야기',body:'프롬프트 줄바꿈',category:'free',...fields});
+const inquiry=(fields={})=>({request_id:key(),category:'suggestion',title:'라운지 제안',body:'내부 문의 본문',...fields});
+
+async function extraMember(f,id){
+ f.sql.prepare('INSERT INTO users(id,email,name,created) VALUES(?,?,?,0)').run(id,id+'@example.test',id);
+ f.sql.prepare('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)').run(await hash(id),id,Math.floor(Date.now()/1000)+600);
+}
+const get=(requests,path,user=null)=>requests.call(path,'GET',null,user);
+async function response(f,path,user=null,method='GET',extraEnv={}){
+ return worker.fetch(new Request('https://aifect.test'+path,{method,headers:user?{Cookie:'aifect_session='+user}:{}}),{...creds,DB:f.DB,...extraEnv});
+}
+
+test('public board search, paging, announcement authority and ordering',async t=>{
+ const f=await fixture(t,creds);
+ assert.equal((await f.call(api,'POST',form(),null)).status,401);
+ assert.equal((await f.call(api,'POST',form({category:'notice'}),'other')).status,400);
+ assert.equal((await f.call('/api/admin/lounge','POST',form(),'other')).status,403);
+ const announcement=await f.call('/api/admin/lounge','POST',form({pinned:true,title:'공지 사항'}));
+ assert.equal(announcement.status,201,JSON.stringify(announcement.body));
+ const posted=await f.call(api,'POST',form({body:'뮤직 도구 노하우'}));assert.equal(posted.status,201);
+ assert.equal((await f.call(api,'POST',form({title:'a'.repeat(121)}))).status,400);
+ assert.equal((await f.call(api,'POST',form({body:'   '}))).status,400);
+ const byTitle=await get(f,api+'?q='+encodeURIComponent('음악 이야기'));
+ assert.deepEqual(byTitle.body.items.map(i=>i.id),[posted.body.id]);
+ assert.equal((await get(f,api+'?q='+encodeURIComponent('도구 노하우'))).body.items[0].id,posted.body.id);
+ assert.equal((await get(f,api+'?q=QA')).body.items[0].id,posted.body.id);
+ assert.equal((await get(f,api+'?mine=1')).status,401);
+ assert.equal((await get(f,api+'?mine=1','other')).body.items.length,0);
+ const at=Math.floor(Date.now()/1000);
+ for(let i=0;i<26;i++)f.sql.prepare("INSERT INTO lounge_posts(id,user_id,category,title,body,request_hash,created,updated) VALUES(?,'other','music','정렬 검증','내용','fixture',?,?)").run('item-'+i,at-i,at-i);
+ const first=await get(f,api+'?sort=popular'),second=await get(f,api+'?sort=popular&page=2');
+ assert.equal(first.body.items[0].id,announcement.body.id);
+ assert.equal(first.body.items[0].author,'운영자');
+ assert.equal(first.body.items[0].profile_id,null);
+ assert.equal(first.body.items.length,25);
+ assert.equal(first.body.more,true);
+ assert.equal(second.body.items.length,3);
+ assert.equal((await get(f,api+'?category=music')).body.items.length,25);
+ for(let i=0;i<4;i++)await f.call(api+'/item-2/views','POST',{},null);
+ assert.equal((await get(f,api+'/item-2')).body.post.views,1);
+ await f.call(api+'/item-12/like','PUT',null,'owner');
+ assert.equal((await get(f,api+'?sort=popular')).body.items[1].id,'item-12');
+ const unpin=await f.call('/api/admin/lounge/lounge_post/'+announcement.body.id,'POST',{action:'unpin',version:1,note:'고정 종료',request_id:key()});
+ assert.equal(unpin.status,200);
+ assert.equal((await get(f,api+'?sort=popular')).body.items[0].id,'item-12');
+});
+
+test('post, comment and attachment ownership, idempotence, likes and parent visibility',async t=>{
+ const f=await fixture(t,creds);
+ await extraMember(f,'third');
+ assert.equal((await f.call(api,'POST',form({images:['not-a-webp']}))).status,400);
+ const post=form({images:[picture]});
+ const requests=await Promise.all([f.call(api,'POST',post),f.call(api,'POST',post)]);
+ assert.deepEqual(requests.map(x=>x.status).sort(),[200,201]);
+ const pid=requests[0].body.id,path=api+'/'+pid;
+ const published=(await get(f,path)).body.post;
+ assert.equal(published.images.length,1);
+ assert.equal((await response(f,path+'/images/'+published.images[0])).headers.get('content-type'),'image/webp');
+ assert.equal((await f.call(path,'PATCH',{...form(),version:1},'other')).status,403);
+ const edit={...form({images:[picture],keep_images:published.images}),version:1};
+ assert.deepEqual((await Promise.all([f.call(path,'PATCH',edit),f.call(path,'PATCH',edit)])).map(r=>r.status),[200,200]);
+ const revised=(await get(f,path)).body.post;
+ assert.equal(revised.images.length,2);
+ assert.equal(revised.version,2);
+ assert.equal((await f.call(path+'/like','PUT',null,null)).status,401);
+ for(let i=0;i<3;i++)assert.deepEqual((await f.call(path+'/like','PUT',null,'other')).body,{liked:true,likes:1});
+ assert.equal((await f.call(path+'/like','DELETE',null,'other')).body.likes,0);
+ const comment={request_id:key(),body:'좋은 곡입니다'};
+ const pending=await Promise.all([f.call(path+'/comments','POST',comment,'other'),f.call(path+'/comments','POST',comment,'other')]);
+ assert.deepEqual(pending.map(r=>r.status).sort(),[200,201]);
+ const cid=pending[0].body.id;
+ const reply=await f.call(path+'/comments','POST',{request_id:key(),body:'고맙습니다',parent_id:cid},'third');assert.equal(reply.status,201);
+ assert.equal((await f.call(path+'/comments','POST',{request_id:key(),body:'깊이 제한',parent_id:reply.body.id},'third')).status,404);
+ assert.equal((await f.call(path+'/comments/'+cid,'PATCH',{version:1,body:'수정 권한'})).status,403);
+ assert.equal((await f.call(path+'/comments/'+cid,'PATCH',{version:1,body:'수정된 댓글'},'other')).status,200);
+ assert.equal((await f.call(path+'/comments/'+cid,'DELETE',{version:2},'other')).status,200);
+ const {items}= (await get(f,path+'/comments')).body;
+ assert.equal(items[0].deleted,true);
+ assert.equal(items[0].body,undefined);
+ assert.equal((await get(f,path+'/comments?parent='+cid)).body.items[0].id,reply.body.id);
+ f.sql.exec("INSERT INTO user_blocks(user_id,blocked_id,created) VALUES('third','other',1)");
+ assert.equal((await get(f,path+'/comments','third')).body.items.length,0);
+ assert.equal((await get(f,path+'/comments?parent='+cid,'third')).status,404);
+ assert.equal((await f.call(path,'DELETE',{version:2},'other')).status,403);
+ assert.equal((await f.call(path,'DELETE',{version:2})).status,200);
+ assert.equal((await get(f,path)).status,410);
+ assert.equal((await response(f,path+'/images/'+published.images[0])).status,410);
+});
+
+test('public originals and completed covers revalidate catalog and block rules before attachment playback',async t=>{
+ const f=await fixture(t,creds);
+ f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id='one'; UPDATE tracks SET kind='cover',original_id='one',cover_mode='solo' WHERE id='two'; UPDATE artists SET name='테스트 앨범 아티스트' WHERE id='artist'");
+ const covers=await get(f,api+'/music?kind=cover&q=QA','other');
+ assert.deepEqual(covers.body.items.map(x=>x.id),['two']);
+ assert.equal((await get(f,api+'/music?q='+encodeURIComponent('앨범 아티스트'),'other')).body.items.some(x=>x.id==='one'),true);
+ assert.equal((await f.call(api,'POST',form({track_id:'hidden'}),'other')).status,400);
+ const {id}= (await f.call(api,'POST',form({track_id:'two'}),'other')).body;
+ assert.equal((await get(f,api+'/'+id+'/music')).body.track.id,'two');
+ for(const status of ['hidden','removed','deleted']){
+  f.sql.prepare('UPDATE tracks SET status=? WHERE id=?').run(status,'one');
+  const post=(await get(f,api+'/'+id)).body.post;
+  assert.equal(post.has_music,1);assert.equal(post.track,null);assert.equal(post.track_id,undefined);
+  assert.equal((await get(f,api+'/'+id+'/music')).status,404);
+ }
+ f.sql.exec("UPDATE tracks SET status='published' WHERE id='one'; INSERT INTO user_blocks(user_id,blocked_id,created) VALUES('owner','other',1)");
+ assert.equal((await get(f,api+'/'+id,'owner')).status,404);
+ assert.equal((await get(f,api+'/music?id=two','other')).status,404);
+ f.sql.exec("DELETE FROM user_blocks; UPDATE users SET provider='deleted',name='탈퇴한 회원' WHERE id='other'");
+ const retired=(await get(f,api+'/'+id)).body.post;assert.equal(retired.author,'탈퇴한 회원');assert.equal(retired.profile_id,null);
+ assert.equal((await f.call(api,'POST',form(),'other')).status,401);
+});
+
+test('lounge moderation groups unique reporters and suppresses decision notifications',async t=>{
+ const f=await fixture(t,creds);
+ await extraMember(f,'operator');await extraMember(f,'third');
+ const {id}= (await f.call(api,'POST',form())).body;
+ const p=api+'/'+id,report='/api/support/reports',reports='/api/admin/support/reports';
+ const first={request_id:key(),type:'lounge_post',target_id:id,reason:'hate'};
+ const filed=await f.call(report,'POST',first,'other');
+ assert.equal(filed.status,201);
+ assert.equal((await f.call(report,'POST',{...first,reason:'spam',request_id:key()},'other')).body.duplicate,true);
+ assert.equal((await f.call(report,'POST',{...first,reason:'privacy',request_id:key()},'third')).status,201);
+ assert.equal((await get(f,p)).status,200);
+ const group=(await get(f,reports+'?kind=lounge_post','owner')).body.items[0];
+ assert.equal(group.total,2);assert.equal(group.reasons.length,2);
+ assert.equal((await get(f,reports+'?kind=lounge_post&reason=hate','owner')).body.items[0].total,1);
+ assert.equal((await get(f,reports+'/group?kind=lounge_post&target='+id,'owner')).body.original.body,form().body);
+ const result=await f.call(reports+'/decision','POST',{request_id:key(),action:'removed',reports:[{id:filed.body.id,version:1}],note:'운영 검토',confirm:true});
+ assert.equal(result.status,200);assert.equal((await get(f,p)).status,404);
+ assert.equal((await f.call('/api/admin/lounge/lounge_post/'+id,'POST',{request_id:key(),version:1,action:'restore',note:'검토 후 복구'})).status,200);
+ assert.equal((await get(f,p)).status,200);
+ assert.deepEqual((await get(f,'/api/notifications','other')).body.items.map(n=>n.kind),['report_received']);
+ assert.ok((await get(f,'/api/admin/lounge?mode=posts','operator')).body.items.some(row=>row.id===id));
+ assert.equal((await get(f,'/api/admin/lounge','other')).status,403);
+ assert.equal((await f.call('/api/admin/lounge/lounge_post/'+id,'POST',{request_id:key(),version:2,action:'hide',note:'신고 외 콘텐츠 검토'})).status,200);
+ assert.equal((await get(f,p)).status,404);
+});
+
+test('comment notifications group, open the latest comment, and handle deletion without leaking titles',async t=>{
+ const f=await fixture(t,creds);await extraMember(f,'third');
+ const {id}= (await f.call(api,'POST',form())).body;
+ const path=api+'/'+id;
+ const add=(user,body,parent_id)=>f.call(path+'/comments','POST',{request_id:key(),body,parent_id},user);
+ await add('owner','내 글에 남긴 댓글');
+ assert.equal((await get(f,'/api/notifications','owner')).body.items.length,0);
+ await add('other','첫 의견');
+ const second=await add('other','두 번째 의견'),cid=second.body.id;
+ let notices=(await get(f,'/api/notifications?filter=comments','owner')).body.items;
+ assert.equal(notices.length,1);
+ assert.equal(notices[0].href,'#lounge/'+id+'?comment='+cid);
+ for(const agent of ['AIFECT-Android/1.0','AIFECT-iOS/1.0']){
+  const native=await worker.fetch(new Request('https://aifect.test/api/notifications',{headers:{Cookie:'aifect_session=owner','User-Agent':agent}}),{DB:f.DB});
+  const privateFeed=await native.json();
+  assert.deepEqual(privateFeed.items,[]);assert.equal(privateFeed.unread,0);
+ }
+ const nested=await add('third','댓글 답글',cid);
+ notices=(await get(f,'/api/notifications','other')).body.items;
+ assert.ok(notices.some(n=>n.kind==='lounge_reply'&&n.href.endsWith(nested.body.id)));
+ assert.equal((await f.call(path,'DELETE',{version:1})).status,200);
+ notices=(await get(f,'/api/notifications','other')).body.items;
+ assert.ok(notices.every(n=>!n.available&&!n.source_title));
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM push_outbox').get().n,0);
+});
+
+test('private inquiry images, filters, unread state, history and concurrent staff replies',async t=>{
+ const f=await fixture(t,creds);await extraMember(f,'operator');
+ const bad=await f.call(support,'POST',inquiry({images:Array(6).fill(picture)}),'other');assert.equal(bad.status,400);
+ const badImage=await f.call(support,'POST',inquiry({images:['AAECAw==']}),'other');assert.equal(badImage.status,400);
+ const body=inquiry({category:'billing',images:Array(5).fill(picture)});
+ const results=await Promise.all([f.call(support,'POST',body,'other'),f.call(support,'POST',body,'other')]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,201]);
+ const id=results[0].body.id,own=support+'/'+id,ops=admin+'/'+id;
+ assert.equal((await get(f,own)).status,401);
+ assert.equal((await get(f,own,'owner')).status,404);
+ const {messages}= (await get(f,own,'other')).body;
+ assert.deepEqual(messages[0].images,[0,1,2,3,4]);
+ const src=own+'/image/'+messages[0].id+'/4';
+ assert.equal((await response(f,src,'owner')).status,404);
+ assert.equal((await response(f,src)).status,401);
+ const image=await response(f,src,'other');assert.equal(image.status,200);assert.equal(image.headers.get('cache-control'),'private, no-store');
+ assert.ok((await response(f,ops+'/image/'+messages[0].id+'/4','owner')).ok);
+ assert.equal((await get(f,ops+'/payments','other')).status,403);
+ assert.equal((await get(f,ops+'/payments','owner')).status,200);
+ assert.equal((await get(f,admin+'?q='+encodeURIComponent('내부 문의 본문')+'&category=billing&status=pending','owner')).body.items.length,1);
+ assert.deepEqual((await get(f,admin+'?summary=1','owner')).body.summary,{total:1,open:1,waiting:0,answered:0});
+ const manage=(action,v,fields={})=>f.call(ops+'/manage','POST',{request_id:key(),version:v,action,...fields});
+ assert.equal((await manage('status',1,{status:'waiting'})).status,200);
+ assert.equal((await manage('note',2,{body:'운영 메모는 비공개'})).status,200);
+ const answer={action:'answer',version:3,body:'결제 내역을 확인했습니다.'};
+ const replies=await Promise.all(['owner','operator'].map(user=>f.call(ops+'/messages','POST',{...answer,request_id:key()},user)));
+ assert.deepEqual(replies.map(r=>r.status).sort(),[201,409]);
+ const staff=await get(f,ops,'owner'),member=await get(f,own,'other');
+ assert.equal(staff.body.history.length,2);assert.equal(member.body.history,undefined);
+ assert.equal(member.body.messages[1].actor_id,undefined);
+ assert.equal((await manage('edit',4,{message_id:staff.body.messages[1].id,body:'결제 내역과 영수증을 확인했습니다.'})).status,200);
+ const edited=await get(f,ops,'owner');assert.ok(edited.body.history.some(h=>h.action==='edit'&&h.body===answer.body));
+ assert.equal((await get(f,support+'?status=answered','other')).body.items[0].unread,1);
+ assert.equal((await get(f,support+'?status=pending','other')).body.items.length,0);
+ assert.equal((await f.call(own+'/read','POST',{sequence:5},'other')).status,200);
+ assert.equal((await get(f,support,'other')).body.items[0].unread,0);
+ assert.equal((await f.call(own+'/messages','POST',{version:5,body:'추가 문의',request_id:key()},'other')).status,201);
+ assert.equal((await get(f,support+'?status=pending','other')).body.items[0].status,'followup');
+ assert.deepEqual((await get(f,admin+'?summary=1','owner')).body.summary,{total:1,open:1,waiting:0,answered:0});
+ assert.doesNotMatch(JSON.stringify((await get(f,own,'other')).body),/운영 메모|수정 전 답변/);
+});
+
+test('server HTML, canonical address, sitemap and noindex follow current visibility',async t=>{
+ const f=await fixture(t,creds);
+ const {id}= (await f.call(api,'POST',form({title:'<라운지 글> $&',body:'본문 **음악** \n[링크](https://example.com/)'}))).body;
+ const ASSETS={fetch:async()=>new Response('<html><head><title>App</title><meta name="description" content=""><meta property="og:title" content=""><link rel="canonical" href="/"></head><body><main id="main"></main></body></html>')};
+ const path='/lounge/'+id,page=await response(f,path,null,'GET',{ASSETS});
+ const html=await page.text();assert.equal(page.status,200);
+ assert.ok(html.includes('&lt;라운지 글&gt; $&amp;'));
+ assert.match(html,/<strong>음악<\/strong>/);
+ assert.ok(html.includes('https://aifect.co.kr'+path));
+ assert.match(html,/rel="noopener noreferrer ugc nofollow"/);
+ assert.doesNotMatch(loungeBody('<script>글자</script> [텍스트](data:plain)'),/<script>|href=/);
+ const fence=String.fromCharCode(96).repeat(3),source=' 원문\n  가사  ';
+ assert.ok(loungeBody(fence+'\n'+source+'\n'+fence,{copy:true}).includes('<code>'+source+'</code>'));
+ const sitemap=async()=>(await response(f,'/lounge-sitemap-1.xml')).text();
+ assert.ok((await sitemap()).includes(path));
+ assert.equal((await response(f,'/support/inquiries',null,'GET',{ASSETS})).headers.get('x-robots-tag'),'noindex, nofollow');
+ assert.equal((await response(f,'/lounge?mine=1','owner','GET',{ASSETS})).headers.get('x-robots-tag'),'noindex, nofollow');
+ const hid=await f.call('/api/admin/lounge/lounge_post/'+id,'POST',{version:1,action:'hide',note:'정책 검토',request_id:key()});
+ assert.equal(hid.status,200);
+ const hidden=await response(f,path,null,'GET',{ASSETS});
+ assert.equal(hidden.status,404);assert.doesNotMatch(await hidden.text(),/라운지 글/);
+ assert.ok(!(await sitemap()).includes(path));
+});

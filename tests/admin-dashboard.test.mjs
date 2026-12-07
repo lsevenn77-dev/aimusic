@@ -87,7 +87,7 @@ test('report badge and dubbing KPI use the actionable lists and retain resolved 
  const counts=async()=>(await f.call('/api/admin/dashboard/review-counts')).body;
  const commentList=async status=>(await f.call('/api/admin/comment-reports?status='+status)).body.reports;
  const dubbingList=async status=>(await f.call('/api/admin/dubbing-reports?status='+status)).body.reports;
- assert.deepEqual(await counts(),{track_review_candidates:0,pending_comment_reports:2,open_dubbing_reports:2});
+ assert.deepEqual(await counts(),{track_review_candidates:0,pending_comment_reports:2,open_dubbing_reports:2,open_lounge_reports:0});
  assert.equal((await counts()).pending_comment_reports,(await commentList('pending')).length);
  assert.equal((await counts()).open_dubbing_reports,(await dubbingList('pending')).length+(await dubbingList('appealed')).length);
  assert.equal((await f.call('/api/admin/dubbing')).body.summary.open_reports,2);

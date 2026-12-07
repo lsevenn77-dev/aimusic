@@ -1,12 +1,14 @@
 import {SUPPORT_MESSAGE_PREFIX} from '../shared/site-info.js';
 import {one,rows,query,now,fail,str,json,rate} from './db.js';
 import {hash,isAdmin,requireUser} from './auth.js';
-import {inquiryTypes,noticeText} from '../shared/support-cases.js';
+import {inquiryLabels,inquiryTypes,noticeText} from '../shared/support-cases.js';
+import {attachmentBytes,attachmentResponse} from './case-images.js';
 import {evidencePNG,imageResponse} from './support-evidence.js';
+import {accountPayments} from './account-overview.js';
 import {publicNameSQL} from './identity.js';
 
 const uidPattern=/^[\w-]{8,80}$/;
-const knownPages=new Set('home music song cover listen search play community dubbing studio account recovery delete pricing pricing-app terms privacy refund contact guide payout payouts gold membership notifications messages crew voice live creator library'.split(' '));
+const knownPages=new Set('home music song cover listen search play community dubbing studio lounge support account recovery delete pricing pricing-app terms privacy refund contact guide payout payouts gold membership notifications messages crew voice live creator library'.split(' '));
 function contextFor(body,category,req){
  const input=body.context||{},ua=req.headers.get('user-agent')||'';
  const signature=ua.match(/(AIFECT[-/ ](?:iOS|Android))[/ ]([\d.]{1,24})/i)||ua.match(/(Chrome|Firefox|Version|Edg)[/ ]([\d.]{1,24})/i);
@@ -47,7 +49,7 @@ async function send(req,env,user,admin,caseId,content){
  const key=await requestKey(user,b.request_id,'iq');
  const body=str(b.body,4000),action=creating?'open':admin?b.action:'followup';
  const category=creating?b.category:null;
- if(creating&&!Object.hasOwn(inquiryTypes,category))fail(400,'문의 유형을 선택해 주세요.');
+ if(creating&&!Object.hasOwn(inquiryLabels,category))fail(400,'문의 유형을 선택해 주세요.');
  const title=creating?str(b.title,160):null;
  const {source,ctx}=creating?contextFor(b,category,req):{source:null,ctx:null};
  const version=creating?0:b.version;
@@ -56,11 +58,11 @@ async function send(req,env,user,admin,caseId,content){
  if(admin&&!['answer','request','close'].includes(action))fail(400,'답변 처리 방법을 선택해 주세요.');
  const parent=creating?null:await one(env,'SELECT user_id,status,version FROM support_inquiries WHERE id=?',caseId);
  if(!creating&&(!parent||(!admin&&parent.user_id!==user.id)))fail(404,'문의를 찾을 수 없습니다.');
- const signature=await hash(JSON.stringify([caseId||'',category,title,body,ctx,action,version,b.evidence||null]));
+ const signature=await hash(JSON.stringify([caseId||'',category,title,body,ctx,action,version,b.evidence||null,...(b.images===undefined?[]:[b.images])]));
  const prior=await priorMessage(env,key,signature);if(prior)return prior;
  if(parent&&(parent.status==='closed'||parent.version!==version))fail(409,'문의 상태가 변경되었습니다. 내용을 다시 확인해 주세요.');
  await rate(env,'support-inquiry:'+user.id,admin?120:16,3600);
- const image=await evidencePNG(b.evidence),at=now(),cid=caseId||key;
+ const image=await evidencePNG(b.evidence),images=await attachmentBytes(b.images,image?4:5),at=now(),cid=caseId||key;
  const states={answer:'answered',request:'waiting',close:'closed',followup:'followup'};
  const messageArgs=[key,cid,user.id,admin?'operator':'member',body,image?new Uint8Array(image):null,signature,version+1,at];
  const insert='INSERT INTO support_inquiry_messages(id,inquiry_id,actor_id,author_role,body,image,request_hash,sequence,created) ';
@@ -75,10 +77,14 @@ async function send(req,env,user,admin,caseId,content){
  if(admin){
   writes.push(query(env,'INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=?)',
     'audit:'+key,user.id,'support:'+action,JSON.stringify({inquiry:cid,message:key}),at,key));
+ }
+ if(admin&&parent.user_id!==user.id){
   const [label,detail]=noticeText.inquiry_answered;
   writes.push(query(env,"INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created) SELECT ?,?,'inquiry_answered','inquiry',?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=?)",
    'answer:'+key,parent.user_id,cid,label,detail,at,key));
  }
+ for(const [position,data] of images.entries())writes.push(query(env,`INSERT INTO support_inquiry_images(message_id,position,data)
+  SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=? AND request_hash=?) ON CONFLICT DO NOTHING`,key,position,data,key,signature));
  try{
   const result=await env.DB.batch(writes);
   if(!creating&&!result[0].results.length)fail(409,'다른 사람이 먼저 답변했습니다. 내용을 다시 확인해 주세요.');
@@ -88,6 +94,87 @@ async function send(req,env,user,admin,caseId,content){
  }
  return json({id:cid},201);
 }
+const pendingStates="('open','waiting','followup')";
+const answerStates="('answered','closed')";
+const unreadSQL=`EXISTS(SELECT 1 FROM support_inquiry_messages m WHERE m.inquiry_id=c.id AND m.author_role='operator' AND m.sequence>c.read_sequence)`;
+async function inquiryList(env,q,user,admin){
+ const offset=Number(q.get('offset')||0);
+ if(!Number.isSafeInteger(offset)||offset<0||offset>50000)fail(400,'목록 위치를 확인해 주세요.');
+ if(admin&&q.get('source')==='email'){
+  const items=await rows(env,"SELECT id,subject title,summary,received_at created,'email' source,operator_id FROM admin_email_bugs ORDER BY received_at DESC,id LIMIT 51 OFFSET ?",offset);
+  return json({items:items.slice(0,50),more:items.length>50});
+ }
+ if(admin&&q.get('summary')==='1'){
+  const summary=await one(env,`SELECT count(*) total,COALESCE(sum(status IN ('open','followup')),0) open,
+   COALESCE(sum(status='waiting'),0) waiting,COALESCE(sum(status IN ${answerStates}),0) answered FROM support_inquiries`);
+  return json({summary});
+ }
+ const filters=[],args=[];
+ if(!admin){filters.push('c.user_id=?');args.push(user.id);}
+ const status=q.get('status')||'';
+ const states={pending:`c.status IN ${pendingStates}`,answered:`c.status IN ${answerStates}`,open:"c.status IN ('open','followup')",waiting:"c.status='waiting'"};
+ if(status){if(!Object.hasOwn(states,status)||(!admin&&!['pending','answered'].includes(status)))fail(400,'문의 상태를 확인해 주세요.');filters.push(states[status]);}
+ if(admin){
+  const category=q.get('category'),member=q.get('member'),term=(q.get('q')||'').trim().slice(0,160);
+  if(category){if(!Object.hasOwn(inquiryLabels,category))fail(400,'문의 유형을 확인해 주세요.');filters.push('c.category=?');args.push(category);}
+  if(member){filters.push('c.user_id=?');args.push(member);}
+  if(term){
+   filters.push(`(instr(lower(${publicNameSQL('u')}),lower(?)) OR instr(lower(c.user_id),lower(?))
+    OR instr(lower(COALESCE(k.code,'')),lower(?)) OR instr(lower(c.title),lower(?)) OR EXISTS(SELECT 1 FROM support_inquiry_messages m
+     WHERE m.inquiry_id=c.id AND instr(lower(m.body),lower(?))))`);
+   args.push(term,term,term,term,term);
+  }
+  for(const [key,clause] of [['from','c.created>=?'],['to','c.created<?']]){
+   const value=q.get(key);
+   if(!value)continue;
+   const date=Date.parse(value+'T00:00:00+09:00');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(date)||new Date(date+32400000).toISOString().slice(0,10)!==value)fail(400,'접수 기간을 확인해 주세요.');
+   filters.push(clause);args.push(date/1000+(key==='to'?86400:0));
+  }
+ }
+ const items=await rows(env,`SELECT c.id,c.category,c.title,c.source,c.status,c.created,c.updated,c.answered_at,
+  ${admin?`c.user_id,k.code public_id,${publicNameSQL('u')} member_name`:unreadSQL+' unread'} FROM support_inquiries c
+  ${admin?'LEFT JOIN users u ON u.id=c.user_id LEFT JOIN public_profile_ids k ON k.user_id=u.id':''}
+  ${filters.length?'WHERE '+filters.join(' AND '):''}
+  ORDER BY ${admin?`c.status IN ${pendingStates} DESC,`:''} c.updated DESC,c.id DESC LIMIT 51 OFFSET ?`,...args,offset);
+ return json({items:items.slice(0,50),more:items.length>50});
+}
+
+async function manageInquiry(req,env,user,item){
+ const b=await req.json(),key=await requestKey(user,b?.request_id,'ia'),{action,version}=b;
+ if(!['note','status','edit'].includes(action)||!Number.isSafeInteger(version)||version<1)fail(400,'처리할 내용을 확인해 주세요.');
+ const status=action==='status'?b.status:null;
+ if(status&&!['open','waiting','answered'].includes(status)||action==='status'&&!status)fail(400,'처리 상태를 선택해 주세요.');
+ const body=action==='status'?'':str(b.body,4000);
+ const target=action==='edit'?str(b.message_id,100):null;
+ const fingerprint=await hash(JSON.stringify([item.id,action,version,body,status,target]));
+ const prior=async()=>{
+  const found=await one(env,'SELECT request_hash FROM support_inquiry_actions WHERE id=?',key);
+  if(found&&found.request_hash!==fingerprint)fail(409,'이미 다른 내용에 사용한 요청입니다.');
+  return found&&json({id:item.id,replayed:true});
+ };
+ const replay=await prior();if(replay)return replay;
+ if(item.version!==version)fail(409,'다른 사람이 먼저 처리했습니다. 문의를 다시 확인해 주세요.');
+ const previous=target?await one(env,"SELECT body FROM support_inquiry_messages WHERE inquiry_id=? AND id=? AND author_role='operator'",item.id,target):null;
+ if(target&&!previous)fail(404,'수정할 답변을 찾을 수 없습니다.');
+ if(status==='answered'&&!item.answered_at)fail(409,'답변을 등록한 뒤 답변 완료로 변경해 주세요.');
+ await rate(env,'support-inquiry:'+user.id,120,3600);
+ const at=now(),guard='EXISTS(SELECT 1 FROM support_inquiry_actions WHERE id=?)';
+ const writes=[
+  query(env,`INSERT INTO support_inquiry_actions(id,inquiry_id,actor_id,action,body,target,request_hash,created)
+  SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiries WHERE id=? AND version=?) RETURNING id`,
+   key,item.id,user.id,action,previous?.body??status??body,target,fingerprint,at,item.id,version),
+  query(env,`UPDATE support_inquiries SET version=version+1,status=COALESCE(?,status),updated=CASE WHEN ?='note' THEN updated ELSE ? END
+   WHERE id=? AND version=? AND ${guard}`,status,action,at,item.id,version,key),
+  query(env,`INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,?,?,? WHERE ${guard}`,
+   'audit:'+key,user.id,'support:'+action,JSON.stringify({inquiry:item.id,message:target}),at,key)
+ ];
+ if(target)writes.push(query(env,`UPDATE support_inquiry_messages SET body=?,edited_at=? WHERE inquiry_id=? AND id=? AND ${guard}`,body,at,item.id,target,key));
+ try{const [written]=await env.DB.batch(writes);if(!written.results.length)fail(409,'문의 상태가 변경되었습니다. 다시 확인해 주세요.');}
+ catch(error){const previous=await prior();if(previous)return previous;throw error;}
+ return json({ok:true});
+}
+
 export async function inquiryRoute(req,env,path,user){
  if(path==='/api/dm/support/inquiry'){
   requireUser(user);if(req.method!=='POST')fail(405,'지원하지 않는 요청입니다.');
@@ -104,34 +191,51 @@ export async function inquiryRoute(req,env,path,user){
   const receipt=await accepted.json();return json({ok:true,id:receipt.id,message:{id:receipt.id,body:'['+b.category+']\n'+body}},accepted.status);
  }
 
- const match=path.match(/^\/api\/(admin\/)?support\/inquiries(?:\/([\w-]+)(?:\/(messages|image)(?:\/([\w-]+))?)?)?$/);
+ const match=path.match(/^\/api\/(admin\/)?support\/inquiries(?:\/([\w-]+)(?:\/(messages|image|read|manage|payments)(?:\/([\w-]+)(?:\/(\d+))?)?)?)?$/);
  if(!match)return null;
  requireUser(user);
- const [,prefix,id,operation,asset]=match,admin=!!prefix;
+ const [,prefix,id,operation,asset,position]=match,admin=!!prefix;
  if(admin&&!isAdmin(env,user))fail(403,'관리자만 확인할 수 있습니다.');
  if(req.method==='POST'&&((!admin&&!id)||(id&&operation==='messages'&&!asset)))return send(req,env,user,admin,id);
- if(req.method!=='GET')fail(405,'지원하지 않는 요청입니다.');
  if(!id){
-  if(!admin)fail(404,'문의를 찾을 수 없습니다.');
-  const q=new URL(req.url).searchParams;
-  const offset=Number(q.get('offset')||0);
-  if(!Number.isSafeInteger(offset)||offset<0)fail(400,'목록 위치를 확인해 주세요.');
-  if(q.get('source')==='email'){
-   const items=await rows(env,"SELECT id,subject title,summary,received_at created,'email' source,operator_id FROM admin_email_bugs ORDER BY received_at DESC,id LIMIT 51 OFFSET ?",offset);
-   return json({items:items.slice(0,50),more:items.length>50});
-  }
-  const items=await rows(env,`SELECT c.id,c.category,c.title,c.source,c.status,c.created,c.updated,c.answered_at,c.user_id,${publicNameSQL('u')} member_name FROM support_inquiries c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.updated DESC,c.id LIMIT 51 OFFSET ?`,offset);
-  return json({items:items.slice(0,50),more:items.length>50});
+  if(req.method!=='GET')fail(405,'지원하지 않는 요청입니다.');
+  return inquiryList(env,new URL(req.url).searchParams,user,admin);
  }
  const item=await one(env,'SELECT * FROM support_inquiries WHERE id=? AND (? OR user_id=?)',id,admin?1:0,user.id);
  if(!item)fail(404,'문의를 찾을 수 없습니다.');
+ if(req.method==='POST'&&operation==='manage'&&admin&&!asset)return manageInquiry(req,env,user,item);
+ if(req.method==='POST'&&operation==='read'&&!admin&&!asset){
+  const sequence=(await req.json())?.sequence;
+  if(!Number.isSafeInteger(sequence)||sequence<0||sequence>item.version)fail(400,'문의를 다시 확인해 주세요.');
+  await env.DB.batch([
+   query(env,'UPDATE support_inquiries SET read_sequence=MAX(read_sequence,?) WHERE id=? AND user_id=?',sequence,id,user.id),
+   query(env,`UPDATE activity_notifications SET read_at=? WHERE recipient=? AND target_kind='inquiry' AND target=? AND read_at=0
+    AND (kind='inquiry_received' OR id IN (SELECT 'answer:'||m.id FROM support_inquiry_messages m WHERE m.inquiry_id=? AND m.sequence<=?))`,now(),user.id,id,id,sequence)
+  ]);
+  return json({ok:true});
+ }
+ if(!['GET','HEAD'].includes(req.method))fail(405,'지원하지 않는 요청입니다.');
+ if(operation==='payments'&&admin&&!asset&&item.category==='billing')return json(await accountPayments(env,{id:item.user_id},new URL(req.url).searchParams));
  if(operation==='image'&&asset){
-   const row=await one(env,'SELECT image FROM support_inquiry_messages WHERE inquiry_id=? AND id=? AND image IS NOT NULL',id,asset);
+  if(position!==undefined){
+   const row=await one(env,'SELECT a.data FROM support_inquiry_images a JOIN support_inquiry_messages m ON m.id=a.message_id WHERE m.inquiry_id=? AND m.id=? AND a.position=?',id,asset,Number(position));
    if(!row)fail(404,'첨부 이미지를 찾을 수 없습니다.');
-   return imageResponse(row.image);
+   return attachmentResponse(req,row.data);
+  }
+  const row=await one(env,'SELECT image FROM support_inquiry_messages WHERE inquiry_id=? AND id=? AND image IS NOT NULL',id,asset);
+  if(!row)fail(404,'첨부 이미지를 찾을 수 없습니다.');
+  const image=imageResponse(row.image);
+  return req.method==='HEAD'?new Response(null,{headers:image.headers}):image;
  }
  if(operation)fail(404,'문의를 찾을 수 없습니다.');
- const messages=await rows(env,'SELECT id,author_role,body,image IS NOT NULL has_image,sequence,created FROM support_inquiry_messages WHERE inquiry_id=? ORDER BY sequence',id);
+ const messages=await rows(env,`SELECT id,author_role,body,image IS NOT NULL has_image,sequence,created,edited_at,
+  (SELECT json_group_array(a.position) FROM support_inquiry_images a WHERE a.message_id=m.id) images
+  ${admin?',actor_id':''} FROM support_inquiry_messages m WHERE inquiry_id=? ORDER BY sequence`,id);
+ for(const m of messages)m.images=JSON.parse(m.images);
+ const member=admin?await one(env,`SELECT u.id,${publicNameSQL('u')} name,k.code public_id,u.provider='deleted' withdrawn
+  FROM users u LEFT JOIN public_profile_ids k ON k.user_id=u.id WHERE u.id=?`,item.user_id):null;
+ const history=admin?await rows(env,'SELECT actor_id,action,body,target,created FROM support_inquiry_actions WHERE inquiry_id=? ORDER BY created,rowid',id):null;
  return json({inquiry:{id:item.id,title:item.title,category:item.category,status:item.status,version:item.version,created:item.created,source:item.source,
-  ...(admin?{user_id:item.user_id,context:JSON.parse(item.context_json)}:{})},messages});
+  answered_at:item.answered_at,updated:item.updated,
+  ...(admin?{user_id:item.user_id,member,context:JSON.parse(item.context_json)}:{})},messages,...(admin?{history}:{})});
 }

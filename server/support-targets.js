@@ -1,3 +1,5 @@
+import {loungeTarget} from '../shared/lounge.js';
+import {loungeReportTarget} from './lounge-read.js';
 import {reportVisibleSQL} from './support-visibility.js';
 import {one,fail,str} from './db.js';
 import {published} from './catalog.js';
@@ -51,6 +53,8 @@ export async function resolveReportTarget(env,user,type,rawId,roomId){
   if(type==='room')row={id:room,owner:state.room.host_id,title:state.room.title,mode:state.room.mode};
   if(type==='room_member'){const m=state.members.find(m=>m.id===id);if(m)row={id:room+':'+id,owner:m.id,title:m.name,room,role:m.role};}
   if(type==='room_chat'){const m=state.chat.find(m=>m.id===id&&!m.kind&&m.user_id&&typeof m.body==='string');if(m)row={id:room+':'+id,owner:m.user_id,title:'실시간 채팅',room,excerpt:m.body.slice(0,800)};}
+ }else if(loungeTarget(type)){
+  row=await loungeReportTarget(env,type,id);
  }else if(Object.hasOwn(queries,type)){
   const sql=queries[type];row=await one(env,sql,...(sql.includes('?2')?[id,user.id]:[id]));
   if(row?.artist)await assertArtistInteraction(env,row.artist,user.id);

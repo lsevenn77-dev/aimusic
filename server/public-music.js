@@ -69,7 +69,7 @@ export async function publicMusicRoute(req,env,path,provided){
  const data=provided||await readPublicMusicData(req,env,path),tracks=data.tracks;
  if(path==='/sitemap.xml'){
   const original=await publicPageRoute(req,path),xml=await original.text();
-  const links=['/music','/about',...Object.keys(publicGuides),...tracks.map(t=>'/music/'+t.id)];
+  const links=['/music','/about','/lounge',...Object.keys(publicGuides),...tracks.map(t=>'/music/'+t.id)];
   return new Response(req.method==='HEAD'?null:xml.replace('</urlset>',links.map(p=>`<url><loc>https://aifect.co.kr${esc(p)}</loc></url>`).join('')+'</urlset>'),{headers:{'content-type':'application/xml; charset=utf-8','cache-control':'no-store'}});
  }
  if(single){

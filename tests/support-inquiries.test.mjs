@@ -45,7 +45,7 @@ test('member receipt, operator response and follow-up share one private thread e
   assert.equal((await f.call(own+'/messages','POST',reply('followup',2),'other')).status,201);
   const notices=(await f.call('/api/notifications','GET',null,'other')).body.items;
   assert.deepEqual(notices.map(n=>[n.kind,n.source_title,n.detail]).sort(),[
-    ['inquiry_answered','문의에 대한 답변이 등록되었습니다.','고객센터 답변을 확인해 주세요.'],
+    ['inquiry_answered','문의하신 내용에 답변이 등록되었습니다.','고객센터 답변을 확인해 주세요.'],
     ['inquiry_received','문의가 접수되었습니다.','문의하신 내용을 확인한 후 답변을 안내해 드리겠습니다.']
   ]);
   assert.ok(notices.every(n=>n.available===1&&n.href==='#notifications?inquiry='+id));

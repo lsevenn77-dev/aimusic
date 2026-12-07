@@ -32,7 +32,8 @@ export function reviewCounts(env,at=now()){
  return one(env,`SELECT
   (SELECT count(*) ${trackReviewFrom} WHERE ${where}) track_review_candidates,
   (SELECT count(*) ${commentReportFrom} WHERE ${pendingCommentReportSQL}) pending_comment_reports,
-  ${openDubbingReportCountSQL} open_dubbing_reports`,...args);
+  ${openDubbingReportCountSQL} open_dubbing_reports,
+  (SELECT count(*) FROM support_reports WHERE target_kind IN ('lounge_post','lounge_comment') AND status IN ('pending','appealed')) open_lounge_reports`,...args);
 }
 
 export const REVIEW_PAGE_SIZE=100;

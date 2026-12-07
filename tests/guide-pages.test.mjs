@@ -134,7 +134,7 @@ test('guest contact has six addressed email subjects and one visible set of cont
   assert.match(html,/<footer[^>]*><section class="guide-contact"/);
   assert.match(html,/법정 처리 기한이 있는 요청은 해당 기한에 따라 처리합니다/);
 });
-test('the six contact links use the shared inquiry dialog for members and retain guest email',async t=>{
+test('the six contact links open the private inquiry form for members and retain guest email',async t=>{
   const {DB}=await fixture(t);
   for(const [session,path,member] of [['other','/contact',true],['expired','/contact/',false],['','/contact',false]]){
     const response=await worker.fetch(new Request('https://aifect.test'+path,{headers:{cookie:'aifect_session='+session}}),{DB});
@@ -143,7 +143,8 @@ test('the six contact links use the shared inquiry dialog for members and retain
     assert.ok(response.headers.get('content-security-policy').includes('https://aifect.test/api/support/inquiries'));
     const html=await response.text();
     assert.ok(html.includes('/support-ui.js'));
-    assert.equal([...html.matchAll(/aria-haspopup="dialog"/g)].length,member?6:0);
+    assert.equal([...html.matchAll(/href="\/support\/new\?category=/g)].length,member?6:0);
+    assert.match(html,/href="\/support\/inquiries"/);
     assert.match(html,/href="mailto:/);
   }
 });
