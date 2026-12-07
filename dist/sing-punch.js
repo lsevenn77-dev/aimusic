@@ -1,6 +1,7 @@
 // Post-recording editor. The two steps share the same take and publication form.
-const editTools=[['sync','sliders','싱크 조절'],['balance','volume','볼륨 밸런스'],['noise','mic','노이즈 제거'],['space','headphones','공간 효과'],['tone','sliders','음색 보정',true],['punch','mic','일부 구간 재녹음',true],['crop','scissors','구간 크롭',true]];
+const editTools=[['sync','sliders','싱크 조절'],['balance','volume','볼륨 밸런스'],['noise','waveform','노이즈 제거'],['space','headphones','공간 효과'],['tone','sparkles','음색 보정',true],['punch','mic','일부 구간 재녹음',true],['crop','scissors','구간 크롭',true]];
 const premiumCrown='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 5 4 4-6 4 6 5-4-2 12H5Z"/></svg>';
+const takeTime=seconds=>time(Math.max(0,seconds)).padStart(5,'0');
 function refreshTakeEntitlement(){
  if(typeof sing==='undefined'||!sing)return;const s=sing,paid=canEditPaid();if(s.editPaid===paid)return;s.editPaid=paid;
  if(!paid){
@@ -11,17 +12,31 @@ function refreshTakeEntitlement(){
  }
  if(s.voice)updateTransport();
 }
-function recordingEditorHTML(s,m){
+function recordingEditorHTML(s){
  const duration=reviewDuration(s);
- const totalTime=time(duration);
  return `<div class="sing-review studio-post studio-editor-clean"><div class="studio-edit-main take-editor">
  <div data-edit-step="1">
- <div class="studio-wave-editor"><div class="take-wave-header"><div class="studio-time-ruler">${Array.from({length:5},(_,i)=>`<span data-wave-tick="${i}">${time(duration*i/4)}</span>`).join('')}</div><div class="take-wave-zoom"><button type="button" data-zoom-by="2" aria-label="음파 확대" title="음파 확대">+</button><button type="button" data-zoom-by=".5" aria-label="음파 축소" title="음파 축소">−</button></div></div>
- <div class="studio-wave-surface"><canvas id="take-waveform" height="140" tabindex="0" role="slider" aria-valuemin="0" aria-label="녹음 재생 위치"></canvas><i data-take-playhead aria-hidden="true"></i>${['start','end'].map((key,i)=>`<div class="take-range-handle" role="slider" tabindex="0" data-range-handle="${key}" aria-label="구간 ${i?'종료':'시작'}" hidden></div>`).join('')}</div>
- <input type="range" data-wave-pan min="0" max="${duration}" step=".01" aria-label="확대한 음파의 탐색 위치" hidden></div>
- <div class="take-transport studio-audio"><span class="take-time"><b data-review-now>${time(s.cursor)}</b> / ${totalTime}</span><div class="take-navigation"><button type="button" class="take-play" data-sing-preview aria-label="재생"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 4.5v15l13-7.5z"/></svg></button><button type="button" class="take-play" data-sing-pause aria-label="일시정지" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button></div><div class="take-view"><label>${icon('volume')}<input type="range" data-listen-volume aria-label="재생 볼륨" min="0" max="1" step=".01" value="${s.listenVolume??1}"></label><button type="button" data-wave-zoom aria-label="화면 넓게 보기" aria-pressed="false">${studioIcon('maximize')}</button></div></div>
+ <section class="studio-wave-editor" aria-labelledby="take-wave-title">
+ <div class="take-wave-header"><h2 id="take-wave-title">${icon('waveform')} 내 목소리</h2>
+ <div class="take-wave-zoom" role="group" aria-label="타임라인 배율">
+ <button type="button" data-zoom-by=".5" aria-label="파형 축소" title="파형 축소">${icon('ui-minus')}</button>
+ <button type="button" data-zoom-by="2" aria-label="파형 확대" title="파형 확대">${icon('ui-plus')}</button>
+ </div></div>
+ <div class="studio-time-ruler" aria-hidden="true">${Array.from({length:5},(_,i)=>`<span data-wave-tick="${i}" style="--tick:${i}">${takeTime(duration*i/4)}</span>`).join('')}</div>
+ <div class="studio-wave-surface">
+ <canvas id="take-waveform" tabindex="0" role="slider" aria-valuemin="0" aria-label="녹음 재생 위치"></canvas>
+ <canvas data-take-played aria-hidden="true"></canvas><i data-take-playhead aria-hidden="true"></i>
+ <p data-wave-status role="status" hidden></p>
+ ${['start','end'].map((key,i)=>`<div class="take-range-handle" role="slider" tabindex="0" data-range-handle="${key}" aria-label="구간 ${i?'종료':'시작'}" hidden></div>`).join('')}
+ </div>
+ <input type="range" data-wave-pan min="0" max="${duration}" step=".01" aria-label="확대한 파형 탐색" hidden>
+ <div class="take-transport studio-audio">
+ <span class="take-time"><span class="sr-only">현재 시간</span><b data-review-now>${takeTime(s.cursor)}</b><span aria-hidden="true">/</span><span class="sr-only">전체 시간</span><span data-review-duration>${takeTime(duration)}</span></span>
+ <div class="take-navigation"><button type="button" class="take-play" data-sing-preview aria-label="재생" title="재생">${icon('ui-play')}</button><button type="button" class="take-play" data-sing-pause aria-label="일시정지" title="일시정지" hidden>${studioIcon('pause')}</button></div>
+ <div class="take-view"><label>${icon('volume')}<input type="range" data-listen-volume aria-label="재생 볼륨" min="0" max="1" step=".01" value="${s.listenVolume??1}"></label><button type="button" data-wave-zoom aria-label="화면 넓게 보기" aria-pressed="false">${studioIcon('maximize')}</button></div>
+ </div></section>
  <div class="take-tool-workspace"><div class="studio-edit-tools" role="tablist" aria-label="녹음 편집 도구">${editTools.map(([id,symbol,name,premium])=>`<button type="button" role="tab" id="edit-tool-${id}" data-edit-tool="${id}" ${premium?'class="take-paid"':''} aria-selected="${id==='sync'}" aria-controls="studio-edit-detail">${studioIcon(symbol)}<strong>${name}</strong>${premium?`<span class="take-premium">${premiumCrown}프리미엄</span>`:''}</button>`).join('')}</div><section id="studio-edit-detail" class="studio-edit-detail" role="tabpanel"></section></div>
- <footer class="take-footer"><div class="take-restore"><button type="button" class="small-button" data-reset-mix>${icon('restart')} 원본 복원</button><button type="button" class="small-button" data-punch-undo ${s.punchUndo?.length?'':'hidden'}>직전 재녹음 취소</button></div><span data-save-status role="status"></span><div><button type="button" class="small-button" data-sing-draft>초안 저장</button><button type="button" class="primary-button" data-step-next>게시 설정 ${icon('arrow')}</button></div></footer></div>
+ <footer class="take-footer"><div class="take-restore"><button type="button" class="small-button" data-reset-mix>${icon('restart')} 원본 복원</button><button type="button" class="small-button" data-punch-undo ${s.punchUndo?.length?'':'hidden'}>직전 재녹음 취소</button></div><span data-save-status role="status"></span><div><button type="button" class="small-button" data-sing-draft>${icon('edit')} 초안 저장</button><button type="button" class="primary-button" data-step-next>게시 설정 ${icon('arrow')}</button></div></footer></div>
  <form id="sing-upload-form" class="upload-form studio-publish-panel" data-edit-step="2" hidden>
  <section class="studio-publication"><h2 class="sr-only" tabindex="-1">게시 설정</h2>
  ${coverListeningFields(s.data.duet?.partner||s.data.track,s.listeningTemplate,{duration,playable:true,previewTitle:true,fields:
@@ -124,7 +139,8 @@ function renderPunchEditor(s,host){
  const firstLine=lines.find(l=>l.end>bounds.start&&l.start<bounds.end);
  s.punchSelection=fitTakeRange(s.punchSelection??(firstLine||{start:bounds.start,end:Math.min(bounds.end,bounds.start+5)}),bounds);
  if(result)recalculatePunch(s);
- host.innerHTML='<div class="take-punch-settings"><h3>'+(result?'다시 부른 구간 확인':'일부 구간 재녹음')+'</h3>'+editRangeFields(s)+
+ host.innerHTML='<div class="take-punch-settings"><h3>'+(result?'다시 부른 구간 확인':'일부 구간 재녹음')+'</h3>'+
+ (result?'':'<p>가사나 파형에서 다시 부를 구간을 선택하세요.</p>')+editRangeFields(s)+
  (result?'<p data-punch-applied></p>'+
   '<div class="take-candidate-list" role="group" aria-label="재녹음 후보" '+(s.punchCandidates.length>1?'':'hidden')+'>'+
   s.punchCandidates.map((take,index)=>'<button type="button" class="small-button" data-punch-candidate="'+index+'" aria-pressed="'+(index===s.punchCandidate)+'">녹음 '+take.number+'</button>').join('')+'</div>'+
@@ -172,7 +188,7 @@ function renderPunchEditor(s,host){
 function renderCropEditor(s,host){
  const duration=reviewDuration(s);
  s.cropSelection=fitTakeRange(s.cropSelection??s.crop,{start:0,end:duration});
- host.innerHTML='<h3>구간 크롭</h3>'+editRangeFields(s)+'<p data-crop-length></p><div class="studio-punch-actions">'+
+ host.innerHTML='<h3>구간 크롭</h3><p>게시할 시작점과 종료점을 고릅니다.</p>'+editRangeFields(s)+'<p data-crop-length></p><div class="studio-punch-actions">'+
   '<button type="button" class="small-button" data-crop-reset>전체 구간</button><button type="button" class="small-button" data-crop-preview>미리 듣기</button><button type="button" class="primary-button" data-crop-apply>게시 범위 적용</button></div><p class="take-edit-message" data-take-message role="status"></p>';
  bindEditRange(s,host);
  host.querySelector('[data-crop-reset]').onclick=()=>setTakeRange(s,{start:0,end:reviewDuration(s)});
@@ -344,18 +360,25 @@ function takeView(s){
  const left=Math.max(0,Math.min(duration-length,(s.takeCenter??duration/2)-length/2));
  return {start:left,end:left+length,length};
 }
+const maxTakeZoom=s=>Math.max(1,reviewDuration(s)/1.25);
 function updateTakeView(s,zoom,center){
- s.takeZoom=Math.max(1,Math.min(zoom,Math.max(1,reviewDuration(s)/1.25)));
+ s.takeZoom=Math.max(1,Math.min(zoom,maxTakeZoom(s)));
  s.takeCenter=center;paintTakeEditor(s);
 }
 function paintTakeEditor(s){
  const canvas=$('#take-waveform');if(!canvas)return;
  const r=activeTakeRange(s),view=takeView(s),total=reviewDuration(s);
+ const zoom=s.takeZoom||1,locked=singBusy(s)||singLive(s)||s.modeSwitchPending||s.restartPending||s.punchPreparing||s.editAction;
+ for(const button of document.querySelectorAll('[data-zoom-by]')){
+  button.disabled=!!locked||(Number(button.dataset.zoomBy)>1?zoom>=maxTakeZoom(s):zoom<=1);
+ }
  for(const tick of document.querySelectorAll('[data-wave-tick]')){
   const t=view.start+view.length*Number(tick.dataset.waveTick)/4;
-  tick.textContent=s.takeZoom>1?t.toFixed(2)+'초':time(t);
+  tick.textContent=zoom>1?takeTime(t)+'.'+Math.floor(t%1*10):takeTime(t);
  }
- const pan=$('[data-wave-pan]');pan.hidden=!(s.takeZoom>1);pan.value=view.start+view.length/2;
+ $('[data-review-duration]').textContent=takeTime(total);
+ const pan=$('[data-wave-pan]');pan.hidden=zoom<=1;pan.max=total;pan.value=view.start+view.length/2;
+ pan.style.setProperty('--position',100*Number(pan.value)/(total||1)+'%');
  for(const handle of document.querySelectorAll('[data-range-handle]')){
   const key=handle.dataset.rangeHandle,t=r?.[key];
   handle.hidden=!r||t<view.start-.001||t>view.end+.001;
@@ -397,7 +420,7 @@ function paintTakeEditor(s){
 function bindTakeWave(s){
  const canvas=$('#take-waveform');
  const surface=canvas.parentElement;
- const allowed=()=>!singBusy(s)&&!singLive(s)&&!s.punchPreparing&&!s.editAction;
+ const allowed=()=>reviewDuration(s)>0&&!singBusy(s)&&!singLive(s)&&!s.modeSwitchPending&&!s.restartPending&&!s.punchPreparing&&!s.editAction;
  const position=event=>{
   const rect=surface.getBoundingClientRect(),view=takeView(s);
   return view.start+Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width))*view.length;
@@ -447,8 +470,13 @@ function bindTakeWave(s){
  };
  canvas.onpointercancel=()=>drag=null;
  canvas.onkeydown=e=>{
-  if(!allowed()||!['ArrowRight','ArrowLeft'].includes(e.key))return;e.preventDefault();
-  seek(Math.max(0,Math.min(reviewDuration(s),s.cursor+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?1:.1))));
+  const direction={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];
+  if(!allowed()||!direction&&!['Home','End'].includes(e.key))return;
+  e.preventDefault();
+  const total=reviewDuration(s),view=takeView(s);
+  const at=e.key==='Home'?0:e.key==='End'?total:Math.max(0,Math.min(total,s.cursor+direction*(e.shiftKey?1:.1)));
+  if(at<view.start||at>view.end)updateTakeView(s,s.takeZoom,at);
+  seek(at);
  };
  for(const b of document.querySelectorAll('[data-zoom-by]'))b.onclick=()=>{
   const view=takeView(s),center=s.cursor>=view.start&&s.cursor<=view.end?s.cursor:(view.start+view.end)/2;
@@ -456,46 +484,65 @@ function bindTakeWave(s){
  };
  $('[data-wave-pan]').oninput=e=>updateTakeView(s,s.takeZoom,Number(e.target.value));
 }
-const takePeakCache=new WeakMap();
-function waveformPeak(buffer,start,end){
- const samples=buffer.getChannelData(0),rate=buffer.sampleRate,block=256;
- let peaks=takePeakCache.get(buffer);
- if(!peaks){
-  peaks=new Float32Array(Math.ceil(samples.length/block));
-  for(let i=0;i<samples.length;i++){const bin=i>>8;peaks[bin]=Math.max(peaks[bin],Math.abs(samples[i]));}
-  takePeakCache.set(buffer,peaks);
+const takePeakCache=new WeakMap(),takePeakBlock=256;
+function takeWaveAnalysis(buffer){
+ const cached=takePeakCache.get(buffer);if(cached)return cached;
+ const samples=buffer.getChannelData(0),blocks=new Float32Array(Math.ceil(samples.length/takePeakBlock));
+ let peak=0;
+ for(let i=0;i<samples.length;i++){
+  const bin=i>>8,amp=Math.abs(samples[i]);
+  blocks[bin]=Math.max(blocks[bin],amp);peak=Math.max(peak,amp);
  }
+ const analysis={samples,blocks,peak};takePeakCache.set(buffer,analysis);
+ return analysis;
+}
+function waveformPeak(buffer,start,end){
+ const {samples,blocks}=takeWaveAnalysis(buffer),rate=buffer.sampleRate,block=takePeakBlock;
  let first=Math.max(0,Math.floor(start*rate)),last=Math.min(samples.length,Math.ceil(end*rate)),peak=0;
  while(first<last&&first%block)peak=Math.max(peak,Math.abs(samples[first++]));
- while(first+block<=last){peak=Math.max(peak,peaks[first>>8]);first+=block;}
+ while(first+block<=last){peak=Math.max(peak,blocks[first>>8]);first+=block;}
  while(first<last)peak=Math.max(peak,Math.abs(samples[first++]));
  return peak;
 }
 function inWindow(t,range){return !!range&&t>=range.start&&t<range.end;}
 function drawTakeWaveform(){
- const s=sing,canvas=$('#take-waveform');if(!s?.voice||!canvas)return;
+ const s=sing,canvas=$('#take-waveform');if(!s||!canvas)return;
  const rect=canvas.getBoundingClientRect();if(!rect.width||!rect.height)return;
  const view=takeView(s),range=activeTakeRange(s),plan=s.pendingPunch?.plan,run=s.run?.punchPlan?s.run:null;
  const take=s.editTool==='punch'&&s.punchPage==='result'?s.pendingPunch?.take:null;
  const ratio=Math.min(2,devicePixelRatio||1);
  const width=Math.round(rect.width*ratio),height=Math.round(rect.height*ratio);
  const x=t=>100*(t-view.start)/(view.length||1);
- const playhead=$('[data-take-playhead]'),position=x(s.cursor);
- playhead.hidden=position<0||position>100;
- playhead.style.left=position+'%';
+ const cursor=Math.max(0,Math.min(reviewDuration(s),s.cursor||0)),position=x(cursor);
+ const surface=canvas.parentElement,playhead=surface.querySelector('[data-take-playhead]');
+ playhead.hidden=!s.voice||position<0||position>100;
+ playhead.style.left=Math.min(99.9,Math.max(0,position))+'%';
+ surface.style.setProperty('--take-progress',Math.max(0,Math.min(100,position))+'%');
  canvas.setAttribute('aria-valuemax',String(reviewDuration(s)));
- canvas.setAttribute('aria-valuenow',String(s.cursor));canvas.setAttribute('aria-valuetext',s.cursor.toFixed(2)+'초');
+ canvas.setAttribute('aria-valuenow',String(cursor));canvas.setAttribute('aria-valuetext',cursor.toFixed(2)+'초');
  const key=[width,height,view.start,view.end,s.editTool,range?.start,range?.end,run?.waveVersion,s.mix.offset,plan?.first,plan?.end,s.punchCompare].join(':');
  if(s.wavePaint?.canvas===canvas&&s.wavePaint.voice===s.voice&&s.wavePaint.take===take&&s.wavePaint.key===key)return;
  s.wavePaint={canvas,voice:s.voice,take,key};
- canvas.width=width;canvas.height=height;
- const ctx=canvas.getContext('2d'),bins=Math.max(12,Math.floor(rect.width/3)),step=width/bins,mid=height/2,shift=s.mix.offset/1000;
+ const played=surface.querySelector('[data-take-played]'),status=surface.querySelector('[data-wave-status]');
+ canvas.width=played.width=width;canvas.height=played.height=height;
+ const ctx=canvas.getContext('2d'),playedCtx=played.getContext('2d');
+ let peak=0,message='';
+ try{
+  if(!ctx||!playedCtx)throw new Error('canvas');
+  if(!s.voice?.length)message='표시할 녹음이 없습니다.';
+  else if(!(peak=takeWaveAnalysis(s.voice).peak)&&!run&&!(take&&s.punchCompare==='new'))message='녹음된 소리가 없습니다.';
+ }catch{message='녹음 파형을 불러오지 못했습니다.';}
+ status.textContent=message;status.hidden=!message;
+ if(message)return;
+ const bins=Math.max(12,Math.floor(rect.width/3)),step=width/bins,mid=height/2,shift=s.mix.offset/1000;
+ // Keep quiet takes visible without changing their PCM or adding bars in silence.
+ const scale=Math.max(.02,peak);
  if(range){
-  ctx.fillStyle='rgba(205,182,242,.14)';
+  ctx.fillStyle='rgba(211,186,255,.10)';
   ctx.fillRect(x(range.start)*width/100,0,(x(range.end)-x(range.start))*width/100,height);
  }
  if(take&&plan){
-  ctx.fillStyle='rgba(142,221,210,.18)';
+  ctx.fillStyle='rgba(142,221,210,.10)';
   ctx.fillRect(x(plan.range.start)*width/100,0,(x(plan.range.end)-x(plan.range.start))*width/100,height);
  }
  const history=s.punchUndo||[];
@@ -503,8 +550,8 @@ function drawTakeWaveform(){
   const begin=view.start+i*view.length/bins,end=begin+view.length/bins,t=(begin+end)/2;
   const selected=inWindow(t,range);
   let amp=waveformPeak(s.voice,begin+shift,end+shift);
-  let color=selected?'#CDB6F2':history.some(edit=>t+shift>=edit.first/s.voice.sampleRate&&t+shift<(edit.first+edit.samples.length)/s.voice.sampleRate)?'#8EDDD2':'#9BAFC8';
-  if(s.editTool==='crop'&&!selected)color='rgba(155,175,200,.32)';
+  let color=selected?'rgba(211,186,255,.76)':history.some(edit=>t+shift>=edit.first/s.voice.sampleRate&&t+shift<(edit.first+edit.samples.length)/s.voice.sampleRate)?'#8EDDD2':'rgba(142,221,210,.48)';
+  if(s.editTool==='crop'&&!selected)color='rgba(142,221,210,.22)';
   if(take&&t+shift>=take.first/take.rate&&t+shift<(take.first+take.samples.length)/take.rate){
    if(s.punchCompare==='new'){
     const captured=inWindow(t,plan?.range);
@@ -519,7 +566,10 @@ function drawTakeWaveform(){
    const peak=run.punchPeaks[Math.floor((t-run.punchPlan.start)/.02)];
    if(peak>0){amp=peak;color=selected?'#8EDDD2':'#72AAA6';}
   }
-  const half=Math.max(1,Math.sqrt(amp)*mid*.88);
-  ctx.fillStyle=color;ctx.fillRect((i+.25)*step,mid-half,Math.max(1,step*.5),2*half);
+  if(!amp)continue;
+  const half=Math.sqrt(Math.min(1,amp/scale))*mid*.85,left=(i+.17)*step,bar=step*.66;
+  ctx.fillStyle=color;ctx.fillRect(left,mid-half,bar,2*half);
+  playedCtx.fillStyle=s.editTool==='crop'&&!selected?'rgba(142,221,210,.38)':'#8EDDD2';
+  playedCtx.fillRect(left,mid-half,bar,2*half);
  }
 }
