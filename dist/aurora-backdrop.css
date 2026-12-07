@@ -46,7 +46,7 @@
   :root:not([data-aifect-native]) & {
     --aurora-height:var(--aurora-default-height);
     --aurora-paint:linear-gradient(90deg in oklch, #8EDDD2 24%, #A78BFA 56%, #F0A5D0 84%);
-    --aurora-vertical-mask:linear-gradient(transparent, #000 6%, rgb(0 0 0 / .76) 32%, rgb(0 0 0 / .22) 68%, transparent 100%);
+    --aurora-vertical-mask:linear-gradient(#000 0%, rgb(0 0 0 / .76) 32%, rgb(0 0 0 / .22) 68%, transparent 100%);
 
     @media (max-width:800px) {
       /* Continue the fade beyond the edge-to-edge mobile banners. */
