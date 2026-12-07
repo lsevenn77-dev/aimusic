@@ -185,7 +185,10 @@ test('staff edits a Lounge notice in place, preserving public order and engageme
  const {post:before}=(await get(f,path,'other')).body;
  const comments=(await get(f,path+'/comments','other')).body;
  assert.deepEqual([before.likes,before.comment_count,before.images.length,before.track.id],[1,0,1,'one']);
- const update={request_id:key(),action:'edit',version:before.version,title:'수정된 이용 안내',body:'첫 줄\n\n**둘째 줄**'};
+ const update={request_id:key(),action:'edit',version:before.version,title:'수정된 이용 안내',body:[
+  '## [mint] 👋 첫 줄','', '**둘째 줄**','', '- [말머리:music] — 음악과 아티스트',
+  '', '## [coral] <b>이용 수칙</b>','', '---','', '## [purple] 음악 소개'
+ ].join('\n')};
  assert.equal((await f.call(edit,'POST',update,'other')).status,403);
  assert.equal((await f.call(notices+'/lounge_post/'+regular.body.id,'POST',update,'operator')).status,400);
  assert.equal((await f.call(edit,'POST',{...update,body:' '},'operator')).status,400);
@@ -217,6 +220,17 @@ test('staff edits a Lounge notice in place, preserving public order and engageme
  const html=await page.text();
  assert.ok(html.includes('https://aifect.co.kr/lounge/'+id));
  assert.match(html,/<strong>둘째 줄<\/strong>/);
+ assert.match(html,/<h2 class="lounge-notice-heading" data-tone="mint">👋 첫 줄<\/h2>/);
+ assert.match(html,/<h2[^>]* data-tone="coral">&lt;b&gt;이용 수칙&lt;\/b&gt;<\/h2>/);
+ assert.match(html,/<h2[^>]* data-tone="purple">음악 소개<\/h2>/);
+ assert.match(html,/<span class="lounge-notice-label" data-lounge-category="music">음악 이야기<\/span> — 음악과 아티스트/);
+ assert.match(html,/<hr class="lounge-notice-rule">/);
+ assert.doesNotMatch(html,/## \[|\[말머리:|<b>이용 수칙/);
+ const member=loungeBody(update.body);
+ assert.match(member,/## \[mint\]/);
+ assert.doesNotMatch(member,/lounge-notice-|<h2|<hr/);
+ const unmatched=loungeBody('## [red] 제목\n\n- [말머리:constructor] 설명',{notice:true});
+ assert.doesNotMatch(unmatched,/data-tone|data-lounge-category/);
 });
 
 test('Lounge follows session validity and scoped crew restrictions',async t=>{

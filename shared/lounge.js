@@ -24,6 +24,14 @@ export const loungeScopes=Object.freeze({post:'게시글 작성 제한',comment:
 export const loungeSanctionHref=id=>'#notifications?sanction='+encodeURIComponent(id);
 export const loungeMemberHref=id=>'/admin/dashboard?member='+encodeURIComponent(id);
 
+export const loungeNoticeTones=Object.freeze({mint:'핵심 소제목 · 민트',purple:'참여 소제목 · 보라',coral:'이용 수칙 소제목 · 코랄'});
+
+function noticeListItem(text){
+ const match=/^\[말머리:([a-z]+)\](.*)$/.exec(text),category=match?.[1];
+ if(!category||category==='notice'||!Object.hasOwn(loungeCategories,category))return inline(text);
+ return '<span class="lounge-notice-label" data-lounge-category="'+category+'">'+esc(loungeCategories[category])+'</span>'+inline(match[2]);
+}
+
 function inline(text){
  return text.split(/(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^\s)]+\))/g).map(token=>{
   if(token.startsWith('**')&&token.endsWith('**')&&token.length>4)return '<strong>'+esc(token.slice(2,-2))+'</strong>';
@@ -37,13 +45,14 @@ function inline(text){
   return esc(token);
  }).join('');
 }
-export function loungeBody(value,{copy=false}={}){
+export function loungeBody(value,{copy=false,notice=false}={}){
+ const listItem=notice?noticeListItem:inline;
  const lines=value.replace(/\r\n?/g,'\n').split('\n'),out=[];
  let type='',block=[];
  const flush=()=>{
   if(!block.length){type='';return;}
   if(type==='code')out.push('<div class="lounge-code">'+(copy?'<button type="button" class="small-button" data-lounge-copy>복사</button>':'')+'<pre><code>'+esc(block.join('\n'))+'</code></pre></div>');
-  else if(type==='ul'||type==='ol')out.push('<'+type+'>'+block.map(t=>'<li>'+inline(t)+'</li>').join('')+'</'+type+'>');
+  else if(type==='ul'||type==='ol')out.push('<'+type+'>'+block.map(t=>'<li>'+listItem(t)+'</li>').join('')+'</'+type+'>');
   else {const tag=type==='quote'?'blockquote':'p';out.push('<'+tag+'>'+block.map(inline).join('<br>')+'</'+tag+'>');}
   block=[];type='';
  };
@@ -55,6 +64,13 @@ export function loungeBody(value,{copy=false}={}){
   }
   if(type==='code'){block.push(line);continue;}
   if(!line.trim()){flush();continue;}
+  if(notice){
+   const heading=/^## \[([a-z]+)\] (.+)$/.exec(line);
+   if(heading&&Object.hasOwn(loungeNoticeTones,heading[1])){
+    flush();out.push('<h2 class="lounge-notice-heading" data-tone="'+heading[1]+'">'+esc(heading[2])+'</h2>');continue;
+   }
+   if(line==='---'){flush();out.push('<hr class="lounge-notice-rule">');continue;}
+  }
   const match=/^(> ?|[-*] |\d+\. )(.*)$/.exec(line);
   const next=!match?'p':match[1][0]==='>'?'quote':/^\d/.test(match[1])?'ol':'ul';
   if(next!==type){flush();type=next;}

@@ -145,6 +145,33 @@
 .lounge-body{margin:20px 0 0;overflow-wrap:anywhere;line-height:1.65}
 .lounge-body>p:first-child{margin-top:0}
 .lounge-body>p:last-child{margin-bottom:0}
+/* Keep formatted notice typography at the specified size in every viewport. */
+.lounge-body:has(> .lounge-notice-heading){
+  --lounge-notice-heading-size:19px;
+  --lounge-notice-body-size:15px;
+  --lounge-notice-flow-gap:14px;
+  --lounge-notice-section-gap:26px;
+  --lounge-notice-rule-gap:13px;
+  font-size:var(--lounge-notice-body-size);line-height:1.75;word-break:keep-all;
+}
+.lounge-body:has(> .lounge-notice-heading) > :is(p,ul,ol){margin:0 0 var(--lounge-notice-flow-gap)}
+.lounge-body:has(> .lounge-notice-heading) > :is(ul,ol){padding-inline-start:1.45em}
+.lounge-body:has(> .lounge-notice-heading) > :last-child{margin-block-end:0}
+.lounge-body > .lounge-notice-heading{
+  --pc-font-section:var(--lounge-notice-heading-size);
+  margin:var(--lounge-notice-section-gap) 0 var(--lounge-notice-flow-gap);
+}
+:is(.lounge-body,#admin-dialog #admin-dialog-content [data-notice-preview]) > .lounge-notice-heading{
+  color:var(--lounge-notice-tone,#8EDDD2);font-size:var(--lounge-notice-heading-size);font-weight:600;line-height:1.4;
+}
+.lounge-notice-heading[data-tone="purple"]{--lounge-notice-tone:#B8A1FF}
+.lounge-notice-heading[data-tone="coral"]{--lounge-notice-tone:#F0B47E}
+#admin-dialog #admin-dialog-content [data-notice-preview]:has(> .lounge-notice-heading) > p{line-height:inherit}
+.lounge-body > .lounge-notice-heading:first-child{margin-block-start:0}
+.lounge-body > .lounge-notice-rule{margin:var(--lounge-notice-rule-gap,13px) 0;border:0;border-top:1px solid var(--ds-line)}
+.lounge-body > .lounge-notice-rule + .lounge-notice-heading{margin-block-start:var(--lounge-notice-rule-gap)}
+.lounge-notice-label{color:var(--lounge-category-text);font-weight:600}
+.lounge-body:has(> .lounge-notice-heading) a{text-decoration:underline;text-underline-offset:.18em}
 .lounge-body blockquote{border-inline-start:2px solid var(--ds-muted);margin:12px 0;padding:6px 14px}
 .lounge-code{position:relative;margin:12px 0;background:var(--ds-surface,#0C1017);border:1px solid var(--ds-line);border-radius:8px}
 .lounge-code button{position:absolute;inset:6px 6px auto auto}

@@ -65,6 +65,13 @@ async function checkNoticeDetail(page,name){
   assert.equal(await post.locator('[data-lounge-like-count]').textContent(),index?'0':'1');
   assert.equal(await page.locator('.lounge-discussion,[data-lounge-comment-form],[data-lounge-comment-count]').count(),0);
   assert.equal(await page.getByText('이전 공지 댓글입니다.').count(),0);
+  if(index===0){
+   const heading=post.getByRole('heading',{name:'라운지 이용 방법',exact:true});
+   assert.deepEqual(await heading.evaluate(el=>{
+    const style=getComputedStyle(el);
+    return [style.fontSize,style.fontWeight,style.color];
+   }),['19px','600',categoryColors.notice]);
+  }
   await snap(page,name+'-공지-'+(index+1));
   await page.locator('.lounge-back').getByRole('link',{name:'목록'}).click();
   await readyList(page);
@@ -135,7 +142,7 @@ try{
  }
  const opening=await send('/api/admin/lounge',{title:noticeTitles[1],body:'라운지가 개설되었습니다.',pinned:true});
  await db.prepare('UPDATE lounge_posts SET created=created-86400 WHERE id=?').bind(opening.id).run();
- const notice=await send('/api/admin/lounge',{title:noticeTitles[0],body:'서비스 문의는 1:1 문의로 남겨 주세요.',pinned:true});
+ const notice=await send('/api/admin/lounge',{title:noticeTitles[0],body:'## [mint] 라운지 이용 방법\n\n서비스 문의는 1:1 문의로 남겨 주세요.',pinned:true});
  await db.prepare("INSERT INTO lounge_comments(id,post_id,user_id,body,request_hash,created) VALUES('older-notice-comment',?,'owner','이전 공지 댓글입니다.','fixture',1)").bind(notice.id).run();
  for(const id of [notice.id,opening.id]){
   await send('/api/lounge/'+id+'/comments',{body:'서버의 댓글 차단 확인'},'other','POST',403);
@@ -512,8 +519,18 @@ try{
  await text(ops,'[data-lounge-admin-rows]','로컬 운영자 공지');
  await ops.getByRole('button',{name:'로컬 운영자 공지',exact:true}).click();
  await ops.getByRole('button',{name:'공지 수정',exact:true}).click();
- await ops.locator('#admin-dialog [name=body]').fill('공지 편집과 운영 이력을 확인합니다.');
- await ops.locator('#admin-dialog').getByRole('button',{name:'저장',exact:true}).click();
+ const noticeEditor=ops.locator('#admin-dialog');
+ const noticeBody=noticeEditor.getByRole('textbox',{name:'본문'});
+ const noticeHeading='공지 편집과 운영 이력을 확인합니다.';
+ await noticeBody.fill(noticeHeading+'\n\n- [말머리:tracks] — 공개 음악을 소개해 주세요.');
+ await noticeBody.evaluate((field,end)=>field.setSelectionRange(0,end),noticeHeading.length);
+ await noticeEditor.getByLabel('공지 서식').selectOption('mint');
+ await noticeEditor.getByText('본문 미리보기',{exact:true}).click();
+ const noticePreview=noticeEditor.locator('[data-notice-preview]');
+ const previewHeading=noticePreview.getByRole('heading',{name:noticeHeading,exact:true});
+ assert.equal(await computedColor(previewHeading),categoryColors.notice);
+ assert.equal(await computedColor(noticePreview.getByText('곡 소개',{exact:true})),categoryColors.tracks);
+ await noticeEditor.getByRole('button',{name:'저장',exact:true}).click();
  await text(ops,'[data-lounge-admin-detail]','공지 편집과 운영 이력을 확인합니다.');
  await page.locator('#sidebar [data-view="lounge"]').click();
  await page.getByRole('link',{name:'추천하는 제작곡과 커버곡'}).click();

@@ -265,7 +265,7 @@
    <div class="lounge-post-meta">${author(p)}${date(p.created)}${stateTag(p)}</div>
    ${privatePost?`<div class="lounge-restriction"><strong>${moderation.states[p.state]} 처리된 게시글입니다.</strong>
     ${reason?`<p>${esc(loungeReasons[reason.reason])}${reason.public_note?' · '+esc(reason.public_note):''}</p><a href="${esc(loungeSanctionHref(reason.id))}">제재 안내 보기</a>`:''}</div>`:''}
-   <div class="lounge-body">${loungeBody(p.body,{copy:true})}</div>${imageGrid(p)}
+   <div class="lounge-body">${loungeBody(p.body,{copy:true,notice:p.category==='notice'})}</div>${imageGrid(p)}
    ${p.track?music(p.track,'detail'):p.has_music?'<p class="lounge-track-unavailable">'+unavailableTrack+'</p>':''}
    ${privatePost?'':`<div class="lounge-post-actions"><button type="button" class="small-button" data-lounge-like aria-pressed="${!!p.liked}">
     ${icon('heart',18)}<span>좋아요</span><span data-lounge-like-count>${number(p.likes)}</span></button></div>`}</article>

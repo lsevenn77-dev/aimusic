@@ -47,9 +47,10 @@ export async function loungePage(req,env,path){
    if(board[1]){
     const post=await loungeDetail(scoped,board[1],me);
     if(post.state==='public'){
-     title=post.title;description=post.body.replace(/\s+/g,' ').slice(0,160);
+     const notice=post.category==='notice';
+     title=post.title;description=(notice?post.body.replace(/^## \[[a-z]+\] /gm,''):post.body).replace(/\s+/g,' ').slice(0,160);
      html=`<article>${loungeCategoryBadge(post.category)}<h1>${esc(title)}</h1>
-      <p>${post.category==='notice'?loungeTeamByline:esc(post.author)}</p><div class="lounge-body">${loungeBody(post.body)}</div>
+      <p>${post.category==='notice'?loungeTeamByline:esc(post.author)}</p><div class="lounge-body">${loungeBody(post.body,{notice})}</div>
       <a href="/lounge">라운지 목록</a></article>`;
     }else{
      noindex=true;

@@ -1,4 +1,4 @@
-import {loungeActions,loungeCategories,loungeCategoryBadge,loungeLimits,loungeReasons,loungeScopes} from '../shared/lounge.js';
+import {loungeActions,loungeBody,loungeCategories,loungeCategoryBadge,loungeLimits,loungeNoticeTones,loungeReasons,loungeScopes} from '../shared/lounge.js';
 export {inquiryLabels,inquiryDisplayStates} from '../shared/support-cases.js';
 import {loungeReportReasons} from '../shared/support-cases.js';
 import {escapeHTML as esc} from '../shared/site-info.js';
@@ -201,11 +201,43 @@ export function setup({api,openMember,openReports,refreshReports,toast}){
   const dialog=popup(item?'라운지 공지 수정':'라운지 공지 작성',`<form class="lounge-sanction-form">
    <label class="form-field">제목<input name="title" value="${esc(item?.title||'')}" maxlength="${loungeLimits.title}" required></label>
    <label class="form-field">본문<textarea name="body" maxlength="${loungeLimits.body}" rows="6" required>${esc(item?.body||'')}</textarea></label>
+   <label class="form-field">공지 서식<select data-notice-format>
+    <option value="">서식 선택</option>
+    <optgroup label="소제목">${Object.entries(loungeNoticeTones).map(([key,label])=>'<option value="'+key+'">'+label+'</option>').join('')}</optgroup>
+    <optgroup label="말머리">${Object.entries(loungeCategories).filter(([key])=>key!=='notice').map(([key,label])=>'<option value="category:'+key+'">'+label+'</option>').join('')}</optgroup>
+    <option value="rule">구분선</option>
+   </select></label>
+   <details><summary>본문 미리보기</summary><div class="lounge-body" data-notice-preview></div></details>
    ${item?'':'<label><input name="pinned" type="checkbox"> 목록 상단 고정</label>'}
    <div class="lounge-sanction-buttons"><button type="submit" class="primary-button">${item?'저장':'공지 등록'}</button></div><p role="alert"></p></form>`);
-  const form=dialog.querySelector('form'),button=form.querySelector('button');
+  const form=dialog.querySelector('form'),button=form.querySelector('button[type=submit]'),body=form.elements.body;
+  const format=form.querySelector('[data-notice-format]'),preview=form.querySelector('[data-notice-preview]');
+  const updatePreview=()=>{preview.innerHTML=loungeBody(body.value,{notice:true});};
+  preview.parentElement.ontoggle=()=>{if(preview.parentElement.open)updatePreview();};
   let nonce=crypto.randomUUID();
-  form.oninput=()=>{nonce=crypto.randomUUID();};
+  form.oninput=()=>{nonce=crypto.randomUUID();if(preview.parentElement.open)updatePreview();};
+  format.onchange=()=>{
+   const style=format.value;
+   if(!style)return;
+   format.selectedIndex=0;
+   const {selectionStart,selectionEnd:end,value}=body,category=style.startsWith('category:');
+   const start=style==='rule'?end:selectionStart;
+   const selected=value.slice(start,end).trim().replace(/\s+/g,' ');
+   const placeholder=category?'설명':'소제목';
+   const prefix=category?'- [말머리:'+style.slice(9)+'] — ':style==='rule'?'---':'## ['+style+'] ';
+   const before=start&&value[start-1]!=='\n'?'\n':'',after=value[end]!=='\n'?'\n':'';
+   const text=before+prefix+(style==='rule'?'':selected||placeholder)+after;
+   if(value.length-end+start+text.length>body.maxLength){
+    form.querySelector('[role=alert]').textContent='본문 글자 수를 확인해 주세요.';return;
+   }
+   body.setRangeText(text,start,end,'end');
+   body.focus();
+   if(style!=='rule'&&!selected){
+    const from=start+before.length+prefix.length;
+    body.setSelectionRange(from,from+placeholder.length);
+   }
+   form.oninput();
+  };
   form.onsubmit=async e=>{
    e.preventDefault();if(button.disabled)return;
    button.disabled=true;
