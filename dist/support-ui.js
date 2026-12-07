@@ -168,7 +168,7 @@ async function view(base,param,raw,read){
     <strong>${m.author_role==='operator'?'고객센터':'내 문의'}</strong><span>${esc(labelDate(m.created))}</span>${m.edited_at?'<span>수정됨</span>':''}</div>
     <p class="lounge-comment-body">${esc(m.body)}</p><div class="lounge-images">${supportImages(path,m)}</div></article>`).join('');
    return {html:board(section+`<div class="lounge-back">${link(inbox,'목록')}</div><h2>${esc(inquiry.title)}</h2>
-    <p>${esc(inquiryLabels[inquiry.category])} · ${esc(inquiryDisplayStates[inquiry.status])}</p>${timeline}`+(inquiry.status==='closed'?'':composeForm(null,true))),supportPage:{q,inquiry}};
+    <p>${esc(inquiryLabels[inquiry.category])} · ${esc(inquiryDisplayStates[inquiry.status])}</p>${timeline}`+composeForm(null,true)),supportPage:{q,inquiry}};
   }
   const page=Math.max(1,Math.min(1000,Number(q.get('page'))||1)),status=q.get('status')||'';
   const data=await read(memberPath+'?'+new URLSearchParams({status,offset:(page-1)*50}));

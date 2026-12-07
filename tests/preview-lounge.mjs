@@ -46,8 +46,8 @@ try{
  assert.equal(audio.status,0,audio.stderr?.toString()||audio.error?.message);
  const bucket=await mf.getR2Bucket('BUCKET');
  for(const id of ['one','two'])for(const kind of ['stream','preview'])await bucket.put(kind+'/'+id+'.m4a',audio.stdout);
- const send=async(path,body,user='owner')=>{
-  const response=await fetch(base+path,{method:'POST',headers:{Origin:base,'Content-Type':'application/json',Cookie:'aifect_session='+user},body:JSON.stringify({request_id:crypto.randomUUID(),...body})});
+ const send=async(path,body,user='owner',method='POST')=>{
+  const response=await fetch(base+path,{method,headers:{Origin:base,'Content-Type':'application/json',Cookie:'aifect_session='+user},body:JSON.stringify({request_id:crypto.randomUUID(),...body})});
   const data=await response.json();assert.ok(response.ok,JSON.stringify(data));return data;
  };
  const seeded=await send('/api/lounge',{title:'추천하는 제작곡과 커버곡',category:'tracks',body:'함께 감상하고 의견을 나눠요.',track_id:'one'});
@@ -145,6 +145,16 @@ try{
  await text(page,'[data-lounge-comment-list]','브라우저에서 등록한 댓글');
  step('로그인 복귀, 임시 글, 첨부, 텍스트와 링크 복사, 좋아요, 댓글');
 
+ const staleTrack=page.getByRole('button',{name:'라운지 테스트 커버곡 재생'});
+ await staleTrack.waitFor();
+ const previousTrack=await page.evaluate(()=>current?.id);
+ await send('/api/lounge/'+postId,{version:1,category:'free',title:'브라우저에서 작성한 라운지 글',
+  body:'첨부곡을 교체한 게시글 본문입니다.',track_id:'one'},'other','PATCH');
+ await staleTrack.click();
+ await page.getByText('현재 감상할 수 없는 곡입니다.',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>current?.id),previousTrack);
+ step('화면을 연 뒤 첨부곡이 바뀐 경우 기존 재생 버튼 차단');
+
  await page.goto(base+'/contact');
  await page.getByRole('link',{name:'1:1 문의',exact:true}).first().click();
  const inquiryForm=page.locator('[data-support-form]');
@@ -187,6 +197,9 @@ try{
  await text(page,'#main','결제 경로를 확인했습니다.');
  assert.equal(await page.getByText('운영자 검수 메모').count(),0);
  await snap(page,'PC-내-문의');
+ await send('/api/admin/support/inquiries/'+inquiryId+'/messages',{version:3,action:'close',body:'문의 처리가 끝났습니다.'});
+ await page.reload();
+ await text(page,'#main','문의 처리가 끝났습니다.');
  await page.locator('[data-support-form] textarea').fill('추가 영수증이 필요하신가요?');
  await page.getByRole('button',{name:'추가 문의 등록'}).click();
  await text(page,'#main','추가 영수증이 필요하신가요?');
@@ -229,7 +242,7 @@ try{
  await ops.locator('#report-groups').getByRole('button',{name:'추천하는 제작곡과 커버곡'}).click();
  await text(ops,'#report-group-detail','함께 감상하고 의견을 나눠요.');
  assert.deepEqual(errors,[]);
- step('고객센터, 비공개 이미지와 파기 확인, 답변, 메모, 추가 문의, 미처리 수, 공지, 신고 원문');
+ step('고객센터, 비공개 이미지와 파기 확인, 답변, 메모, 종결 문의 재접수와 미처리 수, 공지, 신고 원문');
 
  const safari=await webkit.launch({headless:true});sessions.push(safari);
  for(const [browser,name,device] of [[chrome,'모바일-Chrome','Pixel 7'],[safari,'모바일-WebKit','iPhone 13']]){

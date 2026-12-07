@@ -70,8 +70,18 @@ test('two operators replying to the same version produce one answer, audit and n
   assert.deepEqual(counts(f),[1,2,2,1]);
   const closed=await f.call(thread,'POST',reply('close',2));
   assert.equal(closed.status,201);
-  assert.equal((await f.call(memberAPI+'/'+id+'/messages','POST',reply('followup',3),'other')).status,409);
-  assert.equal((await f.call(memberAPI+'/'+id,'GET',null,'other')).body.inquiry.status,'closed');
+  const own=memberAPI+'/'+id,followup=reply('followup',3);
+  assert.equal((await f.call(own,'GET',null,'other')).body.inquiry.status,'closed');
+  assert.equal((await f.call(own+'/messages','POST',followup,'owner')).status,404);
+  assert.equal((await f.call(thread,'POST',reply('answer',3),'operator')).status,409);
+  assert.equal((await f.call(own+'/messages','POST',followup,'other')).status,201);
+  assert.equal((await f.call(own+'/messages','POST',followup,'other')).status,200);
+  const reopened=(await f.call(own,'GET',null,'other')).body;
+  assert.equal(reopened.inquiry.status,'followup');
+  assert.deepEqual(reopened.messages.map(m=>m.author_role),['member','operator','operator','member']);
+  assert.equal((await f.call(adminAPI+'?summary=1')).body.summary.open,1);
+  assert.equal((await f.call(thread,'POST',reply('answer',4),'operator')).status,201);
+  assert.equal((await f.call(adminAPI+'?summary=1')).body.summary.open,0);
 });
 
 test('evidence is a regenerated private PNG accessible only in the associated inquiry',async t=>{

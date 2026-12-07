@@ -61,7 +61,7 @@ async function send(req,env,user,admin,caseId,content){
  if(!creating&&(!parent||(!admin&&parent.user_id!==user.id)))fail(404,'문의를 찾을 수 없습니다.');
  const signature=await hash(JSON.stringify([caseId||'',category,title,body,ctx,action,version,b.evidence||null,...(b.images===undefined?[]:[b.images])]));
  const prior=await priorMessage(env,key,signature);if(prior)return prior;
- if(parent&&(parent.status==='closed'||parent.version!==version))fail(409,'문의 상태가 변경되었습니다. 내용을 다시 확인해 주세요.');
+ if(parent&&(parent.version!==version||(admin&&parent.status==='closed')))fail(409,'문의 상태가 변경되었습니다. 내용을 다시 확인해 주세요.');
  await rate(env,'support-inquiry:'+user.id,admin?120:16,3600);
  const image=await evidencePNG(b.evidence),images=await attachmentBytes(b.images,image?4:5),at=now(),cid=caseId||key;
  const states={answer:'answered',request:'waiting',close:'closed',followup:'followup'};
@@ -72,7 +72,7 @@ async function send(req,env,user,admin,caseId,content){
    query(env,insert+'VALUES(?,?,?,?,?,?,?,?,?)',...messageArgs),
    caseNotice(env,'receipt:'+key,user.id,'inquiry_received',cid,at)
  ]:[
-   query(env,insert+"SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiries WHERE id=? AND version=? AND status!='closed') RETURNING id",...messageArgs,cid,version),
+   query(env,insert+"SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiries WHERE id=? AND version=? AND (? OR status!='closed')) RETURNING id",...messageArgs,cid,version,admin?0:1),
    query(env,'UPDATE support_inquiries SET status=?,version=version+1,updated=?,answered_at=CASE WHEN ? THEN ? ELSE answered_at END WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=?)',states[action],at,admin?1:0,at,cid,version,key)
  ];
  if(admin){

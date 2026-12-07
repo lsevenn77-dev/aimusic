@@ -172,8 +172,10 @@
   catch{toast('복사하지 못했습니다. 브라우저의 클립보드 권한을 확인해 주세요.');}
  };
  async function playMusic(tid,post){
-  if(post)await api(endpoint+'/'+encodeURIComponent(post)+'/music','GET',undefined,{fresh:true});
-  else {
+  if(post){
+   const {track}=await api(endpoint+'/'+encodeURIComponent(post)+'/music','GET',undefined,{fresh:true});
+   if(track.id!==tid)throw Object.assign(Error(unavailableTrack),{status:404});
+  }else{
    try{await api(endpoint+'/music?'+new URLSearchParams({id:tid}),'GET',undefined,{fresh:true});}
    catch{throw Error(unavailableTrack);}
   }
