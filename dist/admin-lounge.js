@@ -1,4 +1,4 @@
-import {loungeCategories,loungeLimits} from '../shared/lounge.js';
+import {loungeCategories,loungeCategoryBadge,loungeLimits} from '../shared/lounge.js';
 export {inquiryLabels,inquiryDisplayStates} from '../shared/support-cases.js';
 import {escapeHTML as esc} from '../shared/site-info.js';
 
@@ -19,7 +19,7 @@ export function setup({api,openMember,refreshReports}){
    const data=await api(base+'?'+q);if(serial!==listTicket)return;
    items=data.items;mode=q.get('mode');prev.disabled=!offset;next.disabled=!data.more;
    list.innerHTML=items.map((item,i)=>`<article class="management-card"><button type="button" class="small-button" data-lounge-row="${i}">${esc(item.title)}</button>
-    <p>${esc(loungeCategories[item.category])} · ${esc(item.author)} · ${esc(stamp(item.created))} · 신고 ${item.reports}건</p>
+    <p>${loungeCategoryBadge(item.category)} · ${esc(item.author)} · ${esc(stamp(item.created))} · 신고 ${item.reports}건</p>
     <small>${item.deleted?'삭제':item.hidden||item.reported_hidden?'공개 제한':'공개'}${item.pinned?' · 고정 공지':''}</small></article>`).join('')||'<p>조건에 맞는 콘텐츠가 없습니다.</p>';
    return items;
   }catch(error){if(serial===listTicket)list.textContent=error.message;}
@@ -68,7 +68,7 @@ export function setup({api,openMember,refreshReports}){
  }
  function noticeEditor(item,mode){
   const ticket=++detailTicket;
-  detail.innerHTML=`<h3>라운지 공지 ${item?'수정':'작성'}</h3><form>
+  detail.innerHTML=`<h3>라운지 ${loungeCategoryBadge('notice')} ${item?'수정':'작성'}</h3><form>
    <label>제목<input name="title" value="${esc(item?.title||'')}" maxlength="${loungeLimits.title}" required></label>
    <label>본문<textarea name="body" maxlength="${loungeLimits.body}" rows="6" required>${esc(item?.body||'')}</textarea></label>
    ${item?'':'<label><input name="pinned" type="checkbox">목록 상단 고정</label>'}

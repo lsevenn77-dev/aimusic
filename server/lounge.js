@@ -3,10 +3,9 @@ import {isConsoleAdmin} from './admin-session.js';
 import {isMcpAdmin} from './admin-mcp-auth.js';
 import {attachmentBytes,attachmentResponse} from './case-images.js';
 import {fail,json,now,one,query,rate,rows,run,str} from './db.js';
-import {publicNameSQL} from './identity.js';
 import {loungeCategories,loungeLimits,loungeTarget} from '../shared/lounge.js';
 import {eraseLoungeComments,eraseLoungePosts} from './lounge-removal.js';
-import {commentVisible,loungeComments,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,notBlocked,postVisible,publicLoungePost} from './lounge-read.js';
+import {commentVisible,loungeAuthorSQL,loungeComments,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,loungePostAuthorSQL,notBlocked,postVisible,publicLoungePost} from './lounge-read.js';
 import {requestKey} from './support-inquiries.js';
 import {reportVisibleSQL} from './support-visibility.js';
 
@@ -131,7 +130,7 @@ async function countView(req,env,post,user){
 async function adminList(env,q){
  const term=(q.get('q')||'').trim().slice(0,100),category=q.get('category')||'',comments=q.get('mode')==='comments',offset=Number(q.get('offset')||0);
  if(!Number.isSafeInteger(offset)||offset<0||offset>25000||(category&&!Object.hasOwn(loungeCategories,category)))fail(400,'목록 조건을 확인해 주세요.');
- const who=`CASE WHEN ${comments?'0':"p.category='notice'"} THEN '운영자' WHEN u.id IS NULL OR u.provider='deleted' THEN '탈퇴한 회원' ELSE ${publicNameSQL('u')} END`;
+ const who=comments?loungeAuthorSQL:loungePostAuthorSQL;
  const item=comments?'c':'p',kind=comments?'lounge_comment':'lounge_post';
  const filters=[],args=[];
  if(category){filters.push('p.category=?');args.push(category);}
@@ -231,7 +230,7 @@ export async function loungeRoute(req,env,path,user){
   if(!track)fail(404,'현재 감상할 수 없는 곡입니다.');
   return json({track});
  }
- if(method==='GET'&&section==='comments'&&!sub)return json(await loungeComments(env,pid,user,q));
+ if(method==='GET'&&section==='comments'&&!sub)return json(await loungeComments(env,post,user,q));
  if(method==='POST'&&section==='views'&&!sub)return countView(req,env,post,user);
  await admit(env,user);
  if(!section&&method==='PATCH')return savePost(req,env,user,post,false);

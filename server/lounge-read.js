@@ -1,9 +1,9 @@
-import {activeHumanSQL} from './auth.js';
+import {activeHumanSQL,configuredAdminIds} from './auth.js';
 import {fail,one,rows} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {reportVisibleSQL} from './support-visibility.js';
 import {trackList,VISIBLE} from './catalog.js';
-import {loungeCategories,loungeLimits,loungeSearchScopes} from '../shared/lounge.js';
+import {loungeCategories,loungeLimits,loungeSearchScopes,loungeTeam} from '../shared/lounge.js';
 
 // The same human-account requirement as the session viewer. Notices can have a console author.
 export const loungeMemberSQL=id=>`EXISTS(SELECT 1 FROM users participant WHERE participant.id=${id} AND ${activeHumanSQL('participant')})`;
@@ -14,13 +14,16 @@ export const commentVisible=(c='c')=>`${c}.deleted=0 AND ${commentAllowed(c)} AN
  (${c}.parent_id IS NULL OR EXISTS(SELECT 1 FROM lounge_comments root WHERE root.id=${c}.parent_id AND ${commentAllowed('root')}))`;
 export const notBlocked=(env,col)=>({sql:env.AIFECT_BLOCKED?.length?` AND ${col} NOT IN (SELECT value FROM json_each(?))`:'',
  args:env.AIFECT_BLOCKED?.length?[JSON.stringify(env.AIFECT_BLOCKED)]:[]});
-const author=`CASE WHEN u.id IS NULL OR u.provider='deleted' THEN '탈퇴한 회원' ELSE ${publicNameSQL('u')} END`;
-const searchFields={title:'p.title',body:'p.body',author:`CASE WHEN p.category='notice' THEN '운영자' ELSE ${author} END`};
+export const loungeAuthorSQL=`CASE WHEN u.id IS NULL OR u.provider='deleted' THEN '탈퇴한 회원' ELSE ${publicNameSQL('u')} END`;
+export const loungePostAuthorSQL=`CASE WHEN p.category='notice' THEN '${loungeTeam.name}' ELSE ${loungeAuthorSQL} END`;
+export const isLoungeTeamComment=(env,post,authorId)=>post.category==='notice'&&
+ (post.user_id===authorId||configuredAdminIds(env).includes(authorId));
+const searchFields={title:'p.title',body:'p.body',author:loungePostAuthorSQL};
 const publicId="CASE WHEN u.provider!='deleted' THEN (SELECT code FROM public_profile_ids pp WHERE pp.user_id=u.id) END";
 const profiles=`CASE WHEN u.provider!='deleted' THEN pr.id END profile_id,CASE WHEN u.provider!='deleted' THEN pr.image_version END image_version,${publicId} public_id`;
 const postFrom='FROM lounge_posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN producers pr ON pr.user_id=u.id';
 const postFields=`p.id,p.category,p.title,p.created,p.updated,p.version,p.pinned,
- CASE WHEN p.category='notice' THEN '운영자' ELSE ${author} END author,
+ ${loungePostAuthorSQL} author,
  CASE WHEN p.category!='notice' AND u.provider!='deleted' THEN pr.id END profile_id,
  CASE WHEN p.category!='notice' AND u.provider!='deleted' THEN pr.image_version END image_version,
  CASE WHEN p.category!='notice' THEN ${publicId} END public_id,
@@ -46,12 +49,21 @@ export async function loungeList(env,q){
   where.push('('+fields.map(field=>`instr(lower(${field}),lower(?))>0`).join(' OR ')+')');
   args.push(...fields.map(()=>term));
  }
- const ordering=sort==='popular'?
-  "CASE WHEN p.category='notice' OR p.created<unixepoch()-2592000 THEN 0 ELSE (4.0*likes+6.0*min(comment_count,50))/(1.0+max(0,unixepoch()-p.created)/172800.0) END DESC,":'';
- const list=await rows(env,`SELECT ${postFields},${comments.sql} ${postFrom}
- WHERE ${where.join(' AND ')} ORDER BY p.pinned DESC,${ordering} p.created DESC,p.id DESC LIMIT ? OFFSET ?`,
+ const popularity=sort==='popular'?
+  "CASE WHEN category='notice' OR created<unixepoch()-2592000 THEN 0 ELSE (4.0*likes+6.0*min(comment_count,50))/(1.0+max(0,unixepoch()-created)/172800.0) END DESC,":'';
+ const order=`pinned DESC,${popularity} created DESC,id DESC`;
+ const list=await rows(env,`WITH matches AS NOT MATERIALIZED (
+  SELECT ${postFields},${comments.sql} ${postFrom} WHERE ${where.join(' AND ')}
+ ), regular AS (
+  SELECT * FROM matches WHERE category!='notice' ORDER BY ${order} LIMIT ? OFFSET ?
+ )
+ SELECT * FROM (SELECT * FROM regular
+  ${page===1?"UNION ALL SELECT * FROM matches WHERE category='notice'":''}
+ ) ORDER BY ${order}`,
  ...comments.args,...args,loungeLimits.page+1,(page-1)*loungeLimits.page);
- return {items:list.slice(0,loungeLimits.page),page,more:page<1000&&list.length>loungeLimits.page};
+ let regularCount=0;
+ const items=list.filter(post=>post.category==='notice'||++regularCount<=loungeLimits.page);
+ return {items,page,more:page<1000&&regularCount>loungeLimits.page};
 }
 export async function publicLoungePost(env,id,{required=true}={}){
  const block=notBlocked(env,'p.user_id');
@@ -76,7 +88,8 @@ export async function loungeMusic(env,{id,term,kind,page=1}){
  const tracks=await trackList(env,where.join(' AND '),args,'t.created DESC,t.id DESC',id?1:21,false,false,(page-1)*20);
  return {items:tracks.slice(0,20).map(musicRow),more:tracks.length>20};
 }
-export async function loungeComments(env,id,user,q){
+export async function loungeComments(env,post,user,q){
+ const id=post.id;
  const block=notBlocked(env,'c.user_id'),replyBlock=notBlocked(env,'child.user_id');
  const target=q.get('comment')||'',page=pageParam(q,'comments'),replyPage=pageParam(q,'replies');
  const parent=q.get('parent')||'';
@@ -84,17 +97,21 @@ export async function loungeComments(env,id,user,q){
  const visible=`${commentAllowed()} AND (${commentVisible()} AND u.provider!='deleted' OR EXISTS(
   SELECT 1 FROM lounge_comments child JOIN users cu ON cu.id=child.user_id AND cu.provider!='deleted'
   WHERE child.parent_id=c.id AND ${commentVisible('child')}${replyBlock.sql}))`;
- const list=await rows(env,`SELECT c.id,c.parent_id,c.created,c.edited,c.version, c.user_id=? own,
+ const list=await rows(env,`SELECT c.id,c.parent_id,c.created,c.edited,c.version,c.user_id, c.user_id=? own,
  EXISTS(SELECT 1 FROM lounge_comments child JOIN users cu ON cu.id=child.user_id AND cu.provider!='deleted' WHERE child.parent_id=c.id AND ${commentVisible('child')}${replyBlock.sql}) has_replies,
  CASE WHEN c.deleted>0 OR u.provider='deleted' THEN '' ELSE c.body END body,
- CASE WHEN c.deleted>0 OR u.provider='deleted' THEN '' ELSE ${author} END author,
+ CASE WHEN c.deleted>0 OR u.provider='deleted' THEN '' ELSE ${loungeAuthorSQL} END author,
  ${profiles}
  FROM lounge_comments c JOIN users u ON u.id=c.user_id LEFT JOIN producers pr ON pr.user_id=u.id
  WHERE c.post_id=? AND c.parent_id IS ? AND ${visible}${block.sql}
  ORDER BY (c.id=? OR c.id=(SELECT parent_id FROM lounge_comments WHERE id=? AND post_id=c.post_id)) DESC,c.created,c.id
  LIMIT 31 OFFSET ?`,user?.id||'',...replyBlock.args,id,parent||null,...replyBlock.args,...block.args,target,target,((parent?replyPage:page)-1)*30);
- const comments=list.slice(0,30);
- return {items:comments.map(c=>c.body?c:{id:c.id,parent_id:c.parent_id,created:c.created,has_replies:c.has_replies,deleted:true}),more:list.length>30};
+ const items=list.slice(0,30).map(({user_id,...c})=>{
+  if(!c.body)return {id:c.id,parent_id:c.parent_id,created:c.created,has_replies:c.has_replies,deleted:true};
+  return isLoungeTeamComment(env,post,user_id)?
+   {...c,official:true,author:loungeTeam.name,profile_id:null,image_version:null,public_id:null}:c;
+ });
+ return {items,more:list.length>30};
 }
 export async function loungeDetail(env,id,user){
  const raw=await publicLoungePost(env,id),comments=countComments(env);
@@ -112,7 +129,7 @@ export async function loungeReportTarget(env,kind,id){
   return post&&{id,owner:post.user_id,title:post.title,excerpt:post.body.slice(0,800),post_id:id};
  }
  const scope=notBlocked(env,'c.user_id'),parentScope=notBlocked(env,'p.user_id');
- return one(env,`SELECT c.id,c.user_id owner,c.post_id,'라운지 댓글' title,substr(c.body,1,800) excerpt
+ return one(env,`SELECT c.id,c.user_id owner,c.post_id,p.category,p.user_id post_owner,'라운지 댓글' title,substr(c.body,1,800) excerpt
  FROM lounge_comments c JOIN lounge_posts p ON p.id=c.post_id JOIN users u ON u.id=c.user_id
  WHERE c.id=? AND u.provider!='deleted' AND ${commentVisible()}${scope.sql} AND ${postVisible()}${parentScope.sql}
  AND NOT EXISTS(SELECT 1 FROM lounge_comments p WHERE p.id=c.parent_id AND NOT(1=1 ${parentScope.sql}))`,id,...scope.args,...parentScope.args,...parentScope.args);

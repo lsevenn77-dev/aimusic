@@ -1,6 +1,10 @@
 import {escapeHTML as esc} from './site-info.js';
+import {squareMark} from './web-brand.js';
 
 export const loungeCategories=Object.freeze({free:'자유',music:'음악 이야기',tracks:'곡 소개',questions:'질문·답변',tips:'정보·팁',feedback:'피드백',notice:'공지'});
+export const loungeTeam=Object.freeze({name:'아이펙트팀',avatar:squareMark});
+export const loungeTeamByline=`<span class="lounge-author"><img src="${loungeTeam.avatar}" alt="" width="22" height="22"><span>${loungeTeam.name}</span></span>`;
+export const loungeCategoryBadge=category=>`<span class="lounge-category" data-lounge-category="${esc(category)}">${esc(loungeCategories[category])}</span>`;
 export const loungeSearchScopes=Object.freeze({all:'전체 검색',title:'제목',body:'본문',author:'작성자'});
 export const loungeLimits=Object.freeze({title:120,body:8000,comment:1000,images:5,imageBytes:700000,page:25});
 export const loungePath='/lounge';

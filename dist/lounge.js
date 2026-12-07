@@ -1,5 +1,5 @@
 (() => {
- const {loungeCategories:categories,loungeLimits:limits,loungeSearchScopes:searchScopes,loungeBody,unavailableTrack}=AifectLoungeCore;
+ const {loungeCategories:categories,loungeLimits:limits,loungeSearchScopes:searchScopes,loungeBody,loungeCategoryBadge,loungeTeamByline,unavailableTrack}=AifectLoungeCore;
  const endpoint='/api/lounge',listRoute='#lounge',draftPrefix='aifect-lounge-draft:',draftFiles=new Map(),scrollPositions=new Map();
  const sorts={new:'최신글',popular:'인기글'},filterDefaults={category:'',sort:'new',scope:'all'};
  let editor,mountedList,activeListReturn='';
@@ -24,6 +24,7 @@
  const link=(hash,text,style='small-button',real='')=>`<a class="${style}" href="${esc(real||hash)}"${real?' data-lounge-route="'+esc(hash)+'"':''}>${esc(text)}</a>`;
  const noticeLink=()=>link('#support/new','1:1 문의','lounge-text-link','/support/new');
  const author=(row)=> {
+  if(row.category==='notice'||row.official)return loungeTeamByline;
   const p={id:row.profile_id,image_version:row.image_version};
   const inside=avatarImage(p,'producer',false,false)+'<span>'+esc(row.author)+'</span>';
   const route=row.profile_id?'#producer/'+encodeURIComponent(row.profile_id):row.public_id?'#member/'+encodeURIComponent(row.public_id):'';
@@ -48,20 +49,24 @@
   return base+(q.size?'?'+q:'');
  }
  function listResults(data,q){
-  const rows=data.items.map((p,index)=>`<tr class="lounge-board-row">
-   <td class="lounge-board-number">${(data.page-1)*limits.page+index+1}</td>
+  let position=(data.page-1)*limits.page;
+  const rows=data.items.map(p=>{
+   const notice=p.category==='notice',pinned=notice&&p.pinned;
+   return `<tr class="lounge-board-row${pinned?' lounge-board-row-pinned':''}">
+   <td class="lounge-board-number">${pinned?'<span class="lounge-board-pin" role="img" aria-label="상단 고정" title="상단 고정">'+icon('dmPin',16)+'</span>':notice?'':++position}</td>
    <td class="lounge-board-title"><div class="lounge-board-title-line">
-    <span class="lounge-category">${p.pinned?icon('dmPin',14):''}${esc(categories[p.category])}</span>
+    ${loungeCategoryBadge(p.category)}
     <a href="${esc(canonical(p.id))}" data-lounge-route="#lounge/${esc(p.id)}">${esc(p.title)}</a>
-    ${p.comment_count?`<span class="lounge-board-count" aria-label="댓글 ${p.comment_count}개">(${p.comment_count})</span>`:''}
+    ${notice?'':`${p.comment_count?`<span class="lounge-board-count" aria-label="댓글 ${p.comment_count}개">(${p.comment_count})</span>`:''}
     ${p.has_images?`<span class="lounge-board-attachment" title="이미지 첨부" aria-label="이미지 첨부">${icon('image',14)}</span>`:''}
-    ${p.has_music?`<span class="lounge-board-attachment" title="음악 첨부" aria-label="음악 첨부">${icon('music',14)}</span>`:''}
+    ${p.has_music?`<span class="lounge-board-attachment" title="음악 첨부" aria-label="음악 첨부">${icon('music',14)}</span>`:''}`}
    </div></td>
    <td class="lounge-board-author">${author(p)}</td>
    <td class="lounge-board-date">${date(p.created,true)}</td>
    <td class="lounge-board-metric"><span class="lounge-board-mobile-stat">${icon('heart',14)}<span class="sr-only">좋아요 </span></span>${number(p.likes)}</td>
    <td class="lounge-board-metric"><span class="lounge-board-mobile-stat">조회 </span>${number(p.views)}</td>
-   </tr>`).join('');
+   </tr>`;
+  }).join('');
   const blank=q.get('q')?AifectMessages.searchEmpty:q.get('category')?'이 말머리에 게시글이 없습니다.':'아직 게시글이 없습니다.';
   return `<table class="lounge-board-table" aria-label="라운지 게시글">
    <thead><tr><th class="lounge-board-number" scope="col">No.</th><th scope="col">제목</th><th class="lounge-board-author" scope="col">작성자</th>
@@ -148,7 +153,7 @@
   }
   const tools=[['bold','굵게'],['quote','인용'],['list','목록'],['link','링크'],['block','텍스트 블록']];
   const markup=titleBar(id?'게시글 수정':'글쓰기')+`<form class="lounge-form" data-lounge-editor>
-   <div class="lounge-title-fields"><label class="form-field">말머리<select name="category">${select(Object.fromEntries(Object.entries(categories).filter(([k])=>k!=='notice')),values.category)}</select></label>
+   <div class="lounge-title-fields"><label class="form-field">말머리<select class="lounge-editor-category" name="category" data-lounge-category="${esc(values.category)}">${select(Object.fromEntries(Object.entries(categories).filter(([k])=>k!=='notice')),values.category)}</select></label>
     <label class="form-field">제목<input name="title" required maxlength="${limits.title}" value="${esc(values.title)}"></label></div>
    <label for="lounge-body-input">본문</label><div class="lounge-edit-tools" aria-label="본문 서식">
     ${tools.map(([k,v])=>`<button type="button" class="small-button" data-lounge-format="${k}">${v}</button>`).join('')}</div>
@@ -180,7 +185,7 @@
   const returnRoute=activeListReturn||listRoute;
   const edit=p.category==='notice'?'':p.own?link('#lounge/'+p.id+'/edit','수정')+'<button type="button" class="small-button" data-lounge-delete-post>삭제</button>':AifectSupport.reportMenu('lounge_post',p.id,false);
   return {html:board(`<div class="lounge-back">${link(returnRoute,'목록','small-button')}</div>
-   <article class="lounge-post"><div class="lounge-category">${categories[p.category]}</div>
+   <article class="lounge-post">${loungeCategoryBadge(p.category)}
    ${titleBar(p.title)}<div class="lounge-post-meta">${author(p)}${date(p.created)}<span data-lounge-views>조회 ${p.views}</span>
    <div class="lounge-actions lounge-post-tools"><button type="button" class="small-button" data-lounge-share>링크 복사</button>${edit}</div></div>
    <div class="lounge-body">${loungeBody(p.body,{copy:true})}</div>${imageGrid(p)}
@@ -288,7 +293,10 @@
    icons();
   };
   paintTrack();
-  form.oninput=e=>{if(e.target.matches('[name]'))persist();};
+  form.oninput=e=>{
+   if(e.target===form.elements.category)e.target.dataset.loungeCategory=e.target.value;
+   if(e.target.matches('[name]'))persist();
+  };
   form.onclick=e=>{
    const button=e.target.closest('button');if(!button)return;
    if(button.hasAttribute('data-lounge-picker-open'))openPicker(t=>{local.track=t;local.trackUnavailable=false;paintTrack();persist();});

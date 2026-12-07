@@ -1,7 +1,7 @@
 import {blockedContext} from './account-safety.js';
 import {viewer} from './auth.js';
 import {one,rows} from './db.js';
-import {loungeBody,loungeCategories,loungeIntro,loungePath} from '../shared/lounge.js';
+import {loungeBody,loungeCategoryBadge,loungeIntro,loungePath,loungeTeamByline} from '../shared/lounge.js';
 import {escapeHTML as esc} from '../shared/site-info.js';
 import {loungeDetail,loungeList,postVisible} from './lounge-read.js';
 
@@ -47,8 +47,8 @@ export async function loungePage(req,env,path){
    if(board[1]){
     const post=await loungeDetail(scoped,board[1],me);
     title=post.title;description=post.body.replace(/\s+/g,' ').slice(0,160);
-    html=`<article><p>${esc(loungeCategories[post.category])}</p><h1>${esc(title)}</h1>
-     <p>${esc(post.author)}</p><div class="lounge-body">${loungeBody(post.body)}</div>
+    html=`<article>${loungeCategoryBadge(post.category)}<h1>${esc(title)}</h1>
+     <p>${post.category==='notice'?loungeTeamByline:esc(post.author)}</p><div class="lounge-body">${loungeBody(post.body)}</div>
      <a href="/lounge">라운지 목록</a></article>`;
    }else{
     const {items}=await loungeList(scoped,q);

@@ -31,6 +31,21 @@
 .lounge-list{margin:0;padding:0;list-style:none;border-top:1px solid var(--ds-line)}
 .lounge-row{padding:10px 0;display:grid;grid-template-columns:minmax(80px,108px) minmax(0,1fr) minmax(0,auto);align-items:center;gap:10px;border-bottom:1px solid var(--ds-line)}
 .lounge-category{display:inline-flex;align-items:center;gap:5px;color:var(--ds-muted);font-size:var(--pc-font-meta,13px)}
+.lounge-category[data-lounge-category]{
+  padding:2px 7px;border:1px solid var(--lounge-category-border);border-radius:999px;
+  background:var(--lounge-category-bg);color:var(--lounge-category-text);font-weight:600;line-height:1.25;white-space:nowrap;
+}
+[data-lounge-category="notice"]{--lounge-category-bg:rgba(142,221,210,.14);--lounge-category-text:#8EDDD2;--lounge-category-border:rgba(142,221,210,.28)}
+[data-lounge-category="free"]{--lounge-category-bg:rgba(168,139,250,.14);--lounge-category-text:#B89CFF;--lounge-category-border:rgba(184,156,255,.28)}
+[data-lounge-category="music"]{--lounge-category-bg:rgba(244,143,177,.14);--lounge-category-text:#F59BC4;--lounge-category-border:rgba(245,155,196,.28)}
+[data-lounge-category="tracks"]{--lounge-category-bg:rgba(120,190,255,.14);--lounge-category-text:#8DC8FF;--lounge-category-border:rgba(141,200,255,.28)}
+[data-lounge-category="questions"]{--lounge-category-bg:rgba(255,208,102,.14);--lounge-category-text:#FFD166;--lounge-category-border:rgba(255,209,102,.28)}
+[data-lounge-category="tips"]{--lounge-category-bg:rgba(79,209,197,.14);--lounge-category-text:#5EEAD4;--lounge-category-border:rgba(94,234,212,.28)}
+[data-lounge-category="feedback"]{--lounge-category-bg:rgba(255,159,122,.14);--lounge-category-text:#FFB08A;--lounge-category-border:rgba(255,176,138,.28)}
+.lounge-content select.lounge-editor-category{
+  background-color:var(--lounge-category-bg);color:var(--lounge-category-text);border-color:var(--lounge-category-border);
+}
+.lounge-editor-category option{background:var(--ds-surface,#0C1017);color:var(--ds-text)}
 .lounge-row-title{display:flex;align-items:center;gap:6px;min-width:0;color:var(--ds-text);font-weight:600}
 .lounge-row-title a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;text-decoration:none;font-size:var(--pc-font-card,16px);display:flex;align-items:center}
 .lounge-row-title a:hover{text-decoration:underline}
@@ -77,6 +92,8 @@
 .lounge-board-table th{height:36px;color:var(--ds-muted);font-size:13px;font-weight:600;text-align:left}
 .lounge-board-row td{height:48px;color:var(--ds-muted);font-size:var(--pc-font-meta,13px)}
 .lounge-board-table .lounge-board-number{width:6%;text-align:center}
+.lounge-board-pin{display:grid;place-items:center;color:#8EDDD2}
+.lounge-board-pin svg{display:block;width:16px;height:16px}
 .lounge-board-table .lounge-board-author{width:13%}
 .lounge-board-table .lounge-board-date{width:17%;white-space:nowrap}
 .lounge-board-table .lounge-board-metric{width:8%;text-align:center;white-space:nowrap}
@@ -150,6 +167,8 @@
  .lounge-board-table .lounge-board-row td{width:auto;height:auto;padding:0;border:0}
  .lounge-board-row .lounge-board-number{display:none}
  .lounge-board-title{flex:0 0 100%;min-width:0}
+ .lounge-board-row-pinned .lounge-board-number{display:grid;flex:0 0 16px;align-self:flex-start;min-height:22px}
+ .lounge-board-row-pinned .lounge-board-title{flex-basis:calc(100% - 26px)}
  .lounge-board-title-line{align-items:baseline}
  .lounge-board-title-line a{white-space:normal;overflow-wrap:anywhere}
  .lounge-board-row td.lounge-board-metric,.lounge-board-mobile-stat{display:inline-flex;align-items:center;gap:3px}
