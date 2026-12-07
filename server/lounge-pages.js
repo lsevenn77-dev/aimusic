@@ -76,7 +76,7 @@ export async function loungePage(req,env,path){
   .replace(/<link rel="canonical"[^>]*>/,`<link rel="canonical" href="${esc(canonicalUrl)}">`)
   .replace(/<meta property="og:(type|url|title|description)"[^>]*>/g,(_,key)=>`<meta property="og:${key}" content="${{type:board?.[1]&&!noindex?'article':'website',url:esc(canonicalUrl),title:pageTitle,description:escapedDescription}[key]}">`)
   .replace('</head>',(noindex?'<meta name="robots" content="noindex, nofollow">':'')+'</head>')
-   .replace(/<main id="main"[^>]*>[\s\S]*?<\/main>/,()=>`<main id="main" tabindex="-1" class="lounge-page"><section class="lounge-content">${html}</section></main>`);
+   .replace(/<main id="main"[^>]*>[\s\S]*?<\/main>/,()=>`<main id="main" tabindex="-1" class="lounge-page"${board?' data-lounge-page':''}><section class="lounge-content">${html}</section></main>`);
  return new Response(req.method==='HEAD'?null:shell,{status,headers:{
   'content-type':'text/html; charset=utf-8','cache-control':'private, no-store','x-content-type-options':'nosniff',
   ...(noindex?{'x-robots-tag':'noindex, nofollow'}:{})
