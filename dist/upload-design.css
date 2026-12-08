@@ -27,75 +27,169 @@
   .upload-help-actions {grid-column:1 / -1}
 }
 
-html:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
+html:has(#dialog[open] .upload-guide),
+body:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
+
 #dialog.compact-popup:has(.upload-guide) {
   --guide-purple:#c9b7f4;
   --guide-mint:#8eddd2;
-  --guide-pad:clamp(14px,3.5vw,28px);
-  --guide-x:max(10px,env(safe-area-inset-left),env(safe-area-inset-right));
-  --guide-y:max(10px,env(safe-area-inset-top),env(safe-area-inset-bottom));
-  width:min(748px,calc(100% - 2 * var(--guide-x)));max-width:none;min-width:0;
-  height:min(820px,calc(100dvh - 2 * var(--guide-y)));max-height:none;
-  padding:0;overflow:hidden;box-sizing:border-box;background:var(--ds-panel);
+  --guide-panel:#151d28;
+  --guide-line:#303a49;
+  --guide-text:#f0f2f8;
+  --guide-muted:#b4bfce;
+  --pc-font-section:25px;
+  --pc-font-card:19px;
+  --pc-font-body:13px;
+  --pc-font-control:13px;
+  --pc-font-meta:12px;
+  --pc-font-caption:11px;
+  --ds-focus-color:var(--guide-purple);
+  --ds-focus-width:2px;
+  --ds-focus-offset:2px;
+  --guide-pad:24px;
+  --guide-rail:26px;
+  --guide-x:max(22px,env(safe-area-inset-left),env(safe-area-inset-right));
+  --guide-y:max(22px,env(safe-area-inset-top),env(safe-area-inset-bottom));
+  width:min(860px,calc(100% - 2 * var(--guide-x)));max-width:none;
+  height:min(91dvh,1050px,calc(100dvh - 2 * var(--guide-y)));max-height:none;
+  overflow:hidden;padding:0;border:1px solid #35404e;border-radius:16px;background:#121923;
+  box-shadow:0 24px 90px #0008;
 }
-#dialog.compact-popup:has(.upload-guide) #dialog-content {height:100%;width:100%;max-height:none;overflow:hidden}
-#dialog.compact-popup:has(.upload-guide) > #dialog-close {top:8px;right:8px;width:44px;height:44px}
+#dialog.compact-popup:has(.upload-guide)::backdrop {background:#070a10c9;backdrop-filter:none}
+#dialog.compact-popup:has(.upload-guide) #dialog-content {width:100%;height:100%;max-height:none;overflow:hidden}
+#dialog.compact-popup:has(.upload-guide) > #dialog-close {
+  --pc-font-control:23px;
+  top:16px;right:var(--guide-pad);width:36px;height:36px;min-width:0;min-height:0;
+  border:1px solid #384353;border-radius:8px;background:#1e2733;color:#cbd4e1;font-size:var(--pc-font-control);line-height:1;
+}
 #dialog.compact-popup .upload-guide {
-  height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
-  color:var(--ds-body);font-size:15px;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere;
+  height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+  color:var(--guide-text);font-size:14px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere;
 }
-#dialog.compact-popup .upload-guide header {padding:18px var(--guide-pad) 15px;border-bottom:1px solid var(--ds-line)}
-#dialog.compact-popup .upload-guide h2 {margin:0 0 3px;padding:0 42px 0 0;color:var(--ds-text);font-size:22px;line-height:1.4}
-#dialog.compact-popup .upload-guide p {margin:0;color:var(--ds-body);font-size:inherit;line-height:1.6}
-#dialog.compact-popup .upload-guide header p {color:var(--ds-muted)}
-#dialog.compact-popup .upload-guide-scroll {min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding:0 var(--guide-pad);scrollbar-color:var(--ds-line) transparent}
-#dialog.compact-popup .upload-guide-scroll:focus-visible {outline:1px solid var(--guide-purple);outline-offset:-2px}
-#dialog.compact-popup .upload-guide-prep {display:flex;flex-wrap:wrap;gap:3px 12px;padding:16px 0;color:var(--ds-body);font-size:14px}
-#dialog.compact-popup .upload-guide-prep strong {color:var(--ds-text)}
-#dialog.compact-popup .upload-guide-step {padding:22px 0 25px;border-top:1px solid var(--ds-line);min-width:0}
-#dialog.compact-popup .upload-guide-step h3 {display:flex;align-items:baseline;gap:10px;margin:0 0 4px;color:var(--ds-text);font-size:19px;line-height:1.45}
-#dialog.compact-popup .upload-guide-step h3 > span {flex:none;color:var(--guide-purple);font-size:15px;font-variant-numeric:tabular-nums}
-#dialog.compact-popup .upload-guide-group {margin-top:15px;min-width:0}
-#dialog.compact-popup .upload-guide-group + .upload-guide-group {margin-top:22px}
-#dialog.compact-popup .upload-guide-group h4 {margin:0 0 6px;color:var(--ds-text);font-size:16px;line-height:1.5}
-#dialog.compact-popup .upload-guide-group h4 small {margin-left:5px;color:var(--ds-muted);font-size:13px;font-weight:400}
-#dialog.compact-popup .upload-guide-detail {display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);align-items:start;gap:18px}
-#dialog.compact-popup .upload-guide-shots {display:grid;gap:8px;min-width:0}
-#dialog.compact-popup .upload-guide-shot {
-  display:grid;grid-template-columns:26px minmax(0,1fr);align-items:stretch;overflow:hidden;
-  border:1px solid var(--ds-line);border-radius:var(--ds-radius-sm,8px);background:var(--ds-bg);
+#dialog.compact-popup .upload-guide :is(header,footer) {background:var(--guide-panel)}
+#dialog.compact-popup .upload-guide header {padding:21px var(--guide-pad) 16px;border-bottom:1px solid #2a3443}
+#dialog.compact-popup .upload-guide-eyebrow {color:var(--guide-purple);font-size:11px;font-weight:700;letter-spacing:1.6px}
+#dialog.compact-popup .upload-guide h2 {
+  --ds-focus-width:0px;
+  margin:4px 0 5px;padding-inline-end:44px;color:var(--guide-text);font-size:var(--pc-font-section);font-weight:700;line-height:1.3;letter-spacing:-.7px;
 }
-#dialog.compact-popup .upload-guide-shot img {display:block;width:100%;height:auto;max-width:100%}
-#dialog.compact-popup .upload-guide-rail {position:relative;background:var(--ds-panel);border-right:1px solid var(--ds-line)}
-#dialog.compact-popup .upload-guide-rail span,#dialog.compact-popup .upload-guide-actions li > span {
-  display:grid;place-items:center;width:18px;height:18px;box-sizing:border-box;
-  border:1px solid color-mix(in srgb,var(--guide-purple) 55%,transparent);border-radius:50%;
-  color:var(--guide-purple);font-size:12px;font-weight:600;line-height:1;
+#dialog.compact-popup .upload-guide p {margin:0;color:#c0cad8;font-size:13px;line-height:1.55}
+#dialog.compact-popup .upload-guide header p {color:var(--guide-muted)}
+#dialog.compact-popup .upload-guide-prep {
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;margin-top:15px;color:#bcc7d5;font-size:12px;
 }
-#dialog.compact-popup .upload-guide-rail span {position:absolute;top:var(--mark-y);left:3px;transform:translateY(-50%)}
-#dialog.compact-popup .upload-guide-rail span::after {content:"";position:absolute;left:100%;width:6px;border-top:1px solid color-mix(in srgb,var(--guide-purple) 55%,transparent)}
-#dialog.compact-popup .upload-guide-actions {display:grid;gap:8px;list-style:none;margin:0;padding:0}
-#dialog.compact-popup .upload-guide-actions li {display:grid;grid-template-columns:18px minmax(0,1fr);align-items:baseline;gap:8px;color:var(--ds-text);font-weight:550}
-#dialog.compact-popup .upload-guide-actions li > span {align-self:start;margin-top:3px}
-#dialog.compact-popup .upload-guide-notes {margin:12px 0 0;font-size:14px}
-#dialog.compact-popup .upload-guide-notes p {color:var(--ds-muted)}
-#dialog.compact-popup .upload-guide-notes p + p {margin-top:5px}
-#dialog.compact-popup .upload-guide-callout {margin:14px 0 0;padding:2px 0 2px 12px;border-left:2px solid var(--guide-mint)}
-#dialog.compact-popup .upload-guide-callout strong {color:var(--guide-mint)}
-#dialog.compact-popup .upload-guide-callout.is-credits {border-color:var(--guide-purple)}
-#dialog.compact-popup .upload-guide-callout.is-credits strong {color:var(--guide-purple)}
-#dialog.compact-popup #dialog-content .upload-guide footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:8px;margin:0;padding:10px var(--guide-pad);border-top:1px solid var(--ds-line)}
-#dialog.compact-popup .upload-guide-current {color:var(--ds-muted);font-size:14px;font-variant-numeric:tabular-nums}
-#dialog.compact-popup .upload-guide-current b {color:var(--guide-purple)}
-#dialog.compact-popup .upload-guide [data-guide-return] {min-height:44px;margin:0;padding:8px 16px;border:0;background:var(--guide-mint);color:var(--ds-bg);font-weight:650}
-@media(max-width:620px) {
-  #dialog.compact-popup .upload-guide {font-size:14px}
-  #dialog.compact-popup .upload-guide header {padding-block:13px 12px}
-  #dialog.compact-popup .upload-guide h2 {font-size:20px}
-  #dialog.compact-popup .upload-guide-step {padding-block:18px 20px}
-  #dialog.compact-popup .upload-guide-step h3 {font-size:17px}
+#dialog.compact-popup .upload-guide-prep strong {color:#e6eaf1;font-weight:600}
+#dialog.compact-popup .upload-guide-prep span {padding:4px 8px;border:1px solid #354150;border-radius:5px;background:#202a36}
+#dialog.compact-popup .upload-guide-nav {
+  --pc-font-control:11px;
+  display:flex;align-items:center;gap:6px;margin-top:15px;color:var(--guide-muted);font-size:11px;
+}
+#dialog.compact-popup .upload-guide-nav > span {margin-inline-end:5px;white-space:nowrap}
+#dialog.compact-popup .upload-guide .upload-guide-nav button {
+  flex:0 1 35px;min-width:0;width:35px;height:28px;min-height:28px;padding:0;
+  border:1px solid #354151;border-radius:6px;background:#202837;color:#c8d0de;font-size:var(--pc-font-control);
+}
+#dialog.compact-popup .upload-guide .upload-guide-nav button[aria-current=step] {background:#302b43;border-color:#8270aa;color:var(--guide-purple)}
+#dialog.compact-popup .upload-guide-scroll {
+  --ds-focus-offset:-2px;
+  position:relative;min-height:0;overflow:auto;overscroll-behavior-y:contain;
+  padding:4px var(--guide-pad) 24px;scrollbar-color:#4b596d #121923;
+}
+#dialog.compact-popup .upload-guide-step {min-width:0;padding:24px 0;border-bottom:1px solid var(--guide-line)}
+#dialog.compact-popup .upload-guide-step:last-child {border-bottom:0}
+#dialog.compact-popup .upload-guide-step-heading {position:relative;min-height:38px;margin-bottom:17px;padding-inline-start:50px}
+#dialog.compact-popup .upload-guide-step h3 {
+  margin:0 0 5px;color:var(--guide-text);font-size:var(--pc-font-card);line-height:1.3;letter-spacing:-.3px;
+}
+#dialog.compact-popup .upload-guide-step h3 span {
+  position:absolute;inset:0 auto auto 0;display:grid;place-items:center;width:38px;height:38px;
+  border:1px solid #4e4466;border-radius:9px;background:#2a263d;color:var(--guide-purple);
+  font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;
+}
+#dialog.compact-popup .upload-guide-detail {
+  display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start;gap:18px;margin:12px 0;
+}
+#dialog.compact-popup .upload-guide-shots {min-width:0;margin:0}
+#dialog.compact-popup .upload-guide-shot {display:grid;grid-template-columns:var(--guide-rail) minmax(0,1fr)}
+#dialog.compact-popup .upload-guide-shot picture {min-width:0}
+#dialog.compact-popup .upload-guide-shot img {
+  display:block;width:100%;max-width:100%;height:auto;border:1px solid #394454;border-radius:7px;background:#151b24;
+}
+#dialog.compact-popup .upload-guide-shots figcaption {margin:6px 0 0 var(--guide-rail);color:#aeb9c9;font-size:11px}
+#dialog.compact-popup .upload-guide-rail {position:relative}
+#dialog.compact-popup .upload-guide-rail span,
+#dialog.compact-popup .upload-guide-actions li > span {
+  display:grid;place-items:center;width:19px;height:19px;color:#d8c9f7;font-size:11px;font-weight:700;line-height:1;
+}
+#dialog.compact-popup .upload-guide-rail span {
+  position:absolute;top:clamp(10px,var(--mark-y,var(--mark-mobile-y)),calc(100% - 10px));left:0;transform:translateY(-50%);
+  border-radius:50%;background:var(--guide-purple);color:#211c30;font-size:10px;font-weight:800;
+}
+#dialog.compact-popup .upload-guide-rail span::after {
+  content:"";position:absolute;left:100%;width:calc(var(--guide-rail) - 19px);border-top:1px solid #9b86c5;
+}
+#dialog.compact-popup .upload-guide-actions {display:grid;gap:13px;list-style:none;margin:0;padding:2px 0 0}
+#dialog.compact-popup .upload-guide-actions li {display:grid;grid-template-columns:18px minmax(0,1fr);align-items:start;gap:9px}
+#dialog.compact-popup .upload-guide-actions li > span {width:18px;height:18px;margin-top:2px;border-radius:5px;background:#2b2940}
+#dialog.compact-popup .upload-guide-actions strong {color:var(--guide-text);font-size:var(--pc-font-body);line-height:1.45}
+#dialog.compact-popup .upload-guide-actions p {margin-top:3px;color:#bac5d4;font-size:12px;line-height:1.65}
+#dialog.compact-popup .upload-guide-tip {
+  display:flex;align-items:flex-start;gap:9px;margin-top:15px;padding:10px 12px;
+  border:1px solid #354451;border-radius:7px;background:#1c2631;
+}
+#dialog.compact-popup .upload-guide-tip > span {
+  flex:0 0 16px;height:16px;margin-top:2px;border:1px solid #6bb9af;border-radius:50%;
+  color:var(--guide-mint);font-size:11px;font-weight:700;text-align:center;line-height:14px;
+}
+#dialog.compact-popup .upload-guide-tip p {color:#c5d2dd;font-size:12px}
+#dialog.compact-popup #dialog-content .upload-guide footer {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:10px;
+  margin:0;padding:12px var(--guide-pad);border-top:1px solid #323d4b;
+}
+#dialog.compact-popup .upload-guide-current {color:#aab8c9;font-size:12px;font-variant-numeric:tabular-nums}
+#dialog.compact-popup .upload-guide [data-guide-return] {
+  min-height:44px;padding:0 20px;border:0;border-radius:7px;background:var(--guide-mint);
+  color:#183237;font-size:13px;font-weight:700;white-space:nowrap;
+}
+
+@media(width > 650px) {
+  #dialog.compact-popup .upload-guide-rail span {--mark-y:var(--mark-wide-y,var(--mark-mobile-y))}
+}
+@media(max-width:650px) {
+  #dialog.compact-popup:has(.upload-guide) {
+    --pc-font-section:22px;--pc-font-card:18px;
+    --guide-pad:15px;--guide-rail:24px;
+    --guide-x:max(8px,env(safe-area-inset-left),env(safe-area-inset-right));
+    --guide-y:max(8px,env(safe-area-inset-top),env(safe-area-inset-bottom));
+    height:calc(100dvh - 2 * var(--guide-y));border-radius:12px;
+  }
+  #dialog.compact-popup:has(.upload-guide) > #dialog-close {top:10px;right:10px;width:44px;height:44px}
+  #dialog.compact-popup .upload-guide header {padding-block:15px 12px}
+  #dialog.compact-popup .upload-guide header p {font-size:var(--pc-font-meta)}
+  #dialog.compact-popup .upload-guide-prep {gap:5px;margin-top:12px;font-size:11px}
+  #dialog.compact-popup .upload-guide-prep span {padding:3px 5px}
+  #dialog.compact-popup .upload-guide-nav {margin-top:11px}
+  #dialog.compact-popup .upload-guide .upload-guide-nav button {flex-basis:36px;width:36px;height:44px;min-height:44px}
+  #dialog.compact-popup .upload-guide-scroll {padding-bottom:16px}
+  #dialog.compact-popup .upload-guide-step {padding-block:20px}
+  #dialog.compact-popup .upload-guide-step-heading {min-height:32px;padding-inline-start:41px}
+  #dialog.compact-popup .upload-guide-step h3 span {width:32px;height:32px}
   #dialog.compact-popup .upload-guide-detail {grid-template-columns:minmax(0,1fr);gap:12px}
-  #dialog.compact-popup .upload-guide-shots {width:100%;max-width:390px}
+  #dialog.compact-popup .upload-guide-actions {gap:10px;padding-inline-start:var(--guide-rail)}
+  #dialog.compact-popup .upload-guide-actions strong {--pc-font-body:14px}
+  #dialog.compact-popup .upload-guide-actions p {font-size:13px}
+  #dialog.compact-popup .upload-guide [data-guide-return] {padding-inline:13px}
+}
+@media(max-width:360px) {
+  #dialog.compact-popup .upload-guide-nav {display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+  #dialog.compact-popup .upload-guide-nav > span {display:none}
+  #dialog.compact-popup .upload-guide .upload-guide-nav button {width:100%}
+}
+@media(max-height:440px) {
+  #dialog.compact-popup .upload-guide header {padding-block:10px 8px}
+  #dialog.compact-popup .upload-guide-eyebrow {display:none}
+  #dialog.compact-popup .upload-guide-prep,#dialog.compact-popup .upload-guide-nav {margin-top:6px}
+  #dialog.compact-popup #dialog-content .upload-guide footer {padding-block:4px}
 }
 
 #main:where([data-route="upload"],[data-route^="upload?"]) .upload-quota {

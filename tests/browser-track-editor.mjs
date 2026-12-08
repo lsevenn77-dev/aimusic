@@ -203,10 +203,23 @@ test('original track workspace in the actual client and local API',async t=>{
   await page.locator('[data-upload-guide]').click();
   await page.locator('.upload-guide-scroll').waitFor();
   assert.deepEqual(await page.locator('.upload-guide-step h3').allTextContents(),['01음원과 기본 정보','02가사와 노래방 반주','03장르 및 태그','04제작자와 아티스트','05음악 제작 정보','06등록 동의']);
-  assert.ok(await page.locator('.upload-guide-shot img').evaluateAll(async images=>{await Promise.all(images.map(img=>img.decode()));return images.every(img=>img.naturalWidth===Number(img.width)||img.naturalWidth===Number(img.getAttribute('width')));}));
+  assert.ok(await page.locator('.upload-guide-shot img').evaluateAll(async images=>{
+   await Promise.all(images.map(img=>img.decode()));
+   return images.every(img=>{
+    const source=img.previousElementSibling, chosen=source&&matchMedia(source.media).matches?source:img;
+    return img.naturalWidth===Number(chosen.getAttribute('width'))&&img.naturalHeight===Number(chosen.getAttribute('height'));
+   });
+  }));
+  const currentGuideStep=page.locator('.upload-guide-nav [aria-current=step]');
+  const guideProgress=page.locator('.upload-guide-current');
+  await waitText(guideProgress,/01 \/ 06 · 음원과 기본 정보/);
+  await page.locator('.upload-guide-nav button').last().click();
+  await waitText(currentGuideStep,/06/);await waitText(guideProgress,/06 \/ 06 · 등록 동의/);
+  await page.locator('.upload-guide-scroll').evaluate(el=>{el.scrollTop=0;});
+  await waitText(currentGuideStep,/01/);
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(()=>document.activeElement.hasAttribute('data-upload-guide')),true);
-  await page.locator('[data-upload-qa]').click();await page.locator('.upload-qa').waitFor();await page.keyboard.press('Escape');
+  await page.locator('[data-upload-qa]').click();await waitText(page.locator('.upload-qa'),/직접 싱크 등록 \/ LRC/);await page.keyboard.press('Escape');
   assert.match(await page.locator('.upload-quota').textContent(),/0 \/ 3곡/);
   await fixture({quota:true});await page.reload();await page.locator('#upload-form').waitFor();
   await ensure(submit(page),'disabled');await waitText(fieldState(page),/한도를 사용/);

@@ -8,19 +8,22 @@ test('each upload guide action has a numbered location in a shipped WebP capture
  const guide=readFileSync(new URL('../dist/upload-guide.js',import.meta.url),'utf8');
  const {steps,screens}=vm.runInNewContext(guide+';({steps:uploadGuideSteps,screens:uploadGuideScreens})');
  assert.equal(steps.length,6);
- for(const {groups} of steps)for(const {images,actions} of groups){
-  const numbers=[];
-  for(const shot of screens[images]){
-   for(const {name,width,height} of [shot,shot.wide].filter(Boolean)){
+ for(const {groups} of steps){
+  let next=1;
+  for(const {images,actions,start=1} of groups){
+   assert.equal(start,next);
+   const shot=screens[images];
+   assert.ok(shot.alt.length>0);
+   for(const {name,width,height,marks} of [shot,shot.wide].filter(Boolean)){
     const bytes=readFileSync(new URL('../dist/assets/upload-guide/'+name+'.webp',import.meta.url));
     assert.equal(bytes.toString('ascii',0,4),'RIFF');
     assert.equal(bytes.toString('ascii',8,12),'WEBP');
     assert.ok(width>0&&height>0);
+    assert.deepEqual(Array.from(marks,([number])=>number),Array.from({length:actions.length},(_,i)=>start+i));
+    for(const [,y] of marks)assert.ok(y>0&&y<100);
    }
-   assert.ok(shot.alt.length>0);
-   for(const [number,y] of shot.marks){assert.ok(y>0&&y<100);numbers.push(number);}
+   next+=actions.length;
   }
-  assert.deepEqual(numbers,Array.from({length:actions.length},(_,i)=>i+1));
  }
 });
 function harness(){
