@@ -2,14 +2,16 @@ import {nicknameContext} from './nickname-context.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import * as AifectCommercialUse from '../shared/commercial-use.js';
 import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../dist/actions.js',import.meta.url),'utf8').split('function bindForms(')[0];
 test('upload FAQ searches its titles, answer text and aliases within the selected category',()=>{
  const faq=readFileSync(new URL('../dist/upload-faq.js',import.meta.url),'utf8');
- const find=vm.runInNewContext(faq+';findUploadFaq');
+ const find=vm.runInNewContext(faq+';findUploadFaq',{AifectCommercialUse});
  assert.deepEqual([0,1,2,3,4,5,6].map(category=>find(category,'').length),[33,5,4,9,3,9,3]);
  for(const [category,query,title] of [
   [0,'음원은어떻게 등록하나요','음원은 어떻게 등록하나요?'],
+  [0,'업로드 가이드','음원은 어떻게 등록하나요?'],
   [1,'fLaC','어떤 음원 파일을 등록할 수 있나요?'],
   [1,'업로드한도','한 달에 몇 곡까지 등록할 수 있나요?'],
   [1,'사진','커버 이미지는 어떻게 등록하나요?'],

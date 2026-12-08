@@ -13,12 +13,9 @@
 .upload-heading-tools {display:flex;align-items:center;gap:14px;margin-inline-start:auto;color:var(--ds-muted);font-size:.82rem}
 .upload-required-mark {margin-inline-start:.24em;color:var(--upload-pink);font-weight:700}
 .upload-heading-tools .upload-required-mark {margin-inline-start:0}
-.upload-qa-button {display:inline-flex;gap:7px;min-height:44px;padding-inline:10px}
-.upload-qa-button span {display:grid;place-items:center;width:16px;height:16px;border:1px solid currentColor;border-radius:50%;font-size:11px}
+.upload-qa-button {display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding-inline:10px;white-space:nowrap}
 .upload-help-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .upload-heading-tools {max-width:100%;flex-wrap:wrap}
-.upload-help-actions .upload-qa-button {white-space:nowrap}
-.upload-help-actions [data-upload-guide] svg {width:16px;height:16px;flex:none;color:#c9b7f4}
 
 @media(max-width:580px) {
   #main .upload-page-heading {display:grid;grid-template-columns:minmax(0,1fr) auto}

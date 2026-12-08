@@ -127,8 +127,8 @@ function uploadHTML(d){
  const titles=['음원과 기본 정보','가사와 노래방 반주','장르 및 태그','제작자와 아티스트','음악 제작 정보','등록 동의'];
  return `<div class="track-editor-page"><div class="upload-page-heading"><h1>음원 업로드</h1>
   <div class="upload-heading-tools"><span>${uploadRequiredMark} 필수 입력</span><div class="upload-help-actions">
-   <button type="button" class="small-button upload-qa-button" data-upload-guide aria-haspopup="dialog">${icon('list')} 업로드 순서</button>
-   <button type="button" class="small-button upload-qa-button" data-upload-qa aria-haspopup="dialog"><span aria-hidden="true">?</span> 업로드 Q&A</button>
+   <button type="button" class="small-button upload-qa-button" data-upload-guide aria-haspopup="dialog">업로드 가이드</button>
+   <button type="button" class="small-button upload-qa-button" data-upload-qa aria-haspopup="dialog">업로드 Q&A</button>
   </div></div>
  </div>${uploadQuotaHTML(d.upload_quota)}
  <form id="upload-form" class="upload-form track-editor-workspace" data-quota-exhausted="${d.upload_quota?.remaining===0}">
@@ -178,11 +178,13 @@ function originalUploadConsentHTML(){
  <a href="/terms#original-upload" target="_blank" rel="noopener">음원 이용허락 약관 보기</a></div>`;
 }
 function commercialUseSettingsHTML(enabled=false){
+ const [search,visibility,permission]=AifectCommercialUse.commercialUseHelp;
  return `<section class="commercial-use-setting">
-  <h3>음원 이용허락 <small class="upload-optional">선택</small></h3>
-  <label class="checkbox-line"><input type="checkbox" name="allow_commercial_use" aria-describedby="commercial-use-purpose commercial-use-rights" ${enabled===true?'checked':''}><strong>${AifectCommercialUse.commercialUseLabel}</strong></label>
-  <p class="field-help" id="commercial-use-purpose">상업적으로 사용할 음악을 찾는 사람들에게 내 곡을 소개합니다. 이용자는 사용 전 제작자의 허락을 받아야 합니다.</p>
-  <p class="field-help" id="commercial-use-rights">제3자에게 음원 이용을 허락할 권한이 있는 경우에만 선택해 주세요.</p>
+  <h3>음원 이용허락 <small class="upload-optional">(선택)</small></h3>
+  <label class="checkbox-line"><input type="checkbox" name="allow_commercial_use" aria-describedby="commercial-use-purpose commercial-use-visibility commercial-use-rights" ${enabled===true?'checked':''}><strong>${AifectCommercialUse.commercialUseLabel}</strong></label>
+  <p class="field-help" id="commercial-use-purpose">${search}</p>
+  <p class="field-help" id="commercial-use-visibility">${visibility}</p>
+  <p class="field-help" id="commercial-use-rights">${permission}</p>
  </section>`;
 }
 function karaokeStatusHTML(t){if(t.karaoke_at)return karaokePanelHTML(t);return `<div class="rights-check karaoke-optin"><p>이 곡은 노래방 MR 제공 · 커버 허락 조항이 생기기 전에 올라왔습니다. 동의하면 노래방과 커버곡 기능에 포함됩니다.</p><label class="checkbox-line"><input type="checkbox" id="karaoke-accept"> <span>${esc(AifectSite.KARAOKE_TERMS_TEXT)} <a href="/terms#karaoke" target="_blank" rel="noopener">약관 보기</a></span></label><button type="button" class="small-button" data-karaoke-track="${t.id}">동의하고 노래방에 포함하기</button></div>`;}

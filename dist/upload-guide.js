@@ -73,7 +73,7 @@ const uploadGuideScreens = {
  classification:{name:'03-genres-tags',width:943,height:1878,alt:'등록 장르, 기분 · 활동, 태그 입력과 추천 태그',marks:[[1,4.6],[2,33],[3,64.8],[4,80.5]]},
  artist:{name:'04-artists',width:1180,height:883,alt:'가상 제작자 Melody와 예시 아티스트 LUMI, NOVA의 선택 카드',marks:[[1,7.4],[2,39.7],[3,82]]},
  credits:{name:'05-production',width:943,height:1055,alt:'사용한 AI 도구와 사람이 참여한 제작 항목 선택란',marks:[[1,5.9],[2,85.4]]},
- consent:{name:'06-consent',width:943,height:1743,alt:'미체크 상태의 필수 등록 동의, 선택 SNS 홍보 및 음원 이용허락과 음원 등록 버튼',marks:[[1,4.6],[2,33],[3,56.7],[4,95]]}
+ consent:{name:'06-consent',width:943,height:1875,alt:'미체크 상태의 필수 등록 동의, 선택 SNS 홍보 및 음원 이용허락과 음원 등록 버튼',marks:[[1,4.3],[2,30.7],[3,52.7],[4,95.5]]}
 };
 
 function uploadGuideGroup({images,actions,start=1,caption}){
@@ -97,7 +97,7 @@ function openUploadGuide(opener){
  dialog(`<div class="upload-guide">
   <header>
    <div class="upload-guide-eyebrow" aria-hidden="true">AIFECT · UPLOAD GUIDE</div>
-   <h2 tabindex="-1" autofocus>업로드 순서</h2>
+   <h2 tabindex="-1" autofocus>업로드 가이드</h2>
    <p>아래 화면을 보며 차례대로 따라 해 주세요.</p>
    <div class="upload-guide-prep"><strong>미리 준비해 주세요</strong><span>음원 파일</span><span>커버 이미지</span><span>가사(있는 경우)</span></div>
    <nav class="upload-guide-nav" aria-label="단계 이동">
@@ -105,7 +105,7 @@ function openUploadGuide(opener){
     ${uploadGuideSteps.map(({title},i)=>`<button type="button" aria-controls="upload-guide-step-${i+1}" aria-label="${number(i)} ${title}"${i===0?' aria-current="step"':''}>${number(i)}</button>`).join('')}
    </nav>
   </header>
-  <div class="upload-guide-scroll" role="region" aria-label="업로드 순서 6단계" tabindex="0">
+  <div class="upload-guide-scroll" role="region" aria-label="업로드 가이드 6단계" tabindex="0">
    ${uploadGuideSteps.map(({title,intro,groups,tip},i)=>`<section class="upload-guide-step" id="upload-guide-step-${i+1}">
     <div class="upload-guide-step-heading"><h3><span aria-hidden="true">${number(i)}</span>${title}</h3><p>${intro}</p></div>
     ${groups.map(uploadGuideGroup).join('')}
