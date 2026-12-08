@@ -54,10 +54,10 @@ async function goto(page,route){
  await page.goto(base+'/#'+route);
  await page.locator(route==='upload'?'#upload-form':'#track-edit-form').waitFor();
 }
-const input=(page,name)=>page.locator('[name="'+name+'"]');
+const input=(page,name)=>page.locator('input[name="'+name+'"],textarea[name="'+name+'"],select[name="'+name+'"]');
 const submit=page=>page.locator('.track-editor-actions button[type=submit]');
 const fieldState=page=>page.locator('[data-editor-state]');
-const errors=page=>page.locator('.track-editor-workspace > .form-error');
+const errors=page=>page.locator('.track-editor-workspace > .form-error,[data-upload-error]');
 const waitText=(loc,re)=>loc.filter({hasText:re}).waitFor();
 const files=loc=>loc.evaluate(el=>[...el.files].map(file=>[file.name,file.size]));
 const ensure=async(loc,property)=>assert.equal(await loc.evaluate((el,p)=>el[p],property),true);
@@ -86,9 +86,11 @@ async function crop(page,name='cover',image){
 test('viewport geometry and mobile crop on Chromium and iPhone WebKit',async t=>{
  const desktop=await chromium.launch(chromiumOptions),iphone=await webkit.launch();
  t.after(async()=>{await Promise.all([desktop.close(),iphone.close()]);});
+ await fixture({artistCards:12});
+ t.after(()=>fixture({artistCards:0}));
  for(const [width,height,engine,options] of [
   [1920,1080,desktop,{}],[1440,900,desktop,{}],[1280,650,desktop,{}],[768,1024,desktop,{hasTouch:true}],
-  [430,932,desktop,devices['Pixel 7']],[390,844,iphone,devices['iPhone 13']],[360,740,desktop,devices['Pixel 7']]
+  [430,932,desktop,devices['Pixel 7']],[390,844,iphone,devices['iPhone 13']],[320,740,desktop,devices['Pixel 7']]
  ]){
   await t.test(width+'px',async()=>{
    const run=await session(engine,{...options,viewport:{width,height},deviceScaleFactor:1,reducedMotion:'reduce'}),{page}=run;
@@ -97,33 +99,61 @@ test('viewport geometry and mobile crop on Chromium and iPhone WebKit',async t=>
      await goto(page,route);
      await page.evaluate(()=>setPlayerVisible(true));
      await page.waitForFunction(()=>parseFloat(document.querySelector('.track-editor-workspace').style.getPropertyValue('--editor-player'))>0);
-     await page.waitForFunction(()=>Math.abs(document.querySelector('.track-editor-actions').getBoundingClientRect().bottom-document.querySelector('.player').getBoundingClientRect().top)<1);
+     if(route!=='upload')await page.waitForFunction(()=>Math.abs(document.querySelector('.track-editor-actions').getBoundingClientRect().bottom-document.querySelector('.player').getBoundingClientRect().top)<1);
      const metrics=await page.evaluate(()=>{
       const rail=document.querySelector('.track-editor-rail'),fields=document.querySelector('.track-editor-fields'),form=document.querySelector('.track-editor-workspace');
       const action=document.querySelector('.track-editor-actions').getBoundingClientRect(),player=document.querySelector('.player').getBoundingClientRect();
-      return {sticky:getComputedStyle(rail).position,railWidth:rail.offsetWidth,formWidth:form.offsetWidth,fieldsX:fields.getBoundingClientRect().left,railX:rail.getBoundingClientRect().left,
+      return {sticky:getComputedStyle(rail).position,actionPosition:getComputedStyle(document.querySelector('.track-editor-actions')).position,railWidth:rail.offsetWidth,formWidth:form.offsetWidth,
+       visualGap:fields.getBoundingClientRect().left-rail.getBoundingClientRect().right,
+       expectedGap:parseFloat(getComputedStyle(form).columnGap)*form.getBoundingClientRect().width/form.offsetWidth,
        railBottom:rail.getBoundingClientRect().bottom,fieldsTop:fields.getBoundingClientRect().top,clipped:document.documentElement.scrollWidth>innerWidth+1,actionBottom:action.bottom,playerTop:player.top};
      });
      assert.equal(metrics.clipped,false);
      assert.ok(metrics.formWidth<=1200,JSON.stringify(metrics));
-     assert.ok(Math.abs(metrics.actionBottom-metrics.playerTop)<=1,JSON.stringify(metrics));
-     if(width>800){assert.equal(metrics.sticky,'sticky');assert.equal(metrics.railWidth,270);assert.equal(Math.round(metrics.fieldsX-metrics.railX-metrics.railWidth),24);}
+     assert.equal(metrics.actionPosition,route==='upload'?'static':'fixed',JSON.stringify(metrics));
+     if(route!=='upload')assert.ok(Math.abs(metrics.actionBottom-metrics.playerTop)<=1,JSON.stringify(metrics));
+     if(width>800){assert.equal(metrics.sticky,'sticky');assert.ok(route==='upload'?metrics.railWidth<=208:metrics.railWidth===270,JSON.stringify(metrics));assert.ok(Math.abs(metrics.visualGap-metrics.expectedGap)<2,JSON.stringify(metrics));}
      else{assert.equal(metrics.sticky,'static');assert.ok(metrics.railBottom<=metrics.fieldsTop);}
-     if((width===1440&&route==='manage/one')||width===430){
-      if(route==='upload'){await crop(page);await input(page,'title').fill('달빛 드라이브');}
+     if(width===1440||width===430){
+      if(route==='upload'){await chooseAudio(page);await crop(page);await input(page,'title').fill('달빛 드라이브');}
       if(route!=='upload')await page.locator('[data-cover-preview] img').evaluate(image=>image.decode());
       await page.evaluate(()=>{document.activeElement.blur();scrollTo(0,0);});
-      await shot(page,route==='upload'?'upload-mobile':width===1440?'edit-pc':'edit-mobile');
+      await shot(page,(route==='upload'?'upload':'edit')+(width===1440?'-pc':'-mobile'));
+     }
+     if(route==='upload'&&(width===390||width===430)){
+      if(width===390){await chooseAudio(page);await crop(page);}
+      const player=page.locator('#track-section-1 [data-upload-preview]'),media=player.locator('audio');
+      await page.waitForFunction(()=>{const m=document.querySelector('#track-section-1 audio');return m.readyState>0||m.error;});
+      const loadError=await media.evaluate(el=>el.error?.code||0);
+      if(width===390&&process.platform==='win32'&&loadError===4){
+       await waitText(page.locator('#track-section-1 [data-file-note]'),/파일을 미리 듣지 못했습니다/);
+       await ensure(player.locator('[data-preview-toggle]'),'disabled');
+       t.diagnostic('Windows iPhone WebKit reports MEDIA_ERR_SRC_NOT_SUPPORTED for local WAV media.');
+      }else{
+       assert.equal(loadError,0);
+       await player.locator('[data-preview-toggle]').tap();
+       await page.waitForFunction(()=>!document.querySelector('#track-section-1 audio').paused);
+       await player.locator('[data-preview-toggle]').tap();
+       assert.equal(await media.evaluate(el=>el.paused),true);
+      }
      }
      if(width===390){
-      if(route==='upload'){await chooseAudio(page);await crop(page);}
       await input(page,'title').focus();
       await page.evaluate(()=>{
        Object.defineProperty(visualViewport,'height',{configurable:true,value:innerHeight-300});visualViewport.dispatchEvent(new Event('resize'));
       });
       await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-editor-actions]')).position==='static');
       await page.evaluate(()=>{delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'));});
-      await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-editor-actions]')).position==='fixed');
+      if(route!=='upload')await page.waitForFunction(()=>getComputedStyle(document.querySelector('[data-editor-actions]')).position==='fixed');
+     }
+     if(route==='upload'&&(width===1440||width===390)){
+      const cards=page.locator('.upload-artist-cards');
+      assert.ok(await cards.evaluate(row=>row.scrollWidth>row.clientWidth));
+      assert.equal(await cards.locator('[aria-pressed=true]').getAttribute('data-artist-choice'),'none');
+      if(width===1440)await page.locator('[data-artist-scroll="1"]').click();
+      else await cards.evaluate(row=>row.scrollLeft=180);
+      await page.waitForFunction(()=>document.querySelector('.upload-artist-cards').scrollLeft>0);
+      assert.ok(await cards.evaluate(row=>new Set([...row.children].map(card=>card.offsetTop)).size===1));
      }
      if(width>800){
       await page.evaluate(()=>window.scrollTo({top:window.scrollY+document.querySelector('.track-editor-workspace').getBoundingClientRect().top+80,behavior:'instant'}));
@@ -136,10 +166,10 @@ test('viewport geometry and mobile crop on Chromium and iPhone WebKit',async t=>
      assert.equal(await target.isVisible(),true);
      assert.equal(await page.evaluate(()=>document.activeElement.closest('[data-editor-section]')?.id),'track-section-6');
      await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
-     assert.ok(await page.evaluate(()=>{
+     assert.ok(await page.evaluate(upload=>{
       const panel=document.querySelector('#track-section-6').getBoundingClientRect(),actions=document.querySelector('.track-editor-actions').getBoundingClientRect();
-      return panel.bottom<=actions.top+1;
-     }));
+      return upload?actions.bottom<=panel.bottom&&actions.bottom<=document.querySelector('.player').getBoundingClientRect().top:panel.bottom<=actions.top+1;
+     },route==='upload'));
     }
     assert.deepEqual(run.errors,[]);
    }finally{await run.context.close();}
@@ -151,6 +181,7 @@ test('original track workspace in the actual client and local API',async t=>{
  const browser=await chromium.launch(chromiumOptions);
  const run=await session(browser,{viewport:{width:1440,height:900},reducedMotion:'reduce'});
  const {page}=run;
+ let savedArtist;
  t.after(async()=>{await run.context.close();await browser.close();});
  await goto(page,'upload');
 
@@ -158,11 +189,20 @@ test('original track workspace in the actual client and local API',async t=>{
   await submit(page).click();
   await waitText(errors(page),/음원 파일/);
   assert.equal(await page.evaluate(()=>document.activeElement.name),'audio');
-  const terms=await page.locator('.rights-check').evaluate(el=>[el.querySelector('input').value,el.querySelector('.checkbox-line span').textContent]);
+  const terms=await page.locator('.rights-check').evaluate(el=>[el.querySelector('input').value,el.querySelector('#upload-rights-note p').textContent]);
   assert.deepEqual(terms,[ORIGINAL_UPLOAD_TERMS_VERSION,ORIGINAL_UPLOAD_TERMS_TEXT]);
+  assert.equal(await page.locator('#upload-rights-note').isVisible(),false);
+  await page.locator('.rights-check summary').click();assert.equal(await page.locator('#upload-rights-note').isVisible(),true);
+  await page.locator('.rights-check summary').click();assert.equal(await input(page,'upload_consent_version').isChecked(),false);
   assert.equal(await input(page,'promo_consent').isChecked(),false);
+  await page.locator('.promo-upload summary').click();await waitText(page.locator('#upload-promo-copy'),/제3자에게 이용권을 제공하지 않습니다/);
+  await page.locator('.promo-upload summary').click();assert.equal(await input(page,'promo_consent').isChecked(),false);
+  await waitText(fieldState(page),/필수 입력이 남은 섹션 5개/);
   await page.locator('[data-upload-guide]').click();
-  await page.locator('.upload-guide-scroll').waitFor();await page.keyboard.press('Escape');
+  await page.locator('.upload-guide-scroll').waitFor();
+  assert.deepEqual(await page.locator('.upload-guide-step h3').allTextContents(),['01음원과 기본 정보','02가사와 노래방 반주','03장르 및 태그','04제작자와 아티스트','05제작 크레딧','06등록 동의']);
+  assert.ok(await page.locator('.upload-guide-shot img').evaluateAll(async images=>{await Promise.all(images.map(img=>img.decode()));return images.every(img=>img.naturalWidth===Number(img.width)||img.naturalWidth===Number(img.getAttribute('width')));}));
+  await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(()=>document.activeElement.hasAttribute('data-upload-guide')),true);
   await page.locator('[data-upload-qa]').click();await page.locator('.upload-qa').waitFor();await page.keyboard.press('Escape');
   assert.match(await page.locator('.upload-quota').textContent(),/0 \/ 3곡/);
@@ -173,7 +213,7 @@ test('original track workspace in the actual client and local API',async t=>{
 
  await t.test('file format, size and duration limits keep the selected original and the cover crop',async()=>{
   await chooseAudio(page);
-  const field=input(page,'audio'),old=await files(field),audioNote=page.locator('.track-editor-rail [data-file-note]');
+  const field=input(page,'audio'),old=await files(field),audioNote=page.locator('#track-section-1 [data-file-note]');
   await field.setInputFiles(binary('wrong.txt','text/plain',Buffer.from('not audio')));
   await waitText(audioNote,/WAV/);assert.deepEqual(await files(field),old);
   await mkdir('work',{recursive:true});
@@ -188,7 +228,17 @@ test('original track workspace in the actual client and local API',async t=>{
   const image=await imageFile(page);
   await input(page,'cover').setInputFiles(image);
   const dialog=page.locator('#album-cover-editor[open]');await dialog.waitFor();
+  await dialog.locator('[data-crop-full]').click();
+  assert.ok(Number(await dialog.locator('[type=range]').inputValue())<1);
+  await dialog.locator('[data-crop-fit]').click();
+  assert.equal(Number(await dialog.locator('[type=range]').inputValue()),1);
+  await dialog.locator('[type=range]').fill('1.8');
   const canvas=dialog.locator('canvas');await canvas.focus();await canvas.press('ArrowRight');
+  const framing=await canvas.evaluate(el=>el.toDataURL());
+  await dialog.locator('[type=file]').dispatchEvent('cancel',{bubbles:true});
+  assert.equal(await dialog.isVisible(),true);
+  assert.equal(await canvas.evaluate(el=>el.toDataURL()),framing);
+  assert.ok(Math.abs(Number(await dialog.locator('[type=range]').inputValue())-1.8)<.002);
   await dialog.locator('[data-crop-save]').click();await dialog.waitFor({state:'detached'});
   const album=await files(input(page,'cover'));assert.ok(album[0][1]>0);
   await input(page,'cover').setInputFiles([]);
@@ -198,12 +248,13 @@ test('original track workspace in the actual client and local API',async t=>{
   assert.deepEqual(await files(input(page,'cover')),album);
   await input(page,'title').fill('가'.repeat(121));assert.equal((await input(page,'title').inputValue()).length,120);
   await input(page,'title').fill('달빛 드라이브');
+  await input(page,'description').fill('차분한 새벽을 기록한 곡입니다.');
   await waitText(page.locator('#track-title-count'),/7 \/ 120자/);
   await chooseAudio(page);await page.evaluate(()=>{document.activeElement.blur();scrollTo(0,0);});await shot(page,'upload-pc');
  });
 
  await t.test('drag-and-drop, TXT and LRC import, all modes and the 10 minute MR threshold',async()=>{
-  const region=page.locator('.track-editor-rail [data-track-file]');
+  const region=page.locator('#track-section-1 [data-track-file]');
   await region.evaluate((el,data)=>{
    const bytes=Uint8Array.from(atob(data),char=>char.charCodeAt(0)),dt=new DataTransfer();dt.items.add(new File([bytes],'drop.wav',{type:'audio/wav'}));
    el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
@@ -239,17 +290,23 @@ test('original track workspace in the actual client and local API',async t=>{
  await t.test('genre search, custom values, suggestions, order, moods and tags use one form',async()=>{
   const search=page.locator('#upload-genre-search'),note=page.locator('#upload-genre-status');
   await search.fill('우리 장르');await search.press('Enter');assert.deepEqual(await genres(page),['우리 장르']);
-  await search.fill('록');await page.locator('[data-genre-result="Rock"]').click();
+  await search.fill('록');await page.locator('#upload-genre-results [data-result="Rock"]').click();
   await fixture({aiError:true});await page.locator('[data-genre-auto]').click();
   await waitText(note,/완료하지 못했습니다/);assert.deepEqual(await genres(page),['우리 장르','Rock']);
   await fixture({aiError:false});await page.locator('[data-genre-auto]').click();
   await waitText(note,/분석한 장르를 추가/);assert.deepEqual(await genres(page),['우리 장르','Rock','Pop']);
-  await page.locator('[data-genre-primary="2"]').click();assert.deepEqual(await genres(page),['Pop','우리 장르','Rock']);
-  await page.locator('.track-genre-list summary').click();await page.locator('[data-genre-listed="Dance"]').click();await waitText(note,/최대 3개/);
-  await page.locator('[data-genre-remove="2"]').click();await search.fill('우리 장르');await search.press('Enter');await waitText(note,/이미 추가/);
-  const moods=page.locator('.upload-genres .classification-options label');
-  for(let i=0;i<5;i++)await moods.nth(i).click();
-  assert.equal(await page.locator('[name=moods]:checked').count(),4);
+  const genrePanel=page.locator('[data-classification=genre]');
+  assert.equal(await genrePanel.locator('details').evaluate(el=>el.open),true);
+  await genrePanel.locator('[data-recommend=Dance]').click();await waitText(note,/최대 3개/);
+  await genrePanel.locator('[data-recommend=Rock]').click();
+  assert.deepEqual(await genres(page),['우리 장르','Pop']);
+  await search.fill('우리 장르');await search.press('Enter');await waitText(note,/이미 추가/);
+  const moodPanel=page.locator('[data-classification=mood]'),moodSearch=page.locator('#upload-mood-search');
+  await moodSearch.fill('새벽 산책');await moodSearch.press('Enter');
+  for(let i=0;i<4;i++)await moodPanel.locator('[data-recommend]').nth(i).click();
+  await waitText(page.locator('#upload-mood-status'),/최대 4개/);
+  assert.equal(await page.locator('[name=moods]').count(),4);
+  assert.equal(await page.locator('[name=moods]').first().inputValue(),'새벽 산책');
   const tags=input(page,'tags');await tags.fill('새벽, 새벽, 밤');await tags.press('Tab');
   assert.equal(await tags.inputValue(),'새벽, 밤');
   await fixture({fault:{path:'/api/studio/tag-suggestions',method:'POST'}});
@@ -262,17 +319,35 @@ test('original track workspace in the actual client and local API',async t=>{
  });
 
  await t.test('producer profile, optional artist and credits remain bound across an artist modal save',async()=>{
-  const producer=page.locator('.track-producer-editor');assert.equal(await producer.evaluate(el=>el.open),false);
-  await producer.locator('summary').click();assert.equal(await input(page,'producer').inputValue(),'테스트 제작자');
-  await input(page,'producer_bio').fill('로컬 검증 제작자 소개');
   const before=[await files(input(page,'audio')),await files(input(page,'cover')),await page.locator('#auto-lyrics-source').inputValue(),await genres(page)];
+  const artistName=page.locator('[data-upload-artist-name]');
+  await waitText(artistName,/테스트 제작자/);
+  await page.locator('.upload-producer [data-profile-edit]').click();
+  const profile=page.locator('.profile-edit-dialog[open]');
+  await profile.locator('[name=name]').fill('검증제작자');
+  await profile.locator('[name=bio]').fill('로컬 검증 제작자 소개');
+  await profile.locator('[name=image]').setInputFiles(await imageFile(page,'producer.png'));
+  await profile.locator('img[src^="blob:"]').first().waitFor();
+  await profile.locator('button[type=submit]').click();await profile.waitFor({state:'detached'});
+  await waitText(artistName,/검증제작자/);
+  await page.locator('.upload-producer img[src^="/media/producer/"]').waitFor();
   await page.locator('[data-track-artist-add]').click();
   const dialog=page.locator('dialog[open]').filter({hasText:'아티스트 등록'});
+  await dialog.locator('[data-directory-close]').click();await dialog.waitFor({state:'detached'});
+  await waitText(artistName,/검증제작자/);
+  await page.locator('[data-track-artist-add]').click();
   await dialog.locator('[name=name]').fill('검증 신규 아티스트');
+  await dialog.locator('[name=image]').setInputFiles(await imageFile(page,'artist.png'));
+  await page.locator('.photo-crop-dialog[open] [data-crop-save]').click();
   await dialog.locator('button[type=submit]').click();await dialog.waitFor({state:'detached'});
-  assert.equal(await input(page,'artist_id').locator('option:checked').textContent(),'검증 신규 아티스트');
+  await waitText(artistName,/검증 신규 아티스트/);
+  await page.locator('[data-artist-choice][aria-pressed=true] img[src^="/media/artist/"]').waitFor();
+  savedArtist=await input(page,'artist_id').inputValue();
   assert.deepEqual([await files(input(page,'audio')),await files(input(page,'cover')),await page.locator('#auto-lyrics-source').inputValue(),await genres(page)],before);
-  await input(page,'artist_id').selectOption('none');
+  await page.locator('[data-artist-choice=none]').click();
+  await waitText(artistName,/검증제작자/);
+  await page.locator('[data-artist-choice]').filter({hasText:'검증 신규 아티스트'}).click();
+  await waitText(artistName,/검증 신규 아티스트/);
   await page.locator('label:has([data-ai-tool])').nth(0).click();await page.locator('label:has([data-ai-tool])').nth(1).click();
   assert.equal(await page.locator('[data-ai-tool]:checked').count(),2);
   await page.locator('label:has([data-ai-none])').click();assert.equal(await page.locator('[data-ai-tool]:checked').count(),0);
@@ -301,6 +376,10 @@ test('original track workspace in the actual client and local API',async t=>{
   snapshot=await fixture();draft=snapshot.tracks.find(track=>track.id===draft.id);
   assert.equal(draft.status,'queued');assert.ok(draft.uploaded_at>0);
   assert.equal(draft.ai_tool,'AI 사용 안 함');assert.equal(draft.participation,'작사');
+  assert.equal(draft.artist_id,savedArtist);
+  assert.equal(draft.description,'차분한 새벽을 기록한 곡입니다.');
+  assert.deepEqual(JSON.parse(draft.genres_json),['우리 장르','Pop']);
+  assert.ok(JSON.parse(draft.moods_json).includes('새벽 산책'));
   assert.equal(snapshot.calls.filter(call=>call.method==='PUT'&&call.path.endsWith('/'+draft.id+'/audio')).length,1);
   assert.equal(snapshot.promo.find(event=>event.track_id===draft.id).promo_consent,0);
   assert.equal(snapshot.producer.find(profile=>profile.id==='producer').bio,'로컬 검증 제작자 소개');
@@ -311,12 +390,13 @@ test('original track workspace in the actual client and local API',async t=>{
   await goto(page,'upload');await chooseAudio(page);await crop(page);
   await input(page,'title').fill('홍보 동의 검증곡');
   await page.locator('#lyrics-mode').selectOption('no_lyrics');
-  await page.locator('[data-genre-recommend="Pop"]').click();
+  await page.locator('[data-recommend="Pop"]').click();
   await page.locator('label:has([data-ai-none])').click();
   await input(page,'upload_consent_version').check();await input(page,'promo_consent').check();
   await submit(page).click();await page.waitForURL('**/#studio');
   const {tracks,promo,mr}=await fixture(),track=tracks.find(item=>item.title==='홍보 동의 검증곡');
   assert.equal(track.status,'queued');assert.equal(track.lyrics_mode,'no_lyrics');
+  assert.notEqual(track.artist_id,savedArtist);
   assert.equal(track.karaoke_terms,ORIGINAL_UPLOAD_TERMS_VERSION);
   assert.equal(promo.find(item=>item.track_id===track.id).promo_consent,1);
   assert.equal(mr.some(item=>item.track_id===track.id),false);
@@ -330,7 +410,7 @@ test('original track workspace in the actual client and local API',async t=>{
   assert.deepEqual(await genres(page),['Rock','Indie Pop']);
   await page.locator('[data-genre-auto]').click();await waitText(page.locator('#upload-genre-status'),/분석한 장르를 추가/);
   assert.deepEqual(await genres(page),['Rock','Indie Pop','Pop']);
-  await page.locator('[data-genre-primary="2"]').click();
+  assert.equal(await page.locator('[data-genre-primary]').count(),0);
   await input(page,'tags').fill('저장 태그');await input(page,'tags').press('Tab');
   await input(page,'title').fill('달빛의 궤도 수정');
   await input(page,'release_date').fill('2026-07-15');await input(page,'artist_id').selectOption('none');
@@ -422,12 +502,25 @@ test('original track workspace in the actual client and local API',async t=>{
   await goto(page,'upload');
   await chooseAudio(page);await chooseAudio(page,'initial_mr',wav(8,'preview-mr.wav'));
   await page.evaluate(()=>play('one'));await page.waitForFunction(()=>!audio.paused);
-  const audioPreview=page.locator('.track-editor-rail audio'),mrPreview=page.locator('[data-mr-upload-field] audio');
-  await audioPreview.evaluate(async el=>el.play());await page.waitForFunction(()=>audio.paused);
-  await mrPreview.evaluate(async el=>el.play());await page.waitForFunction(()=>document.querySelector('.track-editor-rail audio').paused);
+  const original=page.locator('#track-section-1 [data-upload-preview]'),mr=page.locator('[data-mr-upload-field] [data-upload-preview]');
+  const audioPreview=original.locator('audio'),mrPreview=mr.locator('audio');
+  assert.equal(await audioPreview.evaluate(el=>el.paused&&!el.controls),true);
+  await original.locator('[data-preview-toggle]').click();await page.waitForFunction(()=>audio.paused);
+  const seek=original.locator('[data-preview-seek]');await seek.waitFor();await seek.scrollIntoViewIfNeeded();
+  const bounds=await seek.boundingBox();await page.mouse.move(bounds.x+bounds.width*.3,bounds.y+bounds.height/2);await page.mouse.down();
+  await page.mouse.move(bounds.x+bounds.width*.7,bounds.y+bounds.height/2,{steps:4});await page.mouse.up();
+  assert.ok(await audioPreview.evaluate(el=>el.currentTime>5));
+  await original.locator('[data-preview-volume]').fill('0.32');
+  assert.equal(await audioPreview.evaluate(el=>el.volume),.32);
+  const playerBox=await original.boundingBox();
+  await original.locator('[data-preview-toggle]').hover();assert.deepEqual(await original.boundingBox(),playerBox);
+  await mr.locator('[data-preview-toggle]').click();await page.waitForFunction(()=>document.querySelector('#track-section-1 audio').paused);
   await page.evaluate(()=>playTrackAudio());await page.waitForFunction(()=>document.querySelector('[data-mr-upload-field] audio').paused);
-  await mrPreview.evaluate(async el=>el.play());await page.waitForFunction(()=>audio.paused);
-  await mrPreview.evaluate(el=>el.pause());assert.equal(await page.evaluate(()=>audio.paused),true);
+  await mr.locator('[data-preview-toggle]').click();await page.waitForFunction(()=>audio.paused);
+  await mr.locator('[data-preview-toggle]').click();assert.equal(await mrPreview.evaluate(el=>el.paused),true);
+  await chooseAudio(page,'audio',wav(9,'replacement.wav'));assert.equal(await audioPreview.evaluate(el=>el.paused),true);
+  await page.locator('#track-section-1 [data-clear-track-file]').click();
+  assert.equal(await original.isVisible(),false);assert.deepEqual(await files(input(page,'audio')),[]);
   await page.evaluate(()=>{window.oldInline=Array.from(document.querySelectorAll('#upload-form audio'));location.hash='studio';});
   await page.waitForFunction(()=>!document.querySelector('#upload-form'));
   assert.equal(await page.evaluate(()=>window.oldInline.every(media=>media.paused&&!media.hasAttribute('src'))),true);

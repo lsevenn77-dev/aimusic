@@ -3,7 +3,7 @@ import {trackArtworkSQL} from './track-artwork.js';
 import {latestPromoJoin} from './promo-consent.js';
 import {prepareListening,sceneFields,stagedWorkCover,markListeningImage} from './scene-photos.js';
 import {productionCreditFields} from '../shared/production-credits.js';
-import {classificationFields,coverClassificationWrites} from './music-classification.js';
+import {resolveClassificationFields,coverClassificationWrites} from './music-classification.js';
 import {trackClassification} from '../shared/genres.js';
 import {nickname,nicknameBatch} from './nicknames.js';
 import {artistCreditAudit,studioArtistsRoute} from './studio-artists.js';
@@ -94,7 +94,7 @@ export async function studioRoute(req,env,path,user){
   const editLyrics=['lyrics_mode','lyrics','lyrics_source','lyrics_job_id'].some(key=>b[key]!==undefined);
   const lyricData=editLyrics?lyricsFields(b,entity):null;
   const editGenres=!partial||Object.hasOwn(b,'genres')||Object.hasOwn(b,'genre'),editMoods=!partial||Object.hasOwn(b,'moods');
-  const classification=editGenres||editMoods?classificationFields(b,entity):null;
+  const classification=editGenres||editMoods?await resolveClassificationFields(env,b,entity):null;
   const genre=editGenres?classification.genres[0]:entity.genre;
   if(editGenres&&!validGenre(genre))fail(400,'장르를 선택해 주세요.');
   const genres=editGenres?JSON.stringify(classification.genres):entity.genres_json,moods=editMoods?JSON.stringify(classification.moods):entity.moods_json;

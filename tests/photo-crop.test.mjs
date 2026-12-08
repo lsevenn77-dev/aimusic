@@ -59,6 +59,10 @@ test('album framing fills the square, reopens the confirmed crop, and ignores an
  const slider=d.querySelector('[type=range]');slider.value=.5;slider.oninput();
  assert.equal(Number(slider.value),1);assert.equal(d.querySelector('canvas').width,1400);
  const fitted=h.draws.at(-1);assert.deepEqual(fitted,[0,0,2800,1400,-400,0,1600,800]);
+ d.querySelector('[data-crop-full]').onclick();
+ assert.equal(Number(slider.value),.5);assert.deepEqual(h.draws.at(-1),[0,0,2800,1400,0,200,800,400]);
+ d.querySelector('[data-crop-fit]').onclick();
+ assert.deepEqual(h.draws.at(-1),fitted);
  d.querySelector('[data-crop-save]').onclick();const selected=await first;
  const again=h.sandbox.cropPhotoEditor(selected,options);await flush();const next=h.dialogs[1];
  assert.equal(seen.at(-1),original);assert.deepEqual(h.draws.at(-1),fitted);

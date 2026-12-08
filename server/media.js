@@ -4,12 +4,12 @@ import {MIN_COVER_SECONDS,MAX_COVER_SECONDS} from '../shared/recording-window.js
 import * as AifectMessages from '../shared/system-messages.js';
 import {trackArtworkSQL} from './track-artwork.js';
 import {productionCreditFields} from '../shared/production-credits.js';
-import {queueClassification,classificationFields} from './music-classification.js';
+import {queueClassification,resolveClassificationFields} from './music-classification.js';
 import {nickname,nicknameBatch} from './nicknames.js';
 import {chooseArtist,namedArtistSQL,artistSelectionGuard} from './artist-identity.js';
 import {isPremium} from './membership.js';
 import {uploadQuotaQuery,uploadQuotaResult,requireUploadQuota,completeUpload} from './upload-limits.js';
-import {canonicalGenre,genreIdentity,parseList,validGenre} from '../shared/genres.js';
+import {parseList,validGenre,validClassificationLabel} from '../shared/genres.js';
 import {one,rows,run,query,now,id,fail,str,json,rate} from './db.js';
 import {requireUser,hash} from './auth.js';
 import {published,GENRES,VISIBLE} from './catalog.js';
@@ -105,12 +105,10 @@ export async function mediaRoute(req,env,path,user){
   const manual=b.classification_mode==='manual';
   if(manual){
    const genreList=parseList(b.genres);
-   if(!genreList.length||genreList.some(g=>typeof g!=='string'||!validGenre(g.trim())||g.trim()==='분석 대기'))fail(400,'등록 장르를 입력해 주세요.');
-   const seen=new Set();
-   b.genres=genreList.map(canonicalGenre).filter(genre=>{const key=genreIdentity(genre);if(seen.has(key))return false;seen.add(key);return true;});
-   b.genre=b.genres[0];
+   if(!genreList.length||genreList.some(g=>typeof g!=='string'||!validClassificationLabel(g.trim())||g.trim()==='분석 대기'))fail(400,'등록 장르를 입력해 주세요.');
+   b.genre=undefined;
   }
-  const classification=classificationFields(b);b.genre=classification.genres[0];
+  const classification=await resolveClassificationFields(env,b);b.genre=classification.genres[0];
   if(!validGenre(b.genre)||!['wav','flac','mp3'].includes(b.extension)||!Number.isInteger(b.bytes)||b.bytes<100||b.bytes>MAX_AUDIO)fail(400,'지원하는 장르와 80MB 이하 WAV·FLAC·MP3 파일을 선택해 주세요.');
   let producer=await one(env,'SELECT * FROM producers WHERE user_id=?',user.id);
   if(!producer){producer={id:id()};await nicknameBatch(env,user.id,producerName,[query(env,'INSERT INTO producers(id,user_id,name,bio,created,nickname_confirmed) VALUES(?,?,?,?,?,1)',producer.id,user.id,producerName,str(b.producer_bio||'',1000,false),now())]);}

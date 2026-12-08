@@ -1,4 +1,5 @@
-import {GENRES,MOODS,RECOMMENDED_GENRES,uploadGenreAliases,CLASSIFICATION_VERSION,normalizeClassification,trackClassification,parseList,validGenre} from '../shared/genres.js';
+import {GENRES,MOODS,RECOMMENDED_GENRES,uploadGenreAliases,CLASSIFICATION_VERSION,normalizeClassification,trackClassification,parseList,canonicalGenre,canonicalMood,genreIdentity,taxonomyIdentity,validClassificationLabel} from '../shared/genres.js';
+import {publishedClassifications} from './classification-catalog.js';
 import {one,rows,run,query,now,id,json,fail,rate} from './db.js';
 import {requireUser,isAdmin} from './auth.js';
 import {MAX_AUDIO as MAX_UPLOAD_AUDIO} from './storage.js';
@@ -77,10 +78,32 @@ async function analyzeUploadGenres(req,env,user){
 export function classificationFields(body,current={}){
  const supplied=body.genres!==undefined;let genres=supplied?parseList(body.genres):parseList(current.genres_json);
  if(body.genre&&body.genre!==current.genre&&body.genre!=='분석 대기'&&genres[0]!==body.genre)genres=[body.genre,...genres.filter(g=>g!==body.genre).slice(1)];
- const chosen=genres.length?genres:[body.genre||current.genre||'분석 대기'];
- const moods=body.moods===undefined?parseList(current.moods_json):parseList(body.moods);
- if(chosen.length>3||chosen.some(g=>!validGenre(g))||moods.length>4||moods.some(m=>!MOODS.some(x=>x.id===m)))fail(400,'장르는 최대 3개, 기분은 최대 4개 선택해 주세요.');
- return {genres:[...new Set(chosen)],moods:[...new Set(moods)]};
+ function selection(list,prior,canonical,identity,limit){
+  const selected=new Map();
+  for(const value of list){
+   if(typeof value!=='string')fail(400,'장르와 기분·활동 입력을 확인해 주세요.');
+   const input=value.trim(),name=prior.includes(value)?value:canonical(input);
+   if(!prior.includes(value)&&!validClassificationLabel(input))fail(400,'장르와 기분·활동을 1~80자로 입력해 주세요.');
+   const key=identity(name);if(!selected.has(key))selected.set(key,name);
+  }
+  if(selected.size>limit)fail(400,'장르는 최대 3개, 기분은 최대 4개 선택해 주세요.');
+  return [...selected.values()];
+ }
+ return {
+  genres:selection(genres.length?genres:[body.genre||current.genre||'분석 대기'],[current.genre,...parseList(current.genres_json)],canonicalGenre,genreIdentity,3),
+  moods:body.moods===undefined?parseList(current.moods_json):selection(parseList(body.moods),parseList(current.moods_json),canonicalMood,taxonomyIdentity,4)
+ };
+}
+export async function resolveClassificationFields(env,body,current={}){
+ const fields=classificationFields(body,current);
+ const customGenre=fields.genres.some(g=>g!=='분석 대기'&&!GENRES.includes(g));
+ const customMood=fields.moods.some(id=>!MOODS.some(m=>m.id===id));
+ if(!customGenre&&!customMood)return fields;
+ const catalog=await publishedClassifications(env);
+ const priorGenres=[current.genre,...parseList(current.genres_json)],priorMoods=parseList(current.moods_json);
+ if(body.genres!==undefined||body.genre!==undefined)fields.genres=fields.genres.map(value=>priorGenres.includes(value)?value:catalog.custom_genres.find(name=>genreIdentity(name)===genreIdentity(value))||value);
+ if(body.moods!==undefined)fields.moods=fields.moods.map(value=>priorMoods.includes(value)?value:catalog.custom_moods.find(m=>taxonomyIdentity(m.id)===taxonomyIdentity(value))?.id||value);
+ return fields;
 }
 // Copy from the current original inside the caller's transaction, so late/stale reads cannot win.
 // Keep earlier job results for usage history, but revoke every cover's analysis lease.
@@ -151,7 +174,10 @@ export async function musicClassificationInternal(req,env,path){
  fail(404,'경로를 찾을 수 없습니다.');
 }
 export async function musicClassificationRoute(req,env,path,user){
- if(path==='/api/music-taxonomy'&&req.method==='GET')return json({genres:GENRES,moods:MOODS,ai_enabled:!!env.GEMINI_API_KEY});
+ if(path==='/api/music-taxonomy'&&req.method==='GET'){
+  const {custom_genres,custom_moods}=await publishedClassifications(env);
+  return json({genres:GENRES,moods:MOODS,custom_genres,custom_moods,ai_enabled:!!env.GEMINI_API_KEY});
+ }
  if(path==='/api/studio/upload-options'&&req.method==='GET'){
   requireUser(user);
   return json({recommended_genres:RECOMMENDED_GENRES,genre_aliases:uploadGenreAliases,ai_tools:AI_TOOLS,lyrics_languages:LYRIC_LANGUAGES,terms:{version:ORIGINAL_UPLOAD_TERMS_VERSION,text:ORIGINAL_UPLOAD_TERMS_TEXT,notice:AI_UPLOAD_RIGHTS_NOTE}});

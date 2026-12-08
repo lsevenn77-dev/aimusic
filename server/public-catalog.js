@@ -3,7 +3,7 @@ import {VISIBLE} from './catalog.js';
 import {trackBlockScope} from './block-policy.js';
 import {producerNameSQL} from './identity.js';
 import {namedArtistSQL} from './artist-identity.js';
-import {GENRE_LABELS, catalogGenres, validGenre, genreFilterSQL} from '../shared/genres.js';
+import {GENRE_LABELS, catalogGenres, validGenre, genreFilterSQL, genreIdentity} from '../shared/genres.js';
 import {rows} from './db.js';
 import {artworkURL, trackArtworkSQL} from './track-artwork.js';
 import {escapeHTML as esc} from '../shared/site-info.js';
@@ -39,7 +39,7 @@ export async function discoverTracks(env,filters) {
  const conditions=[VISIBLE()], args=[];
  const {q,genre,kind,sort,page}=filters;
  if(q){
-  const fields=['t.title',performer,artistName,partner];
+  const fields=['t.title',performer,artistName,partner,'t.genre','t.genres_json','t.moods_json'];
   conditions.push('('+fields.map(field=>`instr(lower(${field}),lower(?))>0`).join(' OR ')+')');
   args.push(...fields.map(()=>q));
  }
@@ -73,8 +73,8 @@ const selected=(a,b)=>a===b?' selected':'';
 const duration=n=>n>0?Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0'):'';
 const title='당신의 취향을 발견하세요';
 export const musicIntro={title,summary:'제작곡부터 커버와 듀엣까지, 원하는 음악을 찾아보세요.'};
-export function catalogControls(f){
- const opts=catalogGenres(f.genre).map(g=>`<option value="${esc(g)}"${selected(f.genre,g)}>${esc(Object.hasOwn(GENRE_LABELS,g)?GENRE_LABELS[g]:g)}</option>`).join('');
+export function catalogControls(f,community=[]){
+ const opts=[...catalogGenres(f.genre),...community.filter(name=>!f.genre||genreIdentity(name)!==genreIdentity(f.genre))].map(g=>`<option value="${esc(g)}"${selected(f.genre,g)}>${esc(Object.hasOwn(GENRE_LABELS,g)?GENRE_LABELS[g]:g)}</option>`).join('');
  const types=f.kind==='cover'?[...kinds,['cover','모든 커버']]:kinds;
  return `<form id="catalog-form" method="get" action="/music">
  <div class="discover-search"><label for="music-query">${icon('search')}<span class="visually-hidden">곡 제목, 아티스트 또는 창작자 활동명</span></label><input type="search" id="music-query" name="q" maxlength="100" value="${esc(f.q)}" placeholder="곡 제목, 아티스트 또는 창작자 활동명 검색"><button type="submit">검색</button></div>

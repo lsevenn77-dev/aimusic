@@ -2,6 +2,8 @@ import {normalizeSearch,SEARCH_ALIASES} from './search.js';
 
 export const GENRES=['K-POP','Pop','Dark Pop','Ballad','R&B','Soul','Hip-Hop','Rock','Alternative','Indie Pop','EDM','Electronic','Synth Pop','City Pop','Lo-fi','Jazz','Blues','Folk','Acoustic','Country','Classical','Ambient','Fusion','Korean Folklore Fusion','World Music','국악','트로트','J-POP','OST','Instrumental','Dance','Funk','Disco','Metal','Punk','Reggae','Latin','Reggaeton','Afrobeats','House','Techno','Trance','Drum & Bass','Trap','Gospel','New Age','Chillout','Cinematic','Orchestral','Children'];
 export const validGenre=value=>typeof value==='string'&&value.trim().length>0&&value===value.trim()&&value.length<=80&&!/[\x00-\x1f\x7f]/.test(value);
+export const validClassificationLabel=value=>validGenre(value)&&!/[<>\p{Cc}\p{Cf}]/u.test(value.normalize('NFKC'))&&/[\p{L}\p{N}]/u.test(value);
+export const taxonomyIdentity=value=>value.normalize('NFKC').trim().toLowerCase();
 export const RECOMMENDED_GENRES=GENRES.slice(0,12);
 export const GENRE_LABELS = {
  'K-POP':'케이팝', Pop:'팝', 'Dark Pop':'다크 팝', Ballad:'발라드', 'R&B':'알앤비', Soul:'소울', 'Hip-Hop':'힙합',
@@ -29,7 +31,7 @@ export function canonicalGenre(value){
  const name=value.trim(),key=genreSearchKey(name);
  return GENRES.find(genre=>uploadGenreAliases[genre].some(alias=>genreSearchKey(alias)===key))||name;
 }
-export const genreIdentity=value=>canonicalGenre(value).normalize('NFKC').toLowerCase();
+export const genreIdentity=value=>taxonomyIdentity(canonicalGenre(value));
 export const MOODS=[
  {id:'comfort',name:'위로 · 감성',caption:'마음을 다독이는 음악',symbol:'heart'},
  {id:'energy',name:'기분 업',caption:'오늘의 에너지를 채웁니다',symbol:'sparkles'},
@@ -44,10 +46,16 @@ export const MOODS=[
  {id:'party',name:'파티',caption:'함께 즐기는 신나는 리듬',symbol:'users'},
  {id:'meditation',name:'휴식 · 명상',caption:'잠시 숨을 고르는 시간',symbol:'compass'}
 ];
+export function canonicalMood(value){
+ const label=value.trim(),key=taxonomyIdentity(label);
+ return MOODS.find(m=>m.id===key||taxonomyIdentity(m.name)===key)?.id||label;
+}
+export const moodName=value=>MOODS.find(m=>m.id===value)?.name||value;
 export const CLASSIFICATION_VERSION='music-v1';
 export function parseList(value){if(Array.isArray(value))return value;try{const a=JSON.parse(value||'[]');return Array.isArray(a)?a:[];}catch{return [];}}
 export function trackClassification(track){const gs=parseList(track.genres_json),ms=parseList(track.moods_json);return {...track,genres:gs.length?gs:track.genre?[track.genre]:[],moods:ms};}
-export const genreFilterSQL=(alias='t')=>`(${alias}.genre=? OR EXISTS(SELECT 1 FROM json_each(${alias}.genres_json) jg WHERE jg.value=?))`;
+export const genreFilterSQL=(alias='t')=>`(${alias}.genre=? COLLATE NOCASE OR EXISTS(SELECT 1 FROM json_each(${alias}.genres_json) jg WHERE jg.value=? COLLATE NOCASE))`;
+export const moodFilterSQL=(alias='t')=>`EXISTS(SELECT 1 FROM json_each(${alias}.moods_json) jm WHERE jm.value=? COLLATE NOCASE)`;
 export function normalizeClassification(value){
  const genres=[...new Set(parseList(value?.genres))],moods=[...new Set(parseList(value?.moods))];
  if(!genres.length||genres.length>3||genres.some(g=>!GENRES.includes(g))||moods.length>4||moods.some(m=>!MOODS.some(x=>x.id===m)))throw new Error('Invalid music classification');

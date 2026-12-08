@@ -1,116 +1,105 @@
 const uploadGuideSteps = [
  {
-  title:'음원과 커버 고르기', intro:'PC에서는 왼쪽에서 파일 두 개를 고르고 오른쪽에서 곡 제목을 입력해 주세요. 모바일에서는 파일 아래에 곡 제목 입력란이 있습니다.',
+  title:'음원과 기본 정보',intro:'첫 번째 카드에 원본 음원, 커버 이미지, 곡 제목을 등록합니다.',
   groups:[{
    images:'files',
-   actions:['음원 선택','커버 선택','제목 입력'],
-   notes:['음원 · WAV · FLAC · MP3 / 최대 80MB / 5초~20분','커버 · JPG · PNG · WebP / 최대 5MB']
+   actions:['원본 음원을 선택하거나 파일을 변경합니다.','민트색 버튼을 눌러 미리 듣고, 재생바를 움직여 원하는 부분을 찾아보세요. 오른쪽 보라색 바에서 볼륨을 조절합니다.'],
+   notes:['WAV · FLAC · MP3 / 최대 80MB / 5초~20분']
+  },{
+   images:'basics',
+   actions:['커버 이미지를 고르고 이미지 편집에서 크기와 위치를 맞춥니다.','커버 아래에 곡 제목을 입력합니다.','곡을 만든 계기나 가사에 담은 이야기를 곡 소개에 적을 수 있습니다.'],
+   notes:['JPG · PNG · WebP / 최대 5MB','곡 제목 최대 120자 · 곡 소개 최대 4,000자']
   }]
  },
  {
-  title:'가사 등록 방식 고르기', intro:'가사가 있는지에 따라 등록 방식을 골라 주세요.',
+  title:'가사와 노래방 반주',intro:'가사가 있는지에 따라 등록 방식을 선택하세요.',
   groups:[{
    images:'lyrics',
-   actions:['등록 방식과 가사 언어를 선택해 주세요.','가사를 붙여넣거나 ‘TXT 파일 불러오기’를 눌러 주세요.'],
-   choices:[['가사가 있어요','가사 입력하고 자동 싱크 (추천)'],['가사가 없어요','가사가 없는 노래']],
-   notes:['실제로 부르는 순서대로, 한 줄씩 입력해 주세요.','가사는 ‘나중에 등록’할 수도 있어요. 가사 등록 전까지는 감상용으로 제공되며, 노래방에는 표시되지 않아요.']
+   actions:['자동 싱크 또는 직접 싱크를 선택합니다.','자동 싱크에서는 언어를 고르고 가사를 입력하거나 TXT 파일을 불러옵니다. 직접 싱크에서는 줄마다 시간을 지정하거나 LRC를 불러옵니다.'],
+   notes:['가사가 없으면 ‘가사가 없는 노래’, 나중에 추가하려면 ‘나중에 등록’을 선택합니다. 가사가 준비되기 전에는 감상용으로 제공됩니다.']
   },{
-   title:'반주 직접 등록', images:'backing',
-   actions:['직접 만든 반주가 있을 때만 파일을 골라 주세요.'],
-   callout:['10분 이하 곡은 MR 자동 생성','반주를 따로 올리지 않아도 자동으로 만들어요. 가사와 반주가 준비되면 노래방에서 이용할 수 있어요.'],
-   notes:['원곡과 시작점·길이가 같은 파일 / WAV · FLAC · MP3 / 최대 80MB']
+   title:'직접 만든 반주',optional:true,images:'backing',
+   actions:['원곡과 시작점과 길이가 같은 반주 파일을 선택합니다.','재생 버튼과 재생바로 반주를 확인합니다.'],
+   callout:['10분 이하 곡은 MR 자동 생성','반주를 올리지 않아도 10분 이하 곡은 반주가 자동으로 만들어집니다. 가사와 반주가 준비되면 노래방에서 이용할 수 있습니다.']
   }]
  },
  {
-  title:'장르와 분위기 고르기', intro:'추천 장르를 누르거나 검색해서 추가해 주세요.',
+  title:'장르 및 태그',intro:'장르, 기분·활동, 태그를 추가하면 취향이 비슷한 청취자가 곡을 찾기 쉬워집니다.',
   groups:[{
    images:'genres',
-   actions:['고른 장르는 위쪽 ‘등록 장르’에 모여요.','검색·직접 입력·추천 선택으로 추가해요.'],
-   notes:['‘자동 장르 기입’도 사용할 수 있어요.','장르 최대 3개 · 기분·활동 최대 4개']
+   actions:['추가한 장르는 위에 모입니다. ×를 눌러 빼세요.','장르를 검색하거나 직접 입력한 뒤 추가를 누릅니다. 원본 음원에서 자동으로 기입할 수도 있습니다.','추천 장르를 펼치고 원하는 항목을 선택합니다. 같은 항목을 다시 누르면 해제됩니다.'],
+   notes:['장르는 최대 3개까지 등록할 수 있습니다.']
   },{
-   title:'곡 소개와 태그', intro:'곡에 담긴 이야기를 적고, 추천 태그를 눌러 추가해 보세요.', images:'tags',
-   actions:['곡 소개에 곡을 만든 이야기를 적어요.','태그를 직접 쓰거나 추천 태그를 선택해요.'],
-   notes:['제목이나 가사를 입력하면 어울리는 태그를 추천받을 수 있어요.']
+   images:'moods',
+   actions:['선택한 기분·활동을 위에서 확인합니다.','새벽 산책처럼 원하는 이름을 검색하거나 직접 입력해 추가합니다.','추천 항목도 눌러 선택할 수 있습니다.'],
+   notes:['기분·활동은 최대 4개까지 등록할 수 있습니다.']
+  },{
+   images:'tags',
+   actions:['태그는 쉼표로 구분해 입력합니다.','제목·가사로 추천을 받고 원하는 태그를 누릅니다.']
   }]
  },
  {
-  title:'곡에 표시할 이름 정하기', intro:'제작자 이름과 표시할 아티스트를 확인해 주세요.',
+  title:'제작자와 아티스트',intro:'별도의 아티스트를 선택하지 않으면 제작자 이름으로 등록됩니다.',
   groups:[{
-   images:'artist', actions:['곡을 만든 사람의 이름을 확인해 주세요.','내 활동명 또는 아티스트를 골라 주세요.'],
-   notes:['제작자 사진과 소개도 등록할 수 있어요.','AI 가수를 선택하지 않아도 ‘내 활동명으로 표시’할 수 있어요.']
+   images:'artist',
+   actions:['제작자 정보는 계정에서 불러옵니다. 이름, 사진, 소개는 ‘프로필 수정’에서 바꿀 수 있습니다.','‘+ 아티스트 등록’으로 새 아티스트를 만들면 자동 선택됩니다.','표시할 카드를 선택하세요. 곡에 표시될 이름이 목록 위에 나옵니다.'],
+   notes:['카드가 많으면 좌우로 이동해 확인할 수 있습니다.']
   }]
  },
  {
-  title:'제작 과정 체크하기', intro:'사용한 도구와 사람이 참여한 부분을 체크해 주세요.',
+  title:'제작 크레딧',intro:'사용한 도구와 사람이 참여한 부분을 표시하세요.',
   groups:[{
    images:'credits',
-   actions:['음원·가사에 사용한 AI 도구를 모두 선택해요. 목록에 없으면 ‘기타’에 직접 적어 주세요.','사용한 도구가 없다면 ‘AI 사용 안 함’을 선택해요.','사람이 참여한 작사·작곡·편곡·보컬·믹싱을 표시해요.'],
-   callout:['AI 없이 직접 만든 곡도 환영해요.','AI를 쓰지 않았다면 ‘AI 사용 안 함’을 선택하면 돼요.'],
-   notes:['커버 이미지 제작·태그 추천에 쓴 AI는 제외해요.','입력한 제작 정보는 곡 이야기의 크레딧에 표시돼요.']
+   actions:['음원·가사에 사용한 AI 도구를 모두 선택합니다. 목록에 없으면 ‘기타’에 적습니다.','사용한 도구가 없다면 ‘AI 사용 안 함’을 선택합니다.','사람이 참여한 작사·작곡·편곡·보컬·믹싱을 표시합니다.'],
+   callout:['AI 없이 직접 만든 곡도 등록할 수 있습니다.','입력한 제작 정보는 곡 이야기의 크레딧에 표시됩니다.']
   }]
  },
  {
-  title:'확인하고 음원 등록하기', intro:'동의 내용을 읽고, ‘음원 등록’을 눌러 주세요.',
+  title:'등록 동의',intro:'필수 동의 내용을 확인하고 페이지 맨 아래에서 등록합니다.',
   groups:[{
    images:'consent',
-   actions:['약관을 읽고 동의하는 경우 체크해 주세요.','‘음원 등록’을 눌러 업로드해 주세요.'],
-   summary:['음원·가사·이미지의 권리','MR 제작','다른 이용자의 커버 제작·공개','아이팩트가 직접 운영하는 게임·웹사이트의 비독점 이용허락'],
-   callout:['등록 후에는 스튜디오에서 확인해요.','음원 변환과 가사·반주 준비 상태를 볼 수 있어요.']
+   actions:['‘동의 내용 펼쳐보기’로 권리 확인과 이용허락 원문을 읽고 동의에 체크합니다.','공식 SNS 홍보를 원하는 경우 별도로 체크합니다. 상세 내용도 펼쳐볼 수 있습니다.','남은 필수 입력을 확인한 뒤 카드 맨 아래 ‘음원 등록’을 누릅니다.'],
+   notes:['등록 후 스튜디오에서 음원 변환과 가사·반주 준비 상태를 확인할 수 있습니다.']
   }]
  }
 ];
 
-// Marker heights are percentages of each original crop. Numbers sit in a separate gutter.
+// Marker heights are percentages of each original crop.
 const uploadGuideScreens = {
- files:[
-  {name:'files',width:690,height:954,alt:'원본 음원과 커버 이미지를 선택하고 곡 제목을 입력한 업로드 폼',marks:[[1,13.5],[2,42.4],[3,94]],
-   wide:{name:'files-wide',width:1392,height:846,columns:[0.6,51],titleY:93.6}}
+ files:[{name:'files',width:712,height:446,alt:'원본 음원 파일 변경과 선택 해제, 재생 위치와 볼륨 조절',marks:[[1,22.8],[2,88.2]]}],
+ basics:[
+  {name:'cover',width:712,height:422,alt:'커버 미리보기와 다른 사진 선택, 이미지 편집',marks:[[1,89.5]]},
+  {name:'basics',width:780,height:622,alt:'곡 제목과 곡 소개 입력란 및 글자 수',marks:[[2,20.8],[3,68.8]]}
  ],
- lyrics:[
-  {name:'lyrics',width:690,height:736,alt:'필수 항목인 가사 등록 방식, 가사 언어, TXT 파일 불러오기 버튼과 가사 입력란',marks:[[1,15.5],[2,57.2]]}
- ],
- backing:[
-  {name:'backing',width:690,height:322,alt:'직접 만든 반주 등록에서 반주 파일을 선택하는 곳',marks:[[1,41.8]]}
- ],
- genres:[
-  {name:'genres',width:690,height:1198,alt:'등록 장르에 Indie Pop이 추가된 상태와 장르 검색, 추천 장르, 기분·활동 선택 영역',marks:[[1,13.6],[2,25.1]]}
- ],
- tags:[
-  {name:'tags',width:690,height:694,alt:'곡 소개와 태그 입력란 아래에 제목과 가사에 어울리는 추천 태그가 표시된 화면',marks:[[1,19.9],[2,50.7]]}
- ],
+ lyrics:[{name:'lyrics',width:740,height:1220,alt:'가사 등록 방식, 언어, TXT 파일 불러오기와 가사 입력',marks:[[1,17.4],[2,44.9]]}],
+ backing:[{name:'backing',width:740,height:864,alt:'직접 만든 반주 파일과 반주 미리듣기',marks:[[1,53.1],[2,92.4]]}],
+ genres:[{name:'genres',width:740,height:800,alt:'Dream Pop과 Indie Pop을 선택한 상태의 장르 검색 및 추천',marks:[[1,20.5],[2,34.2],[3,46.2]]}],
+ moods:[{name:'moods',width:740,height:678,alt:'새벽 산책과 드라이브를 선택한 상태의 기분·활동 검색 및 추천',marks:[[1,18.2],[2,34.4],[3,48.5]]}],
+ tags:[{name:'tags',width:740,height:638,alt:'태그 입력과 곡 제목 및 가사 기반 추천 태그',marks:[[1,18.9],[2,55.9]]}],
  artist:[
-  {name:'producer',width:690,height:238,alt:'작곡가 / 제작자 이름을 입력하는 칸',marks:[[1,76]]},
-  {name:'artist',width:690,height:236,alt:'표시할 이름에서 내 활동명으로 표시를 선택한 화면',marks:[[2,76.2]]}
+  {name:'producer',width:740,height:124,alt:'제작자 프로필 사진과 프로필 수정 버튼',marks:[[1,49.8]]},
+  {name:'artist',width:740,height:520,alt:'아티스트 등록 버튼, 표시 이름과 제작자·아티스트 선택 카드',marks:[[2,16.3],[3,69.9]]}
  ],
- credits:[
-  {name:'credits',width:690,height:936,alt:'사용한 AI 도구와 기타, AI 사용 안 함, 사람이 참여한 부분 체크박스',marks:[[1,28.1],[2,70],[3,82.8]]}
- ],
- consent:[
-  {name:'consent',width:690,height:672,alt:'음원 이용허락 동의 체크박스, 약관 보기 링크와 음원 등록 버튼',marks:[[1,7.2],[2,92]]}
- ]
+ credits:[{name:'credits',width:780,height:1064,alt:'AI 도구 선택과 AI 사용 안 함, 사람이 참여한 부분',marks:[[1,24.4],[2,71.2],[3,87.5]]}],
+ consent:[{name:'consent',width:780,height:1676,alt:'펼친 음원 이용허락, 선택 SNS 홍보 동의와 하단 음원 등록',marks:[[1,19.7],[2,66.9],[3,95.4]]}]
 };
 
-function uploadGuideImage({name,width,height,alt,marks,wide}){
- return `<div class="upload-guide-shot${wide?' has-wide':''}">
-  ${wide?`<div class="upload-guide-top-marks" aria-hidden="true">${wide.columns.map((x,i)=>`<span style="left:${x}%">${i+1}</span>`).join('')}</div>`:''}
-  <div class="upload-guide-rail" aria-hidden="true"${wide?` style="--wide-title-y:${wide.titleY}%"`:''}>${marks.map(([number,y])=>`<span style="--mark-y:${y}%">${number}</span>`).join('')}</div>
-  <picture>${wide?`<source media="(min-width:621px)" srcset="/assets/upload-guide/${wide.name}.webp" width="${wide.width}" height="${wide.height}">`:''}
-   <img src="/assets/upload-guide/${name}.webp" alt="${esc(alt)}" width="${width}" height="${height}" decoding="async"></picture>
+function uploadGuideImage({name,width,height,alt,marks}){
+ return `<div class="upload-guide-shot">
+  <div class="upload-guide-rail" aria-hidden="true">${marks.map(([number,y])=>`<span style="--mark-y:${y}%">${number}</span>`).join('')}</div>
+  <img src="/assets/upload-guide/${name}.webp" alt="${esc(alt)}" width="${width}" height="${height}" decoding="async">
  </div>`;
 }
 
 function uploadGuideGroup(group){
- const {title,intro,images,actions,choices,notes,summary,callout}=group;
+ const {title,optional,images,actions,notes,callout}=group;
  return `<div class="upload-guide-group">
-  ${title?`<h4>${title} <small>선택</small></h4>`:''}
-  ${intro?`<p>${intro}</p>`:''}
-  <div class="upload-guide-detail${images==='files'?' upload-guide-files':''}">
+  ${title?`<h4>${title}${optional?' <small>선택</small>':''}</h4>`:''}
+  <div class="upload-guide-detail">
    <div class="upload-guide-shots">${uploadGuideScreens[images].map(uploadGuideImage).join('')}</div>
    <div class="upload-guide-instructions">
     <ol class="upload-guide-actions" role="list">${actions.map((text,i)=>`<li><span aria-hidden="true">${i+1}</span>${text}</li>`).join('')}</ol>
-    ${choices?`<dl class="upload-guide-choices">${choices.map(([label,option])=>`<div><dt>${label}</dt><dd>‘${option}’ 선택</dd></div>`).join('')}</dl>`:''}
     ${notes?`<div class="upload-guide-notes">${notes.map(text=>`<p>${text}</p>`).join('')}</div>`:''}
-    ${summary?`<div class="upload-guide-summary"><strong>동의 내용 요약</strong><ul>${summary.map(text=>`<li>${text}</li>`).join('')}</ul></div>`:''}
    </div>
   </div>
   ${callout?`<aside class="upload-guide-callout${images==='credits'?' is-credits':''}"><strong>${callout[0]}</strong><p>${callout[1]}</p></aside>`:''}

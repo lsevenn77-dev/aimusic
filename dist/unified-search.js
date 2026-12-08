@@ -22,7 +22,7 @@ bindHeaderSearch();
 function searchState(raw){
  const [path,query='']=raw.replace(/^#/,'').split('?'),params=new URLSearchParams(query);
  const genre=params.get('genre')||'',mood=params.get('mood')||'',q=decodeURIComponent(path.split('/')[1]||'');
- const label=genre||AifectGenres.MOODS.find(m=>m.id===mood)?.name||q;
+ const label=genre||AifectGenres.MOODS.find(m=>m.id===mood)?.name||mood||q;
  return {q,genre,mood,label,params};
 }
 function searchRoute(raw){return /^search(?:[/?]|$)/.test(raw);}

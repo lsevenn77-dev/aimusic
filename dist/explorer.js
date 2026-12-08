@@ -10,17 +10,19 @@ async function loadDiscoverManifest(readApi=api){
  }).catch(e=>{discoverManifestPromise=null;throw e;});
  return discoverManifestPromise;
 }
-function discoverLayoutHTML(manifest,selectedMood='',selectedGenre='전체'){
+function discoverLayoutHTML(manifest,selectedMood='',selectedGenre='전체',community={}){
  if(!discoverVisitHint)discoverVisitHint=discoverHints[Math.floor(Math.random()*discoverHints.length)];
  const order=['comfort','energy','romance','drive','focus','sleep','workout','meditation','nostalgia','rain','night','party'];
  const moodById=new Map(AifectGenres.MOODS.map(m=>[m.id,m]));
  const genreByName=new Map(manifest.genres.map(g=>[g.name,g]));
+ const communityLinks=(items,key)=>items?.length?`<div class="inline-actions discover-user-classifications">${items.map(([id,label])=>`<a class="small-button" href="#search?${key}=${encodeURIComponent(id)}">${esc(label)}</a>`).join('')}</div>`:'';
  const shortcuts=[['charts','chart','인기 차트',''],['karaoke/duets','mic','함께 부르기','듣고, 직접 부르고'],['community/covers','users','커버곡 둘러보기','같은 곡, 다른 목소리'],['collections','library','추천 플레이리스트','취향을 나누는 선곡']];
  return `<div class="discover-photo-layout"><form id="search-form" class="discover-search" role="search">${icon('search')}<input type="search" name="q" aria-label="곡, 아티스트, 제작자 검색" placeholder="${esc(discoverVisitHint)}" maxlength="100"><button type="submit" aria-label="음악 검색">${icon('sparkles')}</button></form>
  <nav class="discover-shortcuts" aria-label="음악 즐기기">${shortcuts.map(([route,symbol,title,subtitle])=>`<a href="#${route}">${icon(symbol)}<span><strong>${title}</strong>${subtitle?`<small>${subtitle}</small>`:''}</span>${icon('chevron')}</a>`).join('')}</nav>
  <section class="discover-moods" aria-labelledby="discover-moods-title"><header class="discover-section-heading"><h2 id="discover-moods-title">오늘, 어떤 기분인가요?</h2><button type="button" data-discover-moods-toggle aria-controls="discover-mood-track">더 둘러보기 ${icon('chevron')}</button></header>
  <div class="discover-carousel"><button type="button" class="discover-prev" data-discover-scroll="-1" aria-label="이전 기분">${icon('chevron')}</button><div id="discover-mood-track" class="discover-mood-track" tabindex="0" aria-label="기분 목록 · 좌우로 이동">${order.map(id=>{const m=moodById.get(id),asset=manifest.moods.find(x=>x.id===id);return `<a class="discover-mood-card" href="#search?mood=${encodeURIComponent(id)}" ${selectedMood===id?'aria-current="page"':''} title="${esc(m.name)}"><img src="${esc(asset.file)}" alt="" draggable="false" decoding="async"><span>${icon(m.symbol)}<strong>${esc(m.name)}</strong></span></a>`;}).join('')}</div><button type="button" class="discover-next" data-discover-scroll="1" aria-label="다음 기분">${icon('chevron')}</button><div class="discover-scroll-progress" aria-hidden="true"><span></span></div></div></section>
- <section class="discover-genres" aria-labelledby="discover-genres-title"><header class="discover-section-heading"><h2 id="discover-genres-title">장르 둘러보기</h2><button type="button" data-discover-genres-toggle aria-expanded="false" aria-controls="discover-genre-grid">전체 보기 ${icon('chevron')}</button></header><div id="discover-genre-grid" class="discover-genre-grid">${AifectGenres.GENRES.map((name,i)=>`<a class="discover-genre-card" href="#search?genre=${encodeURIComponent(name)}" title="${esc(name)}" ${selectedGenre===name?'aria-current="page"':''} ${i>=20?'data-discover-extra hidden':''}><img src="${esc(genreByName.get(name).file)}" alt="" loading="lazy" decoding="async" draggable="false"><span><small>EXPLORE MUSIC</small><strong>${esc(name)}</strong></span>${icon('chevron')}</a>`).join('')}</div></section></div>`;
+ ${communityLinks(community.custom_moods?.map(m=>[m.id,m.name]),'mood')}
+ <section class="discover-genres" aria-labelledby="discover-genres-title"><header class="discover-section-heading"><h2 id="discover-genres-title">장르 둘러보기</h2><button type="button" data-discover-genres-toggle aria-expanded="false" aria-controls="discover-genre-grid">전체 보기 ${icon('chevron')}</button></header><div id="discover-genre-grid" class="discover-genre-grid">${AifectGenres.GENRES.map((name,i)=>`<a class="discover-genre-card" href="#search?genre=${encodeURIComponent(name)}" title="${esc(name)}" ${selectedGenre===name?'aria-current="page"':''} ${i>=20?'data-discover-extra hidden':''}><img src="${esc(genreByName.get(name).file)}" alt="" loading="lazy" decoding="async" draggable="false"><span><small>EXPLORE MUSIC</small><strong>${esc(name)}</strong></span>${icon('chevron')}</a>`).join('')}</div>${communityLinks(community.custom_genres?.map(name=>[name,name]),'genre')}</section></div>`;
 }
 function bindDiscover(){
  discoverCleanup?.();discoverCleanup=null;
@@ -104,7 +106,8 @@ async function explorerView(base,param,raw,embedded=false,readApi=api){
    history.replaceState(history.state,'',target);
    return explorerView('search','',target.slice(1),false,readApi);
   }
-  const shell=discoverLayoutHTML(await loadDiscoverManifest(readApi));
+  const [manifest,taxonomy]=await Promise.all([loadDiscoverManifest(readApi),readApi('/api/music-taxonomy').catch(()=>({}))]);
+  const shell=discoverLayoutHTML(manifest,'','전체',taxonomy);
   if(active!=='following')return {html:shell,tracks:[],discoverPage:true};
   if(!me){returnRoute=location.hash;return {discoverPage:true,html:shell+heading('팔로잉 신곡')+gate()};}
   const d=await readApi('/api/discovery?following=1');

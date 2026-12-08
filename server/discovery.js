@@ -9,7 +9,8 @@ import {assertUnblocked} from './account-safety.js';
 import {trackArtworkSQL} from './track-artwork.js';
 import {namedArtistSQL} from './artist-identity.js';
 import {publicNameSQL,producerNameSQL} from './identity.js';
-import {validGenre,MOODS,genreFilterSQL} from '../shared/genres.js';
+import {validGenre,MOODS,canonicalGenre,genreFilterSQL,moodFilterSQL} from '../shared/genres.js';
+import {publishedClassifications,publishedMood} from './classification-catalog.js';
 import {rows,one,query,fail,json} from './db.js';
 import {requireUser} from './auth.js';
 import {trackList,published,GENRES,VISIBLE} from './catalog.js';
@@ -17,7 +18,6 @@ import {activePlaylistSQL,membership} from './membership.js';
 import {profileDiscovery} from './profile-discovery.js';
 
 export {MOODS};
-function moodFilter(mood){return {sql:'EXISTS(SELECT 1 FROM json_each(t.moods_json) jm WHERE jm.value=?)',args:[mood.id]};}
 
 export async function playlistSummaries(env,userId='',where='p.is_public=1',args=[],sort='p.created DESC,p.id',limit=100,sortArgs=[],scope={}){
  const visible="("+ (scope.visible||VISIBLE()) +") AND t.kind IN ('original','cover')";
@@ -67,14 +67,16 @@ export async function discoveryRoute(req,env,path,user){
  }
 
  if(path==='/api/discovery'&&method==='GET'){
-  const mood=MOODS.find(m=>m.id===url.searchParams.get('mood')),genre=url.searchParams.get('genre'),following=url.searchParams.get('following')==='1';
-  if(url.searchParams.has('mood')&&!mood)fail(400,'분위기를 다시 선택해 주세요.');
+  const genre=canonicalGenre(url.searchParams.get('genre')||''),following=url.searchParams.get('following')==='1';
+  if(following)requireUser(user);
+  const catalog=publishedClassifications(env);
+  const mood=url.searchParams.has('mood')?await publishedMood(env,url.searchParams.get('mood'),catalog):'';
   let where=VISIBLE()+" AND t.kind='original'",args=[];
-  if(mood){const f=moodFilter(mood);where+=' AND '+f.sql;args.push(...f.args);}
+  if(mood){where+=' AND '+moodFilterSQL();args.push(mood);}
   if(genre&&validGenre(genre)){where+=' AND '+genreFilterSQL();args.push(genre,genre);}
-  if(following){requireUser(user);where+=" AND EXISTS(SELECT 1 FROM follows f WHERE f.user_id=? AND ((f.kind='artist' AND f.target_id=t.artist_id) OR (f.kind='producer' AND f.target_id=t.producer_id)))";args.push(user.id);}
-  const filters=MOODS.map(moodFilter),[counts,tracks]=await Promise.all([one(env,`SELECT ${filters.map((f,i)=>`COALESCE(sum(CASE WHEN ${f.sql} THEN 1 ELSE 0 END),0) n${i}`).join(',')} FROM tracks t WHERE ${VISIBLE()} AND t.kind='original'`,...filters.flatMap(f=>f.args)),trackList(env,where,args,following?'t.created DESC':'(plays+likes*3) DESC,t.created DESC')]);
-  return json({tracks,moods:MOODS.map((m,i)=>({id:m.id,name:m.name,caption:m.caption,symbol:m.symbol,count:counts['n'+i]})),basis:following?'following':mood?'ai':'popular'});
+  if(following){where+=" AND EXISTS(SELECT 1 FROM follows f WHERE f.user_id=? AND ((f.kind='artist' AND f.target_id=t.artist_id) OR (f.kind='producer' AND f.target_id=t.producer_id)))";args.push(user.id);}
+  const [taxonomy,tracks]=await Promise.all([catalog,trackList(env,where,args,following?'t.created DESC':'(plays+likes*3) DESC,t.created DESC')]);
+  return json({...taxonomy,tracks,basis:following?'following':mood?'ai':'popular'});
  }
  if(path==='/api/search'&&method==='GET')return unifiedSearch(env,user,url.searchParams);
  if(path==='/api/playlists'&&method==='GET'){

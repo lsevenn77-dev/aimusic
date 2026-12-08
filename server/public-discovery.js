@@ -6,6 +6,7 @@ import {publicGuides} from './public-guides.js';
 import {aboutIcon as icon} from './about-icons.js';
 import {viewer} from './auth.js';
 import {blockedContext} from './account-safety.js';
+import {publishedClassifications} from './classification-catalog.js';
 
 const discoveryPath = path => path==='/music' || Object.hasOwn(publicGuides,path);
 function pageHeader(path) {
@@ -26,7 +27,7 @@ function discoveryDocument(html,path,result) {
  const guide=publicGuides[path], page=guide||musicIntro;
  const title=result?.title || guide.title+' | AIFECT';
  const intro=`<div class="discover-intro"><h1>${page.title}</h1><p>${page.summary}</p></div>`;
- const body=guide?guideNav(path)+intro+guide.body():intro+catalogControls(result.filters)+`
+ const body=guide?guideNav(path)+intro+guide.body():intro+catalogControls(result.filters,result.customGenres)+`
  <p id="catalog-status" class="visually-hidden" role="status" aria-live="polite"></p>
  <section id="catalog-results" tabindex="-1" aria-label="공개 음악 검색 결과">${result.html}</section>`;
  let head=html.slice(0,html.indexOf('</head>'))
@@ -59,6 +60,7 @@ export async function publicDiscoveryRoute(req,env,path) {
     'content-type':'application/json; charset=utf-8','cache-control':'no-store','vary':'X-AIFECT-Results'
    }});
   }
+  if(req.method==='GET')result.customGenres=(await publishedClassifications(env).catch(()=>({}))).custom_genres;
  }
  const envelope=await tryPublicOrigin(req,env,path,undefined,data) ?? await publicMusicRoute(req,env,path,data);
  const headers=new Headers(envelope.headers);

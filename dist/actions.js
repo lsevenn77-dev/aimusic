@@ -3,7 +3,7 @@ function bindSearchForms(){
 }
 // The shell search must work before a route has finished loading, including home.
 bindSearchForms();
-function formError(form){return form.querySelector(':scope > .form-error')||form.querySelector('.form-error');}
+function formError(form){return form.querySelector(':scope > .form-error')||form.querySelector('[data-upload-error]')||form.querySelector('.form-error');}
 function uploadStage(form,label,value=null,state='working'){
  const panel=form.querySelector('.upload-progress');if(!panel)return;
  panel.hidden=false;panel.dataset.state=state;panel.querySelector('p').textContent=label;
@@ -189,9 +189,7 @@ async function upload(fd){
  if(!file?.size)throw invalid('audio','음원 파일을 선택해 주세요.');
  if(file.size<100||file.size>80*1024*1024||!['wav','flac','mp3'].includes(ext))throw invalid('audio','80MB 이하 WAV·FLAC·MP3 음원을 선택해 주세요.');
  if(!image?.size)throw invalid('cover','커버 이미지를 선택해 주세요.');
- for(const name of ['cover','artist_image','producer_image']){
-  try{await validateImage(fd.get(name));}catch(error){throw invalid(name,error.message);}
- }
+ try{await validateImage(image);}catch(error){throw invalid('cover',error.message);}
  for(const [name,label] of [['title','곡 제목'],['producer','제작자 이름'],['artist','아티스트 이름']]){
   if(fd.has(name)&&!String(fd.get(name)).trim())throw invalid(name,`${label}을 입력해 주세요.`);
  }
@@ -224,12 +222,7 @@ async function upload(fd){
   }
   form._request.fingerprint=fingerprint;
  }
- const {id,producer_id}=draft;
- const producer=JSON.stringify([body.producer,body.producer_bio]);
- if(form._producerBaseline!==producer){
-  await uploadRequest('/api/studio/profile','PUT',{name:body.producer,bio:body.producer_bio});form._producerBaseline=producer;
- }
- for(const [name,kind,entityId] of [['producer_image','producers',producer_id]]){if(entityId&&fd.get(name)?.size&&draft[name]!==entityId+':'+[fd.get(name).name,fd.get(name).size,fd.get(name).lastModified].join(':')){uploadStage(form,'1 / 3 · 프로필 사진을 올리고 있습니다.');await uploadFile(`/api/studio/${kind}/${entityId}/image`,fd.get(name));draft[name]=entityId+':'+[fd.get(name).name,fd.get(name).size,fd.get(name).lastModified].join(':');}}
+ const {id}=draft;
  window.AifectUploadAds?.duringOriginalUpload(id,form);
  const direct=fd.get('initial_mr');
  if(direct?.size&&draft.sentMr!==direct){

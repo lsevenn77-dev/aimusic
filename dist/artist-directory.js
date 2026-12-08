@@ -123,7 +123,7 @@ async function openArtistEditor(aid,trigger,{onSaved,embedded=false}={}){
    const result=await api('/api/studio/artists'+(editing?'/'+encodeURIComponent(aid):''),editing?'PUT':'POST',data);
    if(editing)updateArtistCredits({artistId:aid,assignedId:aid,name:body.name});
    savedId=result.id;modal.close();
-   if(onSaved)await onSaved(result.id,body.name);
+   if(onSaved)await onSaved(result.id,body.name,result.profile);
    else if(!embedded)await refreshMyPageProfile();
    toast(result.existing?'이미 등록된 아티스트를 선택했습니다.':editing?'아티스트 프로필을 저장했습니다.':'아티스트를 등록했습니다.');
   }finally{controls.forEach((c,i)=>c.disabled=disabled[i]);}
@@ -174,8 +174,10 @@ document.addEventListener('click',async e=>{
    const {profile}=await api('/api/studio/artists/'+encodeURIComponent(button.dataset.directoryDelete),'GET',undefined,{fresh:true});
    await deleteDirectoryArtist(profile);
   }else{
-   const select=button.closest('#track-edit-form,#upload-form')?.elements.artist_id;
-   await openArtistEditor(button.dataset.directoryEdit||null,button,{onSaved:select?(id,name)=>{
+   const upload=button.closest('#upload-form'),select=button.closest('#track-edit-form')?.elements.artist_id;
+   await openArtistEditor(button.dataset.directoryEdit||null,button,{onSaved:upload?async(id,name,profile)=>{
+    upload._saveUploadArtist(profile||(await api('/api/studio/artists/'+encodeURIComponent(id),'GET',undefined,{fresh:true})).profile);
+   }:select?(id,name)=>{
     let option=[...select.options].find(o=>o.value===id);
     if(!option){option=new Option(name,id);select.add(option);}else option.textContent=name;
     select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));

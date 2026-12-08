@@ -51,6 +51,55 @@ test('registration stores deduplicated genre order and requires a cover for the 
  assert.doesNotMatch(publicResult.html,/href="\/music\/(one|two)"/);
 });
 
+test('submitted custom labels keep their own fields and enter discovery only on public tracks',async t=>{
+ const {call,sql,DB}=await fixture(t,{BUCKET:{head:async()=>({size:128})}});
+ const create=changes=>call('/api/uploads','POST',{...upload,request_id:crypto.randomUUID(),lyrics_mode:'no_lyrics',...changes});
+ for(const [field,value] of [['genres','<b>Dream Pop</b>'],['moods','＜script＞'],['moods','   '],['moods','긴'.repeat(81)]]){
+  assert.equal((await create({[field]:[value]})).status,400,value);
+ }
+ const custom={genres:['Dream Pop',' dream pop ',' 인디 팝 '],moods:['새벽 산책','Night Walk','night walk',' 드라이브 '],description:'곡을 만든 이야기',tags:'여행'};
+ const result=await create(custom);assert.equal(result.status,201,JSON.stringify(result.body));
+ const id=result.body.id,read=url=>call(url,'GET',undefined,null);
+ let taxonomy=(await read('/api/music-taxonomy')).body;
+ assert.ok(!taxonomy.custom_genres.includes('Dream Pop'));
+ assert.ok(!taxonomy.custom_moods.some(m=>m.id==='새벽 산책'));
+ assert.ok(!(await read('/api/search?'+new URLSearchParams({q:'새벽 산책'}))).body.tracks.some(t=>t.id===id));
+ sql.prepare("UPDATE tracks SET has_cover=1,cover_version='test' WHERE id=?").run(id);
+ assert.equal((await call(key(id,'complete'),'POST',{require_cover:true})).status,200);
+ assert.ok(!(await read('/api/music-taxonomy')).body.custom_genres.includes('Dream Pop'));
+ sql.prepare("UPDATE tracks SET status='published',duration=60 WHERE id=?").run(id);
+ const expectedGenres=['Dream Pop','Indie Pop'],expectedMoods=['새벽 산책','Night Walk','drive'];
+ const detail=(await read('/api/tracks/'+id)).body.track;
+ assert.deepEqual([detail.genres,detail.moods,detail.description,detail.tags],[expectedGenres,expectedMoods,custom.description,'여행']);
+ assert.equal(detail.has_ai_artist,0);
+ taxonomy=(await read('/api/music-taxonomy')).body;
+ assert.ok(taxonomy.custom_genres.includes('Dream Pop'));
+ assert.ok(taxonomy.custom_moods.some(m=>m.id==='새벽 산책'&&m.count===1));
+ assert.ok(!taxonomy.genres.includes('Dream Pop'));
+ assert.ok(!taxonomy.moods.some(m=>m.id==='새벽 산책'));
+ for(const [path,params] of [['search',{q:'Dream Pop'}],['search',{q:'새벽 산책'}],['search',{mood:'새벽 산책'}],['search',{genre:'dream pop'}],['discovery',{mood:'night walk'}],['discovery',{genre:'Dream Pop'}],['catalog',{genre:'Dream Pop'}]]){
+  const found=await read('/api/'+path+'?'+new URLSearchParams(params));
+  assert.equal(found.status,200,JSON.stringify(found.body));
+  assert.ok(found.body.tracks.some(t=>t.id===id),path+' '+JSON.stringify(params));
+ }
+ const list=await worker.fetch(new Request('https://aifect.test/music'),{DB},{});
+ assert.match(await list.text(),/<option value="Dream Pop">Dream Pop<\/option>/);
+ const reused=await create({genres:['dream pop'],moods:['night walk']});
+ assert.equal(reused.status,201);
+ assert.deepEqual(JSON.parse(track(sql,reused.body.id).genres_json),['Dream Pop']);
+ assert.deepEqual(JSON.parse(track(sql,reused.body.id).moods_json),['Night Walk']);
+ const path='/api/studio/tracks/'+id;
+ const beforeEdit=(await call(path)).body.profile;
+ const edit=await call(path,'PATCH',{expected_revision:beforeEdit.classification_revision,genres:['Indie Pop','dream pop'],moods:['새벽 산책','카페']});
+ assert.equal(edit.status,200,JSON.stringify(edit.body));
+ const {profile}=(await call(path)).body;
+ assert.deepEqual([profile.genre,profile.genres,profile.moods,profile.description],['Indie Pop',['Indie Pop','Dream Pop'],['새벽 산책','카페'],custom.description]);
+ assert.ok((await read('/api/search?'+new URLSearchParams({q:'카페'}))).body.tracks.some(t=>t.id===id));
+ sql.prepare("UPDATE tracks SET status='hidden' WHERE id=?").run(id);
+ assert.ok(!(await read('/api/music-taxonomy')).body.custom_genres.includes('Dream Pop'));
+ assert.ok(!(await read('/api/music-taxonomy')).body.custom_moods.some(m=>m.id==='카페'));
+});
+
 test('absent, deferred, manual and automatic lyrics have distinct server and Studio behavior',async t=>{
  const {call,sql}=await fixture(t),ids={};
  const legacy=track(sql,'one');

@@ -78,8 +78,8 @@ async function saveProfile(req,env,user,a,producer,newProducer=false){
  const bio=str(b.bio??(b.introduction!==undefined?intro.slice(0,1000):a?.bio??''),1000,false);
  // Repeating a create for the same owner/name resolves to the original artist.
  if(!a){
-  const existing=await one(env,'SELECT id FROM artists WHERE producer_id=? AND name=?',producer,name);
-  if(existing)return json({ok:true,id:existing.id,existing:true},201);
+  const existing=await one(env,'SELECT id,name,image_version FROM artists WHERE producer_id=? AND name=?',producer,name);
+  if(existing)return json({ok:true,id:existing.id,profile:existing,existing:true},201);
  }
  const aid=a?.id||id(),conditions=a?[artistGuard(a,user.id)]:[['NOT EXISTS(SELECT 1 FROM artists WHERE producer_id=? AND name=?)',[producer,name]]];
  const writes=[];
@@ -91,8 +91,8 @@ async function saveProfile(req,env,user,a,producer,newProducer=false){
  }
  let image;
  if(imageFile)image=await storeImage(new Response(imageFile,{headers:{'content-type':imageFile.type}}),env,'artist',aid);
+ const version=image?.version??(b.reset_image?'':a?.image_version??''),type=image?.type??(b.reset_image?'':a?.image_type??'');
  try{
-  const version=image?.version??(b.reset_image?'':a?.image_version??''),type=image?.type??(b.reset_image?'':a?.image_type??'');
   writes.unshift(a?query(env,'UPDATE artists SET name=?,bio=?,genre=?,image_version=?,image_type=? WHERE id=?',name,bio,genre,version,type,aid):
    query(env,'INSERT INTO artists(id,producer_id,name,bio,genre,image_version,image_type,created) VALUES(?,?,?,?,?,?,?,?)',aid,producer,name,bio,genre,version,type,now()));
   if(newProducer)writes.unshift(query(env,'INSERT INTO producers(id,user_id,name,bio,created) VALUES(?,?,?,?,?)',producer,user.id,user.display_name||user.name,'',now()));
@@ -102,12 +102,12 @@ async function saveProfile(req,env,user,a,producer,newProducer=false){
  }catch(error){
   if(image)await env.BUCKET.delete('images/artist/'+aid+'/'+image.version).catch(()=>{});
   if(!a&&error.status===409){
-   const existing=await one(env,'SELECT id FROM artists WHERE producer_id=? AND name=?',producer,name);
-   if(existing)return json({ok:true,id:existing.id,existing:true},201);
+   const existing=await one(env,'SELECT id,name,image_version FROM artists WHERE producer_id=? AND name=?',producer,name);
+   if(existing)return json({ok:true,id:existing.id,profile:existing,existing:true},201);
   }
   throw error;
  }
- return json({ok:true,id:aid},a?200:201);
+ return json({ok:true,id:aid,profile:{id:aid,name,image_version:version}},a?200:201);
 }
 
 export async function studioArtistsRoute(req,env,path,user){

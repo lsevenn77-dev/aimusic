@@ -11,7 +11,7 @@ const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replac
 function context(){
  const calls=[];
  const c=nicknameContext({$:s=>s==='#dialog'?{addEventListener(){}}:null,document:{addEventListener(){}},AifectGenres:{GENRES,MOODS},genres:['전체',...GENRES],esc,icon:()=>'<svg></svg>',URLSearchParams,console,me:null,
-  fetch:async()=>({ok:true,json:async()=>manifest}),api:async path=>{calls.push(path);return path.startsWith('/api/playlists')?{playlists:[]}:{moods:MOODS,tracks:[{id:'one'}]};},
+  fetch:async()=>({ok:true,json:async()=>manifest}),api:async path=>{calls.push(path);return {custom_genres:['Dream Pop'],custom_moods:[{id:'새벽 산책',name:'새벽 산책'}]};},
   section:title=>'<h2>'+esc(title)+'</h2>',grid:tracks=>'<div data-existing-grid>'+tracks.map(t=>t.id).join(',')+'</div>',heading:title=>'<h1>'+esc(title)+'</h1>',gate:()=>'<div>login</div>',empty:()=>'',location:{hash:'#discover'}});
  vm.runInContext(source,c);return {c,calls};
 }
@@ -40,9 +40,11 @@ test('discover has one search, four valid shortcuts, 12 moods and 20 + 30 exact 
  assert.equal(vm.runInContext('discoverLayoutHTML(manifest)',c).match(/placeholder="([^"]+)"/)[1],first);
  assert.equal(vm.runInContext('discoverHints.length',c),8);
 });
-test('discover landing has no inline results or filter requests',async()=>{
+test('discover lists public community classifications without loading inline search results',async()=>{
  const {c,calls}=context();const view=await c.explorerView('discover','','discover');
- assert.equal(view.discoverPage,true);assert.equal(calls.length,0);
+ assert.equal(view.discoverPage,true);assert.deepEqual(calls,['/api/music-taxonomy']);
+ assert.ok(view.html.includes('#search?genre=Dream%20Pop'));
+ assert.ok(view.html.includes('#search?mood='+encodeURIComponent('새벽 산책')));
  assert.doesNotMatch(view.html,/discover-results|data-existing-grid/);
 });
 

@@ -14,10 +14,11 @@ function promoReviewDetails(t,escape,history=[]){
  return `<div class="promo-review-fields" data-promo-fields><dl>${fields.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+escape(v)+'</dd></div>').join('')}</dl>${events?'<details><summary>홍보 동의 변경 이력</summary><ul>'+events+'</ul></details>':''}</div>`;
 }
 function promoUploadHTML(){
- return `<div class="promo-option promo-upload"><label class="checkbox-line"><input type="checkbox" name="promo_consent" aria-describedby="upload-promo-copy"><strong>내 음악을 더 많은 사람에게 알리기</strong><small>선택</small></label>
- <div id="upload-promo-copy"><p>유튜브, 인스타그램 등 아이팩트 공식 SNS를 통해 내 음악을 소개하고 홍보하는 것에 동의합니다.</p>
+ return `<div class="promo-option promo-upload upload-consent"><label class="checkbox-line"><input type="checkbox" name="promo_consent" aria-describedby="upload-promo-summary upload-promo-copy"><strong>내 음악을 더 많은 사람에게 알리기</strong><small>선택</small></label>
+ <p class="field-help" id="upload-promo-summary">아이팩트 공식 SNS에 내 음악을 소개합니다. 동의하지 않아도 음원 등록이 가능합니다.</p>
+ <details><summary><span data-consent-expand>홍보 동의 내용 펼쳐보기</span><span data-consent-collapse>홍보 동의 내용 접기</span></summary><div id="upload-promo-copy"><p>유튜브, 인스타그램 등 아이팩트 공식 SNS를 통해 내 음악을 소개하고 홍보하는 것에 동의합니다.</p>
  <p>이용허락 권한을 보유한 음원, 가사, 이미지 및 곡 정보는 무상으로 홍보 목적으로만 활용되며, 별도로 판매하거나 제3자에게 이용권을 제공하지 않습니다.</p>
- <p>동의하지 않아도 음원 등록이 가능하며, 스튜디오에서 언제든 변경할 수 있습니다.</p></div></div>`;
+ <p>동의하지 않아도 음원 등록이 가능하며, 스튜디오에서 언제든 변경할 수 있습니다.</p></div></details></div>`;
 }
 function promoStudioHTML(t){
  return `<div class="promo-studio"><label><span><strong>내 음악 홍보하기</strong><span id="studio-promo-copy">아이팩트 공식 SNS를 통해 이 음악을 소개할 수 있도록 허용합니다.</span></span>

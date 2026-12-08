@@ -1,4 +1,5 @@
 import {SEARCH_ALIASES} from '../shared/search.js';
+import {MOODS,canonicalMood,moodFilterSQL} from '../shared/genres.js';
 import {producerNameSQL,producerLookupNameSQL} from './identity.js';
 // Shared, parameterized search matching for music and related entities.
 // Keep the raw substring match; add spacing/punctuation-insensitive matching without schema changes.
@@ -56,7 +57,12 @@ export function flexibleSearchCondition(input, fields, flexibleFields = fields) 
 
 export function songTextMatch(q) {
  const fields = ['t.title','a.name',producerNameSQL(),'t.genre','t.tags'];
- return flexibleSearchCondition(q, fields, [...fields,'t.genres_json']);
+ const songs=flexibleSearchCondition(q,fields,[...fields,'t.genres_json']);
+ const moods=flexibleSearchCondition(q,['jm.value']),official=canonicalMood(q),hasOfficial=MOODS.some(m=>m.id===official);
+ return {
+  sql:`(${songs.sql} OR EXISTS(SELECT 1 FROM json_each(t.moods_json) jm WHERE ${moods.sql})${hasOfficial?' OR '+moodFilterSQL():''})`,
+  args:[...songs.args,...moods.args,...(hasOfficial?[official]:[])]
+ };
 }
 
 export function karaokeSearchMatch(q) {

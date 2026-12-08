@@ -59,7 +59,6 @@ html:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
 #dialog.compact-popup .upload-guide-group + .upload-guide-group {margin-top:22px}
 #dialog.compact-popup .upload-guide-group h4 {margin:0 0 6px;color:var(--ds-text);font-size:16px;line-height:1.5}
 #dialog.compact-popup .upload-guide-group h4 small {margin-left:5px;color:var(--ds-muted);font-size:13px;font-weight:400}
-#dialog.compact-popup .upload-guide-group > p {margin-bottom:12px}
 #dialog.compact-popup .upload-guide-detail {display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);align-items:start;gap:18px}
 #dialog.compact-popup .upload-guide-shots {display:grid;gap:8px;min-width:0}
 #dialog.compact-popup .upload-guide-shot {
@@ -67,10 +66,8 @@ html:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
   border:1px solid var(--ds-line);border-radius:var(--ds-radius-sm,8px);background:var(--ds-bg);
 }
 #dialog.compact-popup .upload-guide-shot img {display:block;width:100%;height:auto;max-width:100%}
-#dialog.compact-popup .upload-guide-shot picture {display:block;min-width:0}
-#dialog.compact-popup .upload-guide-top-marks {display:none}
 #dialog.compact-popup .upload-guide-rail {position:relative;background:var(--ds-panel);border-right:1px solid var(--ds-line)}
-#dialog.compact-popup .upload-guide-rail span,#dialog.compact-popup .upload-guide-top-marks span,#dialog.compact-popup .upload-guide-actions li > span {
+#dialog.compact-popup .upload-guide-rail span,#dialog.compact-popup .upload-guide-actions li > span {
   display:grid;place-items:center;width:18px;height:18px;box-sizing:border-box;
   border:1px solid color-mix(in srgb,var(--guide-purple) 55%,transparent);border-radius:50%;
   color:var(--guide-purple);font-size:12px;font-weight:600;line-height:1;
@@ -80,23 +77,9 @@ html:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
 #dialog.compact-popup .upload-guide-actions {display:grid;gap:8px;list-style:none;margin:0;padding:0}
 #dialog.compact-popup .upload-guide-actions li {display:grid;grid-template-columns:18px minmax(0,1fr);align-items:baseline;gap:8px;color:var(--ds-text);font-weight:550}
 #dialog.compact-popup .upload-guide-actions li > span {align-self:start;margin-top:3px}
-#dialog.compact-popup .upload-guide-files {grid-template-columns:minmax(0,1fr);gap:10px}
-#dialog.compact-popup .upload-guide-files .upload-guide-actions {display:flex;flex-wrap:wrap;gap:6px 18px}
-@media(min-width:621px) {
-  #dialog.compact-popup .upload-guide-shot.has-wide {position:relative;padding-top:25px}
-  #dialog.compact-popup .has-wide .upload-guide-rail span:not(:last-child) {display:none}
-  #dialog.compact-popup .has-wide .upload-guide-rail span:last-child {top:var(--wide-title-y)}
-  #dialog.compact-popup .upload-guide-top-marks {position:absolute;display:block;left:26px;right:0;top:3px;height:18px}
-  #dialog.compact-popup .upload-guide-top-marks span {position:absolute}
-  #dialog.compact-popup .upload-guide-top-marks span::after {content:"";position:absolute;top:100%;height:5px;border-left:1px solid var(--guide-purple)}
-}
-#dialog.compact-popup .upload-guide-notes,#dialog.compact-popup .upload-guide-choices,#dialog.compact-popup .upload-guide-summary {margin:12px 0 0;font-size:14px}
+#dialog.compact-popup .upload-guide-notes {margin:12px 0 0;font-size:14px}
 #dialog.compact-popup .upload-guide-notes p {color:var(--ds-muted)}
 #dialog.compact-popup .upload-guide-notes p + p {margin-top:5px}
-#dialog.compact-popup .upload-guide-choices {display:grid;gap:7px}
-#dialog.compact-popup .upload-guide-choices dt {color:var(--ds-text);font-weight:600}
-#dialog.compact-popup .upload-guide-choices dd {margin:0}
-#dialog.compact-popup .upload-guide-summary ul {margin:3px 0 0;padding-left:18px;color:var(--ds-body)}
 #dialog.compact-popup .upload-guide-callout {margin:14px 0 0;padding:2px 0 2px 12px;border-left:2px solid var(--guide-mint)}
 #dialog.compact-popup .upload-guide-callout strong {color:var(--guide-mint)}
 #dialog.compact-popup .upload-guide-callout.is-credits {border-color:var(--guide-purple)}
@@ -148,44 +131,41 @@ html:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
   background:color-mix(in srgb,var(--upload-purple) 15%,var(--ds-bg));color:var(--ds-text);
 }
 .track-editor-workspace .upload-genre-auto svg,.track-editor-workspace .upload-genre-search svg {width:16px;height:16px;flex:none;color:var(--upload-purple)}
-.track-editor-workspace .upload-genre-values,.track-editor-workspace .upload-genre-chips {display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.track-editor-workspace .upload-genre-values,.track-editor-workspace .upload-genre-chips {display:flex;align-items:center;gap:7px}
 .track-editor-workspace .upload-genre-values {
-  min-height:49px;margin:0 0 8px;padding:3px 9px;border:1px solid var(--upload-line);
-  border-radius:var(--ds-radius-input);background:var(--ds-bg);overflow-wrap:anywhere;
+  max-width:100%;margin:0 0 8px;padding:2px;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;
 }
-.track-editor-workspace .upload-genre-placeholder {color:var(--ds-muted)}
+.track-editor-workspace .upload-genre-values:empty {display:none}
+.track-editor-workspace .upload-genre-chips {flex-wrap:wrap}
+.upload-classification-picker {--classification-accent:#c9b7f4;min-width:0}
+.upload-classification-picker + .upload-classification-picker {margin-top:24px}
+.upload-classification-picker[data-classification=mood] {--classification-accent:var(--upload-accent)}
 .track-editor-workspace .upload-genre-chip {
-  display:inline-flex;align-items:center;min-width:0;max-width:100%;padding-inline:9px 0;border-radius:var(--ds-radius-sm);
-  background:color-mix(in srgb,var(--upload-accent) 15%,var(--ds-bg));color:var(--upload-accent);
+  display:inline-flex;align-items:center;flex:none;white-space:nowrap;padding-inline:10px 0;border-radius:var(--ds-radius-sm);
+  background:color-mix(in srgb,var(--classification-accent) 14%,var(--ds-bg));color:var(--classification-accent);
 }
 .track-editor-workspace .upload-genre-chip button {
   flex:none;min-width:44px;min-height:44px;padding:0;background:none;border:0;color:inherit;font-size:1.05rem;cursor:pointer;
 }
-.track-editor-workspace .upload-genre-panel {padding:11px;border:1px solid var(--upload-line);border-radius:var(--ds-radius-input);background:var(--ds-bg)}
-.track-editor-workspace .upload-genre-search {display:flex;align-items:center;gap:7px}
+.track-editor-workspace .upload-genre-search {display:flex;align-items:center;gap:8px}
 .track-editor-workspace .upload-genre-search input {flex:1;min-width:0;min-height:44px;margin:0}
-.track-editor-workspace :is(#upload-genre-search,#auto-lyrics-source) {
+.track-editor-workspace :is(.upload-genre-search input,#auto-lyrics-source) {
   box-sizing:border-box;padding:9px 12px;border:1px solid var(--upload-line);
   border-radius:var(--ds-radius-input);background:var(--ds-bg);color:var(--ds-text);font-family:inherit;
 }
-.track-editor-workspace :is(#upload-genre-search,#auto-lyrics-source)::placeholder {color:var(--ds-muted);opacity:1}
-.track-editor-workspace :is(#upload-genre-search,#auto-lyrics-source):focus-visible {outline:2px solid var(--upload-accent);outline-offset:1px}
+.track-editor-workspace :is(.upload-genre-search input,#auto-lyrics-source)::placeholder {color:var(--ds-muted);opacity:1}
+.track-editor-workspace :is(.upload-genre-search input,#auto-lyrics-source):focus-visible {outline:2px solid var(--ds-selected);outline-offset:1px}
 .track-editor-workspace .upload-genre-search button {flex:none;min-height:44px;padding-inline:10px}
-.track-editor-workspace .upload-genre-recommend {display:grid;gap:5px;margin-top:9px}
-.track-editor-workspace .upload-genre-recommend strong {color:var(--ds-muted);font-size:.83rem;font-weight:550}
 .track-editor-workspace .upload-genre-chips button,.track-editor-workspace .upload-genre-results button {
-  min-height:44px;padding:4px 8px;border:1px solid var(--upload-line);border-radius:var(--ds-radius-sm);
-  background:var(--ds-panel);color:var(--ds-body);font:inherit;font-size:.82rem;cursor:pointer;
+  max-width:100%;min-height:44px;padding:4px 10px;border:1px solid var(--upload-line);border-radius:var(--ds-radius-sm);
+  background:var(--ds-panel);color:var(--ds-body);font:inherit;font-size:14px;cursor:pointer;overflow-wrap:anywhere;
 }
-.track-editor-workspace .upload-genre-chips button[aria-pressed=true] {color:var(--ds-text);background:var(--ds-soft)}
-.track-editor-workspace .upload-genre-chips button[aria-pressed=true] span {color:var(--upload-accent)}
+.track-editor-workspace .upload-genre-chips button[aria-pressed=true] {color:var(--classification-accent);background:var(--ds-soft)}
+.track-editor-workspace .upload-genre-chips button[aria-pressed=true] span {margin-inline-end:5px}
 .track-editor-workspace .upload-genre-results:not([hidden]) {
   display:flex;flex-wrap:wrap;gap:5px;max-height:176px;overflow:auto;padding:8px 0 0;margin:0;list-style:none;
 }
-.track-editor-workspace #upload-genre-status:empty {display:none}
-.track-editor-workspace .upload-genres fieldset {min-width:0;margin-top:12px;padding:2px 0 0;border:0}
-.track-editor-workspace .upload-genres legend {margin-bottom:4px;color:var(--ds-text);font-weight:550}
-.track-editor-workspace .upload-genres legend small {display:inline;margin-inline-start:5px;color:var(--ds-muted)}
+.track-editor-workspace .classification-status:empty {display:none}
 .track-editor-workspace .classification-options {flex-wrap:wrap;gap:5px}
 .track-editor-workspace .classification-options label > span {
   display:flex;align-items:center;min-height:44px;padding:4px 8px;
@@ -439,15 +419,8 @@ html:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
 .track-editor-workspace .track-counted .form-field {margin-bottom:5px}
 .track-editor-workspace .track-section-body > .form-field,.track-editor-workspace .track-editor-section > .form-field {margin-block:12px}
 .track-editor-workspace .form-field :is(input:not([type=file],[type=checkbox],[type=range]),select) {min-height:44px}
-.track-producer-editor > summary {min-height:44px;cursor:pointer;color:var(--ds-text)}
-.track-producer-editor > summary strong {margin-inline-start:10px;overflow-wrap:anywhere}
-.track-producer-editor > summary small {margin-inline-start:10px;color:var(--ds-selected)}
-.track-artist-fields {border-top:1px solid var(--upload-line);margin-top:12px;padding-top:6px}
 .track-editor-workspace .track-genre-list {margin-top:3px}
 .track-editor-workspace .track-genre-list summary {min-height:44px;padding-block:12px}
-.track-editor-workspace .upload-genre-chip [data-genre-primary],.track-editor-workspace .upload-genre-chip small {font-size:12px;padding-inline:7px}
-.track-editor-workspace .upload-genre-chip > span {overflow-wrap:anywhere}
-.track-editor-workspace .promo-upload {margin-top:16px;padding:16px;background:var(--ds-bg)}
 .track-editor-workspace .promo-studio a {display:inline-flex;align-items:center;min-height:44px;color:var(--ds-selected)}
 .track-editor-workspace .promo-studio p {margin-block:4px 0}
 .track-editor-workspace > .form-error {grid-column:1/-1;margin:0;white-space:pre-line}
@@ -488,6 +461,89 @@ html:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
 .track-editor-actions .upload-progress p {margin:3px 0 0;font-size:13px;font-weight:400}
 .track-editor-actions .upload-progress progress {width:100%;height:5px;accent-color:var(--upload-accent)}
 .track-editor-workspace[data-editor-keyboard] .track-editor-actions {position:static;grid-column:1/-1;width:100%}
+#main #upload-form {
+  --upload-purple:#c9b7f4;
+  grid-template-columns:clamp(188px,16vw,208px) minmax(0,1fr);
+  gap:20px;
+  padding:0;
+}
+#upload-form .track-editor-rail {padding:10px}
+#upload-form .track-editor-section > h2 .upload-step {color:var(--upload-purple)}
+#upload-form .track-editor-nav small[data-complete=false] {color:var(--upload-pink)}
+#upload-form :is(input,textarea)::placeholder {color:var(--ds-muted);opacity:1}
+#upload-form label,#upload-form .form-field {color:var(--ds-text)}
+#upload-form :is(input:not([type=file],[type=checkbox],[type=range]),textarea,select) {color:var(--ds-text)}
+.upload-basic-fields {display:grid;gap:16px;min-width:0}
+#upload-form .album-cover-field {grid-template-columns:min(144px,44%) minmax(0,1fr);align-items:center;gap:16px}
+#upload-form .album-cover-field .image-preview {width:100%;height:auto}
+#upload-form .album-cover-field .image-selection {overflow-wrap:anywhere}
+.track-file-selection {display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
+.upload-preview {
+  display:grid;grid-template-columns:44px auto minmax(30px,1fr) auto 40px clamp(48px,10%,88px);
+  align-items:center;gap:6px;min-width:0;margin:6px 0 0;padding:4px 10px 4px 2px;
+  border-radius:var(--ds-radius-input);background:var(--ds-bg);color:var(--ds-body);font-size:13px;font-variant-numeric:tabular-nums;
+}
+.upload-preview button {
+  display:grid;place-items:center;min-height:44px;padding:0;border:0;background:none;
+  color:var(--upload-accent);cursor:pointer;
+}
+.upload-preview button[data-preview-mute] {color:var(--upload-purple)}
+.upload-preview button:disabled {opacity:.45;cursor:default}
+.upload-preview button svg,.upload-artist-scroll button svg {width:18px;height:18px}
+.upload-preview input[type=range] {
+  --range-color:var(--upload-accent);
+  appearance:none;width:100%;min-width:0;height:44px;margin:0;padding:0;border:0;box-shadow:none;
+  background:linear-gradient(to right,var(--range-color) var(--range-fill,0%),var(--ds-line) var(--range-fill,0%)) center/100% 4px no-repeat;
+  color:var(--range-color);cursor:pointer;
+}
+.upload-preview input::-webkit-slider-thumb {appearance:none;width:12px;height:12px;border:0;border-radius:50%;background:currentColor}
+.upload-preview input::-moz-range-thumb {width:12px;height:12px;border:0;border-radius:50%;background:currentColor}
+.upload-preview input[data-preview-volume] {--range-color:var(--upload-purple)}
+.upload-producer,.upload-producer [data-upload-producer-profile],.upload-artist-heading,.upload-artist-display {
+  display:flex;align-items:center;justify-content:space-between;gap:8px 12px;min-width:0;
+}
+.upload-producer [data-upload-producer-profile] {justify-content:flex-start}
+.upload-producer .profile-avatar-image {width:48px;height:48px;border-radius:50%;object-fit:cover;flex:none}
+.upload-producer strong,.upload-producer small {display:block;overflow-wrap:anywhere}
+.upload-producer strong {color:var(--ds-text)}
+.upload-producer small {color:var(--ds-body);font-size:13px}
+.upload-producer button,.upload-artist-heading button {min-height:44px;flex:none}
+.track-artist-fields {border-top:1px solid var(--upload-line);margin-top:16px;padding-top:12px}
+.upload-artist-heading h3,.upload-artist-display p {margin:0;overflow-wrap:anywhere}
+.upload-artist-display {flex-wrap:wrap;gap:0 12px;margin:4px 0 10px;min-height:32px}
+.upload-artist-display output {color:var(--upload-accent);font-weight:650}
+.upload-artist-display button {min-height:44px;color:var(--upload-purple)}
+.upload-artist-carousel {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.upload-artist-cards {
+  display:flex;gap:8px;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;padding:3px 3px 8px;
+}
+.upload-artist-cards button {
+  position:relative;display:grid;justify-items:center;gap:3px;flex:0 0 92px;min-width:0;padding:9px 5px 7px;
+  border:1px solid var(--upload-line);border-radius:var(--ds-radius-input);background:var(--ds-bg);color:var(--ds-text);cursor:pointer;
+}
+.upload-artist-cards .profile-avatar-image {width:42px;height:42px;border-radius:50%;object-fit:cover}
+.upload-artist-cards strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;width:100%;overflow:hidden;overflow-wrap:anywhere;font-size:14px}
+.upload-artist-cards small {font-size:13px;color:var(--ds-body)}
+.upload-artist-check {position:absolute;top:4px;right:6px;color:var(--upload-purple);visibility:hidden}
+.upload-artist-cards button[aria-pressed=true] {border-color:var(--upload-purple)}
+.upload-artist-cards button[aria-pressed=true] .upload-artist-check {visibility:visible}
+.upload-artist-scroll {display:flex;gap:4px}
+.upload-artist-scroll button {width:44px;min-height:44px;padding:0;display:grid;place-items:center}
+#upload-form .upload-consent {padding:0;background:none;border:0;border-radius:0}
+#upload-form .upload-consent + .upload-consent {margin-top:14px;padding-top:12px;border-top:1px solid var(--upload-line)}
+#upload-form .upload-consent :is(summary,a) {color:var(--upload-purple)}
+#upload-form .upload-consent summary {min-height:44px;padding-block:10px;cursor:pointer}
+#upload-form .upload-consent a {display:inline-flex;align-items:center;min-height:44px}
+#upload-form .upload-consent details p {color:var(--ds-body);font-size:14px;line-height:1.7}
+.upload-consent-required {color:var(--upload-pink);font-size:13px;margin-inline-start:4px}
+#upload-form .upload-consent details:not([open]) [data-consent-collapse],#upload-form .upload-consent details[open] [data-consent-expand] {display:none}
+#upload-form .track-editor-actions {
+  position:static;width:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;
+  padding:14px 0 0;gap:8px;margin-top:14px;border:0;border-top:1px solid var(--upload-line);border-radius:0;background:none;
+}
+#upload-form .track-action-state {font-size:14px;color:var(--ds-body)}
+#upload-form .track-action-buttons {grid-column:2;grid-row:1}
+#upload-form .track-editor-actions .upload-progress {grid-column:1/-1;grid-row:2}
 @media(max-width:800px) {
   #main .track-editor-workspace {grid-template-columns:minmax(0,1fr);gap:12px}
   .track-editor-rail {position:static;max-height:none;overflow:visible}
@@ -506,4 +562,10 @@ html:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
 @media(max-width:380px) {
   .track-editor-nav button {flex-wrap:wrap;gap:0 4px}
   .track-editor-rail .album-cover-field {grid-template-columns:minmax(70px,96px) minmax(0,1fr)}
+}
+@media(max-width:800px) {
+  #main #upload-form {grid-template-columns:minmax(0,1fr);gap:12px}
+  #upload-form .album-cover-field {grid-template-columns:min(112px,42%) minmax(0,1fr);gap:12px}
+  .upload-artist-scroll {display:none}
+  .upload-preview {grid-template-columns:44px auto minmax(30px,1fr) auto 34px clamp(40px,13%,62px);gap:4px;padding-right:8px}
 }

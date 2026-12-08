@@ -19,7 +19,7 @@ export function exactSongScope(q,where) {
  const initials = initialQuery(q);
  const rank = searchRank(initials ? koreanInitials(q) : q,
   ['t.title','a.name',producerNameSQL(),'t.genre','t.tags'],
-  'UNION ALL SELECT value FROM json_each(t.genres_json)',false);
+  'UNION ALL SELECT value FROM json_each(t.genres_json) UNION ALL SELECT value FROM json_each(t.moods_json)',false);
  const match = initials ? {sql:rank.sql+'<6',args:[rank.plan]} : songTextMatch(q);
  const semantic=initials?null:lyricSearchScope(q);
  const exactWhere = where+' AND '+(semantic?'('+match.sql+' OR '+semantic.sql+')':match.sql);

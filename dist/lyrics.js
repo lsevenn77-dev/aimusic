@@ -114,7 +114,7 @@ function bindLyricsEditor(){
   if(!root.dataset.track){
    for(const field of [autoSource,language,$('#auto-lyrics-file')])toggleField(field,automatic);
    for(const field of [source,$('#lyrics-file')])toggleField(field,manual);
-   const form=root.closest?.('form'),summary=form?.querySelector(':scope > .form-error');
+   const form=root.closest?.('form'),summary=form?.querySelector('[data-upload-error]');
    for(const note of [!automatic&&$('#alignment-error'),!manual&&error]){
     if(!note?.textContent)continue;
     if(summary?.textContent===note.textContent){

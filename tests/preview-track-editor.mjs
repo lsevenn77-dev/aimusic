@@ -78,6 +78,11 @@ const server=createServer(async(req,res)=>{
      for(const id of ['one','two','three','hidden'])f.sql.prepare('UPDATE tracks SET uploaded_at=? WHERE id=?').run(options.quota?Math.floor(Date.now()/1000):0,id);
     }
     if(options.clearCalls)calls.length=0;
+    if(Number.isInteger(options.artistCards)){
+     f.sql.exec("DELETE FROM artists WHERE id LIKE 'preview-artist-%'");
+     const insert=f.sql.prepare("INSERT INTO artists(id,producer_id,name,genre,created) VALUES(?,'producer',?,'Pop',0)");
+     for(let i=0;i<options.artistCards;i++)insert.run('preview-artist-'+i,'검증 아티스트 '+i);
+    }
     if(options.failAlignment)f.sql.prepare("UPDATE lyric_jobs SET state='failed',error='로컬 싱크 처리 실패' WHERE track_id=?").run(options.failAlignment);
     if(options.failMR)f.sql.prepare("UPDATE karaoke_jobs SET state='failed',error='로컬 반주 처리 실패' WHERE track_id=?").run(options.failMR);
    }

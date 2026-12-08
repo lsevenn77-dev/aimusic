@@ -27,12 +27,70 @@ function trackEditorTitleField(value=''){
 function trackEditorFilePicker(input,label){
  return `<span class="track-file-picker small-button"><span data-file-pick-label aria-hidden="true">${label}</span>${input}</span>`;
 }
-function trackAudioField(name,label,help,{required=false}={}){
+function trackAudioField(name,label,help,{required=false,customPreview=false}={}){
  const input=`<input name="${name}" type="file" accept=".wav,.flac,.mp3" aria-label="${label}" aria-describedby="${name}-help" ${required?'required':''}>`;
  return `<div class="track-audio-field" data-track-file>
  <label class="form-field"><span>${label}${required?uploadRequiredMark:''}</span>${trackEditorFilePicker(input,'파일 선택')}<small class="field-help" id="${name}-help">${help}</small></label>
- <p data-file-info class="track-file-info" hidden></p><audio controls data-editor-preview preload="metadata" aria-label="${label} 미리 듣기" hidden></audio>
- <button type="button" class="text-link" data-clear-track-file hidden>선택 해제</button><p class="field-help" data-file-note role="status"></p></div>`;
+ <div class="track-file-selection"><p data-file-info class="track-file-info" hidden></p><button type="button" class="text-link" data-clear-track-file hidden>선택 해제</button></div>
+ ${customPreview?`<div class="upload-preview" data-upload-preview role="group" aria-label="${label} 미리듣기" hidden>
+  <audio preload="metadata" hidden></audio>
+  <button type="button" data-preview-toggle aria-label="미리듣기 재생">${icon('play',20)}</button>
+  <span data-preview-current>0:00</span>
+  <input type="range" data-preview-seek aria-label="재생 위치" min="0" max="0" step="0.01" value="0" disabled>
+  <span data-preview-duration>0:00</span>
+  <button type="button" data-preview-mute aria-label="음소거" aria-pressed="false">${icon('volume',17)}</button>
+  <input type="range" data-preview-volume aria-label="볼륨" min="0" max="1" step="0.01" value="1">
+ </div>`:`<audio controls data-editor-preview preload="metadata" aria-label="${label} 미리 듣기" hidden></audio>`}
+ <p class="field-help" data-file-note role="status"></p></div>`;
+}
+function bindUploadPreview(player,media,note){
+ const toggle=player.querySelector('[data-preview-toggle]'),seek=player.querySelector('[data-preview-seek]');
+ const currentTime=player.querySelector('[data-preview-current]'),duration=player.querySelector('[data-preview-duration]');
+ const mute=player.querySelector('[data-preview-mute]'),volume=player.querySelector('[data-preview-volume]');
+ const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+ let previousVolume=1,context,gain;
+ media.volume=.5;
+ const needsGain=media.volume!==.5;
+ media.volume=1;
+ function paintTime(){
+  const seconds=Number.isFinite(media.duration)?media.duration:0;
+  seek.max=String(seconds);seek.disabled=!seconds;seek.value=String(media.currentTime);
+  seek.style.setProperty('--range-fill',(seconds?media.currentTime/seconds*100:0)+'%');
+  seek.setAttribute('aria-valuetext',time(media.currentTime)+' / '+time(seconds));
+  currentTime.textContent=time(media.currentTime);duration.textContent=time(seconds);
+ }
+ function paintPlayback(){
+  const playing=!media.paused&&!media.ended;
+  toggle.disabled=!!media.error;
+  toggle.innerHTML=icon(playing?'pause':'play',20);
+  toggle.setAttribute('aria-label',playing?'미리듣기 일시정지':'미리듣기 재생');
+ }
+ function setVolume(level){
+  volume.value=String(level);if(level>0)previousVolume=level;
+  if(gain)gain.gain.value=level;
+  else if(!needsGain)media.volume=level;
+  media.muted=level===0;
+  volume.style.setProperty('--range-fill',level*100+'%');
+  volume.setAttribute('aria-valuetext',Math.round(level*100)+'%');
+  mute.innerHTML=icon(level===0?'volume-off':'volume',17);
+  mute.setAttribute('aria-pressed',String(level===0));
+ }
+ toggle.onclick=async()=>{
+  if(!media.paused){media.pause();return;}
+  try{
+   if(needsGain&&AudioContextClass){
+    if(!context){context=new AudioContextClass();gain=context.createGain();context.createMediaElementSource(media).connect(gain).connect(context.destination);setVolume(Number(volume.value));}
+    await Promise.all([context.resume(),media.play()]);
+   }else await media.play();
+  }catch{note.textContent='음원을 재생하지 못했습니다. 파일을 확인해 주세요.';}
+ };
+ seek.oninput=()=>{media.currentTime=Number(seek.value);paintTime();};
+ volume.oninput=()=>setVolume(Number(volume.value));
+ mute.onclick=()=>setVolume(Number(volume.value)===0?previousVolume:0);
+ for(const event of ['loadedmetadata','durationchange','timeupdate','emptied'])media.addEventListener(event,paintTime);
+ for(const event of ['play','pause','ended','emptied','loadstart','error'])media.addEventListener(event,paintPlayback);
+ registerRouteCleanup(()=>{void context?.close().catch(()=>{});});
+ setVolume(1);paintTime();paintPlayback();
 }
 const trackAudioExtension=file=>file?.name.split('.').pop().toLowerCase();
 function trackAudioError(file,original){
@@ -72,10 +130,12 @@ function trackAudioDuration(url,signal){
 function bindTrackAudio(input){
  const region=input.closest('[data-track-file]'),form=input.form,preview=region.querySelector('audio');
  const note=region.querySelector('[data-file-note]'),info=region.querySelector('[data-file-info]'),clear=region.querySelector('[data-clear-track-file]');
+ const custom=region.querySelector('[data-upload-preview]'),player=custom||preview;
+ if(custom)bindUploadPreview(custom,preview,note);
  const original=input.name==='audio';
  let file=null,url='',pending=null,dispatching=false;
  preview.addEventListener('error',()=>{
-  if(file&&preview.error){preview.hidden=true;note.textContent='이 브라우저에서 선택한 파일을 미리 듣지 못했습니다.';}
+  if(file&&preview.error){if(!custom)player.hidden=true;note.textContent='이 브라우저에서 선택한 파일을 미리 듣지 못했습니다.';}
  });
  const restore=()=>{
   const transfer=new DataTransfer();if(file)transfer.items.add(file);input.files=transfer.files;
@@ -84,7 +144,7 @@ function bindTrackAudio(input){
  function commit(next,nextURL='',seconds=0){
   preview.pause();preview.removeAttribute('src');preview.load();if(url)URL.revokeObjectURL(url);
   file=next;url=nextURL;input._trackDuration=seconds;restore();
-  preview.hidden=!url;info.hidden=clear.hidden=!file;
+  player.hidden=!url;info.hidden=clear.hidden=!file;
   region.querySelector('[data-file-pick-label]').textContent=file?'파일 변경':'파일 선택';
   if(file){
    preview.src=url;
@@ -125,7 +185,7 @@ function bindTrackAudio(input){
  }
  if(original)for(const event of ['dragover','dragleave','drop'])region.addEventListener(event,drag);
  const restored=input.files[0];if(restored){restore();void select(restored);}
- registerRouteCleanup(()=>{pending?.abort();if(url)URL.revokeObjectURL(url);});
+ registerRouteCleanup(()=>{pending?.abort();preview.pause();preview.removeAttribute('src');preview.load();if(url)URL.revokeObjectURL(url);});
 }
 function revealTrackEditorField(field){
  for(let node=field?.parentElement;node;node=node.parentElement){
@@ -135,6 +195,7 @@ function revealTrackEditorField(field){
 }
 function bindTrackEditorUI(form){
  const rail=form.querySelector('.track-editor-rail'),footer=form.querySelector('[data-editor-actions]');
+ const upload=form.id==='upload-form';
  const nav=[...rail.querySelectorAll('[data-editor-jump]')],sections=nav.map(button=>form.querySelector('#track-section-'+button.dataset.editorJump));
  const jump=rail.querySelector('.track-editor-jump'),mobile=matchMedia('(max-width:800px)');
  const syncJump=()=>{jump.open=!mobile.matches;};
@@ -157,7 +218,7 @@ function bindTrackEditorUI(form){
   form.toggleAttribute('data-editor-keyboard',!!typing);
   form.style.setProperty('--editor-x',rect.left+'px');form.style.setProperty('--editor-width',rect.width+'px');
   form.style.setProperty('--editor-top',top()+12+'px');
-  form.style.setProperty('--editor-player',bottom+'px');form.style.setProperty('--editor-actions',footer.offsetHeight+'px');
+  form.style.setProperty('--editor-player',bottom+'px');form.style.setProperty('--editor-actions',(upload?0:footer.offsetHeight)+'px');
  }
  let frame=0;
  function active(){
@@ -182,6 +243,7 @@ function bindTrackEditorUI(form){
  const pauseTrackPreviews=except=>{for(const media of form.querySelectorAll('audio'))if(media!==except)media.pause();};
  const onPlayer=()=>pauseTrackPreviews();
  form.addEventListener('play',onPreview,true);audio.addEventListener('play',onPlayer);
+ if(upload)window.addEventListener('aifect-ad-start',onPlayer);
  form.addEventListener('toggle',e=>{
   if(!e.target.open&&e.target.tagName==='DETAILS')for(const media of e.target.querySelectorAll('audio'))media.pause();
   onScroll();
@@ -190,6 +252,7 @@ function bindTrackEditorUI(form){
  registerRouteCleanup(()=>{
   resize.disconnect();cancelAnimationFrame(frame);viewport?.removeEventListener('resize',onResize);mobile.removeEventListener('change',syncJump);
   window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);audio.removeEventListener('play',onPlayer);
+  if(upload)window.removeEventListener('aifect-ad-start',onPlayer);
  });
  const counts=[...form.querySelectorAll('.track-counted')].map(field=>[field.querySelector('input,textarea'),field.querySelector('[data-editor-count]')]);
  for(const input of form.querySelectorAll('[data-track-file] input[type=file]'))bindTrackAudio(input);
@@ -198,7 +261,11 @@ function bindTrackEditorUI(form){
   form._updateEditorState?.();
  };
  form._lockWorkspace=locked=>{
-  rail.inert=locked;form.querySelector('.track-editor-fields').inert=locked;
+  rail.inert=locked;
+  if(upload){
+   for(const section of sections.slice(0,-1))section.inert=locked;
+   form.querySelector('[data-upload-consents]').inert=locked;
+  }else form.querySelector('.track-editor-fields').inert=locked;
   const cancel=footer.querySelector('[data-editor-cancel]');if(cancel)cancel.disabled=locked;
   update();
  };

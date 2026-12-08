@@ -1,5 +1,6 @@
 import {artistBlockScope} from './block-policy.js';
-import {validGenre,MOODS,genreFilterSQL} from '../shared/genres.js';
+import {validGenre,canonicalGenre,genreFilterSQL,moodFilterSQL} from '../shared/genres.js';
+import {publishedMood} from './classification-catalog.js';
 import {VISIBLE,trackList} from './catalog.js';
 import {publicPlaylistSQL} from './playlist-visibility.js';
 import {playlistSummaries} from './discovery.js';
@@ -12,15 +13,16 @@ import {searchRank} from './search-rank.js';
 
 // Display labels never become text predicates for taxonomy searches.
 export async function unifiedSearch(env,user,params){
- const q=(params.get('q')||'').trim().slice(0,100),genre=params.get('genre')||'',mood=params.get('mood')||'';
- if(genre&&!validGenre(genre))fail(400,'장르를 다시 선택해 주세요.');
- if(mood&&!MOODS.some(m=>m.id===mood))fail(400,'분위기를 다시 선택해 주세요.');
+ const q=(params.get('q')||'').trim().slice(0,100),genreParam=params.get('genre'),moodParam=params.get('mood');
+ const genre=canonicalGenre(genreParam||'');
+ if(genreParam&&!validGenre(genre))fail(400,'장르를 다시 선택해 주세요.');
+ const mood=moodParam?await publishedMood(env,moodParam):'';
  if(!q&&!genre&&!mood)return json({tracks:[],artists:[],producers:[],playlists:[],recommended:[],counts:{tracks:0,artists:0,producers:0,playlists:0},has_more:false});
  const offset=Math.max(0,Math.min(100000,Math.trunc(Number(params.get('offset')))||0));
  const classified=!!(genre||mood),args=[];
  let where=VISIBLE()+" AND t.kind='original'";
  if(genre){where+=' AND '+genreFilterSQL();args.push(genre,genre);}
- if(mood){where+=' AND EXISTS(SELECT 1 FROM json_each(t.moods_json) jm WHERE jm.value=?)';args.push(mood);}
+ if(mood){where+=' AND '+moodFilterSQL();args.push(mood);}
  const blocked=env.AIFECT_BLOCKED||[];
  const block=songBlockScope(blocked,env.AIFECT_BLOCKED_ARTISTS||[]);where+=block.sql;args.push(...block.args);
  const from='FROM tracks t JOIN artists a ON a.id=t.artist_id JOIN producers p ON p.id=t.producer_id';
