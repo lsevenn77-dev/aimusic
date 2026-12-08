@@ -9,7 +9,10 @@ async function setup(t){
  const f=await fixture(t);
  f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE kind='original'");
  const env={DB:f.DB};
- const mr=(track,state='failed',ready=0)=>f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,created,updated) VALUES(?,?,?,?,1,1)").run(track,'mr-'+track,state,ready);
+ const mr=(track,state='failed',ready=0)=>{
+  f.sql.prepare("UPDATE tracks SET lyrics='등록한 가사' WHERE id=?").run(track);
+  return f.sql.prepare("INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,created,updated) VALUES(?,?,?,?,1,1)").run(track,'mr-'+track,state,ready);
+ };
  const lyric=(track,state='failed',attempts=2)=>f.sql.prepare("INSERT INTO lyric_jobs(track_id,id,state,source_text,language,attempts,created,updated) VALUES(?,?,?,'테스트 가사','ko',?,1,1)").run(track,'lyrics-'+track,state,attempts);
  const activity=()=>f.sql.prepare("SELECT * FROM activity_notifications WHERE target_kind='studio' ORDER BY rowid").all();
  const pushes=()=>f.sql.prepare("SELECT * FROM push_outbox WHERE kind='work_status'").all();
@@ -61,7 +64,7 @@ test('failed direct upload and playback use server evidence; a healthy active MR
 });
 
 test('a pending automatic lyric retry does not delay another song; success before push is excluded',async t=>{
- const f=await setup(t);f.mr('one','processing');f.lyric('one','failed',1);f.mr('two');const when=f.due();
+ const f=await setup(t);f.mr('one','processing');f.sql.exec("UPDATE tracks SET lyrics='' WHERE id='one'");f.lyric('one','failed',1);f.mr('two');const when=f.due();
  await queueStudioIssueDigests(f.env,when);assert.equal(f.activity()[0].detail,'two · MR 생성 실패');assert.ok(f.due()>when);
  f.sql.exec("UPDATE lyric_jobs SET state='queued' WHERE track_id='one'; UPDATE lyric_jobs SET state='applied' WHERE track_id='one'");
  await queueStudioIssueDigests(f.env,when+360);assert.equal(f.activity()[0].detail,'two · MR 생성 실패');assert.equal(f.pushes().length,1);

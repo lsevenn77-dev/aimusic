@@ -90,7 +90,7 @@ test('a lyric generation limit preserves the private draft and still saves the t
 
 test('status refresh reports only the owner’s selected songs and removes a resolved error',async t=>{
  const f=await fixture(t);
- f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,created,updated) VALUES('one','job','failed',1,1)");
+ f.sql.exec("UPDATE tracks SET karaoke_at=1,lyrics='등록한 가사' WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,created,updated) VALUES('one','job','failed',1,1)");
  const path='/api/studio/processing?ids=one,two';
  assert.equal((await f.call(path)).body.tracks.find(t=>t.id==='one').processing_issues,'mr');
  assert.deepEqual((await f.call(path,'GET',undefined,'other')).body.tracks,[]);
@@ -100,7 +100,7 @@ test('status refresh reports only the owner’s selected songs and removes a res
 test('administrator retry and audit roll back together and old requests create no second audit',async t=>{
  const {retryFailedKaraoke}=await import('../server/karaoke.js');
  const f=await fixture(t),env={DB:f.DB};
- f.sql.exec("UPDATE tracks SET duration=120,karaoke_at=1 WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,created,updated) VALUES('one','failed-job','failed',1,1)");
+ f.sql.exec("UPDATE tracks SET duration=120,karaoke_at=1,lyrics='등록한 가사' WHERE id='one'; INSERT INTO karaoke_jobs(track_id,id,state,created,updated) VALUES('one','failed-job','failed',1,1)");
  f.sql.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON admin_audit WHEN NEW.action='karaoke:retry' BEGIN SELECT RAISE(ABORT,'audit unavailable'); END");
  await assert.rejects(retryFailedKaraoke(env,'one','failed-job','operator'),/audit unavailable/);
  assert.equal(f.sql.prepare("SELECT state FROM karaoke_jobs WHERE track_id='one'").get().state,'failed');

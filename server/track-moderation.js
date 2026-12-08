@@ -9,13 +9,14 @@ import {producerNameSQL} from './identity.js';
 import {INACTIVE_DAYS,QUALITY_REPORT_THRESHOLD,pendingQualityReportsSQL,totalQualityReportsSQL,trackReviewCandidates,trackReviewFrom,REVIEW_PAGE_SIZE,reviewCursor,reviewPage} from './review-queues.js';
 import {KARAOKE_MAX_SECONDS} from '../shared/karaoke.js';
 import {readyMediaSQL,eligibleTrack} from './karaoke-media.js';
+import {karaokeLyricsReadySQL} from './karaoke-eligibility.js';
 import {currentKaraokeResponse,retryFailedKaraoke} from './karaoke.js';
 import {namedArtistSQL} from './artist-identity.js';
 import {closeDeletedContentReports} from './deleted-content-reports.js';
 
 const mrSourceSQL=`CASE WHEN NOT (${eligibleTrack('t')}) THEN 'none' WHEN k.active_media!='' THEN json_extract(k.active_media,'$.source') ELSE COALESCE(k.mr_source,'none') END`;
-const mrStatusSQL=`CASE WHEN NOT (${eligibleTrack('t')}) THEN 'none' WHEN k.playback_error!='' THEN 'playback_error' WHEN ${readyMediaSQL('k')} THEN 'ready' ELSE COALESCE(NULLIF(k.state,'ready'),'none') END`;
-const mrRetrySQL=`(${eligibleTrack('t')}) AND t.duration>0 AND t.duration<=${KARAOKE_MAX_SECONDS}
+const mrStatusSQL=`CASE WHEN NOT (${eligibleTrack('t')}) THEN 'none' WHEN k.playback_error!='' THEN 'playback_error' WHEN ${readyMediaSQL('k','t')} THEN 'ready' ELSE COALESCE(NULLIF(k.state,'ready'),'none') END`;
+const mrRetrySQL=`(${eligibleTrack('t')}) AND ${karaokeLyricsReadySQL('t')} AND t.duration>0 AND t.duration<=${KARAOKE_MAX_SECONDS}
  AND (k.state='failed' OR (k.state='ready' AND k.playback_error!=''))
  AND NOT (k.playback_error!='' AND k.pending_media='' AND (${mrSourceSQL})='upload') AND COALESCE(json_extract(NULLIF(k.pending_media,''),'$.permanent'),0)=0`;
 const metrics=`SELECT ${promoStatusSQL} promo_status,COALESCE(${promoCandidateSQL},0) promo_candidate,

@@ -206,7 +206,7 @@ async function upload(fd){
   if(await existingUploadSubmitted(form,form._draft.fingerprint))return;
   const prior=form._draft;
   const updated=await uploadRequest('/api/uploads','POST',{...body,request_id:form._request.id,resume:true,expected_revision:prior.revision||0});
-  Object.assign(prior,updated,{fingerprint});form._request.fingerprint=fingerprint;
+  Object.assign(prior,updated,{fingerprint});if(body.lyrics_mode!=='synced')prior.sentMr=null;form._request.fingerprint=fingerprint;
  }else if(await existingUploadSubmitted(form,fingerprint))return;
  let draft=form._draft;
  if(!draft||draft.fingerprint!==fingerprint){

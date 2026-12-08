@@ -1,21 +1,35 @@
 import {fail,now,one,query,rows,run} from './db.js';
 import {objectResponse} from './storage.js';
+import {hasKaraokeLyricsSQL,karaokeLyricsReadySQL} from './karaoke-eligibility.js';
 
 const versionPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const missing='현재 반주 파일을 읽을 수 없습니다.';
 export const mediaKey=(trackId,version,kind='mr')=>version==='legacy'?`karaoke/${trackId}/${kind}.m4a`:`karaoke/${trackId}/media/${version}/${kind}.m4a`;
 export const inputKey=(trackId,pending,ext)=>pending?.input?`karaoke/${trackId}/incoming/${pending.input}.${ext}`:`karaoke/${trackId}/mr-source.${ext}`;
-export function sourceStampSQL(t,staged=false){
+function audioSourceSQL(t){
  const raw=`json_array(${t}.original_key,${t}.original_ext,${t}.original_bytes)`;
  // A checksum-verified WAV→FLAC archive changes the storage key, never the source recording.
  const archived=`(SELECT json_array('','wav',a.source_bytes) FROM original_archives a WHERE a.track_id=${t}.id
   AND a.output_key=${t}.original_key AND a.output_bytes=${t}.original_bytes AND a.state IN ('committed','done') AND length(a.pcm_sha)=64)`;
- const source=`CASE WHEN ${t}.original_ext='flac' AND ${t}.original_key!='' THEN COALESCE(${archived},${raw}) ELSE ${raw} END`;
- return `json_array(${t}.user_id,${t}.karaoke_at,${t}.karaoke_terms,${t}.rights_accepted,json(${source})${staged?'':','+t+'.uploaded_at,'+t+'.duration'})`;
+ return `CASE WHEN ${t}.original_ext='flac' AND ${t}.original_key!='' THEN COALESCE(${archived},${raw}) ELSE ${raw} END`;
+}
+export const audioStampSQL=t=>`json_array(json(${audioSourceSQL(t)}),${t}.uploaded_at,${t}.duration)`;
+export const sameKaraokeAudioSQL=(t,k)=>`(json_extract(NULLIF(${k}.active_media,''),'$.audio_stamp') IS NULL OR json_extract(NULLIF(${k}.active_media,''),'$.audio_stamp')=${audioStampSQL(t)})`;
+export function sourceStampSQL(t,staged=false){
+ return `json_array(${t}.user_id,${t}.karaoke_at,${t}.karaoke_terms,${t}.rights_accepted,json(${audioSourceSQL(t)})${staged?'':','+t+'.uploaded_at,'+t+'.duration'})`;
 }
 export const sameKaraokeSourceSQL=(t,k)=>`(${k}.source_stamp='' OR ${k}.source_stamp IN (${sourceStampSQL(t)},${sourceStampSQL(t,true)}))`;
+
+export function invalidateUnstampedKaraoke(env,track){
+ // Only a fresh transcode invalidates legacy MR whose source identity was never recorded.
+ const legacy="json_object('v','legacy','source',mr_source,'name','','bytes',mr_bytes,'vocals',CASE WHEN vocals_ready=1 THEN 'legacy' ELSE '' END)";
+ return query(env,`UPDATE karaoke_jobs SET active_media=json_set(COALESCE(NULLIF(active_media,''),${legacy}),'$.audio_stamp','')
+  WHERE track_id=? AND mr_ready=1 AND json_extract(NULLIF(active_media,''),'$.audio_stamp') IS NULL
+  AND EXISTS(SELECT 1 FROM tracks t WHERE t.id=karaoke_jobs.track_id AND t.kind='original' AND t.status='processing' AND t.lease_token=?)`,track.id,track.lease_token);
+}
 export const eligibleTrack=t=>`${t}.kind='original' AND ${t}.status IN ('published','hidden') AND ${t}.karaoke_at>0 AND ${t}.rights_accepted>0`;
-export const readyMediaSQL=k=>`${k}.mr_ready=1 AND (${k}.active_media!='' OR ${k}.state='ready') AND ${k}.playback_error=''`;
+export const eligibleKaraokeTrack=t=>`${eligibleTrack(t)} AND ${hasKaraokeLyricsSQL(t)}`;
+export const readyMediaSQL=(k,t)=>`${k}.mr_ready=1 AND (${k}.active_media!='' OR ${k}.state='ready') AND ${k}.playback_error='' AND ${sameKaraokeAudioSQL(t,k)}`;
 
 export function activeMedia(k){
  if(!k||!k.mr_ready)return null;
@@ -29,10 +43,10 @@ export function queueMedia(k){
  return null;
 }
 export async function karaokeStatus(env,trackId){
- const k=await one(env,"SELECT id,state,mr_source,mr_ext,mr_ready,mr_bytes,vocals_ready,words_state,lyrics_text!='' has_lyrics,active_media,pending_media,playback_error,upload_failure,error,updated FROM karaoke_jobs WHERE track_id=?",trackId);
+ const k=await one(env,`SELECT k.*, ${sameKaraokeAudioSQL('t','k')} same_audio FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE k.track_id=? AND ${hasKaraokeLyricsSQL('t')}`,trackId);
  if(!k)return null;
- const a=activeMedia(k),p=queueMedia(k);
- return {job_id:k.id,state:k.state,mr_source:k.mr_source,mr_ready:a?1:0,vocals_ready:k.vocals_ready,words_state:k.words_state,has_lyrics:k.has_lyrics,error:k.error,updated:k.updated,playback_error:k.playback_error,upload_failure:k.upload_failure?JSON.parse(k.upload_failure):null,
+ const a=k.same_audio?activeMedia(k):null,p=queueMedia(k);
+ return {job_id:k.id,state:!a&&k.state==='ready'?'cancelled':k.state,mr_source:k.mr_source,mr_ready:a?1:0,vocals_ready:k.vocals_ready,words_state:k.words_state,has_lyrics:Number(!!k.lyrics_text),error:k.error,updated:k.updated,playback_error:k.playback_error,upload_failure:k.upload_failure?JSON.parse(k.upload_failure):null,
   active_version:a?.v||'',active_source:a?.source||'',active_filename:a?.name||'',active_bytes:a?.bytes||0,pending_source:p?.source||'',permanent:!!p?.permanent};
 }
 export function karaokeErrorAudit(env,trackId,jobId,kind,error){
@@ -67,7 +81,7 @@ export async function cleanKaraokeFiles(env){
  }
 }
 export async function currentKaraokeResponse(req,env,trackId){
- const k=await one(env,'SELECT id,state,mr_source,mr_ready,mr_bytes,vocals_ready,active_media,playback_error FROM karaoke_jobs WHERE track_id=?',trackId),a=activeMedia(k);
+ const k=await one(env,`SELECT k.* FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE k.track_id=? AND ${sameKaraokeAudioSQL('t','k')}`,trackId),a=activeMedia(k);
  if(!a)fail(404,'노래방 MR이 아직 없습니다.');
  const v=new URL(req.url).searchParams.get('version')||a.v;
  if(v!=='legacy'&&!versionPattern.test(v))fail(404,missing);
@@ -128,7 +142,7 @@ export async function probeKaraokeObject(env,key,expected,source){
 
 // A browser error can be a network failure. Only mark an invalid container after inspecting the stored object.
 export async function checkKaraokeMedia(env,trackId,version){
- const k=await one(env,'SELECT k.*,t.duration FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE k.track_id=?',trackId),a=activeMedia(k);
+ const k=await one(env,`SELECT k.*,t.duration FROM karaoke_jobs k JOIN tracks t ON t.id=k.track_id WHERE k.track_id=? AND ${karaokeLyricsReadySQL('t')} AND ${sameKaraokeAudioSQL('t','k')}`,trackId),a=activeMedia(k);
  if(!a||version!==a.v)fail(409,'현재 반주가 변경되었습니다.');
  const result=await probeKaraokeObject(env,mediaKey(trackId,a.v),k.duration,a.source);
  const error=result.error?missing:'';

@@ -1,3 +1,5 @@
+export {hasKaraokeLyrics} from './karaoke-eligibility.js';
+
 export const MAX_LYRICS=12000;
 export const isEmptyLyricsMode=mode=>['none','no_lyrics','later'].includes(mode);
 export function cleanLyricAnnotations(value,preserveLrc=false,selection=null,onRemove){

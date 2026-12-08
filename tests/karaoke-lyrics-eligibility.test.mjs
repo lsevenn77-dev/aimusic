@@ -19,7 +19,7 @@ test('SQL and shared eligibility agree on actual text, legacy modes and empty an
    ['',false],[' \r\n\t',false],[String.fromCodePoint(...KARAOKE_LYRIC_WHITESPACE_CODES),false],
    ['[Intro]\n[Chorus]\n[간주 [기타]]',false],['[00:01]\n[00:02.500] [Verse]',false],
    ['[ar:Artist]\n[ti:Title]\n[00:01]',false],['[끝나지 않은 설명',false],
-   ['00:01\n00:02.500',false],['[00:01]\n00:02.500',false],['[x]'.repeat(4000),false],
+   ['00:01\n00:02.500',false],['[00:01]\n00:02.500',false],['(Intro)\n[00:02](후렴 2)',false],['(Verse 2: repeated) (제 2절)',false],['[00:02](사랑해)',true],['(Bridge) 실제 가사 (Outro)',true],['[x]'.repeat(4000),false],
    ['[]'.repeat(6000),false],[']'.repeat(12000),false],
    ['\0',false],['[00:01]\0',false],['\0숨은 본문',false],
    ['첫 줄\n다음 줄',true],[lyric,true],['[Intro] [00:00]Hello',true],
@@ -46,7 +46,7 @@ test('SQL and shared eligibility agree on actual text, legacy modes and empty an
 });
 
 test('stored lyric input rejects annotation/timestamp-only LRC and canonicalizes real lyrics',()=>{
- for(const lyrics of [' \n\t','[Intro]\n[Chorus]','[00:01]\n[00:02] [간주]'])
+ for(const lyrics of [' \n\t','[Intro]\n[Chorus]','[00:01]\n[00:02] [간주]','[00:02] (Verse 2)','[00:02] 00:00.000'])
   assert.throws(()=>lyricsFields({lyrics_mode:'synced',lyrics},{duration:20}),e=>e.status===400);
  assert.equal(lyricsFields({lyrics_mode:'synced',lyrics:'[Intro]\n[00:01]함께 [설명]부르는 가사'},{duration:20}).lyrics,'[00:01.000]함께 부르는 가사');
  for(const mode of ['no_lyrics','later'])assert.deepEqual(lyricsFields({lyrics_mode:mode,lyrics:lyric}),{mode,lyrics:''});
@@ -129,7 +129,7 @@ test('no-lyrics uploads and external cover permission remain available, while du
  assert.deepEqual(f.sql.prepare("SELECT * FROM tracks WHERE kind='cover' ORDER BY id").all(),before);
 });
 
-test('owner MR uploads and generation remain allowed without lyrics, while catalog audit reports non-listing',async t=>{
+test('owner MR uploads and generation are blocked without lyrics, while catalog audit sees the preserved file',async t=>{
  globalThis.FixedLengthStream??=class{constructor(){const stream=new TransformStream();this.readable=stream.readable;this.writable=stream.writable;}};
  const f=await readyFixture(t);f.setLyrics('no_lyrics');
  const audit=await f.raw('/internal/karaoke/catalog-audit?track_id=one',{internal:true});
@@ -137,12 +137,12 @@ test('owner MR uploads and generation remain allowed without lyrics, while catal
  assert.equal(track.listed,false);assert.equal(track.action,'no_synced_lyrics');
  assert.equal(track.mr_ready,1);assert.equal(track.mr_bytes,3);
  const upload=await f.raw('/api/studio/tracks/one/karaoke/mr?ext=wav&version=ready-job',{method:'PUT',body:new Uint8Array([7,8,9])});
- assert.equal(upload.status,202,await upload.text());
- assert.equal(f.files.has('karaoke/one/mr.m4a'),true);
+ assert.equal(upload.status,409,await upload.text());
+ assert.deepEqual([...f.files.keys()],['karaoke/one/mr.m4a','stream/one.m4a']);
  assert.equal((await f.call('/api/karaoke/one')).status,404);
  f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics_mode='later' WHERE id='two'");
- assert.equal((await f.call('/api/studio/tracks/two/karaoke','POST',{})).status,202);
- assert.equal(f.sql.prepare("SELECT state FROM karaoke_jobs WHERE track_id='two'").get().state,'queued');
+ assert.equal((await f.call('/api/studio/tracks/two/karaoke','POST',{})).status,409);
+ assert.equal(f.sql.prepare("SELECT state FROM karaoke_jobs WHERE track_id='two'").get(),undefined);
 });
 
 test('live search and reservations exclude missing lyrics and start rechecks lyrics after a valid reservation',async t=>{

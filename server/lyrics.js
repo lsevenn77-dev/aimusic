@@ -4,6 +4,7 @@ import {published} from './catalog.js';
 import {isPremium} from './membership.js';
 import {plainLyrics,LYRIC_LANGUAGES} from '../shared/alignment.js';
 import {readCoverEdit} from './cover-edit.js';
+import {hasKaraokeLyrics} from '../shared/karaoke-eligibility.js';
 
 export function listenerLyrics(track,user){
  return {has_lyrics_text:!!track.lyrics?.trim(),lyrics_access:isPremium(user)?'full':'line',lyrics:isPremium(user)?track.lyrics:'',lyrics_access_until:isPremium(user)?user.premium_until:null};
@@ -34,10 +35,10 @@ export async function lyricsRoute(req,env,path,user){
 export function lyricsFields(body,existing={}){
  const mode=body.lyrics_mode??existing.lyrics_mode??'none',value=body.lyrics??existing.lyrics??'';
  if(mode==='auto'){
-  try{const source=plainLyrics(body.lyrics_source),language=body.lyrics_language||'ko';if(!Object.hasOwn(LYRIC_LANGUAGES,language))throw Object.assign(new Error('가사 언어를 선택해 주세요.'),{tip:'language'});return {mode:existing.lyrics_mode||'none',lyrics:existing.lyrics||'',source,input:body.lyrics_source,language,auto:true};}catch(e){throw Object.assign(e,{status:400,lyricTip:e.tip||'words'});}
+  try{const source=plainLyrics(body.lyrics_source),language=body.lyrics_language||'ko';if(!hasKaraokeLyrics({lyrics:source}))throw new Error('실제로 부르는 가사를 입력해 주세요.');if(!Object.hasOwn(LYRIC_LANGUAGES,language))throw Object.assign(new Error('가사 언어를 선택해 주세요.'),{tip:'language'});return {mode:existing.lyrics_mode||'none',lyrics:existing.lyrics||'',source,input:body.lyrics_source,language,auto:true};}catch(e){throw Object.assign(e,{status:400,lyricTip:e.tip||'words'});}
  }
  if(isEmptyLyricsMode(mode))return {mode:mode==='none'&&['no_lyrics','later'].includes(existing.lyrics_mode)?existing.lyrics_mode:mode,lyrics:''};
  if(mode!=='synced')fail(400,'가사 등록 방식을 선택해 주세요.');
- try{const lyrics=serializeLrc(parseLrc(value,existing.duration||1200));if(lyrics.length>MAX_LYRICS)throw new Error('시간을 포함한 가사는 최대 12,000자까지 등록할 수 있습니다.');const input=body.lyrics_input??(existing.lyrics_input||value);if(typeof input!=='string'||input.length>MAX_LYRICS)throw new Error('가사 원문은 최대 12,000자까지 등록할 수 있습니다.');return {mode,lyrics,input};}
+ try{const lyrics=serializeLrc(parseLrc(value,existing.duration||1200));if(!hasKaraokeLyrics({lyrics}))throw new Error('시간을 지정한 가사를 한 줄 이상 입력해 주세요.');if(lyrics.length>MAX_LYRICS)throw new Error('시간을 포함한 가사는 최대 12,000자까지 등록할 수 있습니다.');const input=body.lyrics_input??(existing.lyrics_input||value);if(typeof input!=='string'||input.length>MAX_LYRICS)throw new Error('가사 원문은 최대 12,000자까지 등록할 수 있습니다.');return {mode,lyrics,input};}
  catch(e){throw Object.assign(e,{status:400,lyricTip:e.tip||'lrc'});}
 }

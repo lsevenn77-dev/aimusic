@@ -15,7 +15,8 @@ import {requireUser} from './auth.js';
 import {GENRES} from './catalog.js';
 import {originalKey} from './storage.js';
 import {storeImage} from './images.js';
-import {karaokeLineTimings} from '../shared/karaoke.js';
+import {hasKaraokeLyrics,karaokeLineTimings} from '../shared/karaoke.js';
+import {karaokeLyricsReadySQL} from './karaoke-eligibility.js';
 import {lyricsFields} from './lyrics.js';
 import {alignmentStatus,alignmentWrite,studioEditBatch} from './alignment.js';
 import {karaokeQueue,karaokeStatus} from './karaoke.js';
@@ -80,7 +81,7 @@ export async function studioRoute(req,env,path,user){
   const [audio,cover]=await Promise.all([env.BUCKET.head(originalKey(entity)),entity.cover_version?env.BUCKET.head('images/track/'+entity.id+'/'+entity.cover_version):null]);
   uploaded={audio:audio?.size===entity.original_bytes,cover:!!cover?.size};
  }
- if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,allow_commercial_use:entity.kind==='original'&&entity.allow_commercial_use===1,...(entity.kind==='cover'?sceneFields('cover',entity):{}),...await one(env,`SELECT ${trackArtworkSQL()},promo.promo_consent,COALESCE(promo.id,0) promo_revision,o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t ${latestPromoJoin} LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
+ if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,allow_commercial_use:entity.kind==='original'&&entity.allow_commercial_use===1,...(entity.kind==='cover'?sceneFields('cover',entity):{}),...await one(env,`SELECT ${trackArtworkSQL()},${karaokeLyricsReadySQL('t')} karaoke_lyrics_ready,promo.promo_consent,COALESCE(promo.id,0) promo_revision,o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t ${latestPromoJoin} LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
  const partial=req.method==='PATCH'&&table==='tracks'&&entity.kind==='original';
  if(req.method!=='PUT'&&!partial)fail(405,AifectMessages.unsupportedRequest);
  const b=await req.json();
@@ -98,7 +99,8 @@ export async function studioRoute(req,env,path,user){
   // Older Android builds PUT a copy of the profile they opened, including unknown fields.
   const commercialUse=partial?commercialUseValue(b):null,credit=productionCreditFields(b,entity);
   const performance=b.performance_mode??entity.performance_mode;if(!['solo','duet'].includes(performance))fail(400,'솔로 또는 듀엣을 선택해 주세요.');
-  const editLyrics=['lyrics_mode','lyrics','lyrics_source','lyrics_job_id'].some(key=>b[key]!==undefined);
+  const legacyEcho=!partial&&b.lyrics_mode==='none'&&entity.lyrics_mode==='none'&&b.lyrics===entity.lyrics&&hasKaraokeLyrics(entity);
+  const editLyrics=!legacyEcho&&['lyrics_mode','lyrics','lyrics_source','lyrics_job_id'].some(key=>b[key]!==undefined);
   const lyricData=editLyrics?lyricsFields(b,entity):null;
   const editGenres=!partial||Object.hasOwn(b,'genres')||Object.hasOwn(b,'genre'),editMoods=!partial||Object.hasOwn(b,'moods');
   const classification=editGenres||editMoods?await resolveClassificationFields(env,b,entity):null;
@@ -112,7 +114,7 @@ export async function studioRoute(req,env,path,user){
   const guard=b.lyrics_job_id?" AND EXISTS(SELECT 1 FROM lyric_jobs WHERE track_id=tracks.id AND id=? AND state='ready')":'';
   const nextLyrics=lyricData&&!lyricData.auto?{...entity,lyrics:lyricData.lyrics,lyrics_mode:lyricData.mode}:null;
   const syncChanged=nextLyrics&&JSON.stringify(karaokeLineTimings(entity))!==JSON.stringify(karaokeLineTimings(nextLyrics));
-  const karaoke=syncChanged?await karaokeQueue(env,nextLyrics,{timingsChanged:true}):[];
+  const karaoke=nextLyrics?await karaokeQueue(env,nextLyrics,{timingsChanged:syncChanged,lyricsAdded:!hasKaraokeLyrics(entity)}):[];
   const classificationChanged=genres!==entity.genres_json||moods!==entity.moods_json;
   const revision=b.expected_revision??entity.classification_revision;
   const value=(key,max,required=false)=>partial&&!Object.hasOwn(b,key)?entity[key]:str(required?b[key]:b[key]||'',max,required);

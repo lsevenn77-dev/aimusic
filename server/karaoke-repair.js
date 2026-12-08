@@ -3,7 +3,8 @@ import {KARAOKE_MAX_SECONDS,karaokeLineTimings} from '../shared/karaoke.js';
 import {hasKaraokeLyrics} from '../shared/karaoke-eligibility.js';
 import {isEmptyLyricsMode} from '../shared/lyrics.js';
 
-import {mediaKey} from './karaoke-media.js';
+import {mediaKey,sameKaraokeAudioSQL} from './karaoke-media.js';
+import {karaokeLyricsReadySQL} from './karaoke-eligibility.js';
 
 const alignmentAuditPrefix='karaoke-align-measured-v3:';
 
@@ -11,7 +12,7 @@ const alignmentAuditPrefix='karaoke-align-measured-v3:';
 // inventory metadata. Creator text, audio, object URLs and leases stay private.
 const inventory=`SELECT t.id,t.title,t.status,t.duration,t.rights_accepted,t.karaoke_at,t.karaoke_terms,t.lyrics_mode,t.lyrics,
  j.id lyric_job,j.state lyric_state,j.error lyric_error,j.attempts lyric_attempts,length(j.source_text) source_chars,j.updated lyric_updated,
- k.active_media,k.pending_media,k.playback_error,k.id job,k.state job_state,k.mr_source,k.mr_ext,k.mr_ready,k.words_state,k.words,k.lyrics_text,k.error job_error,k.attempts job_attempts,k.updated job_updated,
+ ${sameKaraokeAudioSQL('t','k')} same_audio,k.active_media,k.pending_media,k.playback_error,k.id job,k.state job_state,k.mr_source,k.mr_ext,k.mr_ready,k.words_state,k.words,k.lyrics_text,k.error job_error,k.attempts job_attempts,k.updated job_updated,
  EXISTS(SELECT 1 FROM admin_audit WHERE id='${alignmentAuditPrefix}'||j.id) retried_alignment
  FROM tracks t LEFT JOIN lyric_jobs j ON j.track_id=t.id LEFT JOIN karaoke_jobs k ON k.track_id=t.id
  WHERE t.kind='original'`;
@@ -19,18 +20,19 @@ function wordLines(value){
  try{const lines=JSON.parse(value);return Array.isArray(lines)&&lines.every(line=>Array.isArray(line?.w)&&line.w.length)?lines:[];}catch{return [];}
 }
 async function inspect(env,t){
- const publicConsent=t.status==='published'&&t.karaoke_at>0&&t.rights_accepted>0;
+ const consent=['published','hidden'].includes(t.status)&&t.karaoke_at>0&&t.rights_accepted>0;
+ const publicConsent=consent&&t.status==='published';
  const active=t.active_media?JSON.parse(t.active_media):null;
- const mr=publicConsent?await env.BUCKET.head(mediaKey(t.id,active?.v||'legacy')):null;
+ const mr=consent&&t.same_audio&&(publicConsent||t.mr_ready)?await env.BUCKET.head(mediaKey(t.id,active?.v||'legacy')):null;
  const timings=karaokeLineTimings(t),text=timings.map(line=>line.w[0].t).join('\n');
  const hasLyrics=hasKaraokeLyrics(t);
- const words=wordLines(t.words),listed=publicConsent&&hasLyrics&&!!t.mr_ready&&!!(active||t.job_state==='ready')&&!t.playback_error;
+ const words=wordLines(t.words),listed=publicConsent&&hasLyrics&&!!t.same_audio&&!!t.mr_ready&&!!(active||t.job_state==='ready')&&!t.playback_error;
  let action='ready';
  if(!publicConsent)action='not_offered';
  else if(t.duration<=0||t.duration>KARAOKE_MAX_SECONDS)action='unsupported_duration';
  else if(t.playback_error)action='playback_review';
  else if(['queued','processing'].includes(t.job_state)||['queued','processing'].includes(t.lyric_state))action='in_progress';
- else if(!text){
+ else if(!hasLyrics||!text){
   if(listed&&mr?.size)return {action:'ready',listed,mr,timings,text,words};
   action=isEmptyLyricsMode(t.lyrics_mode)&&!t.lyrics&&t.lyric_state==='failed'&&t.source_chars>0?(t.retried_alignment?'alignment_review':'retry_alignment'):hasLyrics&&mr?.size?'link_existing_mr':'no_synced_lyrics';
  }else if(t.mr_source==='upload'&&!t.mr_ready&&t.job_state==='failed')action='uploaded_mr_review';
@@ -39,7 +41,7 @@ async function inspect(env,t){
  return {action,listed,mr,timings,text,words};
 }
 function summary(t,s){
- return {id:t.id,title:t.title,status:t.status,duration:t.duration,consent_at:t.karaoke_at,rights_at:t.rights_accepted,terms:t.karaoke_terms,
+ return {id:t.id,title:t.title,status:t.status,duration:t.duration,has_lyrics:hasKaraokeLyrics(t),consent_at:t.karaoke_at,rights_at:t.rights_accepted,terms:t.karaoke_terms,
   lyrics_mode:t.lyrics_mode,source_chars:t.source_chars||0,lyric_lines:s.timings.length,lyric_job:t.lyric_job,lyric_state:t.lyric_state,lyric_attempts:t.lyric_attempts,lyric_error:t.lyric_error,
   job:t.job,job_state:t.job_state,mr_source:t.mr_source,mr_ready:t.mr_ready,job_attempts:t.job_attempts,job_error:t.job_error,words_state:t.words_state,word_lines:s.words.length,
   mr_bytes:s.mr?.size??null,mr_etag:s.mr?.etag??null,listed:!!s.listed,action:s.action};
@@ -67,15 +69,29 @@ async function repair(env,t,s){
   // operator. Only update the exact inactive generation inspected above.
   write=query(env,`INSERT INTO karaoke_jobs(track_id,id,state,mr_ready,vocals_ready,lyrics_text,words,words_state,created,updated,language)
    SELECT ?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT language FROM lyric_jobs WHERE track_id=?),'ko') WHERE ${trackGuard}
+   AND EXISTS(SELECT 1 FROM tracks t WHERE t.id=? AND ${karaokeLyricsReadySQL('t')})
    ON CONFLICT(track_id) DO UPDATE SET state=excluded.state,mr_ready=excluded.mr_ready,vocals_ready=excluded.vocals_ready,lyrics_text=excluded.lyrics_text,
    words=excluded.words,words_state=excluded.words_state,error=NULL,attempts=0,lease_until=0,lease_token=NULL,updated=excluded.updated
    WHERE karaoke_jobs.id=? AND karaoke_jobs.state=? AND karaoke_jobs.updated=? AND karaoke_jobs.state NOT IN ('queued','processing')`,
-   t.id,id(),reuse?'ready':'queued',reuse?1:0,vocals?1:0,s.text,reuse?words:'',reuse?wordState:'none',at,at,t.id,...guard,t.job,t.job_state,t.job_updated);
+   t.id,id(),reuse?'ready':'queued',reuse?1:0,vocals?1:0,s.text,reuse?words:'',reuse?wordState:'none',at,at,t.id,...guard,t.id,t.job,t.job_state,t.job_updated);
  }else return s.action;
  const audit=query(env,`INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,'media-worker','karaoke_catalog_repair',?,? WHERE changes()=1`,
   auditId,JSON.stringify({track_id:t.id,action:s.action,job:t.job,lyric_job:t.lyric_job,previous_job_state:t.job_state,previous_lyrics_state:t.lyric_state,previous_error:t.lyric_error||t.job_error,mr_etag:s.mr?.etag??null}),at);
  const [,logged]=await env.DB.batch([write,audit]);
  return logged.meta?.changes===0?'changed_since_read':s.action;
+}
+async function objectInventory(env,trackId){
+ let count=0,lastUpload=null,cursor;
+ do{
+  const result=await env.BUCKET.list({prefix:`karaoke/${trackId}/`,cursor,limit:100});
+  for(const object of result.objects){
+   count++;
+   const uploaded=object.uploaded.toISOString();
+   if(!lastUpload||uploaded>lastUpload)lastUpload=uploaded;
+  }
+  cursor=result.truncated?result.cursor:null;
+ }while(cursor);
+ return {count,last_upload:lastUpload};
 }
 export async function karaokeRepairRoute(req,env,path){
  if(path!=='/internal/karaoke/catalog-audit'&&path!=='/internal/karaoke/catalog-repair')return null;
@@ -92,5 +108,6 @@ export async function karaokeRepairRoute(req,env,path){
   return json({id:t.id,outcome:await repair(env,t,s)});
  }
  const tracks=await Promise.all(found.slice(0,16).map(async t=>summary(t,await inspect(env,t))));
- return json({tracks,next:found.length>16?tracks.at(-1).id:null});
+ const objects=trackId&&params.get('objects')==='1'?await objectInventory(env,trackId):undefined;
+ return json({tracks,next:found.length>16?tracks.at(-1).id:null,objects});
 }

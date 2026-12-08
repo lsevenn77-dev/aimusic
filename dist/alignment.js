@@ -53,7 +53,9 @@ function bindAlignmentEditor(){
   try{
    const data=await api(path,'GET',undefined,{fresh:true,signal:AbortSignal.timeout(30000)});
    if(!valid()||version!==readVersion)return;
+   const changed=job?.id!==data.alignment?.id||job?.state!==data.alignment?.state;
    job=data.alignment;requestNote='';
+   if(changed){form._studioLyricSummary?.('auto',job);void form._refreshStudioKaraoke?.();}
    if(pending){
     if(job?.id===root.dataset.track+'-'+pending.request_id&&data.revision===pending.expected_revision+1){
      form.dataset.revision=data.revision;state.initialAuto=[pending.lyrics_source,pending.lyrics_language];
@@ -103,6 +105,7 @@ function bindAlignmentEditor(){
    if(!valid())return;
    form.dataset.revision=data.revision;job=data.alignment;state.loadedJobId=null;state.initialAuto=[body.lyrics_source,body.lyrics_language];requestNote='';
    form._acceptStudioLyricRequest?.(state.initialAuto);
+   form._studioLyricSummary?.('auto',job);void form._refreshStudioKaraoke?.();
   }catch(err){
    if(!valid())return;
    requestNote=studioRequestMessage(err);

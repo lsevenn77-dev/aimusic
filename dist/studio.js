@@ -45,7 +45,7 @@ function uploadBackingTrackHTML(){
  return `<div class="upload-backing" data-upload-backing>
   <h3>노래방 반주 (MR)</h3>
   <p class="field-help upload-backing-guide" data-mr-auto-note><strong>반주 파일을 올리지 않아도 10분 이하 곡은 노래방용 MR을 자동으로 만듭니다.</strong><br>가사와 반주가 준비되면 노래방에서 제공됩니다. 직접 만든 반주가 있다면 아래에 올려 주세요.</p>
-  <p class="field-help" data-mr-no-lyrics-note hidden>가사가 없는 곡은 노래방에 제공되지 않으므로 반주 파일을 등록하지 않아도 됩니다.</p>
+  <p class="field-help" data-mr-no-lyrics-note hidden></p>
   <p class="field-help" data-mr-long-note hidden>10분을 초과한 곡은 감상용으로 등록됩니다.</p>
   <div data-mr-upload-field>${trackAudioField('initial_mr','직접 만든 반주 등록','선택 · WAV · FLAC · MP3 · 최대 80MB<br>원곡과 시작점과 길이가 같은 파일을 선택해 주세요.')}</div>
  </div>`;
@@ -53,17 +53,22 @@ function uploadBackingTrackHTML(){
 function bindUploadBackingTrack(form){
  const mode=form?.querySelector('#lyrics-mode'),file=form?.querySelector('[name="initial_mr"]');
  if(!mode||!file)return;
- const audioFile=form.querySelector('[name="audio"]'),longNote=form.querySelector('[data-mr-long-note]');
+ const audioFile=form.querySelector('[name="audio"]'),longNote=form.querySelector('[data-mr-long-note]'),note=form.querySelector('[data-mr-no-lyrics-note]');
  const update=()=>{
-  const noLyrics=mode.value==='no_lyrics',tooLong=audioFile?._trackDuration>600;
-  file.disabled=noLyrics||tooLong;
+  const lyrics=lyricEditor?.dirty?form.querySelector('#lyrics-source').value:[...form.querySelectorAll('.lyric-text-input')].map(input=>input.value).join('\n');
+  const eligible=mode.value==='synced'&&AifectLyrics.hasKaraokeLyrics({lyrics_mode:'synced',lyrics});
+  const tooLong=audioFile?._trackDuration>600;
+  file.disabled=!eligible||tooLong;
   form.querySelector('[data-mr-auto-note]').hidden=file.disabled;
-  form.querySelector('[data-mr-no-lyrics-note]').hidden=!noLyrics||tooLong;
+  note.hidden=eligible||tooLong;
+  note.textContent=mode.value==='auto'?'가사 자동 싱크가 적용되면 MR이 자동으로 생성됩니다.':'가사를 등록하면 노래방 반주를 제공할 수 있습니다.';
   if(longNote)longNote.hidden=!tooLong;
   const area=form.querySelector('[data-mr-upload-field]');
   area.hidden=file.disabled;
   if(area.hidden)area.querySelector?.('audio')?.pause();
  };
+ const lyricRoot=lyricEditor?.root;
+ lyricRoot?.addEventListener('input',update);lyricRoot?.addEventListener('change',event=>{if(event.target!==mode)update();});
  mode.addEventListener('change',update);audioFile?.addEventListener('change',update);update();
 }
 function uploadArtistHTML(selected='none'){
@@ -201,6 +206,7 @@ function karaokePanelHTML(t){
   ${ready&&uploaded&&k.active_filename?`<p class="field-help">${esc(k.active_filename)}${k.active_bytes?' · '+(k.active_bytes/1048576).toFixed(1)+' MB':''}</p>`:''}
   ${ready&&!uploaded?'<p class="field-help">자동 생성된 MR에는 일부 보컬이나 잡음이 남을 수 있어요. 더 좋은 녹음 품질을 위해 직접 만든 반주 파일을 권장합니다.</p>':''}
   <div class="inline-actions">
+  ${!ready&&(!k||k.state==='cancelled')&&t.canBuild?'<button type="button" class="small-button" data-mr-generate>MR 자동 생성</button>':''}
   ${k?.playback_error?'<button type="button" class="small-button" data-mr-check>파일 재생 상태 확인</button>':''}
   ${!busy&&(k?.state==='failed'||k?.playback_error&&!uploaded)&&!k?.permanent?'<button type="button" class="small-button" data-mr-retry>실패 작업 재시도</button>':''}</div>
   <p class="field-help">노래방 MR 제공 · 커버 허락 동의 ${new Date(t.karaoke_at*1000).toLocaleDateString('ko-KR')} · 약관 ${esc(t.karaoke_terms)}</p>
@@ -209,24 +215,31 @@ function karaokePanelHTML(t){
 function bindStudioKaraoke(form){
  const host=form.querySelector('[data-mr-current]');if(!host)return;
  const id=form.dataset.id,base='/api/studio/tracks/'+encodeURIComponent(id)+'/karaoke';
- const replacement=form.querySelector('[data-mr-replacement]'),field=replacement.querySelector('input');
+ const backing=host.closest('.upload-backing'),replacement=form.querySelector('[data-mr-replacement]'),field=replacement.querySelector('input');
+ const track={id,canBuild:host.dataset.canBuild==='true',karaoke_at:Number(host.dataset.consent),karaoke_terms:host.dataset.terms};
  const summary=host.closest('[data-editor-section]').querySelector('[data-editor-summary]');
  let timer,upload,disposePlayer,closed=false,lastStatus='',request=0;
- const paint=k=>{
+ const paint=(k,lyricsReady=!backing.hidden)=>{
   if(closed)return;
-  const signature=JSON.stringify(k);if(lastStatus===signature){schedule();return;}
+  backing.hidden=!lyricsReady;
+  field.disabled=replacement.inert=replacement.hidden=!lyricsReady||!track.karaoke_at||!track.canBuild;
+  const signature=JSON.stringify([lyricsReady,track.karaoke_at,k]);
   const playing=host.querySelector('audio');
-  if(playing&&!playing.paused){playing.addEventListener('pause',refresh,{once:true});schedule();return;}
-  lastStatus=signature;disposePlayer?.();disposePlayer=null;
-  host.innerHTML=karaokePanelHTML({id,karaoke:k,karaoke_at:Number(host.dataset.consent),karaoke_terms:host.dataset.terms});
-  summary.textContent=summary.textContent.split(' · ')[0]+' · '+host.querySelector('.mr-status').textContent+(['queued','processing'].includes(k?.state)&&k?.mr_ready?' · 새 작업 처리 중':'');
-  bindPlayer();schedule();
+  if(signature!==lastStatus&&lyricsReady&&playing&&!playing.paused){playing.addEventListener('pause',refresh,{once:true});schedule();return;}
+  if(signature!==lastStatus){
+   lastStatus=signature;disposePlayer?.();disposePlayer=null;
+   host.innerHTML=lyricsReady?karaokeStatusHTML({...track,karaoke:k}):'';
+   bindPlayer();
+  }
+  const mr=host.querySelector('.mr-status')?.textContent||(lyricsReady?'이용 동의 필요':'');
+  summary.textContent=[summary.textContent.split(' · ')[0],mr].filter(Boolean).join(' · ');
+  schedule();
  };
- const refresh=async()=>{const serial=++request;try{const d=await api(base,'GET',undefined,{fresh:true});if(!closed&&serial===request&&!upload)paint(d.karaoke);}catch{schedule();}};
+ const refresh=async()=>{const serial=++request;try{const d=await api(base,'GET',undefined,{fresh:true});if(!closed&&serial===request&&!upload)paint(d.karaoke,d.lyrics_ready);}catch{schedule();}};
+ form._refreshStudioKaraoke=refresh;
  form._acceptKaraoke=async()=>{const d=await api('/api/studio/tracks/'+encodeURIComponent(id),'GET',undefined,{fresh:true});if(!closed){
-  host.dataset.consent=d.profile.karaoke_at;host.dataset.terms=d.profile.karaoke_terms;
-  field.disabled=replacement.hidden=!(d.profile.duration>0&&d.profile.duration<=600&&['published','hidden'].includes(d.profile.status));
-  paint(d.karaoke);
+  track.karaoke_at=d.profile.karaoke_at;track.karaoke_terms=d.profile.karaoke_terms;
+  paint(d.karaoke,!!d.profile.karaoke_lyrics_ready);
  }};
  const schedule=()=>{clearTimeout(timer);if(!closed&&host.querySelector('[data-pending="true"]'))timer=setTimeout(refresh,10000);};
  function bindPlayer(){
@@ -238,7 +251,8 @@ function bindStudioKaraoke(form){
  form._saveStudioMR=async file=>{
   clearTimeout(timer);++request;upload=new AbortController();
   try{
-   const {karaoke}=await api(base,'GET',undefined,{fresh:true,signal:upload.signal});
+   const {karaoke,lyrics_ready}=await api(base,'GET',undefined,{fresh:true,signal:upload.signal});
+   if(!lyrics_ready)return;
    const args=new URLSearchParams({ext:trackAudioExtension(file),name:file.name,version:karaoke?.job_id||''});
    uploadStage(form,'반주 파일을 전송하고 있습니다.');
    const result=await uploadFile(base+'/mr?'+args,file,p=>uploadStage(form,'반주 파일을 전송하고 있습니다.',p),{signal:upload.signal});
@@ -249,22 +263,27 @@ function bindStudioKaraoke(form){
  host.onclick=async e=>{
   const check=e.target.closest('[data-mr-check]');
   if(check){check.disabled=true;try{const d=await api(base+'/mr/check','POST',{version:check.closest('[data-active-version]').dataset.activeVersion});paint(d.karaoke);}catch(error){if(!closed)host.querySelector('[data-mr-operation]').textContent=error.message;}finally{check.disabled=false;}return;}
-  const button=e.target.closest('[data-mr-retry]');if(!button)return;button.disabled=true;
+  const button=e.target.closest('[data-mr-retry],[data-mr-generate]');if(!button)return;button.disabled=true;
   try{const d=await api(base,'POST',{version:button.closest('[data-job]').dataset.job});paint(d.karaoke);}
   catch(error){if(!closed){host.querySelector('[data-mr-operation]').textContent=error.message;button.disabled=false;}}
  };
+ field.disabled=replacement.hidden;
  bindPlayer();schedule();
  registerRouteCleanup(()=>{closed=true;clearTimeout(timer);upload?.abort();disposePlayer?.();});
 }
 function studioWorkBackHTML(fromWorks){
  return fromWorks?'<a href="#profile" class="text-link">← 내 작품으로</a>':'<a href="#studio" class="text-link">← 스튜디오로</a>';
 }
+function trackEditorLyricSummary(mode,alignment){
+ return {queued:'자동 싱크 대기',processing:'자동 싱크 작업 중',ready:'싱크 결과 확인 필요',failed:'싱크 재시도 필요',applied:'자동 싱크 적용됨'}[alignment?.state]||(mode==='synced'?'싱크 적용됨':mode==='no_lyrics'?'가사 없음':'미등록');
+}
 function trackEditHTML(t,fromWorks=false){
  const titles=['곡 기본 정보','가사와 노래방 반주','장르 및 태그','제작자와 아티스트','음악 제작 정보','이용 및 홍보 설정'];
  const id=encodeURIComponent(t.id),artwork=t.has_cover?`/media/${id}/cover?v=${encodeURIComponent(t.cover_version||'original')}`:'';
- const canPreview=t.duration>0&&['published','hidden'].includes(t.status),canReplace=t.karaoke_at&&canPreview&&t.duration<=600;
+ const canPreview=t.duration>0&&['published','hidden'].includes(t.status),canBuild=canPreview&&t.duration<=600;
+ const lyricsReady=!!t.karaoke_lyrics_ready,canReplace=lyricsReady&&t.karaoke_at&&canBuild;
  const mrSummary=t.karaoke?.mr_ready?'반주 등록됨':{queued:'생성 대기',processing:'생성 중',failed:'처리 실패'}[t.karaoke?.state]||(t.karaoke_at?'미등록':'이용 동의 필요');
- const lyricSummary={queued:'자동 싱크 대기',processing:'자동 싱크 작업 중',ready:'싱크 결과 확인 필요',failed:'싱크 재시도 필요',applied:'자동 싱크 적용됨'}[t.alignment?.state]|| (t.lyrics_mode==='synced'?'싱크 적용됨':t.lyrics_mode==='no_lyrics'?'가사 없음':'미등록');
+ const lyricSummary=trackEditorLyricSummary(t.lyrics_mode,t.alignment);
  return `<div class="track-editor-page"><div class="upload-page-heading"><h1>곡 정보 수정</h1></div>
  <form id="track-edit-form" data-id="${esc(t.id)}" data-revision="${Number(t.classification_revision)||0}" data-cover-version="${esc(t.cover_version||'')}" class="upload-form track-editor track-editor-workspace">
   <aside class="track-editor-rail">${trackEditorNav(titles)}</aside>
@@ -275,12 +294,12 @@ function trackEditHTML(t,fromWorks=false){
     ${trackEditorTitleField(t.title)}${trackEditorDescription(t.description)}${releaseDateField(t)}
     <div class="track-editor-links">${t.status==='published'?`<a class="text-link" href="#song/${id}">감상 페이지</a>`:''}${studioWorkBackHTML(fromWorks)}</div>
    </div>`,t.title)}
-   ${trackEditorSection(2,titles[1],lyricsEditorHTML(t,`<div class="upload-backing">
+   ${trackEditorSection(2,titles[1],lyricsEditorHTML(t,`<div class="upload-backing" ${lyricsReady?'':'hidden'}>
     <h3>노래방 반주 (MR)</h3>
-    <div data-mr-current data-consent="${Number(t.karaoke_at)||0}" data-terms="${esc(t.karaoke_terms||'')}">${karaokeStatusHTML(t)}</div>
-    <div data-mr-replacement ${canReplace?'':'hidden'}>${trackAudioField('studio_mr','직접 만든 반주로 교체','WAV · FLAC · MP3 · 최대 80MB<br>원곡과 시작점과 길이가 같은 반주 파일을 선택해 주세요.')}</div>
+    <div data-mr-current data-consent="${Number(t.karaoke_at)||0}" data-terms="${esc(t.karaoke_terms||'')}" data-can-build="${canBuild}">${lyricsReady?karaokeStatusHTML({...t,canBuild}):''}</div>
+    <div data-mr-replacement ${canReplace?'':'hidden inert'}>${trackAudioField('studio_mr','직접 만든 반주로 교체','WAV · FLAC · MP3 · 최대 80MB<br>원곡과 시작점과 길이가 같은 반주 파일을 선택해 주세요.')}</div>
     ${t.duration>600?'<p class="field-help">10분을 초과한 곡은 감상용으로 제공됩니다.</p>':''}
-   </div>`,{heading:false}),`${lyricSummary} · ${mrSummary}`)}
+   </div>`,{heading:false}),[lyricSummary,lyricsReady?mrSummary:''].filter(Boolean).join(' · '))}
    ${trackEditorSection(3,titles[2],uploadGenresHTML(t)+songTagFieldHTML(t.tags),[...(t.genres||[]),(t.moods?.length?t.moods.length+'개 기분·활동':''),(t.tags?'태그 등록됨':'')].filter(Boolean).join(' · ')||'미등록')}
    ${trackEditorSection(4,titles[3],uploadArtistHTML(t.artist_id),t.artist||'')}
    ${trackEditorSection(5,titles[4],productionCreditsFieldsHTML(t.ai_tool)+participationFields(t.participation||''),AifectProductionCredits.productionCreditLabel(t.ai_tool)||'미등록')}
@@ -324,6 +343,7 @@ function bindTrackEditor(form){
   nav.forEach((item,i)=>{item.textContent=flags[i]?'변경':'';});
  }
  form._updateEditorState=form._updateEditActions=update;
+ form._studioLyricSummary=(mode,alignment)=>summary(1,trackEditorLyricSummary(mode,alignment));
  form._acceptStudioLyricRequest=pair=>{savedLyrics=['auto',...pair];editor.initialMode='auto';update();};
  const unload=e=>{if(dirty()||form._busy){e.preventDefault();e.returnValue='';}};
  window.addEventListener('beforeunload',unload);
@@ -351,6 +371,7 @@ function bindTrackEditor(form){
    if(body.lyrics_mode!=='auto')editor.root.dataset.published=body.lyrics||'';
    savedLyrics=submittedLyrics.slice();if(body.lyrics_mode==='synced')savedLyrics[savedLyrics.length-1]='';
    editor.acceptAlignment?.(alignment||null);
+   form._studioLyricSummary(body.lyrics_mode,alignment);
    if(alignment?.state==='queued'||alignment?.state==='processing')message='변경사항 저장 완료 · 가사 싱크 처리 중';
    if(alignment?.state==='failed')message='변경사항 저장 완료 · 가사 싱크 재시도 필요';
   }
@@ -376,6 +397,7 @@ function bindTrackEditor(form){
      note.textContent='다른 변경이 확인되었습니다. 현재 입력을 보관한 뒤 새 탭에서 최신 곡 정보를 확인해 주세요.';return;
     }
     acceptSave(pending,{revision:profile.classification_revision,alignment});
+    if(Object.hasOwn(body,'lyrics_mode'))await form._refreshStudioKaraoke?.();
     message='저장을 확인했습니다.';note.textContent='';
    }
    form._checkSave=null;check.hidden=true;
@@ -413,6 +435,7 @@ function bindTrackEditor(form){
     try{
      const d=await api(path,'PATCH',body,{signal:AbortSignal.timeout(30000)});
      acceptSave({body,submitted,submittedLyrics},d);
+     if(Object.hasOwn(body,'lyrics_mode'))await form._refreshStudioKaraoke?.();
     }catch(error){
      if(error.lyricTip)showLyricTips(error.message,error.lyricTip);
      if(!error.status||error.status===408||error.status===409||error.status>=500){form._checkSave={body,submitted,submittedLyrics};check.hidden=false;}
@@ -420,7 +443,7 @@ function bindTrackEditor(form){
     }
    });
    const image=fd.get('image');if(image?.size)await save('앨범 커버',()=>saveTrackCover(form,image,path));
-   const mr=fd.get('studio_mr');if(mr?.size)await save('노래방 MR',async()=>{await form._saveStudioMR(mr);message='변경사항 저장 완료 · MR 처리 중';});
+   const mr=fd.get('studio_mr');if(mr?.size&&!fields.studio_mr.disabled)await save('노래방 MR',async()=>{await form._saveStudioMR(mr);message='변경사항 저장 완료 · MR 처리 중';});
    if(promo&&promo.checked!==savedPromo)await save('홍보 설정',async()=>{await form._saveStudioPromo(promo.checked);savedPromo=promo.checked;});
    if(!failures.length){
     if(typeof markMyWorkChanged==='function')markMyWorkChanged('track:'+form.dataset.id);

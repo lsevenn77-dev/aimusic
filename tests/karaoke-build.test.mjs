@@ -5,6 +5,7 @@ import worker from '../server/index.js';
 import {karaokeLyrics,karaokeWords} from '../shared/karaoke.js';
 import {cleanKaraokeFiles} from '../server/karaoke-media.js';
 import {retryFailedKaraoke} from '../server/karaoke.js';
+import {ORIGINAL_UPLOAD_TERMS_VERSION} from '../shared/site-info.js';
 
 // Workers-only stream used by storage.put; a pass-through is enough for the in-memory bucket.
 globalThis.FixedLengthStream??=class{constructor(){const t=new TransformStream();this.readable=t.readable;this.writable=t.writable;}};
@@ -19,7 +20,7 @@ function memoryBucket(){
  };
 }
 async function karaokeFixture(t){
- const BUCKET=memoryBucket(),f=await fixture(t,{BUCKET});
+ const BUCKET=memoryBucket(),f=await fixture(t,{BUCKET,TRACK_REVIEW_USER_IDS:'other'});
  f.sql.exec("UPDATE tracks SET duration=20,karaoke_terms='2026-09-24',karaoke_at=1,lyrics='[00:01]처음 가사\n[00:05]다음 가사',lyrics_mode='synced' WHERE id='one'");
  BUCKET.files.set('stream/one.m4a',new Uint8Array([1,2,3]));
  const env={DB:f.DB,BUCKET,TRANSCODER_TOKEN:'internal-test'};
@@ -40,7 +41,12 @@ test('a lyric edit during separation keeps the lease and finishes with the curre
  assert.equal((await internal('/internal/karaoke/'+job.id+'/finish',{body:{words},token:job.lease_token})).status,200);
  const singer=await call('/api/karaoke/one');
  assert.deepEqual(singer.body.words.map(line=>[line.s,line.e,line.w[0].t]),[[2,6,'새 가사'],[8,20,'마지막']]);
+ const timings=(await internal('/internal/karaoke/claim')).body.job;
+ assert.equal(timings.mr_ready,1);
+ assert.equal(timings.lyrics_text,'새 가사\n마지막');
+ assert.equal((await internal('/internal/karaoke/'+timings.id+'/finish',{token:timings.lease_token})).status,200);
  assert.equal((await internal('/internal/karaoke/claim')).body.job,null);
+ assert.equal([...BUCKET.files.keys()].filter(key=>key.endsWith('/mr.m4a')).length,1);
 });
 
 test('catalogue recovery links the original object exactly once and preserves creator and engagement records',async t=>{
@@ -51,6 +57,13 @@ test('catalogue recovery links the original object exactly once and preserves cr
  assert.equal((await call(path)).status,401);
  const before=(await internal(path,{method:'GET'})).body.tracks[0];
  assert.equal(before.action,'link_existing_mr');assert.equal(before.mr_bytes,3);
+ BUCKET.list=async({prefix,cursor})=>{
+  assert.equal(prefix,'karaoke/one/');
+  return cursor?{objects:[{uploaded:new Date('2026-10-02T01:02:03Z')}],truncated:false}:
+   {objects:[{uploaded:new Date('2026-10-01T01:02:03Z')}],truncated:true,cursor:'page-2'};
+ };
+ const inventory=await internal(path+'&objects=1',{method:'GET'});
+ assert.deepEqual(inventory.body.objects,{count:2,last_upload:'2026-10-02T01:02:03.000Z'});
  const results=await Promise.all([internal(fix,{body:{action:before.action}}),internal(fix,{body:{action:before.action}})]);
  assert.ok(results.every(r=>r.status===200));
  assert.equal(sql.prepare("SELECT count(*) n FROM admin_audit WHERE action='karaoke_catalog_repair'").get().n,1);
@@ -74,23 +87,6 @@ for(const mode of ['none','later','no_lyrics'])test('an explicitly submitted fai
  assert.equal((await internal(fix,{body:{action:'retry_alignment'}})).body.action,'alignment_review');
  assert.equal(sql.prepare('SELECT source_text FROM lyric_jobs').get().source_text,'보관된 원문');
  assert.equal(sql.prepare('SELECT count(*) n FROM karaoke_jobs').get().n,0);
-});
-
-for(const mode of ['later','no_lyrics'])test('a vocal stem retries only a requested first alignment for '+mode,async t=>{
- for(const attempts of [0,1,2]){
-  const {sql,call,internal}=await karaokeFixture(t);
-  sql.prepare("UPDATE tracks SET lyrics_mode=?,lyrics='' WHERE id='one'").run(mode);
-  if(attempts){
-   assert.equal((await call('/api/studio/tracks/one/lyrics/align','POST',{lyrics_source:'추가한 가사',lyrics_language:'ko'})).status,202);
-   sql.prepare("UPDATE lyric_jobs SET state='failed',attempts=? WHERE track_id='one'").run(attempts);
-  }
-  assert.equal((await call('/api/studio/tracks/one/karaoke','POST',{})).status,202);
-  const job=(await internal('/internal/karaoke/claim')).body.job;
-  for(const name of ['mr','vocals'])assert.equal((await internal('/internal/karaoke/'+job.id+'/'+name,{method:'PUT',token:job.lease_token,raw:mediaBytes(9)})).status,200);
-  assert.equal((await internal('/internal/karaoke/'+job.id+'/finish',{token:job.lease_token})).status,200);
-  const state=sql.prepare("SELECT state FROM lyric_jobs WHERE track_id='one'").get()?.state;
-  assert.equal(state,[undefined,'queued','failed'][attempts]);
- }
 });
 
 test('karaoke lyrics come only from the creator synced lyrics and word output must spell them exactly',()=>{
@@ -156,7 +152,7 @@ test('creator MR upload replaces separation and a wrong-length file is reported 
 test('fresh transcodes rebuild the MR, long songs are refused, unconsented songs never queue',async t=>{
  const {sql,internal,env,BUCKET}=await karaokeFixture(t);
  sql.exec("UPDATE tracks SET status='processing',lease_token='tx',lease_until=9999999999 WHERE id IN ('one','two','three')");
- sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id='three'");
+ sql.exec("UPDATE tracks SET karaoke_at=1,lyrics='함께 부르는 가사' WHERE id='three'");
  for(const tid of ['one','two','three'])for(const kind of ['stream','preview'])BUCKET.files.set(`${kind}/${tid}.m4a`,new Uint8Array([1]));
  const finish=async(tid,duration)=>(await worker.fetch(new Request(`https://aifect.test/internal/jobs/${tid}/finish`,{method:'POST',headers:{Authorization:'Bearer internal-test','x-job-token':'tx','Content-Type':'application/json'},body:JSON.stringify({duration})}),env,{waitUntil(){}})).status;
  assert.equal(await finish('one',20),200);
@@ -365,4 +361,159 @@ test('original publication survives a queue write failure and only that new song
  assert.equal((await internal('/internal/karaoke/claim')).body.job.track_id,'one');
  assert.equal(sql.prepare("SELECT count(*) n FROM karaoke_jobs").get().n,1);
  assert.equal(sql.prepare("SELECT count(*) n FROM admin_audit WHERE action='karaoke:enqueue-pending'").get().n,0);
+});
+
+const studioTrack='/api/studio/tracks/one';
+const studioMR=studioTrack+'/karaoke';
+const readyLyrics='[00:01]노래를 불러요\n[00:05]다음 소절';
+const lyricSource={lyrics_mode:'auto',lyrics_source:'노래를 불러요\n다음 소절'};
+const lyricTimings={timings:[{start:1,end:3},{start:5,end:8}]};
+async function saveLyrics(f,body){
+ const revision=f.sql.prepare("SELECT classification_revision FROM tracks WHERE id='one'").get().classification_revision;
+ const result=await f.call(studioTrack,'PATCH',{...body,expected_revision:revision});
+ assert.equal(result.status,200,JSON.stringify(result.body));
+ return result.body;
+}
+async function newUpload(f,lyrics_mode,extra={}){
+ const uploaded=await f.call('/api/uploads','POST',{title:'새 음원',artist_id:'none',producer:'QA',genre:'Rock',ai_tool:'QA',
+  is_ai:true,extension:'wav',bytes:128,rights:true,karaoke:true,upload_consent_version:ORIGINAL_UPLOAD_TERMS_VERSION,lyrics_mode,...extra});
+ assert.equal(uploaded.status,201,JSON.stringify(uploaded.body));
+ return uploaded.body.id;
+}
+async function publishUpload(f,id){
+ f.BUCKET.files.set('original/'+id+'.wav',new Uint8Array(128));
+ assert.equal((await f.call('/api/uploads/'+id+'/complete','POST',{})).status,200);
+ const {job}=(await f.internal('/internal/jobs/claim')).body;
+ assert.equal(job.id,id);
+ for(const kind of ['stream','preview'])f.BUCKET.files.set(`${kind}/${id}.m4a`,mediaBytes(1));
+ assert.equal((await f.internal('/internal/jobs/'+id+'/finish',{token:job.lease_token,body:{duration:20}})).status,200);
+}
+
+for(const mode of ['no_lyrics','later'])test(`new upload (${mode}) never admits MR at upload, transcode, or manual generation`,async t=>{
+ const f=await karaokeFixture(t),id=await newUpload(f,mode);
+ const endpoint='/api/studio/tracks/'+id+'/karaoke';
+ assert.equal((await f.owner(endpoint+'/mr?ext=wav',{method:'PUT',raw:new Uint8Array(4)})).status,409);
+ await publishUpload(f,id);
+ assert.equal((await f.call(endpoint,'POST',{})).status,409);
+ assert.equal(await claim(f),null);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM karaoke_jobs').get().n,0);
+ assert.equal(f.sql.prepare(`SELECT count(*) n FROM admin_audit WHERE action='karaoke:enqueue-pending'`).get().n,0);
+ assert.equal([...f.BUCKET.files.keys()].some(key=>key.startsWith('karaoke/')),false);
+ assert.equal((await f.call('/api/karaoke/'+id)).status,404);
+});
+
+test('upload with submitted auto lyrics stays out of the MR queue until alignment is applied',async t=>{
+ const f=await karaokeFixture(t),id=await newUpload(f,'auto',lyricSource);
+ await publishUpload(f,id);
+ const endpoint='/api/studio/tracks/'+id+'/karaoke';
+ assert.equal((await f.call(endpoint)).body.lyrics_ready,false);
+ assert.equal((await f.owner(endpoint+'/mr?ext=wav',{method:'PUT',raw:new Uint8Array(4)})).status,409);
+ assert.equal((await f.call('/api/studio/processing?ids='+id)).body.tracks[0].alignment_state,'queued');
+ assert.equal(await claim(f),null);
+ const {job}=(await f.internal('/internal/lyrics/claim')).body;
+ const align='/internal/lyrics/'+job.id;
+ assert.equal((await f.internal(align+'/audio',{method:'GET',token:job.lease_token})).status,200);
+ assert.equal((await f.internal(align+'/finish',{token:job.lease_token,body:lyricTimings})).status,200);
+ assert.equal((await f.internal(align+'/finish',{token:job.lease_token,body:lyricTimings})).status,409);
+ assert.equal((await f.call(endpoint)).body.lyrics_ready,true);
+ assert.equal((await claim(f)).track_id,id);
+ assert.equal(await claim(f),null);
+ assert.equal([...f.BUCKET.files.keys()].some(key=>key.startsWith('karaoke/')),false);
+});
+
+for(const outcome of ['failed','cancelled'])test(`automatic alignment ${outcome} never starts separation or creates MR files`,async t=>{
+ const f=await karaokeFixture(t);
+ f.sql.exec("UPDATE tracks SET lyrics='',lyrics_mode='later' WHERE id='one'");
+ await saveLyrics(f,lyricSource);
+ const {job}=(await f.internal('/internal/lyrics/claim')).body;
+ const align='/internal/lyrics/'+job.id;
+ if(outcome==='failed')assert.equal((await f.internal(align+'/fail',{token:job.lease_token})).status,200);
+ else await saveLyrics(f,{lyrics_mode:'no_lyrics'});
+ assert.equal((await f.internal(align+'/finish',{token:job.lease_token,body:lyricTimings})).status,409);
+ assert.equal(f.sql.prepare('SELECT state FROM lyric_jobs').get().state,outcome);
+ assert.equal((await f.call(studioMR,'POST',{})).status,409);
+ assert.equal(await claim(f),null);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM karaoke_jobs').get().n,0);
+ assert.deepEqual([...f.BUCKET.files.keys()],['stream/one.m4a']);
+});
+
+test('consent, owner and admin retries, old receipts and expired leases cannot enqueue without real lyrics',async t=>{
+ const f=await karaokeFixture(t);
+ f.sql.exec("UPDATE tracks SET karaoke_at=0,lyrics_mode='synced',lyrics='[Intro] [00:01] (Chorus)' WHERE id='one'");
+ assert.equal((await f.call('/api/uploads/one/karaoke','POST',{accept:true})).status,200);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM karaoke_jobs').get().n,0);
+ f.sql.exec("INSERT INTO karaoke_jobs(track_id,id,state,attempts,created,updated) VALUES('one','old-fail','failed',3,1,1)");
+ assert.equal((await f.call(studioMR,'POST',{version:'old-fail'})).status,409);
+ const admin=await f.call('/api/admin/track-review/mr-retry','POST',{jobs:[{track_id:'one',job_id:'old-fail'}]},'other');
+ assert.equal(admin.status,200);assert.deepEqual(admin.body.retried,[]);
+ f.sql.exec("UPDATE karaoke_jobs SET state='processing',lease_token='expired',lease_until=1 WHERE track_id='one'; INSERT INTO admin_audit(id,admin_id,action,target,created) VALUES('karaoke:enqueue-pending:one','media-worker','karaoke:enqueue-pending','one',1)");
+ assert.equal(await claim(f),null);
+ assert.equal(f.sql.prepare('SELECT state FROM karaoke_jobs').get().state,'cancelled');
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM admin_audit WHERE action IN ('karaoke:retry','karaoke:enqueue-pending')").get().n,0);
+ assert.equal((await f.call(studioMR)).body.karaoke,null);
+ assert.equal((await f.call('/api/studio/processing?ids=one')).body.tracks[0].processing_issues,'');
+ assert.deepEqual([...f.BUCKET.files.keys()],['stream/one.m4a']);
+});
+
+test('deleting lyrics revokes queued and running work and makes refreshed clients hide MR',async t=>{
+ const f=await karaokeFixture(t);
+ for(const leased of [false,true]){
+  if(!leased)assert.equal((await f.call(studioMR,'POST',{})).status,202);
+  else await saveLyrics(f,{lyrics_mode:'synced',lyrics:readyLyrics});
+  const job=leased?await claim(f):null;
+  if(job)assert.equal((await f.internal(`/internal/karaoke/${job.id}/lease`,{method:'GET',token:job.lease_token})).status,204);
+  await saveLyrics(f,{lyrics_mode:'no_lyrics'});
+  assert.equal(f.sql.prepare('SELECT state FROM karaoke_jobs').get().state,'cancelled');
+  assert.equal(await claim(f),null);
+  assert.deepEqual((await f.call(studioMR)).body,{karaoke:null,lyrics_ready:false});
+  assert.equal((await f.call('/api/karaoke/one')).status,404);
+  if(job){
+   for(const action of ['lease','audio','vocals','mr','finish','fail']){
+    const method=['lease','audio'].includes(action)?'GET':['vocals','mr'].includes(action)?'PUT':'POST';
+    assert.equal((await f.internal(`/internal/karaoke/${job.id}/${action}`,{method,token:job.lease_token,raw:method==='PUT'?mediaBytes(4):undefined})).status,409,action);
+   }
+  }
+ }
+ assert.deepEqual([...f.BUCKET.files.keys()],['stream/one.m4a']);
+});
+
+test('an MR write already in flight on deletion is discarded and cannot be attached',async t=>{
+ const f=await karaokeFixture(t);await f.call(studioMR,'POST',{});const job=await claim(f);
+ const put=f.BUCKET.put;
+ let started,done;
+ const writing=new Promise(resolve=>{started=resolve;}),resume=new Promise(resolve=>{done=resolve;});
+ f.BUCKET.put=async(...args)=>{started();await resume;return put(...args);};
+ const base='/internal/karaoke/'+job.id;
+ const upload=f.internal(base+'/mr',{method:'PUT',token:job.lease_token,raw:mediaBytes(7)});
+ await writing;
+ try{await saveLyrics(f,{lyrics_mode:'no_lyrics'});}finally{done();}
+ assert.equal((await upload).status,409);
+ assert.equal((await f.internal(base+'/finish',{token:job.lease_token})).status,409);
+ assert.deepEqual([...f.BUCKET.files.keys()],['stream/one.m4a']);
+});
+
+test('same-source MR survives deleted lyrics and private visibility, but changed audio needs a new build',async t=>{
+ const f=await karaokeFixture(t);
+ const responses=await Promise.all([f.call(studioMR,'POST',{}),f.call(studioMR,'POST',{})]);
+ assert.ok(responses.every(result=>result.status===202));
+ const first=await claim(f);assert.equal(await claim(f),null);
+ const ready=await finishBacking(f,first,mediaBytes(8));
+ const key=`karaoke/one/media/${ready.active_version}/mr.m4a`,object=f.BUCKET.files.get(key);
+ await saveLyrics(f,{lyrics_mode:'no_lyrics'});
+ assert.equal(f.BUCKET.files.get(key),object);
+ assert.equal(f.sql.prepare('SELECT state FROM karaoke_jobs').get().state,'ready');
+ await saveLyrics(f,{lyrics_mode:'synced',lyrics:readyLyrics});
+ const timing=await claim(f);assert.equal(timing.mr_ready,1);
+ assert.equal((await f.internal(`/internal/karaoke/${timing.id}/finish`,{token:timing.lease_token})).status,200);
+ assert.equal((await current(f)).active_version,ready.active_version);
+ assert.equal((await f.call('/api/uploads/one/unpublish','POST',{})).status,200);
+ assert.equal((await f.call('/api/karaoke/one')).status,404);
+ assert.equal((await f.call('/api/uploads/one/retry','POST',{})).status,200);
+ assert.equal((await f.call('/api/karaoke/one')).status,200);
+ assert.equal(await claim(f),null);
+ f.sql.exec("UPDATE tracks SET original_key='original/new.wav' WHERE id='one'");
+ assert.equal((await f.call('/api/karaoke/one')).status,404);
+ await saveLyrics(f,{lyrics_mode:'synced',lyrics:readyLyrics});
+ const replacement=await claim(f);assert.equal(replacement.mr_ready,0);
+ assert.equal(f.BUCKET.files.get(key),object);
 });

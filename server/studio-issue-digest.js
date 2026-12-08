@@ -1,4 +1,5 @@
 import {id,now,query,rows} from './db.js';
+import {hasKaraokeLyricsSQL} from './karaoke-eligibility.js';
 
 // Only compiler-owned issue labels can appear in a push. Worker diagnostics stay in Studio.
 const labels = [
@@ -9,7 +10,8 @@ const labels = [
 const active=`SELECT v.track_id,v.title,v.issue,v.waiting,d.day,d.created,d.cutoff
  FROM notification_digests d CROSS JOIN studio_processing_issues v
  WHERE d.recipient=?1 AND d.day GLOB 'studio/*' AND d.cutoff>=0 AND v.recipient=d.recipient
- AND v.track_id=substr(d.day,8,instr(substr(d.day,8),'/')-1) AND d.day='studio/'||v.track_id||'/'||v.issue`;
+ AND v.track_id=substr(d.day,8,instr(substr(d.day,8),'/')-1) AND d.day='studio/'||v.track_id||'/'||v.issue
+ AND (v.issue IN ('registration','lyrics') OR EXISTS(SELECT 1 FROM tracks t WHERE t.id=v.track_id AND ${hasKaraokeLyricsSQL('t')}))`;
 const open="kind='work_status' AND target_kind='studio' AND entity_id='open' AND recipient=?1";
 const labelsSQL=labels.map(([code,label],index)=>`('${code}',${index},'${label}')`).join(',');
 

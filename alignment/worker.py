@@ -1,4 +1,5 @@
-import json, os, pathlib, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import json, os, pathlib, signal, subprocess, sys, tempfile, time, urllib.error, urllib.request
+from contextlib import suppress
 
 BASE=os.environ['AIFECT_ORIGIN'].rstrip('/')
 TOKEN=os.environ['TRANSCODER_TOKEN']
@@ -6,12 +7,12 @@ TOKEN=os.environ['TRANSCODER_TOKEN']
 KARAOKE_REASONS={3:'duration_mismatch',4:'unreadable',5:'silent'}
 HERE=pathlib.Path(__file__).resolve().parent
 
-def request(path,method='GET',data=None,job=None,content_type='application/json'):
+def request(path,method='GET',data=None,job=None,content_type='application/json',timeout=180):
     headers={'Authorization':'Bearer '+TOKEN,'Content-Type':content_type,'User-Agent':'AIFECT-Lyrics/1.0 (+https://aifect.co.kr)'}
     if job: headers['X-Job-Token']=job['lease_token']
     if isinstance(data,dict): data=json.dumps(data).encode()
     if hasattr(data,'fileno'): headers['Content-Length']=str(os.fstat(data.fileno()).st_size)
-    return urllib.request.urlopen(urllib.request.Request(BASE+path,data=data,headers=headers,method=method),timeout=180)
+    return urllib.request.urlopen(urllib.request.Request(BASE+path,data=data,headers=headers,method=method),timeout=timeout)
 
 def download(path,job,target):
     with request(path,job=job) as response, target.open('wb') as out:
@@ -36,33 +37,69 @@ def process(job):
         with request(path+'/finish','POST',result,job): pass
         print(json.dumps({'event':'lyrics_ready','job':job['id'],'lines':len(result['timings'])}),flush=True)
 
-def karaoke_step(name,folder,timeout):
-    subprocess.run([sys.executable,str(HERE/'karaoke_engine.py'),name,folder],check=True,capture_output=True,timeout=timeout)
+class KaraokeCancelled(Exception):
+    pass
+
+def karaoke_lease(job):
+    try:
+        with request('/internal/karaoke/'+job['id']+'/lease',job=job,timeout=5): pass
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 409): raise KaraokeCancelled from exc
+        raise
+
+def karaoke_step(name,folder,timeout,job):
+    karaoke_lease(job)
+    command=[sys.executable,str(HERE/'karaoke_engine.py'),name,folder]
+    deadline=time.monotonic()+timeout
+    # The process group includes ffmpeg grandchildren.
+    with subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True) as child:
+        try:
+            while True:
+                remaining=deadline-time.monotonic()
+                if remaining<=0: raise subprocess.TimeoutExpired(command,timeout)
+                try:
+                    stdout,stderr=child.communicate(timeout=min(3,remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    karaoke_lease(job)
+        except BaseException:
+            with suppress(ProcessLookupError): os.killpg(child.pid,signal.SIGKILL)
+            child.communicate()
+            raise
+        if child.returncode: raise subprocess.CalledProcessError(child.returncode,command,stdout,stderr)
 
 def karaoke(job):
     path='/internal/karaoke/'+job['id']
+    karaoke_lease(job)
+    print(json.dumps({'event':'karaoke_started','job':job['id'],'track':job['track_id'],
+                      'separation':not job['mr_ready'] and job['mr_source']=='auto'}),flush=True)
     with tempfile.TemporaryDirectory(prefix='aifect-karaoke-') as folder:
         root=pathlib.Path(folder)
         (root/'job.json').write_text(json.dumps(job),encoding='utf-8')
         if not job['mr_ready']:
             if job['mr_source']=='upload':
                 download(path+'/mr-source',job,root/('mr-source.'+job['mr_ext']))
-                karaoke_step('convert',folder,600)
+                karaoke_step('convert',folder,600,job)
             else:
                 download(path+'/audio',job,root/'audio.m4a')
-                karaoke_step('separate',folder,2400)
+                karaoke_step('separate',folder,2400,job)
+                karaoke_lease(job)
                 upload(path+'/vocals',job,root/'vocals.m4a')
+            karaoke_lease(job)
             upload(path+'/mr',job,root/'mr.m4a')
         result={'words':None}
         if job['lyrics_text']:
             if not (root/'vocals.wav').exists():
                 download(path+('/vocals' if job['vocals_ready'] else '/audio'),job,root/'align-source.m4a')
             try:
-                karaoke_step('words',folder,900)
+                karaoke_step('words',folder,900,job)
                 result=json.loads((root/'words.json').read_text(encoding='utf-8'))
+            except KaraokeCancelled:
+                raise
             except Exception as exc:
                 # The MR is still usable; the server marks only the word timings as failed.
                 print(json.dumps({'event':'karaoke_words_error','type':type(exc).__name__,'job':job['id']}),flush=True)
+        karaoke_lease(job)
         try:
             with request(path+'/finish','POST',result,job): pass
         except urllib.error.HTTPError as exc:
@@ -91,6 +128,8 @@ def main():
                 kind='karaoke'
                 with request('/internal/karaoke/claim','POST',{}) as response: job=json.load(response)['job']
                 if job: karaoke(job)
+        except KaraokeCancelled:
+            print(json.dumps({'event':'karaoke_cancelled','job':job['id'],'track':job['track_id']}),flush=True)
         except Exception as exc:
             detail=(exc.stderr or b'')[-600:].decode('utf-8','replace') if isinstance(exc,subprocess.CalledProcessError) else None
             print(json.dumps({'event':kind+'_error','type':type(exc).__name__,'status':getattr(exc,'code',None),'job':job['id'] if job else None,'detail':detail},ensure_ascii=False),flush=True)
