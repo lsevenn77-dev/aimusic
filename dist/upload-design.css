@@ -289,9 +289,111 @@ body:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
 .track-editor-workspace .rights-check {margin:0 0 12px;padding:0;border:0;background:none}
 .track-editor-workspace .rights-check .checkbox-line {padding:7px 0;min-height:44px;align-items:flex-start;color:var(--ds-text)}
 .track-editor-workspace .rights-check input {flex:none;accent-color:var(--upload-accent)}
-.upload-qa dt {margin-top:14px;color:var(--ds-text);font-weight:650}
-.upload-qa dd {margin:4px 0 0;color:var(--ds-body);line-height:1.65}
-.upload-qa a {color:var(--ds-selected)}
+html:has(#dialog[open] .upload-qa),body:has(#dialog[open] .upload-qa) {overflow:hidden;overscroll-behavior:none}
+#dialog.compact-popup:has(.upload-qa) {
+ --qa-purple:#c9b7f4;
+ --qa-body:color-mix(in srgb,var(--ds-text) 60%,var(--ds-muted));
+ --qa-pad:clamp(14px,3vw,24px);
+ --qa-inset:max(10px,env(safe-area-inset-top),env(safe-area-inset-bottom));
+ position:fixed;inset:0;margin:auto;
+ width:min(780px,calc(100% - 2 * max(10px,env(safe-area-inset-left),env(safe-area-inset-right))));max-width:none;
+ height:min(680px,calc(100dvh - 2 * var(--qa-inset)));max-height:none;
+ padding:0;overflow:hidden;background:var(--ds-panel);
+}
+#dialog.compact-popup:has(.upload-qa) #dialog-content {height:100%;width:100%;max-height:none;overflow:hidden;container:upload-qa / size}
+#dialog.compact-popup[data-input-viewport]:has(.upload-qa) #dialog-content {overflow:hidden!important}
+#dialog.compact-popup .upload-qa {
+ height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr);
+ color:var(--qa-body);font-size:15px;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere;
+}
+#dialog.compact-popup .upload-qa header {display:grid;gap:8px;padding:16px var(--qa-pad) 5px}
+#dialog.compact-popup .upload-qa h2 {margin:0;padding-inline-end:44px;color:var(--ds-text);font-size:22px;line-height:1.35}
+#dialog.compact-popup .upload-qa h2:focus {outline:none}
+#dialog.compact-popup .upload-qa p {margin:0;color:var(--qa-body);font-size:inherit}
+#dialog.compact-popup .upload-qa header > p {font-size:14px}
+.upload-qa-search {
+ display:flex;align-items:center;min-width:0;gap:8px;padding-inline-start:12px;min-height:44px;
+ border:1px solid var(--ds-line);border-radius:var(--ds-radius-sm,8px);background:var(--ds-bg);
+}
+.upload-qa-search:focus-within {border-color:var(--qa-purple)}
+.upload-qa-search > svg {flex:none}
+#dialog.compact-popup .upload-qa-search input {
+ flex:1 1 0;width:100%;min-height:42px;padding:0 8px 0 0;border:0;border-radius:0;
+ background:transparent;box-shadow:none;color:var(--ds-text);outline:none;font-size:16px;
+}
+.upload-qa-search input::placeholder {color:var(--ds-muted);opacity:1}
+.upload-qa-search input::-webkit-search-cancel-button {display:none}
+#dialog.compact-popup .upload-qa .upload-qa-search button {
+ width:44px;height:42px;min-height:42px;padding:0;border:0;background:transparent;color:var(--ds-text);
+}
+#dialog.compact-popup .upload-qa-search button span {font-size:24px;line-height:1}
+.upload-qa-categories {
+ display:flex;gap:6px;min-width:0;overflow:auto hidden;overscroll-behavior-inline:contain;padding:2px;
+ scrollbar-width:thin;scrollbar-color:var(--ds-line) transparent;
+}
+#dialog .upload-qa-categories::-webkit-scrollbar-thumb {background:var(--ds-muted)}
+#dialog.compact-popup .upload-qa .upload-qa-categories button {
+ padding-inline:8px;border:1px solid var(--ds-line);border-radius:var(--ds-radius-sm,8px);
+ background:transparent;color:var(--ds-body);font-size:13px;white-space:nowrap;
+}
+#dialog.compact-popup .upload-qa-categories button[aria-pressed="true"] {
+ border-color:color-mix(in srgb,var(--qa-purple) 52%,transparent);
+ background:color-mix(in srgb,var(--qa-purple) 12%,transparent);color:var(--qa-purple);
+}
+.upload-qa-count {
+ display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;
+ padding-inline:var(--qa-pad);border-bottom:1px solid var(--ds-line);font-size:13px;
+}
+#dialog.compact-popup .upload-qa .upload-qa-count button {
+ padding:0 6px;border:0;background:transparent;color:var(--ds-text);font-size:13px;
+}
+.upload-qa-body {display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+.upload-qa-results {
+ min-height:0;overflow:auto;overscroll-behavior-y:contain;padding-inline:var(--qa-pad);
+ scrollbar-width:thin;scrollbar-color:var(--ds-line) transparent;
+}
+.upload-qa-results ul {padding:0;margin:0;list-style:none}
+.upload-qa-results li {border-bottom:1px solid var(--ds-line)}
+.upload-qa-results h3 {margin:0}
+#dialog.compact-popup .upload-qa .upload-qa-question {
+ display:grid;grid-template-columns:1.5em minmax(0,1fr) 16px;align-items:center;justify-content:stretch;gap:6px;
+ width:100%;height:auto;min-height:44px;padding:10px 6px;border:0;background:transparent;
+ color:var(--ds-text);text-align:start;font-size:15px;font-weight:600;line-height:1.5;
+}
+#dialog.compact-popup .upload-qa .upload-qa-question:hover {background:var(--ds-hover)}
+#dialog.compact-popup .upload-qa .upload-qa-question[aria-expanded="true"] {color:var(--qa-purple)}
+.upload-qa-question svg {width:16px;height:16px;rotate:90deg;color:inherit}
+.upload-qa-question[aria-expanded="true"] svg {rotate:-90deg}
+.upload-qa-answer {
+ display:grid;grid-template-columns:1.5em minmax(0,1fr);gap:6px;
+ padding:2px 6px 14px;font-size:15px;
+}
+.upload-qa-answer > span {color:#8eddd2;font-weight:650}
+#dialog.compact-popup .upload-qa-answer p + p {margin-top:8px}
+.upload-qa-answer a {display:inline-block;margin-top:8px}
+#dialog.compact-popup .upload-qa a {color:var(--qa-purple);text-decoration:underline;text-underline-offset:3px}
+.upload-qa-empty {display:grid;justify-items:center;gap:4px;padding:24px 0;text-align:center}
+.upload-qa-empty strong {color:var(--ds-text)}
+.upload-qa-empty button {margin-top:6px}
+#dialog.compact-popup .upload-qa .upload-qa-footer {
+ display:grid;gap:6px;margin:0;padding:10px var(--qa-pad) 4px;
+ border-top:1px solid var(--ds-line);font-size:13px;
+}
+.upload-qa-notice h3 {margin:0 0 2px;color:var(--ds-text);font-size:14px;font-weight:600}
+.upload-qa-contact {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:12px}
+.upload-qa-contact a {display:inline-flex;align-items:center;min-height:44px;font-size:14px}
+#dialog.compact-popup .upload-qa :is(button,a):focus-visible {outline:2px solid var(--qa-purple);outline-offset:-2px}
+
+@media (min-width:801px) {
+ .upload-qa-categories {flex-wrap:wrap;overflow:visible}
+}
+
+/* Keep the questions reachable when the on-screen keyboard leaves little room. */
+@container upload-qa (max-height:460px) {
+ #dialog.compact-popup .upload-qa header {gap:5px;padding-block:10px 0}
+ .upload-qa-body {display:block;overflow:auto;overscroll-behavior-y:contain;scrollbar-width:thin}
+ .upload-qa-results {overflow:visible;min-height:80px}
+}
 
 #album-cover-editor.compact-popup.photo-crop-dialog[open] {
   --popup-button-height:44px;display:flex;flex-direction:column;width:min(540px,calc(100% - 24px));max-width:calc(100% - 24px);

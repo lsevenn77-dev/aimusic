@@ -128,7 +128,7 @@ function uploadHTML(d){
  return `<div class="track-editor-page"><div class="upload-page-heading"><h1>음원 업로드</h1>
   <div class="upload-heading-tools"><span>${uploadRequiredMark} 필수 입력</span><div class="upload-help-actions">
    <button type="button" class="small-button upload-qa-button" data-upload-guide aria-haspopup="dialog">${icon('list')} 업로드 순서</button>
-   <button type="button" class="small-button upload-qa-button" data-upload-qa><span aria-hidden="true">?</span> 업로드 Q&A</button>
+   <button type="button" class="small-button upload-qa-button" data-upload-qa aria-haspopup="dialog"><span aria-hidden="true">?</span> 업로드 Q&A</button>
   </div></div>
  </div>${uploadQuotaHTML(d.upload_quota)}
  <form id="upload-form" class="upload-form track-editor-workspace" data-quota-exhausted="${d.upload_quota?.remaining===0}">
@@ -169,24 +169,6 @@ function bindUploadEditorState(form){
   state.textContent=form._submitted?'등록 접수 완료':form._busy?'등록 처리 중':pending?'파일 확인 중':exhausted?'이번 달 제작곡 등록 한도를 사용했습니다.':remaining?`필수 입력이 남은 섹션 ${remaining}개`:'등록할 수 있습니다.';
  };
 }
-function uploadQaHTML(){
- return `<div class="upload-qa"><h2 tabindex="-1" autofocus>업로드 Q&A</h2><dl>
-  <dt>어떤 파일을 준비해야 하나요?</dt><dd>5초~20분, 최대 80MB의 WAV · FLAC · MP3 원본 음원과 최대 5MB의 JPG · PNG · WebP 커버가 필요합니다. 커버는 정사각형을 권장하며 최대 1,600px WebP로 저장됩니다.</dd>
-  <dt>원본 음원과 커버는 어디에서 등록하나요?</dt><dd>‘음원과 기본 정보’의 ‘원본 음원 등록’에서 파일을 선택하고 미리 들을 수 있습니다. ‘커버 이미지 등록’에서 이미지를 고르고 필요하면 ‘이미지 편집’에서 구도를 조정하세요. 아래에 곡 제목과 곡 소개(선택)를 입력합니다.</dd>
-  <dt>어떤 가사 등록 방식을 선택하나요?</dt><dd>‘가사 입력하고 자동 싱크 (추천)’를 고른 뒤 가사 언어를 선택하고 가사를 붙여넣거나 ‘TXT 파일 불러오기’를 사용하세요. 음원 변환 후 자동 싱크가 적용되며 스튜디오에서 확인하고 수정할 수 있습니다. 시간을 직접 지정하거나 LRC를 불러오려면 ‘직접 싱크 등록 / LRC’를 선택하세요.</dd>
-  <dt>가사가 없는 곡도 등록할 수 있나요?</dt><dd>‘가사가 없는 노래’를 선택하면 감상용으로 등록됩니다. ‘나중에 등록’을 선택한 경우에는 스튜디오에서 가사를 추가할 수 있습니다. 10분 이하 곡은 가사와 반주가 준비되면 노래방에서 이용할 수 있습니다.</dd>
-  <dt>노래방 반주를 꼭 직접 올려야 하나요?</dt><dd>10분 이하 곡에는 노래방용 반주(MR)가 자동 생성됩니다. 직접 만든 반주가 있다면 ‘직접 만든 반주 등록’에서 원곡과 시작점과 길이가 같은 WAV · FLAC · MP3 파일을 선택하세요. 자동 생성된 반주에 일부 보컬이나 잡음이 남을 수 있습니다. 10분을 초과한 곡은 감상용으로 등록됩니다.</dd>
-  <dt>가사 파일과 입력 제한은 무엇인가요?</dt><dd>자동 싱크는 최대 6,000자, 실제 가사 200줄, 줄당 300자입니다. 반복 가사는 부르는 순서대로 모두 적어 주세요. 대괄호 안 구간 설명은 싱크 계산에서 제외됩니다. UTF-8 TXT(자동 싱크)와 LRC 또는 TXT(직접 싱크)는 최대 64KB입니다.</dd>
-  <dt>장르와 기분 · 활동은 어떻게 추가하나요?</dt><dd>‘장르 및 태그’에서 추천 목록을 펼치거나 원하는 이름을 검색·직접 입력한 뒤 ‘추가’를 누르세요. 등록 장르는 최대 3개, 기분 · 활동은 최대 4개입니다. ‘자동 장르 기입’을 누르면 선택한 원본 음원을 분석해 장르를 추가합니다.</dd>
-  <dt>태그는 어떻게 추가하나요?</dt><dd>태그는 쉼표로 구분해 입력하세요. 제목이나 가사를 입력하면 ‘추천 태그’가 표시됩니다. 마음에 드는 추천 태그를 눌러 추가하거나 ‘추천 새로 받기’를 사용할 수 있습니다.</dd>
-  <dt>곡에 어떤 아티스트 이름이 표시되나요?</dt><dd>선택한 아티스트 카드의 이름이 곡에 표시됩니다. ‘+ 아티스트 등록’으로 새 아티스트를 추가할 수 있고, 따로 선택하지 않으면 제작자 이름으로 등록됩니다. 제작자 정보는 ‘프로필 수정’에서 바꿀 수 있습니다.</dd>
-  <dt>AI 없이 만든 곡도 등록할 수 있나요?</dt><dd>직접 만든 곡도 등록할 수 있습니다. ‘사용한 AI 도구’에서 음원이나 가사에 사용한 도구를 복수 선택하고, 목록에 없으면 ‘기타’에 적으세요. AI를 사용하지 않았다면 ‘AI 사용 안 함’을 선택하세요. ‘제작 참여’에서 사람이 맡은 부분을 표시할 수 있습니다.</dd>
-  <dt>음원 등록 버튼과 등록 상태는 어디에서 확인하나요?</dt><dd>페이지 맨 아래 ‘등록 동의’에서 ‘동의 내용 펼쳐보기’로 필수 내용을 확인하고, 동의한 뒤 ‘음원 등록’을 누르세요. ‘내 음악을 더 많은 사람에게 알리기’와 ‘음원 이용허락’은 선택 사항입니다. 등록 후 스튜디오에서 음원 변환과 가사 · 반주 준비 상태를 확인할 수 있습니다.</dd>
-  <dt>‘제작자 허락 후 무료 상업적 이용 허용’을 선택하면 어떻게 되나요?</dt><dd>상업적으로 사용할 음악을 찾는 사람에게 곡을 소개합니다. 이용자는 사용 전에 제작자의 허락을 받아야 합니다. 제3자에게 음원 이용을 허락할 권한이 있는 경우에만 선택해 주세요.</dd>
-  <dt>업로드 횟수와 이용 조건은 어디에서 확인하나요?</dt><dd>이번 달 제작곡 한도는 화면 상단에 표시됩니다. 매월 1일 한국시간에 새로 시작하며, 커버곡은 제한 없이 올릴 수 있습니다. 저작권과 반주·커버 이용허락은 <a href="/terms#original-upload" target="_blank" rel="noopener">음원 이용허락 약관</a>에서 확인할 수 있습니다.</dd>
- </dl></div>`;
-}
-
 function participationFields(value=''){return `<div class="participation">제작 참여 ${['작사','작곡','편곡','보컬','믹싱'].map(v=>`<label><input type="checkbox" name="participation" value="${v}" ${value.split(',').map(s=>s.trim()).includes(v)?'checked':''}>${v}</label>`).join('')}</div>`;}
 function studioHTML(d){return heading('스튜디오','음악, 이미지, 프로필을 한곳에서 관리하세요.')+uploadQuotaHTML(d.upload_quota)+`<div class="stats-grid"><div class="stat-card"><span>공개한 음악</span><strong>${d.tracks.filter(t=>t.status==='published').length}</strong></div><div class="stat-card"><span>업로드 · 변환 중</span><strong>${d.tracks.filter(t=>['queued','processing','uploading'].includes(t.status)).length}</strong></div><div class="stat-card"><span>AI 아티스트</span><strong>${d.artists.length}</strong></div></div><div class="section-heading"><h2>내 음원 · 앨범 커버</h2><a class="primary-button" href="#upload">음원 업로드 ${icon('plus')}</a></div><div class="surface">${d.tracks.length?d.tracks.map(t=>`<div class="studio-track"><div class="studio-track-title">${cover(t,'mini-cover')}<div><strong>${esc(t.title)}${t.kind==='cover'?' <b class="ai-mini cover-mini">COVER</b>':''}</strong><p>${{uploading:'파일 전송 대기',queued:'변환 대기',processing:'음원 변환 중',published:'공개됨',hidden:'비공개',failed:'변환 실패'}[t.status]}</p>${alignmentBadge(t.alignment_state)}<small class="classification-summary">${t.classification_source==='ai'?'AI · '+esc(AifectGenres.parseList(t.genres_json).join(' · '))+' / '+esc(AifectGenres.parseList(t.moods_json).map(id=>AifectGenres.MOODS.find(m=>m.id===id)?.name||id).join(' · ')):t.classification_state==='failed'?'AI 분류를 완료하지 못했습니다. 곡 정보에서 다시 요청할 수 있습니다.':['queued','processing'].includes(t.classification_state)?'AI가 장르와 기분을 분석하고 있습니다.':''}</small>${t.error?`<small class="form-error">${esc(t.error)}</small>`:''}</div></div><div class="inline-actions studio-track-actions"><a class="small-button" href="#manage/${t.id}">수정</a><button type="button" class="small-button danger-button" data-delete-track="${t.id}" data-track-title="${esc(t.title)}" data-track-kind="${t.kind}">삭제</button>${t.status==='published'?`<a class="small-button" href="#song/${t.id}">곡 보기</a><button class="small-button" data-hide-track="${t.id}">비공개</button>`:['failed','hidden'].includes(t.status)?`<button class="small-button" data-retry-track="${t.id}">${t.status==='hidden'?'다시 공개':'다시 변환'}</button>`:''}</div></div>`).join(''):'아직 업로드한 곡이 없습니다.'}</div>${section('내 프로필')}<a class="small-button" href="#profile/edit">프로필 수정</a>${section('AI 가수 · 아티스트 프로필')}<div class="artist-editors">${d.artists.length?d.artists.map(a=>`<details class="surface artist-editor"><summary>${portrait(a,'artist')}<div><strong>${userNickname(a.name,{artistId:a.id,entityType:'artist'})}</strong><span>${esc(a.genre)} · 사진과 소개 수정</span></div>${icon('chevron')}</summary><button type="button" class="small-button" data-directory-edit="${esc(a.id)}">프로필 수정</button></details>`).join(''):'<p class="quiet">음원 업로드에서 첫 AI 아티스트를 등록해 보세요.</p>'}</div>`;}
 function originalUploadConsentHTML(){
@@ -622,7 +604,7 @@ function bindStudioForms(){
   if(remembered){restoreUploadForm(uploadForm,remembered);uploadFormDraft=null;}
   bindUploadGenres(uploadForm,remembered?.genres,remembered?.moods);
   bindUploadArtist(uploadForm);
-  const qa=$('[data-upload-qa]');qa.onclick=()=>dialog(uploadQaHTML());
+  const qa=$('[data-upload-qa]');qa.onclick=()=>openUploadFaq(qa);
   const guide=$('[data-upload-guide]');guide.onclick=()=>openUploadGuide(guide);
  }
  bindImageInputs();bindLyricsEditor();bindUploadBackingTrack(uploadForm);bindProductionCredits();bindSongTagSuggestions();

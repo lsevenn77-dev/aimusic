@@ -4,6 +4,30 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../dist/actions.js',import.meta.url),'utf8').split('function bindForms(')[0];
+test('upload FAQ searches its titles, answer text and aliases within the selected category',()=>{
+ const faq=readFileSync(new URL('../dist/upload-faq.js',import.meta.url),'utf8');
+ const find=vm.runInNewContext(faq+';findUploadFaq');
+ assert.deepEqual([0,1,2,3,4,5,6].map(category=>find(category,'').length),[33,5,4,9,3,9,3]);
+ for(const [category,query,title] of [
+  [0,'음원은어떻게 등록하나요','음원은 어떻게 등록하나요?'],
+  [1,'fLaC','어떤 음원 파일을 등록할 수 있나요?'],
+  [1,'업로드한도','한 달에 몇 곡까지 등록할 수 있나요?'],
+  [1,'사진','커버 이미지는 어떻게 등록하나요?'],
+  [2,'수노','AI 도구를 여러 개 사용했다면 어떻게 하나요?'],
+  [5,'ＳＵＮＯ','무료 AI 서비스로 만든 음악도 등록할 수 있나요?'],
+  [5,'무료   플랜','무료 AI 서비스로 만든 음악도 등록할 수 있나요?'],
+  [5,'저작권','음원을 등록하면 저작권이 아이팩트로 넘어가나요?'],
+  [5,'상업적 이용','무료 상업적 이용 허용은 무엇인가요?'],
+  [3,'MR','노래방 반주(MR)를 따로 준비해야 하나요?'],
+  [3,'가사 오류','가사 등록에 실패하면 어떻게 하나요?'],
+  [3,'싱크실패','가사 등록에 실패하면 어떻게 하나요?'],
+  [3,'재등록','가사 등록에 실패하면 어떻게 하나요?'],
+  [4,'AI가수','아티스트를 반드시 등록해야 하나요?'],
+ ])assert.ok(find(category,query).some(item=>item.question===title),query);
+ assert.equal(find(1,'suno').length,0);
+ assert.equal(find(0,'일치할 수 없는 검색어').length,0);
+});
+
 test('each upload guide action has a numbered location in a shipped WebP capture',()=>{
  const guide=readFileSync(new URL('../dist/upload-guide.js',import.meta.url),'utf8');
  const {steps,screens}=vm.runInNewContext(guide+';({steps:uploadGuideSteps,screens:uploadGuideScreens})');
