@@ -82,7 +82,7 @@ export function setup({api,openMember,openReports,refreshReports,toast}){
   const context=root.querySelector('[data-lounge-post-filter]');
   context.hidden=!post;
   root.querySelector('[data-lounge-post-id]').textContent=post;
-  search.elements.q.placeholder=mode==='history'?'회원 ID · 대상 번호 · 조치 ID 검색':'제목 · 내용 · 닉네임 · 회원 ID 검색';
+  search.elements.q.placeholder=mode==='history'?'회원 ID · 대상 번호 · 조치 ID 검색':'제목 · 내용 · 게시글 ID 검색';
  }
  async function loadList(){
   const ticket=++listTicket;

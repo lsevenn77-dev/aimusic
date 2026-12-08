@@ -195,13 +195,12 @@
   return base+(q.size?'?'+q:'');
  }
  function listResults(data,q){
-  let position=(data.page-1)*limits.page;
   const rows=data.items.map(p=>{
    const notice=p.category==='notice',pinLabel=p.pinned?'상단 고정':'공지';
    return `<tr class="lounge-board-row${notice?' lounge-board-row-notice':''}"${managed(p)}>
-   <td class="lounge-board-number">${notice?`<span class="lounge-board-pin" role="img" aria-label="${pinLabel}" title="${pinLabel}">${icon('dmPin',16)}</span>`:++position}</td>
+   <td class="lounge-board-pin-cell">${notice?`<span class="lounge-board-pin" role="img" aria-label="${pinLabel}" title="${pinLabel}">${icon('dmPin',16)}</span>`:''}</td>
    <td class="lounge-board-title"><div class="lounge-board-title-line">
-    ${loungeCategoryBadge(p.category)}
+    <span class="lounge-board-category">${loungeCategoryBadge(p.category)}</span>
     <a href="${esc(canonical(p.id))}" data-lounge-route="#lounge/${esc(p.id)}">${esc(p.title)}</a>
     ${!notice&&p.comment_count?`<span class="lounge-board-count" aria-label="댓글 ${p.comment_count}개">(${p.comment_count})</span>`:''}
     ${p.has_images?`<span class="lounge-board-attachment" title="이미지 첨부" aria-label="이미지 첨부">${icon('image',14)}</span>`:''}
@@ -214,7 +213,7 @@
   }).join('');
   const blank=q.get('q')?AifectMessages.searchEmpty:q.get('category')?'이 말머리에 게시글이 없습니다.':'아직 게시글이 없습니다.';
   return `<table class="lounge-board-table" aria-label="라운지 게시글">
-   <thead><tr><th class="lounge-board-number" scope="col">No.</th><th scope="col">제목</th><th class="lounge-board-author" scope="col">작성자</th>
+   <thead><tr><td class="lounge-board-pin-cell" aria-hidden="true"></td><th scope="col">제목</th><th class="lounge-board-author" scope="col">작성자</th>
     <th class="lounge-board-date" scope="col">작성일</th><th class="lounge-board-metric" scope="col">좋아요</th></tr></thead>
    <tbody>${rows||`<tr class="lounge-board-empty"><td class="lounge-empty" colspan="5">${blank}</td></tr>`}</tbody></table>${pager(q,data.page,data.more)}`;
  }

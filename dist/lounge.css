@@ -116,8 +116,9 @@
 .lounge-board-table :is(th,td){box-sizing:border-box;padding:0 8px;border-bottom:1px solid var(--ds-line);vertical-align:middle}
 .lounge-board-table th{height:36px;color:var(--ds-muted);font-size:var(--pc-font-caption,.75rem);font-weight:600;text-align:left}
 .lounge-board-row td{height:48px;color:var(--ds-muted);font-size:var(--pc-font-meta,13px)}
-.lounge-board-table .lounge-board-number{width:3.5rem;text-align:center}
-.lounge-board-pin{display:grid;place-items:center;color:#8EDDD2}
+/* End the column at the pin's right edge to keep its desktop offset. */
+.lounge-board-table .lounge-board-pin-cell{width:calc(1.75rem + 8px);padding:0}
+.lounge-board-pin{display:grid;justify-items:end;color:#8EDDD2}
 .lounge-board-pin svg{display:block;width:16px;height:16px}
 .lounge-board-table .lounge-board-author{width:8.5rem}
 .lounge-board-table .lounge-board-date{width:7rem;white-space:nowrap}
@@ -127,7 +128,9 @@
   --pc-font-card:.875rem;
   display:flex;align-items:center;min-width:0;gap:8px;
 }
-.lounge-board-title-line .lounge-category,.lounge-post-title .lounge-category{--pc-font-meta:.75rem;flex:none}
+.lounge-board-category{--pc-font-meta:.75rem;display:flex;flex:0 0 calc(5.5 * var(--pc-font-meta) + 16px)}
+.lounge-board-category .lounge-category{flex:none}
+.lounge-post-title .lounge-category{--pc-font-meta:.75rem;flex:none}
 .lounge-board-title-line a{
   min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;
   color:var(--ds-text);font-size:var(--pc-font-card);font-weight:500;line-height:1.4;
@@ -266,10 +269,8 @@
    display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px;padding:8px 0;border-bottom:1px solid var(--ds-line);
  }
  .lounge-board-table .lounge-board-row td{width:auto;height:auto;padding:0;border:0}
- .lounge-board-row .lounge-board-number{display:none}
- .lounge-board-title{flex:0 0 100%;min-width:0}
- .lounge-board-row-notice .lounge-board-number{display:grid;flex:0 0 16px;align-self:flex-start;min-height:22px}
- .lounge-board-row-notice .lounge-board-title{flex-basis:calc(100% - 24px)}
+ .lounge-board-row .lounge-board-pin-cell{display:grid;place-items:center;flex:0 0 16px;align-self:flex-start;min-height:22px}
+ .lounge-board-title{flex:0 0 calc(100% - 24px);min-width:0}
  .lounge-board-title-line{--pc-font-card:.9375rem;align-items:baseline}
  .lounge-board-title-line a{white-space:normal;overflow-wrap:anywhere}
  .lounge-board-row td.lounge-board-metric,.lounge-board-mobile-stat{display:inline-flex;align-items:center;gap:3px}

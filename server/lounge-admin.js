@@ -124,10 +124,10 @@ export async function loungeAdminList(env,q){
   sanctioned=q.get('sanctioned')||'',search=q.get('search')||'all',since=day(q,'from'),until=day(q,'to');
  if((category&&!Object.hasOwn(loungeCategories,category))||!['','public','hidden','deleted'].includes(state)||
   !['','needed','reviewed','none'].includes(review)||!['','yes','no','pending'].includes(reported)||!['','yes','no'].includes(sanctioned)||
-  !['all','title','body','comment','author','member'].includes(search)||(since!==null&&until!==null&&since>until))fail(400,'목록 조건을 확인해 주세요.');
+  !['all','title','body','comment','author','member','post'].includes(search)||(since!==null&&until!==null&&since>until))fail(400,'목록 조건을 확인해 주세요.');
  const base=[],baseArgs=[],where=[],args=[],post=q.get('post')||'';
  if(post){
-  if(!/^[\w-]{1,96}$/.test(post))fail(400,'게시글 번호를 확인해 주세요.');
+  if(!/^[\w-]{1,96}$/.test(post))fail(400,'게시글 ID를 확인해 주세요.');
   base.push('p.id=?');baseArgs.push(post);
  }
  if(category){base.push('p.category=?');baseArgs.push(category);}
@@ -138,7 +138,8 @@ export async function loungeAdminList(env,q){
   const match={title:plainMatch('title'),body:plainMatch('body'),
    comment:`(kind='lounge_comment' AND ${plainMatch('body')} OR kind='lounge_post' AND EXISTS(
     SELECT 1 FROM lounge_comments body_search WHERE body_search.post_id=monitored.id AND ${plainMatch('body_search.body')}))`,
-   author:plainMatch('author'),member:`(${plainMatch('user_id')} OR ${plainMatch('public_id')} OR ${plainMatch('CAST(public_number AS TEXT)')})`};
+   author:plainMatch('author'),member:`(${plainMatch('user_id')} OR ${plainMatch('public_id')} OR ${plainMatch('CAST(public_number AS TEXT)')})`,
+   post:'post_id=?'};
   const fields=search==='all'?Object.values(match):[match[search]];
   where.push('('+fields.join(' OR ')+')');args.push(...Array(fields.join('').split('?').length-1).fill(term));
  }

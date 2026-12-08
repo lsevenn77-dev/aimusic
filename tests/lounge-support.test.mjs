@@ -265,6 +265,10 @@ test('post, comment and attachment ownership, idempotence, likes and parent visi
  const requests=await Promise.all([f.call(api,'POST',post),f.call(api,'POST',post)]);
  assert.deepEqual(requests.map(x=>x.status).sort(),[200,201]);
  const pid=requests[0].body.id,path=api+'/'+pid;
+ assert.equal(requests[1].body.id,pid);
+ const separate=await f.call(api,'POST',{...post,request_id:key()});
+ assert.equal(separate.status,201);
+ assert.notEqual(separate.body.id,pid);
  const published=(await get(f,path)).body.post;
  assert.equal(published.images.length,1);
  assert.equal((await response(f,path+'/images/'+published.images[0])).headers.get('content-type'),'image/webp');
@@ -272,6 +276,7 @@ test('post, comment and attachment ownership, idempotence, likes and parent visi
  const edit={...form({images:[picture],keep_images:published.images}),version:1};
  assert.deepEqual((await Promise.all([f.call(path,'PATCH',edit),f.call(path,'PATCH',edit)])).map(r=>r.status),[200,200]);
  const revised=(await get(f,path)).body.post;
+ assert.equal(revised.id,pid);
  assert.equal(revised.images.length,2);
  assert.equal(revised.version,2);
  assert.equal((await f.call(path+'/like','PUT',null,null)).status,401);
@@ -498,6 +503,9 @@ test('moderation monitoring searches every row, shows review signals and leaves 
  assert.ok(!signals.body.items.some(x=>x.id===song||x.id===prompt));
  const search=new URLSearchParams({mode:'comments',search:'comment',q:'고유한 댓글',post:song,reported:'no',state:'public'});
  assert.deepEqual((await list(search)).body.items.map(x=>x.id),[comment]);
+ assert.deepEqual((await list('search=post&q='+song)).body.items.map(x=>x.post_id),[song]);
+ assert.deepEqual((await list('q='+song)).body.items.map(x=>x.post_id),[song]);
+ assert.deepEqual((await list('mode=comments&search=post&q='+song)).body.items.map(x=>x.id),[comment]);
  assert.ok((await list('search=member&q=other')).body.items.some(x=>x.id===song));
  assert.ok((await list('search=author&q=other')).body.items.some(x=>x.id===song));
  assert.deepEqual((await list('from=2026-02-30')).status,400);
