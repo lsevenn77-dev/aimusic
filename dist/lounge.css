@@ -407,12 +407,54 @@
 .lounge-upload-feedback:has(p:empty):has(button[hidden]),.lounge-editor-status:empty,.lounge-composer .form-error:empty{display:none}
 .lounge-tool[hidden]{display:none}
 .lounge-composer .form-error{margin:0}
-.lounge-inline-image{display:block;margin:12px 0;max-width:100%;width:fit-content}
-.lounge-inline-image>img,.lounge-inline-image .lounge-zoom img{
+.lounge-inline-image{display:block;margin:12px 0;max-width:100%;width:var(--lounge-image-width,fit-content)}
+.lounge-inline-image>img,.lounge-inline-image .lounge-zoom img,.lounge-image-preview img{
   display:block;width:auto;height:auto;max-width:100%;max-height:520px;object-fit:contain;border-radius:8px;
 }
 .lounge-inline-image .lounge-zoom{max-width:100%;min-height:0;border:0}
-.lounge-inline-image figcaption{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:3px;font-size:13px;color:var(--ds-muted)}
+.lounge-inline-image.lounge-sized-image img,.lounge-image-preview.lounge-sized-image img{width:100%;max-height:none}
+.lounge-sized-image :is(.lounge-zoom,[data-lounge-photo]){width:100%}
+:is(.lounge-inline-image,.lounge-image-preview)[data-lounge-align=center]{margin-inline:auto}
+:is(.lounge-inline-image,.lounge-image-preview)[data-lounge-align=right]{margin-inline-start:auto}
+.lounge-inline-image.lounge-editor-image{width:100%;margin-inline:0}
+.lounge-image-preview{
+  position:relative;width:var(--lounge-image-width,fit-content);max-width:100%;border-radius:8px;
+}
+.lounge-image-preview button{
+  display:block;max-width:100%;padding:0;
+  border:0;border-radius:8px;background:transparent;color:var(--ds-muted);cursor:pointer;
+  font:inherit;text-align:left;user-select:none;
+}
+.lounge-edit-body .lounge-editor-image.ProseMirror-selectednode{outline:none}
+.lounge-editor-image.ProseMirror-selectednode .lounge-image-preview{outline:2px solid var(--lounge-accent);outline-offset:1px}
+.lounge-image-preview [data-lounge-resize]{
+  position:absolute;z-index:1;display:none;width:18px;height:18px;touch-action:none;cursor:nwse-resize;
+}
+[data-lounge-resize]::before{
+  content:'';position:absolute;inset:4px;border-radius:2px;background:var(--lounge-accent);
+}
+[data-lounge-resize^=n]{top:-9px}
+[data-lounge-resize^=s]{bottom:-9px}
+[data-lounge-resize$=w]{left:-9px}
+[data-lounge-resize$=e]{right:-9px}
+.lounge-image-preview :is([data-lounge-resize=ne],[data-lounge-resize=sw]){cursor:nesw-resize}
+@media (any-pointer:fine){
+ .lounge-editor-image.ProseMirror-selectednode [data-lounge-resize]{display:block}
+}
+.lounge-editor-image figcaption{font-size:13px;color:var(--ds-muted);white-space:normal}
+.lounge-image-tools{
+  display:flex;align-items:center;flex-wrap:wrap;width:fit-content;max-width:100%;
+  margin-top:6px;padding:3px;border:1px solid var(--ds-line);border-radius:8px;
+  background:var(--lounge-editor-surface);white-space:normal;user-select:none;
+}
+.lounge-editor-image:not(.ProseMirror-selectednode) .lounge-image-tools{display:none}
+.lounge-editor-image:has(>[data-lounge-align=center]) .lounge-image-tools{margin-inline:auto}
+.lounge-editor-image:has(>[data-lounge-align=right]) .lounge-image-tools{margin-inline-start:auto}
+.lounge-image-tools>*{max-width:100%;flex-wrap:wrap;padding-inline:3px}
+.lounge-image-tools>*+*{border-inline-start:1px solid var(--ds-line)}
+.lounge-image-tools .lounge-media-actions{margin-inline-start:0}
+.lounge-image-tools .lounge-tool svg{width:17px;height:17px}
+.lounge-image-size{color:var(--lounge-accent);padding-inline:4px;white-space:nowrap}
 .lounge-media-actions{display:flex;align-items:center;gap:1px;justify-content:flex-end;margin-inline-start:auto}
 .lounge-media-actions [data-lounge-media=up] svg{transform:rotate(-90deg)}
 .lounge-media-actions [data-lounge-media=down] svg{transform:rotate(90deg)}
@@ -456,6 +498,8 @@
  .lounge-content .lounge-tool{min-height:44px}
  .lounge-content .lounge-tool:not(.lounge-size-trigger){min-width:44px}
  .lounge-tool-group{padding-inline:2px}
+ .lounge-image-tools .lounge-image-sizes{flex-basis:100%;border-bottom:1px solid var(--ds-line)}
+ .lounge-image-sizes+.lounge-tool-group{border-inline-start:0}
  .lounge-composer .lounge-title-fields{grid-template-columns:minmax(98px,30%) minmax(0,1fr);gap:8px}
  .lounge-edit-body .ProseMirror{padding-inline:13px}
  .lounge-edit-body .ProseMirror[data-empty]::before{inset-inline:13px;padding:0}

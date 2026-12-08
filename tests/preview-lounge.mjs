@@ -26,6 +26,45 @@ const snap=async(page,name,fullPage=false)=>{if(out)await page.screenshot({path:
 const text=async (page,selector,value)=>page.locator(selector).getByText(value,{exact:false}).first().waitFor();
 const step=name=>process.stdout.write(name+'\n');
 const photoFile=(buffer=picture,name='qa.webp')=>({name,mimeType:'image/webp',buffer});
+const imageFigures=root=>root.locator('.lounge-inline-image');
+const photoPreview=figure=>figure.getByRole('button',{name:'첨부 사진 편집',exact:true});
+const photoControl=(figure,name)=>figure.getByRole('button',{name,exact:true});
+const photoSize=figure=>figure.locator('.lounge-image-size');
+const photoTools=figure=>figure.locator('.lounge-image-tools');
+const photoHandles=figure=>figure.locator('[data-lounge-resize]:visible');
+async function imageBox(figure){
+ return figure.locator('img').evaluate(async img=>{
+  await img.decode();
+  const figure=img.closest('.lounge-inline-image'),editor=figure.classList.contains('lounge-editor-image');
+  const {left,right,width}= (editor?figure:figure.parentElement).getBoundingClientRect();
+  const box=img.getBoundingClientRect();
+  return {available:width,width:box.width,height:box.height,left:box.left-left,right:right-box.right,
+   aspect:img.naturalHeight/img.naturalWidth,previewWidth:img.parentElement.getBoundingClientRect().width};
+ });
+}
+async function assertImageBox(figure,percent,align){
+ const box=await imageBox(figure);
+ assert.ok(Math.abs(box.width-box.available*percent/100)<1.1,JSON.stringify({percent,box}));
+ assert.ok(Math.abs(box.height-box.width*box.aspect)<1.5,JSON.stringify(box));
+ assert.ok(Math.abs(box[{left:'left',right:'right'}[align]]??box.left-box.right)<1.1,JSON.stringify({align,box}));
+}
+async function dragPhoto(page,figure,corner,delta,during){
+ const handle=figure.locator('[data-lounge-resize='+corner+']');
+ await handle.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+ const image=await imageBox(figure),{x,y,width,height}=await handle.boundingBox();
+ const startX=x+width/2,startY=y+height/2;
+ assert.equal(await handle.evaluate((el,{x,y})=>document.elementFromPoint(x,y)===el,{x:startX,y:startY}),true,
+  'Pointer hits '+corner+' at '+[startX,startY]);
+ await page.mouse.move(startX,startY);
+ await page.mouse.down();
+ await page.mouse.move(startX+(corner.endsWith('w')?-delta:delta),startY+(corner.startsWith('n')?-delta:delta)*image.aspect,{steps:10});
+ const live=await imageBox(figure);
+ assert.ok(Math.abs(live.width-Math.min(image.available,image.width+delta))<2.1,JSON.stringify({corner,delta,image,live}));
+ await during?.();
+ await page.mouse.up();
+ assert.ok(Math.abs((await imageBox(figure)).width-live.width)<1);
+ return Number((await figure.locator('.lounge-image-preview').evaluate(el=>el.style.getPropertyValue('--lounge-image-width'))).replace('%',''));
+}
 async function selectText(locator,offset=null){
  await locator.evaluate((element,offset)=>{
   element.closest('[contenteditable=true]').focus();
@@ -428,28 +467,97 @@ try{
  await page.evaluate(()=>scrollTo(0,0));
 
  const displayPhoto=await readFile('dist/assets/products/starlight_lounge_mobile.webp');
+ const landscape=await readFile('dist/assets/products/cherry_blossom_lounge_card.webp');
  const fileInput=compose.locator('[data-lounge-files]');
  const chooser=page.waitForEvent('filechooser');
  await button('사진').click();
- await (await chooser).setFiles([photoFile(displayPhoto),photoFile(picture,'second.webp')]);
- await body.locator('.lounge-inline-image img').nth(1).waitFor();
- const chosen=await body.locator('.lounge-inline-image img').first().getAttribute('src');
+ await (await chooser).setFiles([photoFile(displayPhoto,'portrait.webp'),photoFile(landscape,'landscape.webp'),photoFile(picture,'square.webp')]);
+ const photos=imageFigures(body),photo=photos.first(),wide=photos.nth(1),square=photos.nth(2);
+ await square.locator('img').waitFor();
+ const chosen=await photo.locator('img').getAttribute('src');
+ await page.waitForFunction(()=>!document.querySelector('[data-lounge-editor] [type=submit]').disabled);
+ assert.equal(await body.locator('.lounge-image-tools:visible').count(),0);
+ await photoPreview(photo).click();
+ assert.equal(await photoHandles(photo).count(),4);
+ assert.equal(await photo.locator('.lounge-image-preview').evaluate(el=>getComputedStyle(el).outlineColor),'rgb(142, 221, 210)');
+ assert.equal(await photoHandles(photo).first().evaluate(el=>getComputedStyle(el,'::before').backgroundColor),'rgb(142, 221, 210)');
+ const originalPhoto=await imageBox(photo);
+ assert.ok(Math.abs(originalPhoto.previewWidth-originalPhoto.width)<1,JSON.stringify(originalPhoto));
+ for(const width of [25,50,75,100,25]){
+  await photoControl(photo,width+'%').click();
+  await assertImageBox(photo,width,'left');
+  assert.equal(await photoControl(photo,width+'%').getAttribute('aria-pressed'),'true');
+  assert.equal(await computedColor(photoControl(photo,width+'%')),'rgb(142, 221, 210)');
+ }
+ for(const [label,align] of [['가운데 정렬','center'],['오른쪽 정렬','right'],['왼쪽 정렬','left'],['오른쪽 정렬','right']]){
+  await photoControl(photo,label).click();
+  await assertImageBox(photo,25,align);
+  assert.equal(await photoControl(photo,label).getAttribute('aria-pressed'),'true');
+  assert.equal(await photoControl(photo,label).getAttribute('title'),label);
+ }
+ const gap=await photo.boundingBox(),image=await photo.locator('img').boundingBox();
+ await page.mouse.click(gap.x+8,image.y+12);
+ assert.equal(await photoTools(photo).isVisible(),false);
+ await photoPreview(square).click();
+ await photoControl(square,'25%').click();
+ await assertImageBox(square,25,'left');
+ assert.equal((await imageBox(square)).aspect,1);
+ await photoPreview(wide).click();
+ await photoControl(wide,'50%').click();
+ await photoControl(wide,'가운데 정렬').click();
+ await photoControl(wide,'사진 위로 이동').click();
+ const movedPhoto=photos.first();
+ await assertImageBox(movedPhoto,50,'center');
+ await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+ await photoTools(movedPhoto).scrollIntoViewIfNeeded();
+ if(out)await page.locator('#toast.show').waitFor({state:'hidden'});
+ await snap(page,'PC-사진-50-가운데');
+ const textSelection=()=>page.evaluate(()=>{
+  const s=getSelection();
+  return [s.anchorNode?.nodeName,s.anchorOffset,s.focusNode?.nodeName,s.focusOffset];
+ });
+ const beforeDragSelection=await textSelection();
+ const resized=await dragPhoto(page,movedPhoto,'se',-42,async()=>{
+  assert.match(await photoSize(movedPhoto).textContent(),/^\d+(?:\.\d+)?%$/);
+  assert.equal(await computedColor(photoSize(movedPhoto)),'rgb(142, 221, 210)');
+  assert.deepEqual(await textSelection(),beforeDragSelection);
+  await snap(page,'PC-사진-드래그');
+ });
+ assert.ok(resized<50);
+ await page.keyboard.press('Control+z');
+ await assertImageBox(movedPhoto,50,'center');
+ await page.keyboard.press('Control+Shift+z');
+ await assertImageBox(movedPhoto,resized,'center');
+ for(const corner of ['nw','ne','sw'])await dragPhoto(page,movedPhoto,corner,-22);
+ await photoControl(movedPhoto,'75%').click();
+ await dragPhoto(page,movedPhoto,'se',(await imageBox(movedPhoto)).available*.3);
+ await photoControl(movedPhoto,'사진 아래로 이동').click();
+ await assertImageBox(wide,100,'center');
+ await assertImageBox(square,25,'left');
+ await assertImageBox(photo,25,'right');
+ await title.click();
+ assert.equal(await body.locator('.lounge-image-tools:visible,[data-lounge-resize]:visible').count(),0);
+ step('PC 네 모서리 드래그·실시간 비율, 상한 제한, 취소·다시 실행, 이미지별 크기·정렬 및 선택 해제');
  await snap(page,'PC-사진-첨부');
  const cancelChooser=page.waitForEvent('filechooser');
  await button('사진').click();
  await (await cancelChooser).setFiles([]);
- assert.equal(await body.locator('.lounge-inline-image img').count(),2);
+ assert.equal(await body.locator('.lounge-inline-image img').count(),3);
+ await fileInput.setInputFiles(photoFile(Buffer.alloc(5*1024*1024+1),'too-large.webp'));
+ await compose.getByText('장당 5MB 이하의 JPG·PNG·WebP 사진을 선택해 주세요.').waitFor();
+ assert.equal(await imageFigures(body).count(),3);
  await sendPhoto(page,body,'paste',picture);
  await sendPhoto(page,body,'drop',picture);
- await body.locator('.lounge-inline-image img').nth(3).waitFor();
- await fileInput.setInputFiles([photoFile(),photoFile()]);
  await body.locator('.lounge-inline-image img').nth(4).waitFor();
+ await fileInput.setInputFiles(photoFile());
  await compose.getByText('사진은 최대 5장까지 첨부할 수 있습니다.').waitFor();
- const extras=body.locator('.lounge-inline-image').filter({hasNot:page.locator('img[src="'+chosen+'"]')});
- for(let i=0;i<4;i++)await extras.getByRole('button',{name:'사진 삭제',exact:true}).last().click();
+ const extras=photos.filter({hasNot:page.locator('img[src="'+chosen+'"]')});
+ for(let i=0;i<4;i++){
+  await photoPreview(extras.last()).click();
+  await photoControl(extras.last(),'사진 삭제').click();
+ }
  assert.equal(await body.locator('.lounge-inline-image').count(),1);
- const photos=body.locator('.lounge-inline-image');
- const photo=photos.first();
+ await photoPreview(photo).click();
  const earlierPhoto=photo.getByRole('button',{name:'사진 위로 이동'}),laterPhoto=photo.getByRole('button',{name:'사진 아래로 이동'});
  const photoBefore=await photo.evaluate(el=>[...el.parentElement.children].indexOf(el));
  if(await earlierPhoto.isEnabled()){
@@ -462,7 +570,9 @@ try{
  assert.ok(await register.isDisabled());
  await body.getByRole('button',{name:'다시 시도',exact:true}).click();
  await body.getByRole('button',{name:'다시 시도',exact:true}).waitFor();
- await body.getByRole('button',{name:'사진 삭제',exact:true}).last().click();
+ const broken=extras.last();
+ await photoPreview(broken).click();
+ await photoControl(broken,'사진 삭제').click();
 
  await attachVideo(page,compose,'https://example.org/watch?v=M7lc1UVf-VE',async(popup,field)=>{
   await popup.getByRole('button',{name:'영상 첨부'}).click();
@@ -496,6 +606,16 @@ try{
  await button('아이펙트 음악').click();
  await picker.locator('.dialog-close').click();
  assert.equal(await body.locator('.lounge-music').count(),1);
+ await photoPreview(photo).click();
+ const bodyText=await body.locator('p,strong').allTextContents();
+ const blockOrder=await body.locator(':scope > *').evaluateAll(nodes=>nodes.map(n=>n.tagName+':'+n.className.replace(' ProseMirror-selectednode','')));
+ const finalWidth=await dragPhoto(page,photo,'sw',26,async()=>{
+  assert.deepEqual(await body.locator('p,strong').allTextContents(),bodyText);
+  assert.equal(await body.locator('.lounge-inline-video [data-lounge-resize],.lounge-inline-music [data-lounge-resize]').count(),0);
+ });
+ assert.deepEqual(await body.locator(':scope > *').evaluateAll(nodes=>nodes.map(n=>n.tagName+':'+n.className.replace(' ProseMirror-selectednode',''))),blockOrder);
+ assert.equal(await photo.locator('img').getAttribute('src'),chosen);
+ await assertImageBox(photo,finalWidth,'right');
 
  await Promise.all([page.waitForEvent('dialog').then(d=>d.dismiss()),page.locator('#sidebar [data-view="lounge"]').click()]);
  await page.waitForURL('**/#lounge/write');
@@ -505,6 +625,7 @@ try{
  await body.locator('.lounge-inline-image img').waitFor();
  assert.equal(await title.inputValue(),'작은 녹음실에서 시작한 첫 곡');
  assert.equal(await compose.locator('[name=category]').inputValue(),'music');
+ await assertImageBox(photo,finalWidth,'right');
  await body.locator('[data-lounge-video]').waitFor();
  await body.getByText('라운지 테스트 커버곡').waitFor();
  assert.equal(documents,initialDocuments);
@@ -516,6 +637,7 @@ try{
  await body.getByText('라운지 테스트 커버곡').waitFor();
  assert.equal(documents,initialDocuments+1);
  assert.equal(await body.locator('p').first().textContent(),'처음 듣는 멜로디');
+ await assertImageBox(photo,finalWidth,'right');
  await page.waitForFunction(()=>!document.querySelector('[data-lounge-editor] [type=submit]').disabled);
  await page.evaluate(()=>scrollTo(0,0));
  await snap(page,'PC-글쓰기',true);
@@ -556,16 +678,36 @@ try{
  assert.equal(await detailBody.locator('[style*="font-size"]').first().evaluate(el=>getComputedStyle(el).fontSize),'21px');
  assert.equal(await computedColor(detailBody.locator('[style*="color"]').first()),'rgb(142, 221, 210)');
  assert.equal(await detailBody.locator('[data-lounge-media],iframe').count(),0);
+ const savedPhoto=imageFigures(detailBody);
+ await savedPhoto.scrollIntoViewIfNeeded();
+ await assertImageBox(savedPhoto,finalWidth,'right');
+ const savedImageURL=await savedPhoto.locator('img').getAttribute('src');
  await snap(page,'PC-게시글-상세',true);
  await chooseAction(page,page.locator('.lounge-post'),'수정하기');
  const edit=page.locator('[data-lounge-editor]');
  await edit.getByRole('textbox',{name:'본문'}).getByText('처음 듣는 멜로디').waitFor();
  assert.equal(await edit.locator('[name=category]').inputValue(),'music');
- await snap(page,'PC-게시글-수정',true);
+ const editPhoto=imageFigures(edit);
+ await assertImageBox(editPhoto,finalWidth,'right');
+ await photoPreview(editPhoto).click();
+ assert.equal(await photoSize(editPhoto).textContent(),finalWidth+'%');
+ assert.equal(await photoControl(editPhoto,'오른쪽 정렬').getAttribute('aria-pressed'),'true');
+ await photoControl(editPhoto,'50%').click();
+ await photoControl(editPhoto,'가운데 정렬').click();
+ await photoTools(editPhoto).scrollIntoViewIfNeeded();
+ await snap(page,'PC-게시글-수정-사진');
  await edit.locator('[name=title]').fill('작은 녹음실에서 시작한 첫 곡 (수정)');
+ const patchRequest=page.waitForRequest(req=>req.method()==='PATCH'&&new URL(req.url()).pathname==='/api/lounge/'+postId);
  await edit.getByRole('button',{name:'저장',exact:true}).click();
+ const patched=(await patchRequest).postDataJSON();
+ assert.deepEqual(patched.images,[]);
+ assert.equal(patched.keep_images.length,1);
  await page.getByRole('heading',{name:'작은 녹음실에서 시작한 첫 곡 (수정)'}).waitFor();
  assert.ok(page.url().endsWith(postId));
+ await savedPhoto.scrollIntoViewIfNeeded();
+ await assertImageBox(savedPhoto,50,'center');
+ assert.equal(await savedPhoto.locator('img').getAttribute('src'),savedImageURL);
+ step('드래그 중 서식·영상·음악·사진 순서 유지, 임시 글 복구, 등록·상세·수정, 원본 파일 재전송 없음');
  await ctx.grantPermissions(['clipboard-read','clipboard-write']);
  await chooseAction(page,page.locator('.lounge-post'),'링크 복사');
  await page.locator('#toast').getByText('링크가 복사되었습니다.',{exact:true}).waitFor();
@@ -708,6 +850,7 @@ try{
  await page.evaluate(id=>{location.hash='#lounge/'+id;},second.id);
  const legacy=page.locator('.lounge-post');
  await legacy.getByRole('heading',{name:'가사를 만들 때 쓰는 프롬프트'}).waitFor();
+ assert.equal(await legacy.locator('.lounge-images .lounge-zoom').count(),1);
  assert.equal(await legacy.locator('blockquote').textContent(),'먼저 읽어 봅니다.');
  await legacy.getByRole('button',{name:'복사',exact:true}).click();
  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'  원래 가사  ');
@@ -722,6 +865,7 @@ try{
  assert.equal(await legacy.locator('pre').textContent(),'  원래 가사  ');
  assert.ok(page.url().endsWith(second.id));
  await legacy.locator('.lounge-inline-image img').waitFor();
+ assert.equal(await legacy.locator('.lounge-sized-image,[data-lounge-align]').count(),0);
  await legacy.getByRole('button',{name:'라운지 테스트 제작곡 재생'}).waitFor();
  step('기존 게시글 수정 후 원문 인용·목록·복사·사진·음악 및 ID 유지');
 
@@ -1044,6 +1188,34 @@ try{
   await mobileEditor.locator('[data-lounge-files]').setInputFiles(photoFile(displayPhoto));
   await mobileBody.locator('.lounge-inline-image img').waitFor();
   await devicePage.waitForFunction(()=>!document.querySelector('[data-lounge-editor] [type=submit]').disabled);
+  const mobilePhoto=imageFigures(mobileBody);
+  await photoPreview(mobilePhoto).tap();
+  assert.equal(await photoHandles(mobilePhoto).count(),0);
+  for(const width of [25,50,75,100,50]){
+   await photoControl(mobilePhoto,width+'%').tap();
+   await assertImageBox(mobilePhoto,width,'left');
+  }
+  for(const [label,align] of [['가운데 정렬','center'],['오른쪽 정렬','right'],['왼쪽 정렬','left'],['오른쪽 정렬','right']]){
+   await photoControl(mobilePhoto,label).tap();
+   await assertImageBox(mobilePhoto,50,align);
+  }
+  for(const width of [320,390,768]){
+   await devicePage.setViewportSize({width,height:844});
+   assert.ok(await photoTools(mobilePhoto).evaluate(tools=>{
+    const rect=tools.getBoundingClientRect();
+    return rect.left>=0&&rect.right<=innerWidth&&document.documentElement.scrollWidth<=innerWidth+1&&
+     Array.from(tools.querySelectorAll('button')).every(button=>{
+      const box=button.getBoundingClientRect();
+      return box.width>=44&&box.height>=44&&box.left>=rect.left&&box.right<=rect.right;
+     });
+   }),name+' 사진 도구 '+width+'px');
+   await assertImageBox(mobilePhoto,50,'right');
+  }
+  await devicePage.setViewportSize({width:390,height:844});
+  await photoTools(mobilePhoto).scrollIntoViewIfNeeded();
+  await snap(devicePage,name+'-사진-50-오른쪽');
+  await mobileEditor.locator('[name=title]').tap();
+  assert.equal(await photoTools(mobilePhoto).isVisible(),false);
   await devicePage.evaluate(()=>scrollTo(0,0));
   await snap(devicePage,name+'-글쓰기');
   await attachVideo(devicePage,mobileEditor,'https://www.youtube.com/shorts/NEYdWBk2GFc?feature=share');
@@ -1057,6 +1229,15 @@ try{
   assert.equal(await devicePage.locator('.lounge-post .lounge-video-short').count(),1);
   assert.equal(await devicePage.locator('.lounge-post iframe').count(),0);
   assert.equal(mobileDocuments,composeDocuments);
+  const readPhoto=imageFigures(devicePage.locator('.lounge-post'));
+  await readPhoto.scrollIntoViewIfNeeded();
+  await assertImageBox(readPhoto,50,'right');
+  await devicePage.evaluate(id=>{location.hash='#lounge/'+id;},postId);
+  await text(devicePage,'.lounge-post','작은 녹음실에서 시작한 첫 곡 (수정)');
+  await readPhoto.scrollIntoViewIfNeeded();
+  await assertImageBox(readPhoto,50,'center');
+  if(browser===safari)await snap(devicePage,'모바일-WebKit-게시글-사진-정렬');
+  step(name+' 사진 크기·정렬 터치, 44px 버튼, 320·390·768px 가로 넘침 없음, PC 저장 비율 적용');
   const beforeComments=mobileDocuments;
   await devicePage.evaluate(id=>{location.hash='#lounge/'+id;},widePost.id);
   const headline=devicePage.getByRole('heading',{name:longTitle});

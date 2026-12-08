@@ -357,17 +357,18 @@ test('rich Lounge posts validate and round-trip ordered blocks, attachments, sea
  const paragraph={type:'paragraph',content:[{type:'text',text:'우리 음악의 <첫 이야기>',marks:[{type:'strong'},{type:'size',attrs:{value:21}},{type:'color',attrs:{value:'#8EDDD2'}}]}]};
  const code={type:'text_block',content:[{type:'text',text:'  가사 첫 줄\n두 번째 줄  '}]};
  const doc=(...content)=>({type:'doc',content});
- const photo=id=>({type:'image',attrs:{id}});
+ const photo=(id,layout)=>({type:'image',attrs:{id,...layout}});
  const music={type:'music',attrs:{id:'one'}},cover={type:'music',attrs:{id:'two'}};
  const video={type:'youtube',attrs:{id:'M7lc1UVf-VE',short:false}};
- const raw={category:'tips',title:'문서 등록',request_id:key(),images:[picture],document:doc(paragraph,photo('new:0'),video,code,music,cover)};
+ const raw={category:'tips',title:'문서 등록',request_id:key(),images:[picture],
+  document:doc(paragraph,photo('new:0',{width:62.5,align:'center'}),video,code,music,cover)};
  const submitted=await f.call(api,'POST',raw,'other');
  assert.equal(submitted.status,201,JSON.stringify(submitted.body));
  const {id}=submitted.body,path=api+'/'+id;
  assert.equal((await f.call(api,'POST',raw,'other')).body.replayed,true);
  const {post}= (await get(f,path,'other')).body;
  assert.deepEqual(post.document.content.map(n=>n.type),['paragraph','image','youtube','text_block','music','music']);
- assert.equal(post.document.content[1].attrs.id,post.images[0]);
+ assert.deepEqual(post.document.content[1].attrs,{id:post.images[0],width:62.5,align:'center'});
  assert.equal(post.track.id,'one');
  assert.deepEqual(post.tracks.map(track=>track.id).sort(),['one','two']);
  assert.equal((await get(f,path+'/music/two')).body.track.id,'two');
@@ -384,19 +385,21 @@ test('rich Lounge posts validate and round-trip ordered blocks, attachments, sea
  assert.match(html,/<strong><span style="font-size:21px"><span style="color:#8EDDD2">우리 음악의 &lt;첫 이야기&gt;<\/span><\/span><\/strong>/);
  assert.match(html,/https:\/\/www.youtube.com\/watch\?v=M7lc1UVf-VE/);
  assert.match(html,/<code>  가사 첫 줄\n두 번째 줄  <\/code>/);
+ assert.match(html,/<figure class="lounge-inline-image lounge-sized-image" style="--lounge-image-width:62.5%" data-lounge-align="center">/);
  assert.ok(html.includes('/images/'+post.images[0]));
 
  f.sql.prepare("UPDATE tracks SET status='hidden' WHERE id='two'").run();
  const unavailable=(await get(f,path,'other')).body.post.document.content[5];
  assert.deepEqual(unavailable.attrs,{id:'',unavailable:1});
  const update={...raw,request_id:key(),version:1,keep_images:post.images,
-  document:doc(paragraph,photo('new:0'),unavailable,video,music,code,photo(post.images[0]))};
+  document:doc(paragraph,photo('new:0'),unavailable,video,music,code,photo(post.images[0],{width:25,align:'right'}))};
  const edit=await f.call(path,'PATCH',update,'other');
  assert.equal(edit.status,200,JSON.stringify(edit.body));
  const edited=(await get(f,path)).body.post;
  assert.equal(edited.images.length,2);
  assert.equal(edited.images[1],post.images[0]);
- assert.equal(edited.document.content.at(-1).attrs.id,post.images[0]);
+ assert.deepEqual(edited.document.content[1].attrs,{id:edited.images[0]});
+ assert.deepEqual(edited.document.content.at(-1).attrs,{id:post.images[0],width:25,align:'right'});
  assert.equal(edited.track,null);assert.equal(edited.has_music,1);assert.equal(edited.document.content[2].attrs.id,'');
  assert.equal(edited.document.content[2].attrs.unavailable,0);
  assert.equal((await f.call(path,'PATCH',update,'other')).body.replayed,true);
@@ -416,6 +419,8 @@ test('rich Lounge posts validate and round-trip ordered blocks, attachments, sea
   doc(paragraph,photo('new:0'),unavailable),
   doc(paragraph,photo('new:0'),photo('new:0'),music),
   doc(paragraph,photo('unknown-photo'),music),
+  ...[{width:0},{width:101},{width:'50%'},{align:'justify'},{align:'right" onclick="'}]
+   .map(layout=>doc(paragraph,photo('new:0',layout),music)),
   doc(paragraph,photo('new:0'),music,music)
  ];
  for(const document of forbidden){

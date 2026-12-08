@@ -3,10 +3,10 @@ import {EditorState,NodeSelection,Plugin,Selection} from 'prosemirror-state';
 import {EditorView} from 'prosemirror-view';
 import {baseKeymap,chainCommands,exitCode,toggleMark} from 'prosemirror-commands';
 import {splitListItem} from 'prosemirror-schema-list';
-import {history,redo,redoDepth,undo,undoDepth} from 'prosemirror-history';
+import {closeHistory,history,redo,redoDepth,undo,undoDepth} from 'prosemirror-history';
 import {keymap} from 'prosemirror-keymap';
 import {loungeSchema as schema,cleanLoungeDocument} from '../shared/lounge-document.js';
-import {loungeBody,loungeCategories,loungeColors,loungeDefaultColor,loungeDocumentText,loungeHasText,loungeHref,loungeImage,loungeImageURL,loungeLimits as limits,loungeSizes,parseLoungeVideo} from '../shared/lounge-content.js';
+import {loungeBody,loungeCategories,loungeColors,loungeDefaultColor,loungeDocumentText,loungeHasText,loungeHref,loungeImage,loungeImageAlignments,loungeImageURL,loungeLimits as limits,loungeSizes,parseLoungeVideo} from '../shared/lounge-content.js';
 import {discardDraft,draftKey,readDraft,saveDraft,saveDraftFiles} from './lounge-drafts.js';
 
 const placeholder='자유롭게 이야기를 나눠 보세요.';
@@ -159,6 +159,11 @@ function addTrailingParagraph(tr){
 
 const mediaButton=(action,label,glyph,disabled=false)=>`<button type="button" class="lounge-tool" data-lounge-media="${action}"
  aria-label="${label}" title="${label}"${disabled?' disabled':''}>${icon(glyph,17)}</button>`;
+const photoSizes=[25,50,75,100];
+const photoCorners=['nw','ne','sw','se'];
+const photoPercent=(width,available)=>Math.max(1,Math.min(100,Math.round(width/available*1000)/10));
+const photoOption=(action,value,label,glyph)=>`<button type="button" class="lounge-tool" data-lounge-media="${action}"
+ value="${value}" aria-pressed="false" aria-label="${label}" title="${label}">${glyph?icon(glyph,17):label}</button>`;
 
 export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,complete,openPicker,renderMusic,playMusic,renderVideo,hydrateVideo}){
  const form=root.querySelector('[data-lounge-editor]'),toolbar=form.querySelector('.lounge-edit-tools');
@@ -180,11 +185,66 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
   `<div class="lounge-media-actions" role="group" aria-label="${name} 위치 및 삭제">
    ${mediaButton('up',name+' 위로 이동','chevron',first)}${mediaButton('down',name+' 아래로 이동','chevron',last)}
    ${mediaButton('remove',name+' 삭제','trash')}</div>`;
+ const photoOptions=`<div class="lounge-tool-group lounge-image-sizes" role="group" aria-label="사진 크기">
+   ${photoSizes.map(value=>photoOption('width',value,value+'%')).join('')}
+   <output class="lounge-image-size" aria-label="현재 사진 크기" aria-live="off" hidden></output></div>
+  <div class="lounge-tool-group" role="group" aria-label="사진 정렬">
+   ${Object.entries(loungeImageAlignments).map(([value,label])=>photoOption('align',value,label,'align-'+value)).join('')}</div>`;
  function mediaView(node,editor,getPos){
   const photo=node.type===image,video=node.type===youtube,dom=document.createElement(photo?'figure':'div');
-  let displayed='';
+  let displayed='',resize=null;
   dom.contentEditable='false';
-  dom.className=photo?'lounge-inline-image':video?'lounge-inline-video':'lounge-inline-music';
+  dom.className=photo?'lounge-inline-image lounge-editor-image':video?'lounge-inline-video':'lounge-inline-music';
+  function paintPhoto(width=node.attrs.width){
+   const preview=dom.querySelector('.lounge-image-preview');
+   if(!preview)return;
+   preview.style.setProperty('--lounge-image-width',width===null?'':width+'%');
+   preview.classList.toggle('lounge-sized-image',width!==null);
+   preview.dataset.loungeAlign=node.attrs.align;
+   for(const button of dom.querySelectorAll('[aria-pressed]')){
+    const pressed=button.dataset.loungeMedia==='width'?Number(button.value)===width:button.value===node.attrs.align;
+    button.setAttribute('aria-pressed',String(pressed));
+   }
+   const output=dom.querySelector('.lounge-image-size');
+   output.hidden=width===null||photoSizes.includes(width);
+   output.value=output.hidden?'':width+'%';
+  }
+  function changePhoto(action,value){
+   const pos=getPos();
+   if(form._busy||typeof pos!=='number'||node.attrs[action]===value)return;
+   const tr=closeHistory(editor.state.tr).setNodeAttribute(pos,action,value);
+   editor.dispatch(tr.setSelection(NodeSelection.create(tr.doc,pos)));
+  }
+  function resizeWidth(event){
+   const {x,y,signX,signY,aspect,width,available}=resize;
+   const dx=(event.clientX-x)*signX,dy=(event.clientY-y)*signY;
+   // Project the pointer motion onto the image's diagonal.
+   return photoPercent(width+(dx+dy*aspect)/(1+aspect*aspect),available);
+  }
+  if(photo){
+   dom.addEventListener('pointerdown',event=>{
+    const corner=event.target.closest('[data-lounge-resize]')?.dataset.loungeResize;
+    if(!corner||event.button!==0||event.pointerType==='touch'||resize||form._busy)return;
+    const rect=dom.querySelector('img').getBoundingClientRect(),available=dom.clientWidth;
+    if(!rect.width||!rect.height||!available)return;
+    event.preventDefault();
+    resize={pointerId:event.pointerId,x:event.clientX,y:event.clientY,width:rect.width,available,aspect:rect.height/rect.width,
+     signX:corner.endsWith('w')?-1:1,signY:corner.startsWith('n')?-1:1,preview:node.attrs.width};
+    dom.setPointerCapture(event.pointerId);
+   });
+   dom.addEventListener('pointermove',event=>{
+    if(resize?.pointerId!==event.pointerId)return;
+    resize.preview=resizeWidth(event);paintPhoto(resize.preview);
+   });
+   const endResize=event=>{
+    if(resize?.pointerId!==event.pointerId)return;
+    const next=event.type==='pointerup'?resizeWidth(event):null,start=photoPercent(resize.width,resize.available);
+    resize=null;
+    if(next!==null&&next!==start)changePhoto('width',next);
+    paintPhoto();
+   };
+   for(const type of ['pointerup','pointercancel','lostpointercapture'])dom.addEventListener(type,endResize);
+  }
   function paint(){
    const pos=getPos();
    if(typeof pos!=='number')return;
@@ -192,11 +252,14 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
     index===editor.state.doc.childCount-2&&editor.state.doc.lastChild.eq(paragraph.create());
    let markup;
    if(photo){
-    const item=photos.get(node.attrs.id),message=item?.error||(!item?'임시 사진을 다시 첨부해 주세요.':item.preparing?'사진 준비 중…':uploading&&item.file?'사진 업로드 중…':'');
-    markup=(item?.src?loungeImage(item.src,'게시글 첨부 사진'):'')+
+    const item=photos.get(node.attrs.id),message=item?.error||(item?.preparing?'사진 준비 중…':uploading&&item?.file?'사진 업로드 중…':'');
+    markup=`<div class="lounge-image-preview"><button type="button" aria-label="첨부 사진 편집" data-lounge-photo>${item?.src?
+     loungeImage(item.src,'게시글 첨부 사진'):'임시 사진을 다시 첨부해 주세요.'}</button>${item?.src?
+     photoCorners.map(corner=>`<span data-lounge-resize="${corner}" aria-hidden="true"></span>`).join(''):''}</div>`+
      `<figcaption>${message?'<span role="status">'+esc(message)+'</span>':''}
       ${item?.error?'<button type="button" class="lounge-tool lounge-retry-photo" data-lounge-media="retry">다시 시도</button>':''}
-      ${mediaControls(first,last,'사진')}</figcaption>`;
+      <div class="lounge-image-tools" role="group" aria-label="사진 편집 도구">
+       ${photoOptions}${mediaControls(first,last,'사진')}</div></figcaption>`;
    }else if(video){
     markup=renderVideo(node.attrs,mediaControls(first,last,'영상'));
    }else{
@@ -206,6 +269,7 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
     dom.innerHTML=displayed=markup;
     if(video)hydrateVideo(dom.querySelector('[data-lounge-video]'));
    }
+   if(photo)paintPhoto(resize?resize.preview:node.attrs.width);
   }
   dom.addEventListener('click',event=>{
    const button=event.target.closest('button');if(!button||form._busy)return;
@@ -213,7 +277,19 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
    if(track){
     button.disabled=true;void playMusic(track).catch(error=>toast(error.message)).finally(()=>{button.disabled=false;});return;
    }
-   if(typeof pos!=='number'||!action)return;
+   if(typeof pos!=='number')return;
+   if(photo){
+    const focusEditor=()=>{if(event.detail&&matchMedia('(pointer:fine)').matches)editor.focus();};
+    if(button.hasAttribute('data-lounge-photo')){
+     editor.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc,pos)));
+     focusEditor();return;
+    }
+    if(action==='width'||action==='align'){
+     changePhoto(action,action==='width'?Number(button.value):button.value);
+     focusEditor();return;
+    }
+   }
+   if(!action)return;
    if(action==='retry'){void preparePhoto(node.attrs.id);return;}
    const tr=editor.state.tr;
    if(action==='remove'){
@@ -227,11 +303,18 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
     tr.replaceWith(start,end,delta===-1?[node,other]:[other,node]);
     tr.setSelection(NodeSelection.create(tr.doc,delta===-1?start:pos+other.nodeSize));
    }
-   editor.dispatch(addTrailingParagraph(tr));editor.focus();
+   editor.dispatch(addTrailingParagraph(tr));
+   if(!photo||event.detail&&matchMedia('(pointer:fine)').matches)editor.focus();
   });
   mediaViews.add(paint);queueMicrotask(()=>{if(mediaViews.has(paint))paint();});
-  return {dom,stopEvent:event=>!!event.target.closest?.('button'),ignoreMutation:record=>record.type!=='selection',
-   update(value){if(!value.sameMarkup(node))return false;node=value;return true;},destroy(){mediaViews.delete(paint);}};
+  return {dom,stopEvent:event=>(!photo||event.type!=='drop'&&event.type!=='paste')&&!!event.target.closest?.('button,[data-lounge-resize]'),
+   ignoreMutation:record=>record.type!=='selection',
+   ...(photo&&{
+    selectNode(){dom.classList.add('ProseMirror-selectednode');},
+    deselectNode(){dom.classList.remove('ProseMirror-selectednode');resize=null;paintPhoto();}
+   }),
+   update(value){if(photo?value.type!==image||value.attrs.id!==node.attrs.id:!value.sameMarkup(node))return false;node=value;return true;},
+   destroy(){mediaViews.delete(paint);}};
  }
 
  const keys={
@@ -249,6 +332,7 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
   attributes:{role:'textbox','aria-label':'본문','aria-multiline':'true','aria-placeholder':placeholder},
   editable:()=>!form._busy,
   nodeViews:{image:mediaView,music:mediaView,youtube:mediaView},
+  handleClickOn(_view,_pos,node){return node.type===image;},
   transformPastedHTML:cleanPaste,
   handleDOMEvents:{
    paste(_view,event){return attachFiles(event,event.clipboardData);},
@@ -381,14 +465,22 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
   document.getElementById(openMenu.getAttribute('aria-controls')).hidden=true;
   openMenu=null;
  }
- const outside=event=>{if(!toolbar.contains(event.target))closeMenu();};
+ const outside=event=>{
+  if(!toolbar.contains(event.target))closeMenu();
+  const {selection,tr}=editor.state;
+  if(!(selection instanceof NodeSelection)||selection.node.type!==image)return;
+  const hit=event.target.closest?.('.lounge-image-preview,figcaption');
+  if(hit&&editor.nodeDOM(selection.from)?.contains(hit))return;
+  const cursor=Selection.findFrom(selection.$to,1,true)||Selection.findFrom(selection.$from,-1,true);
+  if(cursor)editor.dispatch(tr.setSelection(cursor));
+ };
  const escapeMenu=event=>{
   if(event.key!=='Escape'||!openMenu)return;
   event.preventDefault();
   const button=openMenu;
   closeMenu();button.focus();
  };
- document.addEventListener('pointerdown',outside);
+ document.addEventListener('pointerdown',outside,true);
  document.addEventListener('keydown',escapeMenu);
  function applyStyle(mark,value,isDefault){
   const {from,to,empty,$from}=editor.state.selection,tr=editor.state.tr;
@@ -481,7 +573,7 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
    if(node.type!=='image')continue;
    const id=node.attrs.id;
    if(originals.has(id))keep_images.push(id);
-   else{node.attrs={id:'new:'+images.length};images.push(photos.get(id).encoded);}
+   else{node.attrs={...node.attrs,id:'new:'+images.length};images.push(photos.get(id).encoded);}
   }
   const outgoing={request_id:request,title,category,document:cleanLoungeDocument(document,{pending:true}),keep_images,images,
    ...(post?{version}:{})};
@@ -524,7 +616,7 @@ export function mountEditor(root,{post,draft,key,tracks,version},{cancel,submit,
  window.addEventListener('beforeunload',warn);
  registerRouteCleanup(()=>{
   disposed=true;cancelAnimationFrame(selectionFrame);window.visualViewport?.removeEventListener('resize',revealSoon);
-  document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escapeMenu);
+  document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escapeMenu);
   window.removeEventListener('beforeunload',warn);
   if(modal?.content?.isConnected&&modal.dialog.open)modal.dialog.close();
   editor.destroy();categoryMenu.destroy();

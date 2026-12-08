@@ -1,6 +1,6 @@
 import {Schema} from 'prosemirror-model';
 import {bulletList,listItem,orderedList} from 'prosemirror-schema-list';
-import {loungeColors,loungeDocumentPrefix,loungeDocumentText,loungeHref,loungeLimits,loungeSizes,loungeVideoId} from './lounge-content.js';
+import {loungeColors,loungeDocumentPrefix,loungeDocumentText,loungeHref,loungeImageAlignments,loungeImageWidth,loungeLimits,loungeSizes,loungeVideoId} from './lounge-content.js';
 
 const invalid=()=>{throw new Error('본문 서식 또는 첨부 위치를 확인해 주세요.');};
 const attrsId=value=>{if(typeof value!=='string'||!(/^[\w-]{1,96}$|^new:[0-4]$/.test(value)))invalid();};
@@ -30,7 +30,11 @@ export const loungeSchema=new Schema({
   list_item:{...listItem,content:'paragraph block*'},
   text_block:{content:'text*',marks:'',group:'block',code:true,defining:true,
    parseDOM:[{tag:'pre',preserveWhitespace:'full'}],toDOM:()=>['div',{class:'lounge-code'},['pre',['code',0]]]},
-  image:{attrs:{id:{validate:attrsId}},group:'media',atom:true,toDOM:()=>['figure',{class:'lounge-inline-image'}]},
+  image:{attrs:{
+   id:{validate:attrsId},
+   width:{default:null,validate:value=>{if(value!==null&&!loungeImageWidth(value))invalid();}},
+   align:{default:'left',validate:value=>{if(typeof value!=='string'||!Object.hasOwn(loungeImageAlignments,value))invalid();}}
+  },group:'media',atom:true,toDOM:()=>['figure',{class:'lounge-inline-image'}]},
   music:{attrs:{
    id:{default:'',validate:id=>{if(id!=='')attrsId(id);}},
    unavailable:{default:null,validate:index=>{if(index!==null&&(!Number.isInteger(index)||index<0||index>=loungeLimits.music))invalid();}}
@@ -77,7 +81,14 @@ export function cleanLoungeDocument(value,{pending=false}={}){
  const doc=loungeSchema.nodeFromJSON(value);
  if(doc.type!==loungeSchema.topNodeType)invalid();
  doc.check();
- const clean=doc.toJSON(),text=loungeDocumentText(clean);
+ const clean=doc.toJSON();
+ // Keep the serialized form of unstyled images stable for existing posts and request hashes.
+ for(const node of clean.content){
+  if(node.type!=='image')continue;
+  const {id,width,align}=node.attrs;
+  node.attrs={id,...(width!==null?{width}:{}),...(align!=='left'?{align}:{})};
+ }
+ const text=loungeDocumentText(clean);
  if(text.length>loungeLimits.body||new TextEncoder().encode(JSON.stringify(clean)).length>loungeLimits.documentBytes)invalid();
  return clean;
 }

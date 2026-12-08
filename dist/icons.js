@@ -113,4 +113,7 @@ paths['volume-off']='m11 5-6 4H2v6h3l6 4ZM16 9l6 6M22 9l-6 6';
 paths.bold='M6 12h8a4 4 0 000-8H6v16h9a4 4 0 000-8H6';
 paths.undo='M9 5l-5 5 5 5M4 10h10a6 6 0 010 12';
 paths.redo='M15 5l5 5-5 5m5-5H10a6 6 0 000 12';
+paths['align-left']='M4 6h16M4 10h10M4 14h16M4 18h10';
+paths['align-center']='M4 6h16M7 10h10M4 14h16M7 18h10';
+paths['align-right']='M4 6h16M10 10h10M4 14h16M10 18h10';
 paths['lounge-video']='M3 7.5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM10 9l5 3-5 3z';

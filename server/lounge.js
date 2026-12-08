@@ -66,7 +66,7 @@ async function savePost(req,env,user,post,admin){
    if(node.type!=='image')continue;
    const ref=node.attrs.id,id=refs.get(ref);
    if(!id)fail(400,'첨부 이미지 위치를 확인해 주세요.');
-   node.attrs={id};refs.delete(ref);order.push(id);
+   node.attrs={...node.attrs,id};refs.delete(ref);order.push(id);
   }
   if(refs.size)fail(400,'본문의 첨부 위치를 확인해 주세요.');
   track=tracks[0]||null;

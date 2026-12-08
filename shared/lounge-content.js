@@ -5,6 +5,8 @@ export * from './lounge.js';
 
 export const loungeDocumentPrefix='AIFECT_LOUNGE_V1:';
 export const loungeMedia=node=>node.type==='image'||node.type==='music'||node.type==='youtube';
+export const loungeImageAlignments=Object.freeze({left:'왼쪽 정렬',center:'가운데 정렬',right:'오른쪽 정렬'});
+export const loungeImageWidth=value=>typeof value==='number'&&value>=1&&value<=100;
 export const loungeSizes=Object.freeze({21:'크게',15:'중간',13:'작게'});
 export const loungeColors=Object.freeze({
  '#E5E7EB':'기본 본문','#FFFFFF':'흰색','#9CA3AF':'회색','#8EDDD2':'민트',
@@ -64,7 +66,12 @@ export function renderLoungeDocument(document,{copy=false,image=()=>'',music=()=
    },esc(node.text));
    case 'hard_break': return '<br>';
    case 'text_block': return loungeCode(loungeDocumentText(node),copy);
-   case 'image': return '<figure class="lounge-inline-image">'+image(node.attrs.id)+'</figure>';
+   case 'image': {
+    const {id,width,align}=node.attrs,sized=loungeImageWidth(width);
+    return '<figure class="lounge-inline-image'+(sized?' lounge-sized-image':'')+'"'+
+     (sized?' style="--lounge-image-width:'+width+'%"':'')+
+     (align==='center'||align==='right'?' data-lounge-align="'+align+'"':'')+'>'+image(id)+'</figure>';
+   }
    case 'music': return music(node.attrs);
    case 'youtube': return youtube(node.attrs);
    case 'heading': return loungeHasText(loungeDocumentText(node))?
