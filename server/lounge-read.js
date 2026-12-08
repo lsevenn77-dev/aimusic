@@ -4,6 +4,8 @@ import {publicNameSQL} from './identity.js';
 import {reportVisibleSQL} from './support-visibility.js';
 import {trackList,VISIBLE} from './catalog.js';
 import {loungeCategories,loungeLimits,loungeSearchScopes,loungeTeam} from '../shared/lounge.js';
+import {loungeDocumentPrefix} from '../shared/lounge-content.js';
+import {loungeStoredText,readLoungeDocument} from '../shared/lounge-document.js';
 
 // The same human-account requirement as the session viewer. Notices can have a console author.
 export const loungeMemberSQL=id=>`EXISTS(SELECT 1 FROM users participant WHERE participant.id=${id} AND ${activeHumanSQL('participant')})`;
@@ -27,7 +29,12 @@ export const officialLoungeNoticeSQL=id=>`EXISTS(SELECT 1 FROM lounge_moderation
 export const loungeCommentsOpenSQL="p.category<>'notice'";
 export const loungeNoticeOriginSQL=id=>`(SELECT json_extract(n.before_state,'$.content.category') FROM lounge_moderation n
  WHERE n.target_kind='lounge_post' AND n.target_id=${id} AND n.action='notice' ORDER BY n.rowid DESC LIMIT 1)`;
-const searchFields={title:'p.title',body:'p.body',author:loungePostAuthorSQL};
+export function loungePostTextSQL(body='p.body'){
+ const document=`substr(${body},${loungeDocumentPrefix.length+1})`;
+ return `CASE WHEN substr(${body},1,${loungeDocumentPrefix.length})='${loungeDocumentPrefix}'
+  AND json_valid(${document}) THEN coalesce(json_extract(${document},'$.text'),${body}) ELSE ${body} END`;
+}
+const searchFields={title:'p.title',body:loungePostTextSQL(),author:loungePostAuthorSQL};
 const publicId="CASE WHEN u.provider!='deleted' THEN (SELECT code FROM public_profile_ids pp WHERE pp.user_id=u.id) END";
 const profiles=`CASE WHEN u.provider!='deleted' THEN pr.id END profile_id,CASE WHEN u.provider!='deleted' THEN pr.image_version END image_version,${publicId} public_id`;
 const postFrom='FROM lounge_posts p LEFT JOIN users u ON u.id=p.user_id LEFT JOIN producers pr ON pr.user_id=u.id';
@@ -90,14 +97,19 @@ export async function publicLoungePost(env,id,{required=true}={}){
 const musicRow=t=>({id:t.id,title:t.title,artist:t.artist,kind:t.kind,cover_mode:t.cover_mode,duet_parent_id:t.duet_parent_id,
  has_cover:t.has_cover,cover_version:t.cover_version,artwork_id:t.artwork_id,producer_id:t.producer_id,duration:t.duration});
 const attachable=()=>`${VISIBLE()} AND NOT (t.kind='cover' AND t.cover_mode='duet' AND t.duet_parent_id IS NULL)`;
-export async function loungeMusic(env,{id,term,kind,page=1}){
+export async function loungeMusic(env,{id,ids,term,kind,page=1}){
  const where=[attachable()],args=[];
  if(id){where.push('t.id=?');args.push(id);}
+ if(ids){where.push('t.id IN (SELECT value FROM json_each(?))');args.push(JSON.stringify(ids));}
  if(kind){where.push('t.kind=?');args.push(kind);}
  if(term){where.push(`(instr(lower(t.title),lower(?))>0 OR (t.kind='original' AND instr(lower(COALESCE(a.name,'')),lower(?))>0)
   OR instr(lower((SELECT ${publicNameSQL('song_user')} FROM users song_user WHERE song_user.id=t.user_id)),lower(?))>0)`);args.push(term,term,term);}
- const tracks=await trackList(env,where.join(' AND '),args,'t.created DESC,t.id DESC',id?1:21,false,false,(page-1)*20);
+ const tracks=await trackList(env,where.join(' AND '),args,'t.created DESC,t.id DESC',id?1:ids?.length||21,false,false,(page-1)*20);
  return {items:tracks.slice(0,20).map(musicRow),more:tracks.length>20};
+}
+export function loungePostMusicIds(post,document=readLoungeDocument(post.body)){
+ return document?document.content.filter(node=>node.type==='music').map(node=>node.attrs.id||post.track_id).filter(Boolean):
+  post.track_id?[post.track_id]:[];
 }
 export async function loungeComments(env,id,user,q){
  const staff=isAdmin(env,user)&&q.get('manage')==='1';
@@ -153,17 +165,31 @@ export async function loungeDetail(env,id,user){
   fail(404,'게시글을 찾을 수 없습니다.');
  }
  const images=await rows(env,'SELECT id FROM lounge_images WHERE post_id=? ORDER BY position,id',id);
- const track=post.track_id?(await loungeMusic(env,{id:post.track_id})).items[0]||null:null;
+ const document=readLoungeDocument(post.body),ids=loungePostMusicIds(post,document);
+ const tracks=ids.length?(await loungeMusic(env,{ids})).items:[];
+ const track=tracks.find(item=>item.id===ids[0])||null;
+ if(document){
+  let index=0;
+  const publicIds=new Set(tracks.map(item=>item.id));
+  for(const node of document.content){
+   if(node.type!=='music')continue;
+   const id=node.attrs.id||post.track_id;
+   node.attrs=publicIds.has(id)?{id,unavailable:null}:{id:'',unavailable:index};
+   index++;
+  }
+  post.body=loungeStoredText(post.body,document);
+ }
  const reason=post.own&&post.state==='hidden'?await one(env,`SELECT m.id,m.reason,m.public_note FROM lounge_moderation m
   JOIN json_each(m.actions) a ON a.value='hide' WHERE m.target_kind='lounge_post' AND m.target_id=? AND m.member_id=? AND m.notified=1
   ORDER BY m.created DESC,m.rowid DESC LIMIT 1`,id,user.id):null;
  const {track_id,...safe}=post;
- return {...safe,images:images.map(i=>i.id),track,restriction_reason:reason||null};
+ return {...safe,images:images.map(i=>i.id),track,...(document?{document,tracks}:{}),restriction_reason:reason||null};
 }
 export async function loungeReportTarget(env,kind,id){
  if(kind==='lounge_post'){
   const post=await publicLoungePost(env,id,{required:false});
-  return post&&{id,owner:post.user_id,title:post.title,excerpt:post.body.slice(0,800),post_id:id};
+  if(!post)return null;
+  return {id,owner:post.user_id,title:post.title,excerpt:loungeStoredText(post.body).slice(0,800),post_id:id};
  }
  const scope=notBlocked(env,'c.user_id'),parentScope=notBlocked(env,'p.user_id');
  return one(env,`SELECT c.id,c.user_id owner,c.post_id,

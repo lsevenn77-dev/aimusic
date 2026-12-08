@@ -1,4 +1,5 @@
 import {loungeTarget} from '../shared/lounge.js';
+import {loungeStoredText} from '../shared/lounge-document.js';
 import {one,rows,query,now,fail,json,rate,str} from './db.js';
 import {hash,isAdmin,requireUser} from './auth.js';
 import {requestKey} from './support-inquiries.js';
@@ -139,6 +140,7 @@ export async function reportRoute(req,env,path,user){
   const legacy=await rows(env,`SELECT 'track:'||r.id id,r.evidence_json,r.appeal,r.appeal_evidence_json,r.rightsholder,r.contact FROM track_reports r WHERE 'track:'||r.id IN (SELECT value FROM json_each(?))`,JSON.stringify(data.reports.filter(r=>r.id.startsWith('track:')).map(r=>r.id)));
   const legacyMap=new Map(legacy.map(v=>[v.id,v]));for(const r of data.reports)if(legacyMap.has(r.id))r.legacy=legacyMap.get(r.id);
   const original=loungeTarget(kind)?await one(env,`SELECT content.body,content.user_id,content.created,content.deleted,content.hidden,${reportVisibleSQL(kind,'content.id')} visible FROM ${visibilityTables[kind]} content WHERE content.id=?`,target):null;
+  if(original&&kind==='lounge_post')original.body=loungeStoredText(original.body);
   const status=original?{state:original.deleted?'deleted':original.hidden||!original.visible?'hidden':'public'}:musicKinds.includes(kind)?await one(env,'SELECT status state FROM tracks WHERE id=?',target):kind==='comment'?await one(env,'SELECT CASE WHEN deleted_at>0 THEN ? ELSE ? END state FROM comments WHERE id=?','hidden','public',target):Object.hasOwn(visibilityTables,kind)?await one(env,`SELECT CASE WHEN ${reportVisibleSQL(kind,'content.id')} THEN 'public' ELSE 'hidden' END state FROM ${visibilityTables[kind]} content WHERE content.id=?`,target):null;
   return json({...data,current:status?.state||(canRestrict(kind)?'deleted':'unknown'),can_restrict:canRestrict(kind),...(original?{original}:{})});
  }

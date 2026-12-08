@@ -1,7 +1,7 @@
 import {blockedContext} from './account-safety.js';
 import {viewer} from './auth.js';
 import {one,rows} from './db.js';
-import {loungeBody,loungeCategoryBadge,loungeIntro,loungePath,loungeTeamByline} from '../shared/lounge.js';
+import {loungeBody,loungeCategoryBadge,loungeImage,loungeImageURL,loungeIntro,loungePath,loungeTeamByline,loungeVideoURL,renderLoungeDocument,unavailableTrack} from '../shared/lounge-content.js';
 import {escapeHTML as esc} from '../shared/site-info.js';
 import {loungeDetail,loungeList,postVisible} from './lounge-read.js';
 
@@ -49,8 +49,18 @@ export async function loungePage(req,env,path){
     if(post.state==='public'){
      const notice=post.category==='notice';
      title=post.title;description=(notice?post.body.replace(/^## \[[a-z]+\] /gm,''):post.body).replace(/\s+/g,' ').slice(0,160);
+     const tracks=new Map((post.tracks||[]).map(track=>[track.id,track]));
+     const body=post.document?renderLoungeDocument(post.document,{
+      image:id=>loungeImage(loungeImageURL(post.id,id),'게시글 첨부 사진'),
+      youtube:({id})=>`<p><a href="${loungeVideoURL(id)}">YouTube에서 보기</a></p>`,
+      music:({id})=>{
+       const track=tracks.get(id);
+       return track?`<p><a href="/#song/${encodeURIComponent(id)}">${esc(track.title)}</a> · ${esc(track.artist)}</p>`:
+        '<p class="lounge-track-unavailable">'+unavailableTrack+'</p>';
+      }
+     }):loungeBody(post.body,{notice});
      html=`<article>${loungeCategoryBadge(post.category)}<h1>${esc(title)}</h1>
-      <p>${post.category==='notice'?loungeTeamByline:esc(post.author)}</p><div class="lounge-body">${loungeBody(post.body,{notice})}</div>
+      <p>${post.category==='notice'?loungeTeamByline:esc(post.author)}</p><div class="lounge-body${post.document?' lounge-rich-body':''}">${body}</div>
       <a href="/lounge">라운지 목록</a></article>`;
     }else{
      noindex=true;

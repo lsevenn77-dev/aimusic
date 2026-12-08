@@ -2,7 +2,7 @@ import {attachmentResponse} from './case-images.js';
 import {fail,json,one,rows} from './db.js';
 import {publicNameSQL} from './identity.js';
 import {canRestrictService,guidanceCancelled,loungePermissions} from './lounge-policy.js';
-import {loungeAuthorSQL,loungeMusic,loungeNoticeOriginSQL,loungePostAuthorSQL,officialLoungeNoticeSQL,postVisible} from './lounge-read.js';
+import {loungeAuthorSQL,loungeMusic,loungeNoticeOriginSQL,loungePostAuthorSQL,loungePostTextSQL,officialLoungeNoticeSQL,postVisible} from './lounge-read.js';
 import {reportVisibleSQL} from './support-visibility.js';
 import {loungeCategories,loungeLimits} from '../shared/lounge.js';
 
@@ -20,7 +20,7 @@ const from=comment=>`FROM lounge_posts p ${comment?'JOIN lounge_comments c ON c.
 function candidates(comment,where='1'){
  const i=comment?'c':'p',kind=comment?kinds.comments:kinds.posts;
  const state=comment?commentState:postState,inherited=comment?`COALESCE(${inheritedCommentState},${postState})`:"'public'";
- return `SELECT '${kind}' kind,${i}.id,${i}.user_id,${i}.created,${i}.version,${i}.body,${i}.admin_deleted,${i}.review_status,
+ return `SELECT '${kind}' kind,${i}.id,${i}.user_id,${i}.created,${i}.version,${comment?'c.body':loungePostTextSQL()} body,${i}.admin_deleted,${i}.review_status,
   ${comment?'c.edited':'p.updated'} updated,p.category,p.pinned,p.created post_created,p.id post_id,p.title,p.track_id,
   (${postVisible()}) post_public,(p.category='notice' AND p.deleted=0 AND ${officialLoungeNoticeSQL('p.id')}) notice_editable,
   ${comment?'c.parent_id':'NULL'} parent_id,${state} own_state,${inherited} inherited_state,
@@ -39,7 +39,7 @@ function monitorSQL(){
  const recent=`older.created BETWEEN x.created-600 AND x.created AND (older.created<x.created OR older.id<x.id)`;
  const duplicate=table=>`EXISTS(SELECT 1 FROM ${table} older WHERE older.user_id=x.user_id
   AND older.created BETWEEN x.created-604800 AND x.created AND (older.created<x.created OR older.id<x.id)
-  AND older.deleted=0 AND ${norm('older.body')}=${norm('x.body')})`;
+  AND older.deleted=0 AND ${norm(table==='lounge_posts'?loungePostTextSQL('older.body'):'older.body')}=${norm('x.body')})`;
  const volume=(table,max)=>`(SELECT count(*) FROM (SELECT 1 FROM ${table} older WHERE older.user_id=x.user_id AND ${recent} LIMIT ${max}))>=${max}`;
  return `, monitored AS (SELECT x.*,CASE
   WHEN own_state='deleted' OR review_status='reviewed' THEN 0
@@ -168,7 +168,7 @@ export async function loungeAdminDetail(env,user,kind,id,q){
    FROM monitored`,id,...monitorArgs(env));
  if(!item)fail(404,'대상을 찾을 수 없습니다.');
  const [post,images,track,permissions,history,reports]=await Promise.all([
-  comment?one(env,'SELECT id,title,body FROM lounge_posts WHERE id=?',item.post_id):null,
+  comment?one(env,`SELECT p.id,p.title,${loungePostTextSQL()} body FROM lounge_posts p WHERE p.id=?`,item.post_id):null,
   rows(env,'SELECT id FROM lounge_images WHERE post_id=? ORDER BY position,id',item.post_id),
   item.track_id?loungeMusic(env,{id:item.track_id}):null,
   loungePermissions(env,item.user_id),

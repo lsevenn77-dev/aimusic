@@ -1,5 +1,13 @@
 (() => {
  const accepted=['image/jpeg','image/png','image/webp'];
+ const validFile=(file,max)=>accepted.includes(file.type)&&file.size>0&&file.size<=max*1024*1024;
+ async function prepare(file,max){
+  const image=await optimizeUploadImage(file,{maxInput:max*1024*1024});
+  if(image.type!=='image/webp'||image.size>AifectLoungeCore.loungeLimits.imageBytes)throw Error('이미지를 더 작게 편집해 주세요.');
+  const bytes=new Uint8Array(await image.arrayBuffer());let binary='';
+  for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(binary);
+ }
  const input=(max,limit=5)=>`<label class="form-field">이미지 첨부 (선택)
   <input data-case-files type="file" accept="${accepted.join(',')}" multiple>
   <small>최대 ${limit}장 · JPG, PNG, WebP · 한 장당 ${max}MB 이하</small></label>
@@ -25,7 +33,7 @@
    error.textContent='';
    for(const file of fileInput.files){
     if(files.length+existing.length>=limit){error.textContent='이미지는 최대 '+limit+'장까지 첨부할 수 있습니다.';break;}
-    if(!accepted.includes(file.type)||file.size<1||file.size>max*1024*1024){error.textContent='한 장당 '+max+'MB 이하의 JPG·PNG·WebP 이미지를 선택해 주세요.';continue;}
+    if(!validFile(file,max)){error.textContent='한 장당 '+max+'MB 이하의 JPG·PNG·WebP 이미지를 선택해 주세요.';continue;}
     files.push({file,src:URL.createObjectURL(file)});
    }
    fileInput.value='';paint();change();
@@ -35,13 +43,7 @@
    const output=[];
    for(const item of files){
     try{
-     if(!item.encoded){
-      const image=await optimizeUploadImage(item.file,{maxInput:max*1024*1024});
-      if(image.type!=='image/webp'||image.size>AifectLoungeCore.loungeLimits.imageBytes)throw Error('이미지를 더 작게 편집해 주세요.');
-      const bytes=new Uint8Array(await image.arrayBuffer());let binary='';
-      for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
-      item.encoded=btoa(binary);
-     }
+     item.encoded||=await prepare(item.file,max);
      output.push(item.encoded);
     }catch(error){throw new Error('첨부 이미지를 준비하지 못했습니다. '+error.message);}
    }
@@ -49,5 +51,5 @@
   };
  }
  const clear=files=>files.splice(0).forEach(item=>URL.revokeObjectURL(item.src));
- window.AifectCaseImages={input,mount,clear};
+ window.AifectCaseImages={input,mount,clear,accepted,validFile,prepare};
 })();

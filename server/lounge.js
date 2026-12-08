@@ -3,12 +3,13 @@ import {isConsoleAdmin} from './admin-session.js';
 import {isMcpAdmin} from './admin-mcp-auth.js';
 import {attachmentBytes,attachmentResponse} from './case-images.js';
 import {fail,json,now,one,query,rate,rows,run,str} from './db.js';
-import {loungeCategories,loungeLimits,loungeTarget} from '../shared/lounge.js';
+import {loungeCategories,loungeDocumentPrefix,loungeDocumentText,loungeHasText,loungeLimits,loungeTarget,loungeVideoId,loungeVideoURL} from '../shared/lounge-content.js';
 import {loungeAdminDetail,loungeAdminImage,loungeAdminList,loungeAdminMember,loungeSummary} from './lounge-admin.js';
 import {loungeSanction,moderateLounge} from './lounge-moderation.js';
 import {loungePermissions,loungeVersion,loungeWriteSQL,requireLoungeWrite} from './lounge-policy.js';
 import {eraseLoungeComments,eraseLoungePosts} from './lounge-removal.js';
-import {commentVisible,loungeComments,loungeCommentsOpenSQL,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,notBlocked,postReadable,postVisible,publicLoungePost} from './lounge-read.js';
+import {commentVisible,loungeComments,loungeCommentsOpenSQL,loungeDetail,loungeList,loungeMemberSQL,loungeMusic,loungePostMusicIds,notBlocked,postReadable,postVisible,publicLoungePost} from './lounge-read.js';
+import {cleanLoungeDocument,encodeLoungeDocument,readLoungeDocument} from '../shared/lounge-document.js';
 import {requestKey} from './support-inquiries.js';
 
 const validId=s=>typeof s==='string'&&/^[\w-]{1,96}$/.test(s);
@@ -26,16 +27,55 @@ async function savePost(req,env,user,post,admin){
  const b=await req.json(),key=await requestKey(user,b?.request_id,'lp');
  const version=post?loungeVersion(b):0,category=admin?'notice':b.category;
  if(!Object.hasOwn(loungeCategories,category)||(category==='notice'&&!admin))fail(400,'말머리를 확인해 주세요.');
- const title=str(b.title,loungeLimits.title),body=str(b.body,loungeLimits.body),track=b.track_id===undefined?post?.track_id||null:b.track_id||null,keep=b.keep_images??[];
+ const title=str(b.title,loungeLimits.title),keep=b.keep_images??[];
+ let track=b.track_id===undefined?post?.track_id||null:b.track_id||null;
  if(track!==null&&!validId(track))fail(400,'첨부 음악을 확인해 주세요.');
  if(!Array.isArray(keep)||keep.length>loungeLimits.images||keep.some(v=>!validId(v))||new Set(keep).size!==keep.length||(!post&&keep.length))fail(400,'첨부 이미지를 확인해 주세요.');
- const fingerprint=await hash(JSON.stringify([post?.id||null,category,title,body,track,keep,b.images||[],version,admin&&b.pinned===true]));
+ const imageCount=b.images===undefined?0:Array.isArray(b.images)?b.images.length:Infinity;
+ if(imageCount+keep.length>loungeLimits.images)fail(400,'첨부 이미지는 최대 '+loungeLimits.images+'장까지 등록할 수 있습니다.');
+ const imageIds=Array.from({length:imageCount},(_,i)=>key+'-'+i);
+ let body,document,order=[...keep,...imageIds];
+ if(b.document!==undefined){
+  if(admin||b.track_id!==undefined)fail(400,'본문 형식을 확인해 주세요.');
+  try{document=cleanLoungeDocument(b.document,{pending:true});}catch{fail(400,'본문 서식 또는 첨부 위치를 확인해 주세요.');}
+  if(!loungeHasText(loungeDocumentText(document)))fail(400,'본문을 작성해 주세요.');
+ }else{
+  if(post&&readLoungeDocument(post.body))fail(409,'편집기를 새로 고친 뒤 수정해 주세요.');
+  body=str(b.body,loungeLimits.body);
+  if(!loungeHasText(body))fail(400,'본문을 작성해 주세요.');
+  if(body.startsWith(loungeDocumentPrefix))fail(400,'본문 형식을 확인해 주세요.');
+ }
+ const fingerprint=await hash(JSON.stringify([post?.id||null,category,title,document||body,document?null:track,keep,b.images||[],version,admin&&b.pinned===true]));
  const find=()=>post?one(env,'SELECT last_edit_hash request_hash FROM lounge_posts WHERE id=? AND last_edit_id=?',post.id,key):
   one(env,'SELECT request_hash FROM lounge_posts WHERE id=? AND user_id=?',key,user.id);
  if(same(await find(),fingerprint))return result(post?.id||key,true);
  if(post&&version!==post.version)fail(409,'게시글이 변경되었습니다. 새로 확인해 주세요.');
+ const previousTracks=post?loungePostMusicIds(post):[],tracks=[];
+ if(document){
+  const refs=new Map(keep.map(id=>[id,id]));
+  imageIds.forEach((id,i)=>refs.set('new:'+i,id));
+  let videos=0;
+  order=[];
+  for(const node of document.content){
+   if(node.type==='music'){
+    const id=node.attrs.id||previousTracks[node.attrs.unavailable];
+    if(!id||tracks.includes(id)||tracks.length>=loungeLimits.music)fail(400,'첨부 음악을 확인해 주세요.');
+    node.attrs={id,unavailable:null};tracks.push(id);continue;
+   }
+   if(node.type==='youtube'&&++videos>loungeLimits.videos)fail(400,'유튜브 영상은 최대 '+loungeLimits.videos+'개까지 첨부할 수 있습니다.');
+   if(node.type!=='image')continue;
+   const ref=node.attrs.id,id=refs.get(ref);
+   if(!id)fail(400,'첨부 이미지 위치를 확인해 주세요.');
+   node.attrs={id};refs.delete(ref);order.push(id);
+  }
+  if(refs.size)fail(400,'본문의 첨부 위치를 확인해 주세요.');
+  track=tracks[0]||null;
+  body=encodeLoungeDocument(document);
+ }else if(track)tracks.push(track);
  await rate(env,'lounge-post:'+user.id,admin?60:12,3600);
- if(track&&track!==post?.track_id&&!(await loungeMusic(env,{id:track})).items.length)fail(400,'첨부할 수 있는 공개 음악을 선택해 주세요.');
+ const addedTracks=tracks.filter(id=>!previousTracks.includes(id));
+ if(addedTracks.length&&(await loungeMusic(env,{ids:addedTracks})).items.length!==addedTracks.length)
+  fail(400,'첨부할 수 있는 공개 음악을 선택해 주세요.');
  const images=await attachmentBytes(b.images,loungeLimits.images-keep.length);
  const postId=post?.id||key,at=now();
  if(keep.length){
@@ -52,14 +92,15 @@ async function savePost(req,env,user,post,admin){
    ${admin?'':'AND '+loungeWriteSQL('?','post')} RETURNING id`,
    postId,user.id,category,title,body,track,fingerprint,admin&&b.pinned===true?1:0,at,at,...(serviceOperator?[]:[user.id]),...(admin?[]:[user.id]));
  const guard=post?'EXISTS(SELECT 1 FROM lounge_posts WHERE id=? AND last_edit_id=? AND last_edit_hash=?)':'EXISTS(SELECT 1 FROM lounge_posts WHERE id=?)';
- const guardArgs=post?[postId,key,fingerprint]:[postId],imageIds=images.map((_,i)=>key+'-'+i);
+ const guardArgs=post?[postId,key,fingerprint]:[postId];
+ const positions=new Map(order.map((id,i)=>[id,i]));
  const writes=[write];
  if(post)writes.push(query(env,`DELETE FROM lounge_images WHERE post_id=? AND id NOT IN (SELECT value FROM json_each(?)) AND ${guard}`,postId,JSON.stringify([...keep,...imageIds]),...guardArgs));
- for(const [i,imageId] of keep.entries())writes.push(query(env,`UPDATE lounge_images SET position=? WHERE id=? AND post_id=? AND ${guard}`,i,imageId,postId,...guardArgs));
- for(const [i,data] of images.entries())writes.push(query(env,`INSERT INTO lounge_images(id,post_id,position,data) SELECT ?,?,?,? WHERE ${guard} ON CONFLICT(id) DO NOTHING`,imageIds[i],postId,keep.length+i,data,...guardArgs));
  if(admin)writes.push(query(env,`INSERT INTO lounge_moderation(id,target_kind,target_id,actor_id,action,note,request_hash,created,member_id,actions,after_state)
   SELECT ?,?,?,?,'notice','',?,?,?,'["notice"]',? WHERE ${guard}`,'notice:'+key,'lounge_post',postId,user.id,fingerprint,at,user.id,
   JSON.stringify({content:{visibility:'public',category,pinned:Number(b.pinned===true)}}),...guardArgs));
+ for(const imageId of keep)writes.push(query(env,`UPDATE lounge_images SET position=? WHERE id=? AND post_id=? AND ${guard}`,positions.get(imageId),imageId,postId,...guardArgs));
+ for(const [i,data] of images.entries())writes.push(query(env,`INSERT INTO lounge_images(id,post_id,position,data) SELECT ?,?,?,? WHERE ${guard} ON CONFLICT(id) DO NOTHING`,imageIds[i],postId,positions.get(imageIds[i]),data,...guardArgs));
  try{
   const [written]=await env.DB.batch(writes);
   if(!written.results.length){
@@ -170,6 +211,20 @@ export async function loungeRoute(req,env,path,user){
   if(method==='POST')return savePost(req,env,user,null,false);
  }
  if(path==='/api/lounge/permissions'&&method==='GET')return json(await loungePermissions(env,requireUser(user).id));
+ if(path==='/api/lounge/youtube'&&method==='GET'){
+  const id=q.get('id');
+  if(!loungeVideoId(id))fail(400,'유튜브 영상 주소를 확인해 주세요.');
+  let title=null;
+  try{
+   const endpoint='https://www.youtube.com/oembed?'+new URLSearchParams({url:loungeVideoURL(id),format:'json'});
+   const response=await fetch(endpoint,{redirect:'manual',signal:AbortSignal.timeout(3500),cf:{cacheTtl:300}});
+   if(response.ok){
+    const metadata=await response.json();
+    if(typeof metadata.title==='string')title=metadata.title.trim().slice(0,200)||null;
+   }
+  }catch{}
+  return new Response(JSON.stringify({title}),{headers:{'content-type':'application/json; charset=utf-8','cache-control':title?'public, max-age=300':'public, max-age=20'}});
+ }
  const sanction=/^\/api\/lounge\/sanctions\/([\w-]{1,96})$/.exec(path);
  if(sanction&&method==='GET')return json(await loungeSanction(env,requireUser(user),sanction[1]));
  if(path==='/api/lounge/music'&&method==='GET'){
@@ -210,11 +265,12 @@ export async function loungeRoute(req,env,path,user){
  if(method==='DELETE'&&section==='comments'&&sub){
   await admit(env,user);return changeComment(req,env,pid,user,sub);
  }
- if(method==='GET'&&section==='music'&&!sub){
+ if(method==='GET'&&section==='music'){
   const access=postReadable(env,user),block=notBlocked(env,'p.user_id');
-  const post=await one(env,`SELECT p.track_id FROM lounge_posts p WHERE p.id=? AND ${access.sql}${block.sql}`,pid,...access.args,...block.args);
+  const post=await one(env,`SELECT p.track_id,p.body FROM lounge_posts p WHERE p.id=? AND ${access.sql}${block.sql}`,pid,...access.args,...block.args);
   if(!post){await publicLoungePost(env,pid);fail(404,'게시글을 찾을 수 없습니다.');}
-  const track=post.track_id&&(await loungeMusic(env,{id:post.track_id})).items[0];
+  const ids=loungePostMusicIds(post),id=sub||ids[0];
+  const track=ids.includes(id)&&(await loungeMusic(env,{id})).items[0];
   if(!track)fail(404,'현재 감상할 수 없는 곡입니다.');
   return json({track});
  }

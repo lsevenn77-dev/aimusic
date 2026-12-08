@@ -4,6 +4,7 @@ import worker from '../server/index.js';
 import {fixture} from './fixture.mjs';
 import {hash} from '../server/auth.js';
 import {loungeBody,loungeLimits,loungeTeam} from '../shared/lounge.js';
+import {parseLoungeVideo} from '../shared/lounge-content.js';
 import {dispatchPush} from '../server/push.js';
 import {expireLoungeOriginals} from '../server/lounge-removal.js';
 import {exportPKCS8,generateKeyPair} from 'jose';
@@ -319,6 +320,109 @@ test('public originals and completed covers revalidate catalog and block rules b
  f.sql.exec("DELETE FROM user_blocks; UPDATE users SET provider='deleted',name='탈퇴한 회원' WHERE id='other'");
  assert.equal((await get(f,api+'/'+id)).status,404);
  assert.equal((await f.call(api,'POST',form(),'other')).status,401);
+});
+
+test('YouTube attachments normalize supported video links to an ID and layout',()=>{
+ const id='M7lc1UVf-VE',start='https://www.youtube.com';
+ for(const url of [start+'/watch?v='+id+'&t=12s',start+'/embed/'+id,'https://youtu.be/'+id+'?si=shared',
+  'https://www.youtube-nocookie.com/embed/'+id,'https://m.youtube.com/watch?v='+id]){
+  assert.deepEqual(parseLoungeVideo(url),{id,short:false});
+ }
+ assert.deepEqual(parseLoungeVideo(start+'/shorts/'+id+'?feature=share'),{id,short:true});
+ for(const url of ['https://example.com/watch?v='+id,start+'/playlist?list='+id,start+'/watch?v=invalid',
+  'https://www.youtube.com.example.com/watch?v='+id,start+'/watch?v='+id+'&v=aqz-KE-bpKQ']){
+  assert.equal(parseLoungeVideo(url),null);
+ }
+});
+
+test('Lounge video metadata uses only the official endpoint and ignores redirects',async t=>{
+ const f=await fixture(t,creds),id='M7lc1UVf-VE',lookup=api+'/youtube?id=';
+ const request=t.mock.method(globalThis,'fetch',async (endpoint,options)=>{
+  assert.equal(options.redirect,'manual');
+  const url=new URL(endpoint);
+  assert.equal(url.origin+url.pathname,'https://www.youtube.com/oembed');
+  assert.equal(url.searchParams.get('url'),'https://www.youtube.com/watch?v='+id);
+  return Response.json({title:'공식 영상 제목',html:'본문에 삽입할 수 없는 메타데이터'});
+ });
+ assert.equal((await get(f,lookup+'invalid')).status,400);
+ assert.equal(request.mock.callCount(),0);
+ assert.deepEqual((await get(f,lookup+id)).body,{title:'공식 영상 제목'});
+ request.mock.mockImplementationOnce(async()=>new Response(null,{status:302,headers:{location:'https://example.org/metadata'}}));
+ assert.deepEqual((await get(f,lookup+id)).body,{title:null});
+});
+
+test('rich Lounge posts validate and round-trip ordered blocks, attachments, search and plain text',async t=>{
+ const f=await fixture(t,creds);
+ f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id='one'; UPDATE tracks SET kind='cover',original_id='one',cover_mode='solo' WHERE id='two'");
+ const paragraph={type:'paragraph',content:[{type:'text',text:'우리 음악의 <첫 이야기>',marks:[{type:'strong'},{type:'size',attrs:{value:21}},{type:'color',attrs:{value:'#8EDDD2'}}]}]};
+ const code={type:'text_block',content:[{type:'text',text:'  가사 첫 줄\n두 번째 줄  '}]};
+ const doc=(...content)=>({type:'doc',content});
+ const photo=id=>({type:'image',attrs:{id}});
+ const music={type:'music',attrs:{id:'one'}},cover={type:'music',attrs:{id:'two'}};
+ const video={type:'youtube',attrs:{id:'M7lc1UVf-VE',short:false}};
+ const raw={category:'tips',title:'문서 등록',request_id:key(),images:[picture],document:doc(paragraph,photo('new:0'),video,code,music,cover)};
+ const submitted=await f.call(api,'POST',raw,'other');
+ assert.equal(submitted.status,201,JSON.stringify(submitted.body));
+ const {id}=submitted.body,path=api+'/'+id;
+ assert.equal((await f.call(api,'POST',raw,'other')).body.replayed,true);
+ const {post}= (await get(f,path,'other')).body;
+ assert.deepEqual(post.document.content.map(n=>n.type),['paragraph','image','youtube','text_block','music','music']);
+ assert.equal(post.document.content[1].attrs.id,post.images[0]);
+ assert.equal(post.track.id,'one');
+ assert.deepEqual(post.tracks.map(track=>track.id).sort(),['one','two']);
+ assert.equal((await get(f,path+'/music/two')).body.track.id,'two');
+ assert.equal((await get(f,path+'/music/unattached')).status,404);
+ assert.equal(post.body,'우리 음악의 <첫 이야기>\n  가사 첫 줄\n두 번째 줄  ');
+ assert.equal((await get(f,api+'?scope=body&q='+encodeURIComponent('가사 첫 줄'))).body.items[0].id,id);
+ assert.equal((await get(f,api+'?scope=body&q=text_block')).body.items.length,0);
+ assert.equal((await get(f,'/api/admin/lounge?q='+encodeURIComponent('가사 첫 줄'),'owner')).body.items[0].excerpt,post.body);
+ assert.equal((await get(f,'/api/admin/lounge/lounge_post/'+id,'owner')).body.item.body,post.body);
+ assert.equal((await f.call('/api/support/reports','POST',{request_id:key(),type:'lounge_post',target_id:id,reason:'hate'},'owner')).status,201);
+ assert.equal((await get(f,'/api/admin/support/reports/group?kind=lounge_post&target='+id,'owner')).body.original.body,post.body);
+ const ASSETS={fetch:async()=>new Response('<html><head><title>앱</title></head><body><main id="main"></main></body></html>')};
+ const html=await (await response(f,'/lounge/'+id,null,'GET',{ASSETS})).text();
+ assert.match(html,/<strong><span style="font-size:21px"><span style="color:#8EDDD2">우리 음악의 &lt;첫 이야기&gt;<\/span><\/span><\/strong>/);
+ assert.match(html,/https:\/\/www.youtube.com\/watch\?v=M7lc1UVf-VE/);
+ assert.match(html,/<code>  가사 첫 줄\n두 번째 줄  <\/code>/);
+ assert.ok(html.includes('/images/'+post.images[0]));
+
+ f.sql.prepare("UPDATE tracks SET status='hidden' WHERE id='two'").run();
+ const unavailable=(await get(f,path,'other')).body.post.document.content[5];
+ assert.deepEqual(unavailable.attrs,{id:'',unavailable:1});
+ const update={...raw,request_id:key(),version:1,keep_images:post.images,
+  document:doc(paragraph,photo('new:0'),unavailable,video,music,code,photo(post.images[0]))};
+ const edit=await f.call(path,'PATCH',update,'other');
+ assert.equal(edit.status,200,JSON.stringify(edit.body));
+ const edited=(await get(f,path)).body.post;
+ assert.equal(edited.images.length,2);
+ assert.equal(edited.images[1],post.images[0]);
+ assert.equal(edited.document.content.at(-1).attrs.id,post.images[0]);
+ assert.equal(edited.track,null);assert.equal(edited.has_music,1);assert.equal(edited.document.content[2].attrs.id,'');
+ assert.equal(edited.document.content[2].attrs.unavailable,0);
+ assert.equal((await f.call(path,'PATCH',update,'other')).body.replayed,true);
+ assert.equal((await get(f,path+'/music/two')).status,404);
+ assert.equal((await get(f,path+'/music/one')).body.track.id,'one');
+ assert.equal((await f.call(path,'PATCH',form({version:2}),'other')).status,409);
+
+ f.sql.prepare("UPDATE tracks SET status='published' WHERE id='two'").run();
+ const forbidden=[
+  doc({type:'blockquote',content:[{type:'paragraph'}]},music),
+  doc({...paragraph,content:[{type:'text',text:' \u200b '}]},photo('new:0'),music),
+  doc(paragraph,{type:'html',content:[{type:'text',text:'허용하지 않는 블록'}]},photo('new:0'),music),
+  doc({type:'paragraph',content:[{type:'text',text:'본문',marks:[{type:'link',attrs:{href:'data:text/plain,link'}}]}]},photo('new:0'),music),
+  doc({...paragraph,content:[{type:'text',text:'본문',marks:[{type:'size',attrs:{value:20}}]}]},photo('new:0'),music),
+  doc({...paragraph,content:[{type:'text',text:'본문',marks:[{type:'color',attrs:{value:'#000000'}}]}]},photo('new:0'),music),
+  doc(paragraph,photo('new:0'),{type:'youtube',attrs:{id:'not-a-real-video',short:true}}),
+  doc(paragraph,photo('new:0'),unavailable),
+  doc(paragraph,photo('new:0'),photo('new:0'),music),
+  doc(paragraph,photo('unknown-photo'),music),
+  doc(paragraph,photo('new:0'),music,music)
+ ];
+ for(const document of forbidden){
+  const rejected=await f.call(api,'POST',{...raw,document,request_id:key()},'other');
+  assert.equal(rejected.status,400,JSON.stringify(document));
+ }
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM lounge_posts').get().n,1);
 });
 
 test('lounge moderation groups unique reporters and suppresses decision notifications',async t=>{

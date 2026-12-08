@@ -16,7 +16,12 @@ await mkdir('dist/server',{recursive:true});
 await mkdir('dist/client',{recursive:true});
 await build({entryPoints:['dist/support-ui.js'],outfile:'dist/client/support-ui.js',bundle:true,format:'iife',target:'es2022'});
 await cp('dist/support-ui.css','dist/client/support-ui.css');
-await build({entryPoints:['shared/lounge.js'],outfile:'dist/client/lounge-core.js',bundle:true,globalName:'AifectLoungeCore',format:'iife',target:'es2022'});
+await build({entryPoints:['shared/lounge-content.js'],outfile:'dist/client/lounge-core.js',bundle:true,globalName:'AifectLoungeCore',format:'iife',target:'es2022'});
+const editorLicenses=new Set(await Promise.all(['prosemirror-model','prosemirror-state','prosemirror-view','prosemirror-transform',
+ 'prosemirror-keymap','prosemirror-history','prosemirror-commands','prosemirror-schema-list','orderedmap','rope-sequence','w3c-keyname']
+ .map(name=>readFile('node_modules/'+name+'/LICENSE','utf8'))));
+await build({entryPoints:['dist/lounge-editor.js'],outfile:'dist/client/lounge-editor.js',bundle:true,format:'esm',target:'es2022',
+ minify:true,legalComments:'eof',footer:{js:'/*\n'+[...editorLicenses].join('\n')+'\n*/'}});
 for(const file of ['case-images.js','lounge.js','lounge.css','lounge-moderation-ui.js','lounge-moderation.css'])await cp('dist/'+file,'dist/client/'+file);
 await build({entryPoints:['dist/admin-support-reports.js'],outfile:'dist/client/admin-support-reports.js',bundle:true,globalName:'AifectAdminReports',format:'iife',target:'es2022'});
 await build({entryPoints:['dist/admin-lounge.js'],outfile:'dist/client/admin-lounge.js',bundle:true,globalName:'AifectAdminLounge',format:'iife',target:'es2022'});

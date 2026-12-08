@@ -110,3 +110,7 @@ function playerToggleIcon(paused,size=40){
  return '<svg class="player-toggle-icon" viewBox="0 0 36 36" width="'+size+'" height="'+size+'" aria-hidden="true" focusable="false"><defs><linearGradient id="player-toggle-pastel" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#7dd8f3"/><stop offset=".52" stop-color="#b9b3f0"/><stop offset="1" stop-color="#f1b3ee"/></linearGradient></defs><circle cx="18" cy="18" r="17.375" fill="#000" stroke="url(#player-toggle-pastel)" stroke-width="1.25"/>'+glyph+'</svg>';
 }
 paths['volume-off']='m11 5-6 4H2v6h3l6 4ZM16 9l6 6M22 9l-6 6';
+paths.bold='M6 12h8a4 4 0 000-8H6v16h9a4 4 0 000-8H6';
+paths.undo='M9 5l-5 5 5 5M4 10h10a6 6 0 010 12';
+paths.redo='M15 5l5 5-5 5m5-5H10a6 6 0 000 12';
+paths['lounge-video']='M3 7.5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM10 9l5 3-5 3z';

@@ -3,6 +3,7 @@ import {fail} from './db.js';
 import {loungeLimits} from '../shared/lounge.js';
 
 export const attachmentJSONLimit=Math.ceil(loungeLimits.imageBytes/3)*4*loungeLimits.images+65536;
+export const loungeAttachmentJSONLimit=attachmentJSONLimit+loungeLimits.documentBytes;
 
 // Rebuild the still WebP container without color profiles or other metadata.
 function cleanWebp(data){

@@ -1,7 +1,7 @@
 (() => {
- const {loungeCategories:categories,loungeLimits:limits,loungeSearchScopes:searchScopes,loungeBody,loungeCategoryBadge,loungeTeamByline,unavailableTrack,loungeActions,loungeReasons,loungeMemberHref,loungeSanctionHref}=AifectLoungeCore;
+ const {loungeCategories:categories,loungeLimits:limits,loungeSearchScopes:searchScopes,loungeBody,loungeImage,loungeImageURL,loungeVideoURL,renderLoungeDocument,loungeCategoryBadge,loungeTeamByline,unavailableTrack,loungeActions,loungeReasons,loungeMemberHref,loungeSanctionHref}=AifectLoungeCore;
  const moderation=AifectLoungeModeration;
- const endpoint='/api/lounge',listRoute='#lounge',draftPrefix='aifect-lounge-draft:',draftFiles=new Map(),scrollPositions=new Map();
+ const endpoint='/api/lounge',listRoute='#lounge',scrollPositions=new Map();
  const sorts={new:'최신글',popular:'인기글'},filterDefaults={category:'',sort:'new',scope:'all'};
  let editor,mountedList,activeListReturn='';
  const labelDate=time=>new Date(time*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'short',timeStyle:'short'});
@@ -14,7 +14,6 @@
  const query=(raw)=>new URLSearchParams(raw.split('?')[1]||'');
  const listQuery=raw=>new URLSearchParams([...query(raw)].filter(([key])=>['category','sort','scope','q','page'].includes(key)));
  const canonical=(id='')=>'/lounge'+(id?'/'+encodeURIComponent(id):'');
- const imgURL=(post,image)=>`${endpoint}/${encodeURIComponent(post)}/images/${encodeURIComponent(image)}`;
  const go=route=>{
   if(location.hash===route){void render();return;}
   rememberListScroll();
@@ -82,14 +81,110 @@
   return route?'<a class="lounge-author" href="'+route+'">'+inside+'</a>':'<span class="lounge-author">'+inside+'</span>';
  };
  const imageGrid=(p)=>p.images.length?`<div class="lounge-images">${p.images.map((image,i)=>{
-  const src=imgURL(p.id,image),alt='게시글 첨부 이미지 '+(i+1);
+  const src=loungeImageURL(p.id,image),alt='게시글 첨부 이미지 '+(i+1);
   return `<button type="button" class="lounge-zoom"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></button>`;
  }).join('')}</div>`:'';
- const trackKind=t=>t.kind==='original'?'제작곡':t.cover_mode==='duet'?'듀엣 커버':'솔로 커버';
- const music=(t,mode)=>`<div class="lounge-music">${cover(t)}<div><strong>${esc(t.title)}</strong><span>${esc(t.artist)} · ${trackKind(t)}</span></div>
-  <button type="button" class="small-button" data-lounge-play="${esc(t.id)}" aria-label="${esc(t.title)} 재생"><i data-icon="play"></i>재생</button>
-  ${mode==='detail'?link('#song/'+encodeURIComponent(t.id),'곡 감상'):mode==='pick'?'<button type="button" class="small-button" data-lounge-select="'+esc(t.id)+'">첨부</button>':'<button type="button" class="small-button" data-lounge-remove-track>삭제</button>'}
- </div>`;
+ const trackKind=t=>t.kind==='original'?'제작곡':t.cover_mode==='duet'?'듀엣 커버곡':'솔로 커버곡';
+ const trackArtist=t=>t.kind==='cover'?t.artist.replace(/ · (?:커버|듀엣)$/,''):t.artist;
+ const music=(t,mode,controls='')=>t?`<div class="lounge-music${mode==='inline'?' lounge-music-card':''}">${cover(t)}<div class="lounge-music-meta"><strong>${esc(t.title)}</strong><span>${esc(trackArtist(t))} · ${trackKind(t)}</span></div>
+  <button type="button" class="${mode==='inline'?'lounge-tool':'small-button'}" data-lounge-play="${esc(t.id)}" aria-label="${esc(t.title)} 재생" title="재생">${icon('play',17)}${mode==='inline'?'':'재생'}</button>
+  ${mode==='detail'?link('#song/'+encodeURIComponent(t.id),'곡 감상'):mode==='pick'?'<button type="button" class="small-button" data-lounge-select="'+esc(t.id)+'">첨부</button>':controls}
+ </div>`:`<div class="lounge-music lounge-music-card"><div class="lounge-music-meta lounge-track-unavailable">${unavailableTrack}</div>${controls}</div>`;
+ const videoTitles=new Map(),videoFallback='유튜브 영상 제목을 확인할 수 없습니다.';
+ function videoCard({id,short},editControls=''){
+  const source='https://i.ytimg.com/vi/'+encodeURIComponent(id)+'/hqdefault.jpg';
+  const cover=`<img src="${source}" alt="" loading="lazy" draggable="false"><span>${icon('play',24)}</span>`;
+  return `<figure class="lounge-video${short?' lounge-video-short':''}" data-lounge-video="${esc(id)}">
+   <div class="lounge-video-screen">
+    ${editControls?`<div class="lounge-video-cover">${cover}</div>`:`<button type="button" class="lounge-video-cover" data-lounge-video-play aria-label="유튜브 영상 재생">${cover}</button>`}
+   </div>
+   <figcaption><div class="lounge-video-caption"><strong data-lounge-video-title>${videoFallback}</strong><span>YouTube</span></div>
+    ${editControls||`<a class="text-link" href="${loungeVideoURL(id)}" target="_blank" rel="noopener noreferrer ugc nofollow">YouTube에서 보기</a>`}
+    <p class="lounge-video-status" role="status"></p>
+   </figcaption>
+  </figure>`;
+ }
+ async function hydrateVideo(card){
+  const thumb=card.querySelector('img');
+  if(thumb.complete&&!thumb.naturalWidth)thumb.hidden=true;
+  else thumb.addEventListener('error',()=>{thumb.hidden=true;},{once:true});
+  const id=card.dataset.loungeVideo;
+  let title=videoTitles.get(id);
+  if(!title){
+   title=api(endpoint+'/youtube?'+new URLSearchParams({id}),'GET',undefined,{fresh:true})
+    .then(value=>value.title).catch(()=>null);
+   videoTitles.set(id,title);
+   if(videoTitles.size>50)videoTitles.delete(videoTitles.keys().next().value);
+  }
+  const text=await title;
+  if(text&&card.isConnected)card.querySelector('[data-lounge-video-title]').textContent=text;
+ }
+ let youtubeAPI;
+ function loadYouTube(){
+  if(window.YT?.Player)return Promise.resolve(window.YT);
+  return youtubeAPI??=new Promise((resolve,reject)=>{
+   const script=document.createElement('script'),previous=window.onYouTubeIframeAPIReady;
+   function finish(){
+    clearTimeout(timer);
+    if(window.onYouTubeIframeAPIReady===ready)window.onYouTubeIframeAPIReady=previous;
+    if(window.YT?.Player){resolve(window.YT);return;}
+    script.remove();reject(Error('유튜브 플레이어를 불러오지 못했습니다.'));
+   }
+   const ready=()=>{try{previous?.();}finally{finish();}};
+   const timer=setTimeout(finish,10000);
+   window.onYouTubeIframeAPIReady=ready;
+   script.src='https://www.youtube.com/iframe_api';script.async=true;script.onerror=finish;
+   document.head.append(script);
+  }).catch(error=>{youtubeAPI=null;throw error;});
+ }
+ function bindVideos(root){
+  let active;
+  const pause=()=>active?.player?.pauseVideo?.();
+  function clear(){
+   if(!active)return;
+   const {player,frame,button,status,timer}=active;
+   active=null;clearTimeout(timer);player?.destroy?.();frame?.remove();
+   button.hidden=false;button.disabled=false;status.textContent='';
+  }
+  for(const card of root.querySelectorAll('[data-lounge-video]'))void hydrateVideo(card);
+  audio.addEventListener('play',pause);
+  window.addEventListener('aifect-ad-start',pause);
+  registerRouteCleanup(()=>{
+   audio.removeEventListener('play',pause);window.removeEventListener('aifect-ad-start',pause);clear();
+  });
+  return async button=>{
+   clear();
+   const card=button.closest('[data-lounge-video]'),status=card.querySelector('.lounge-video-status');
+   const entry={button,status};
+   active=entry;button.disabled=true;status.textContent='유튜브 플레이어를 불러오고 있습니다.';
+   function fail(message){
+    if(active!==entry)return;
+    clear();status.textContent=message;
+   }
+   try{
+    const youtube=await loadYouTube();
+    if(active!==entry||!card.isConnected)return;
+    const frame=entry.frame=document.createElement('iframe');
+    const playerParams=new URLSearchParams({autoplay:'0',playsinline:'1',enablejsapi:'1',origin:location.origin});
+    frame.src='https://www.youtube.com/embed/'+encodeURIComponent(card.dataset.loungeVideo)+'?'+playerParams;
+    frame.title=card.querySelector('[data-lounge-video-title]').textContent;
+    frame.referrerPolicy='strict-origin-when-cross-origin';frame.allow='encrypted-media; picture-in-picture; fullscreen';
+    frame.allowFullscreen=true;
+    button.after(frame);button.hidden=true;
+    entry.timer=setTimeout(()=>fail('유튜브 플레이어를 불러오지 못했습니다.'),15000);
+    entry.player=new youtube.Player(frame,{events:{
+     onReady:()=>{clearTimeout(entry.timer);if(active===entry){status.textContent='';frame.focus({preventScroll:true});}},
+     onStateChange:({data,target})=>{
+      if(active!==entry||data!==youtube.PlayerState.PLAYING)return;
+      if(window.AifectAudioAds?.active){target.pauseVideo();return;}
+      audio.pause();
+     },
+     onError:({data})=>fail(data===100?'삭제되었거나 비공개된 영상입니다.':
+      [101,150].includes(data)?'이 영상은 YouTube에서 감상할 수 있습니다.':'영상을 재생할 수 없습니다.')
+    }});
+   }catch(error){fail(error.message);}
+  };
+ }
  const pager=(q,page,more,base=listRoute)=>page===1&&!more?'':`<nav class="lounge-pagination" aria-label="페이지 이동">
   ${page>1?link(withParams(q,{page:page-1},base),'이전'):''}<span>${page} 페이지</span>${more?link(withParams(q,{page:page+1},base),'다음'):''}</nav>`;
  function withParams(current,changes,base=listRoute){
@@ -174,17 +269,13 @@
     <button type="button" class="small-button" data-lounge-retry>다시 시도</button></div>`;
   }finally{if(current())results.removeAttribute('aria-busy');}
  }
- const draftKey=id=>draftPrefix+me.id+':'+(id||'new');
+ const leaveEditor=()=>{editor=null;};
+ const draftPrefix='aifect-lounge-draft:';
  function readDraft(key){try{return JSON.parse(sessionStorage.getItem(key)||'null');}catch{return null;}}
- function discard(key){
-  try{sessionStorage.removeItem(key);}catch{}
-  if(draftFiles.has(key))AifectCaseImages.clear(draftFiles.get(key));
-  draftFiles.delete(key);
- }
+ function discard(key){try{sessionStorage.removeItem(key);}catch{}}
  function clearDrafts(){
-  editor=null;
-  for(const key of draftFiles.keys())discard(key);
-  try{Object.keys(sessionStorage).filter(k=>k.startsWith(draftPrefix)).forEach(k=>sessionStorage.removeItem(k));}catch{}
+  leaveEditor();
+  try{Object.keys(sessionStorage).filter(key=>key.startsWith(draftPrefix)).forEach(discard);}catch{}
  }
  function loginGate(label){
   return {html:board(titleBar(label)+`<p>로그인 후 이용할 수 있습니다.</p><button class="primary-button" type="button" data-lounge-login>로그인</button>`),lounge:{type:'gate'}};
@@ -195,26 +286,10 @@
    ${status?(title==='라운지'?link(listRoute,'라운지 목록'):link('#support/inquiries','내 문의 내역')):'<button type="button" class="small-button" data-lounge-retry>다시 시도</button>'}</div>`),lounge:{type:'error'}};
  }
  async function editorView(post,read){
-  const id=post?.id,key=draftKey(id),draft=readDraft(key);
-  const saved=draft&&draft.version===(post?.version||0)?draft:null;
-  const values=saved?{...saved,track:null}:{category:post?.category||'free',title:post?.title||'',body:post?.body||'',track:post?.track||null,keep:post?.images||[],trackUnavailable:post?.has_music&&!post?.track};
-  if(saved?.track_id){
-   try{values.track=(await read(endpoint+'/music?'+new URLSearchParams({id:saved.track_id}))).track;}
-   catch(error){if(![403,404].includes(error.status))throw error;values.trackUnavailable=true;}
-  }
-  const tools=[['bold','굵게'],['quote','인용'],['list','목록'],['link','링크'],['block','텍스트 블록']];
-  const markup=titleBar(id?'게시글 수정':'글쓰기')+`<form class="lounge-form" data-lounge-editor>
-   <div class="lounge-title-fields"><label class="form-field">말머리<select class="lounge-editor-category" name="category" data-lounge-category="${esc(values.category)}">${select(Object.fromEntries(Object.entries(categories).filter(([k])=>k!=='notice')),values.category)}</select></label>
-    <label class="form-field">제목<input name="title" required maxlength="${limits.title}" value="${esc(values.title)}"></label></div>
-   <label for="lounge-body-input">본문</label><div class="lounge-edit-tools" aria-label="본문 서식">
-    ${tools.map(([k,v])=>`<button type="button" class="small-button" data-lounge-format="${k}">${v}</button>`).join('')}</div>
-   <textarea id="lounge-body-input" name="body" required maxlength="${limits.body}" rows="10">${esc(values.body)}</textarea>
-   ${AifectCaseImages.input(5,limits.images)}<div class="lounge-editor-track"><strong>아이팩트 음악</strong>
-    <button type="button" class="small-button" data-lounge-picker-open>공개 음악 검색</button><div data-lounge-picked></div></div>
-   <p>서비스 문의와 개선 건의는 고객센터 ${noticeLink()}를 이용해 주세요.</p>
-   <p class="form-error" role="alert"></p><div class="lounge-actions">
-   <button class="primary-button" type="submit">${id?'저장':'등록'}</button>${link(id?'#lounge/'+id:activeListReturn||listRoute,'취소')}</div></form>`;
-  return {html:board(markup),lounge:{type:'editor',post,values,key,saved},tracks:[]};
+  const composer=await import('/lounge-editor.js');
+  if(!read.current())throw Object.assign(Error('이전 화면의 요청입니다.'),{name:'AbortError'});
+  const state=await composer.loadEditor({member:me.id,post,readTrack:id=>read(endpoint+'/music?'+new URLSearchParams({id}))});
+  return {html:board(composer.editorMarkup(state,noticeLink())),lounge:{type:'editor',composer,...state},tracks:[]};
  }
  function commentForm(mode='root'){
   const label=mode==='edit'?'댓글 수정':mode==='reply'?'답글을 남겨 주세요.':'댓글을 남겨 주세요.';
@@ -258,6 +333,11 @@
    if(p.own){if(!privatePost&&!permissions.post)choices.push('edit');choices.push('remove');}
    else if(!privatePost)choices.push('report');
   }
+  const tracks=new Map((p.tracks||[]).map(track=>[track.id,track]));
+  const body=p.document?renderLoungeDocument(p.document,{
+   copy:true,image:id=>loungeImage(loungeImageURL(p.id,id),'게시글 첨부 사진',{zoom:true}),
+   music:({id})=>music(tracks.get(id),'inline'),youtube:attrs=>videoCard(attrs)
+  }):loungeBody(p.body,{copy:true,notice});
   return {html:board(`<div class="lounge-back"><a class="lounge-back-link" href="${esc(returnRoute)}">${icon('chevron-left',18)}<span>목록</span></a></div>
    <article class="lounge-post"${managed(p)}>
    <header class="lounge-post-heading"><div class="lounge-post-title">${loungeCategoryBadge(p.category)}<h1>${esc(p.title)}</h1></div>
@@ -265,8 +345,8 @@
    <div class="lounge-post-meta">${author(p)}${date(p.created)}${stateTag(p)}</div>
    ${privatePost?`<div class="lounge-restriction"><strong>${moderation.states[p.state]} 처리된 게시글입니다.</strong>
     ${reason?`<p>${esc(loungeReasons[reason.reason])}${reason.public_note?' · '+esc(reason.public_note):''}</p><a href="${esc(loungeSanctionHref(reason.id))}">제재 안내 보기</a>`:''}</div>`:''}
-   <div class="lounge-body">${loungeBody(p.body,{copy:true,notice:p.category==='notice'})}</div>${imageGrid(p)}
-   ${p.track?music(p.track,'detail'):p.has_music?'<p class="lounge-track-unavailable">'+unavailableTrack+'</p>':''}
+   <div class="lounge-body${p.document?' lounge-rich-body':''}">${body}</div>
+   ${p.document?'':imageGrid(p)+(p.track?music(p.track,'detail'):p.has_music?'<p class="lounge-track-unavailable">'+unavailableTrack+'</p>':'')}
    ${privatePost?'':`<div class="lounge-post-actions"><button type="button" class="small-button" data-lounge-like aria-pressed="${!!p.liked}">
     ${icon('heart',18)}<span>좋아요</span><span data-lounge-like-count>${number(p.likes)}</span></button></div>`}</article>
    ${notice?'':`<div class="lounge-discussion"><section class="comments-panel lounge-comments" aria-labelledby="lounge-comments-heading">
@@ -318,7 +398,7 @@
  };
  async function playMusic(tid,post){
   if(post){
-   const {track}=await api(endpoint+'/'+encodeURIComponent(post)+'/music','GET',undefined,{fresh:true});
+   const {track}=await api(endpoint+'/'+encodeURIComponent(post)+'/music/'+encodeURIComponent(tid),'GET',undefined,{fresh:true});
    if(track.id!==tid)throw Object.assign(Error(unavailableTrack),{status:404});
   }else{
    try{await api(endpoint+'/music?'+new URLSearchParams({id:tid}),'GET',undefined,{fresh:true});}
@@ -328,11 +408,12 @@
   await play(tid);
  }
  function openPicker(onPick){
-  const modal=AifectSupport.popup('아이팩트 음악 첨부',`<form class="lounge-picker-search">
+  const modal=AifectSupport.popup('아이펙트 음악 첨부',`<form class="lounge-picker-search">
    <label>곡 또는 아티스트<input type="search" name="q" maxlength="100" data-plain-search placeholder="곡 제목·아티스트 검색"></label>
-   <label>음악 유형<select name="kind"><option value="">전체</option><option value="original">제작곡</option><option value="cover">커버곡</option></select></label>
+   <label>음악 유형<select name="kind" data-dropdown="md" aria-label="음악 유형"><option value="">전체</option><option value="original">제작곡</option><option value="cover">커버곡</option></select></label>
    <button type="submit" class="small-button">검색</button></form><div data-lounge-music-results aria-live="polite"></div>`);
   const form=modal.querySelector('form'),results=modal.querySelector('[data-lounge-music-results]');
+  AifectDropdown.mount(form.elements.kind);
   let page=1,serial=0;
   async function search(){
    const ticket=++serial;
@@ -360,63 +441,18 @@
   }
   form.onsubmit=e=>{e.preventDefault();page=1;void search();};
   void search();
+  return modal;
  }
  function bindEditor(root,state){
-  const {post,values,key,saved}=state,form=root.querySelector('[data-lounge-editor]'),picked=root.querySelector('[data-lounge-picked]');
-  const files=draftFiles.get(key)||[];draftFiles.set(key,files);
-  const existing=values.keep.map(id=>({id,src:imgURL(post.id,id)}));
-  const local={form,hash:location.hash,dirty:!!saved,track:values.track,trackUnavailable:!!values.trackUnavailable,request:saved?.request||crypto.randomUUID()};
-  editor=local;
-  const persist=()=>{
-   local.dirty=true;local.request=crypto.randomUUID();
-   const draft={category:form.elements.category.value,title:form.elements.title.value,body:form.elements.body.value,track_id:local.track?.id||null,
-    trackUnavailable:local.trackUnavailable,keep:existing.map(i=>i.id),version:post?.version||0,request:local.request};
-   try{sessionStorage.setItem(key,JSON.stringify(draft));}catch{}
-  };
-  const encodeImages=AifectCaseImages.mount(form,{files,existing,change:persist});
-  const paintTrack=()=>{
-   picked.innerHTML=local.track?music(local.track,'edit'):local.trackUnavailable?`<p>${unavailableTrack} <button class="small-button" type="button" data-lounge-remove-track>첨부 제거</button></p>`:'';
-   icons();
-  };
-  paintTrack();
-  form.oninput=e=>{
-   if(e.target===form.elements.category)e.target.dataset.loungeCategory=e.target.value;
-   if(e.target.matches('[name]'))persist();
-  };
-  form.onclick=e=>{
-   const button=e.target.closest('button');if(!button)return;
-   if(button.hasAttribute('data-lounge-picker-open'))openPicker(t=>{local.track=t;local.trackUnavailable=false;paintTrack();persist();});
-   if(button.hasAttribute('data-lounge-remove-track')){local.track=null;local.trackUnavailable=false;paintTrack();persist();}
-   if(button.dataset.loungePlay){
-    button.disabled=true;
-    void playMusic(button.dataset.loungePlay).catch(error=>toast(error.message)).finally(()=>{button.disabled=false;});
-   }
-   const format=button.dataset.loungeFormat;
-   if(format){
-    const field=form.elements.body,from=field.selectionStart,to=field.selectionEnd,s=field.value.slice(from,to);
-    const fence=String.fromCharCode(96).repeat(3);
-    const insert={bold:'**'+(s||'강조할 문장')+'**',quote:(s||'인용할 문장').split('\n').map(t=>'> '+t).join('\n'),
-     list:(s||'항목').split('\n').map(t=>'- '+t).join('\n'),link:'['+(s||'링크 이름')+'](https://example.com)',
-     block:fence+'\n'+(s||'')+'\n'+fence};
-    const block=['quote','list','block'].includes(format);
-    const text=block?(from&&field.value[from-1]!=='\n'?'\n':'')+insert[format]+(to<field.value.length&&field.value[to]!=='\n'?'\n':''):insert[format];
-    if(field.value.length-(to-from)+text.length>limits.body)return;
-    field.setRangeText(text,from,to,'end');field.focus();if(format==='block'&&!s){const middle=from+text.indexOf(fence)+fence.length+1;field.setSelectionRange(middle,middle);}
-    persist();
-   }
-  };
-  const warn=e=>{if(local.dirty){e.preventDefault();e.returnValue='';}};
-  window.addEventListener('beforeunload',warn);
-  registerRouteCleanup(()=>{window.removeEventListener('beforeunload',warn);if(editor===local)editor=null;});
-  form.onsubmit=busyForm(form,async values=>{
-   const outgoing={request_id:local.request,category:values.get('category'),title:values.get('title'),body:values.get('body'),
-    track_id:local.track?.id||null,keep_images:existing.map(i=>i.id),...(post?{version:post.version}:{})};
-   outgoing.images=await encodeImages();
-   // An existing unavailable attachment stays attached until the author explicitly removes it.
-   if(post&&local.trackUnavailable)delete outgoing.track_id;
-   const saved=await api(endpoint+(post?'/'+encodeURIComponent(post.id):''),post?'PATCH':'POST',outgoing);
-   discard(key);editor=null;toast(post?'게시글을 수정했습니다.':'게시글을 등록했습니다.');go('#lounge/'+saved.id);
+  const {post,composer}=state;
+  editor=composer.mountEditor(root,state,{
+   cancel:()=>go(activeListReturn||listRoute),
+   submit:body=>api(endpoint+(post?'/'+encodeURIComponent(post.id):''),post?'PATCH':'POST',body),
+   complete:result=>{leaveEditor();toast(post?'게시글을 수정했습니다.':'게시글을 등록했습니다.');go('#lounge/'+result.id);},
+   openPicker,renderMusic:(track,controls)=>music(track,'inline',controls),playMusic,renderVideo:videoCard,hydrateVideo
   });
+  const mounted=editor;
+  registerRouteCleanup(()=>{if(editor===mounted)leaveEditor();});
  }
  function bindComments(panel,path,{post,q,permissions,commentsMore},mount){
   const list=panel.querySelector('[data-lounge-comment-list]'),count=panel.querySelector('[data-lounge-comment-count]');
@@ -616,6 +652,7 @@
  }
  function bindDetail(root,state){
   const {post}=state,path=endpoint+'/'+encodeURIComponent(post.id);
+  const showVideo=bindVideos(root);
   if(!post.own&&post.state==='public')void api(path+'/views','POST',{}).catch(()=>{});
   const panel=root.querySelector('.lounge-comments');
   const comments=panel&&bindComments(panel,path,state,holder=>mountMenus(holder,perform,changed));
@@ -632,6 +669,7 @@
   mountMenus(root,perform,changed);
   root.onclick=async e=>{
    const button=e.target.closest('button');if(!button||button.disabled)return;
+   if(button.hasAttribute('data-lounge-video-play')){await showVideo(button);return;}
    if(button.hasAttribute('data-lounge-login')){askLogin();return;}
    if(button.classList.contains('lounge-zoom')){const img=button.querySelector('img');photoLightbox(img.src,img.alt);return;}
    if(button.hasAttribute('data-lounge-copy')){await clipboard(button.parentElement.querySelector('code').textContent,'텍스트를 복사했습니다.');return;}
