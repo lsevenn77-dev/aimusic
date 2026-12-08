@@ -3,8 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {commercialSearchIntent} from '../shared/commercial-use.js';
 
 const source=name=>readFileSync(new URL('../dist/'+name,import.meta.url),'utf8');
+const searchSource=source('unified-search.js');
+const searchStateSource=searchSource.slice(searchSource.indexOf('const searchTypes'),searchSource.indexOf('function searchRoute'));
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const response=(value,status=200)=>({ok:status>=200&&status<300,status,json:async()=>value});
 const track=title=>({id:title,title,genre:'Rock',duration:30});
@@ -33,6 +36,8 @@ function renderer(fetch){
  const window={scrollX:0,scrollY:0,addEventListener:document.addEventListener,removeEventListener:document.removeEventListener,scrollTo(options,y){const top=typeof options==='number'?y:options.top;this.scrollY=top||0;scrolls.push(top||0);},dispatchEvent:dispatch};
  Object.assign(c.context,{document,window,location:{hash:'#history'},clearInterval(){},setTimeout,clearTimeout,requestAnimationFrame:callback=>callback(),sing:null,socialTimer:null,socialCleanup:null,icon:()=>'',setMobileMenu(){},cleanupLyricsEditor(){},cleanupSing(){},updateBrowseNavigation(){},notificationsView:async()=>null,bindNotifications(){},playerView:async()=>null,improvementsView:async()=>null,browseView:async()=>null,explorerView:async()=>null,bindForms(){},bindGiftClaims(){},bindExplorer(){},bindBrowse(){},bindImprovements(){},listenNav:()=>'',libraryProfileHTML:async()=>''});
  c.run("list=tracks=>tracks.map(track=>'<article>'+esc(track.title)+'</article>').join('');");
+ c.context.AifectCommercialUse={commercialSearchIntent};
+ vm.runInContext(searchStateSource,c.context);
  vm.runInContext(source('views.js'),c.context);
  return {...c,main,document,window,writes,scrolls,navigate(route){c.context.location.hash='#'+route;return c.run('render()');},input(value){const field=main.fields[0];assert.ok(field,'the route must contain an editable control');field.focus();field.value=value;field.dispatchEvent({type:'input'});return field;},scroll(top){window.scrollY=top;window.dispatchEvent({type:'scroll'});}};
 }
@@ -351,8 +356,8 @@ for(const status of [401,403])test('HTTP '+status+' invalidates cached API data 
 
 test('only browse routes can restore whole-page snapshots',()=>{
  const c=renderer(async()=>response({tracks:[]}));
- for(const route of ['charts?period=month','discover/genres?g=Rock','search/hello','artists','producers','artist/voice','following','history','library/likes','library/artists','library/producers','library/following','library/followers','community','community/covers','community/latest','community/duets','community/following'])assert.equal(c.run(`canCacheRoute(${JSON.stringify(route)})`),true,route);
- for(const route of ['collections?sort=recent','search/hello?type=playlists','library/playlists','gold','gifts','membership','account','profile','profile/edit','producer/singer','playlist/mix','song/song','karaoke','sing/song','studio','manage/song','upload','admin','payouts','rewards','library/covers','library/originals','dm','dm/singer','crew/crew','community/crews','community/rankings'])assert.equal(c.run(`canCacheRoute(${JSON.stringify(route)})`),false,route);
+ for(const route of ['charts?period=month','discover/genres?g=Rock','search/hello','search/무료%20BGM?commercial=0','artists','producers','artist/voice','following','history','library/likes','library/artists','library/producers','library/following','library/followers','community','community/covers','community/latest','community/duets','community/following'])assert.equal(c.run(`canCacheRoute(${JSON.stringify(route)})`),true,route);
+ for(const route of ['collections?sort=recent','search/hello?type=playlists','search?commercial=1','search/무료%20BGM','library/playlists','gold','gifts','membership','account','profile','profile/edit','producer/singer','playlist/mix','song/song','karaoke','sing/song','studio','manage/song','upload','admin','payouts','rewards','library/covers','library/originals','dm','dm/singer','crew/crew','community/crews','community/rankings'])assert.equal(c.run(`canCacheRoute(${JSON.stringify(route)})`),false,route);
 });
 
 test('an exact cached route paints synchronously and then updates without resetting scroll',{timeout:3000},async()=>{

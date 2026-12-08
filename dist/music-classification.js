@@ -1,19 +1,19 @@
-function classificationPickerHTML(kind,options,heading,placeholder,recommendation,open=false){
+function classificationPickerHTML(kind,options,heading,placeholder,recommendation){
  return `<div class="upload-classification-picker" data-classification="${kind}">
   ${heading}
   <div class="upload-genre-values" data-selected></div>
   <div class="upload-genre-search">${icon('search')}<input type="text" inputmode="search" autocomplete="off" id="upload-${kind}-search" maxlength="80" placeholder="${placeholder}" aria-label="${placeholder}" aria-describedby="upload-${kind}-status" aria-controls="upload-${kind}-results"><button type="button" class="small-button" data-add>추가</button></div>
   <ul id="upload-${kind}-results" class="upload-genre-results" aria-label="${recommendation} 검색 결과" hidden></ul>
   <p id="upload-${kind}-status" class="field-help classification-status" role="status"></p>
-  <details class="track-genre-list" ${open?'open':''}><summary>${recommendation}</summary><div class="upload-genre-chips">${options.map(([value,label])=>`<button type="button" data-recommend="${esc(value)}" aria-pressed="false"><span aria-hidden="true"></span>${esc(label)}</button>`).join('')}</div></details>
+  <details class="track-genre-list"><summary>${recommendation}</summary><div class="upload-genre-chips">${options.map(([value,label])=>`<button type="button" data-recommend="${esc(value)}" aria-pressed="false"><span aria-hidden="true"></span>${esc(label)}</button>`).join('')}</div></details>
  </div>`;
 }
 function uploadGenresHTML(track){
  const genres=(track?.genres||[]).filter(genre=>genre!=='분석 대기'),moods=track?.moods||[];
  return `<div class="music-classification upload-genres" data-upload-genres data-track="${esc(track?.id||'')}" data-genres="${esc(JSON.stringify(genres))}" data-moods="${esc(JSON.stringify(moods))}">
   <input type="hidden" name="classification_fields" value="1"><input type="hidden" name="classification_mode" value="manual">
-  ${classificationPickerHTML('genre',AifectGenres.GENRES.map(g=>[g,g]),`<div class="upload-genre-heading"><label for="upload-genre-search">등록 장르${!track||genres.length?uploadRequiredMark:''}</label><button type="button" class="small-button upload-genre-auto" data-genre-auto>${icon('sparkles')} ${track?'자동 재분류':'자동 장르 기입'}</button></div>`,'장르 검색 또는 직접 입력','추천 장르',true)}
-  ${classificationPickerHTML('mood',AifectGenres.MOODS.map(m=>[m.id,m.name]),'<div class="upload-genre-heading"><label for="upload-mood-search">기분 · 활동 <small class="upload-optional">최대 4개</small></label></div>','기분 · 활동 검색 또는 직접 입력','추천 기분 · 활동',true)}
+  ${classificationPickerHTML('genre',AifectGenres.GENRES.map(g=>[g,g]),`<div class="upload-genre-heading"><label for="upload-genre-search">등록 장르${!track||genres.length?uploadRequiredMark:''}</label><button type="button" class="small-button upload-genre-auto" data-genre-auto>${icon('sparkles')} ${track?'자동 재분류':'자동 장르 기입'}</button></div>`,'장르 검색 또는 직접 입력','추천 장르')}
+  ${classificationPickerHTML('mood',AifectGenres.MOODS.map(m=>[m.id,m.name]),'<div class="upload-genre-heading"><label for="upload-mood-search">기분 · 활동 <small class="upload-optional">최대 4개</small></label></div>','기분 · 활동 검색 또는 직접 입력','추천 기분 · 활동')}
  </div>`;
 }
 function bindClassificationPicker(form,picker,{field,initial,max,noun,canonical,identity,label,matches,required=false}){

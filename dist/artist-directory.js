@@ -174,13 +174,9 @@ document.addEventListener('click',async e=>{
    const {profile}=await api('/api/studio/artists/'+encodeURIComponent(button.dataset.directoryDelete),'GET',undefined,{fresh:true});
    await deleteDirectoryArtist(profile);
   }else{
-   const upload=button.closest('#upload-form'),select=button.closest('#track-edit-form')?.elements.artist_id;
-   await openArtistEditor(button.dataset.directoryEdit||null,button,{onSaved:upload?async(id,name,profile)=>{
-    upload._saveUploadArtist(profile||(await api('/api/studio/artists/'+encodeURIComponent(id),'GET',undefined,{fresh:true})).profile);
-   }:select?(id,name)=>{
-    let option=[...select.options].find(o=>o.value===id);
-    if(!option){option=new Option(name,id);select.add(option);}else option.textContent=name;
-    select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));
+   const form=button.closest('.track-editor-workspace');
+   await openArtistEditor(button.dataset.directoryEdit||null,button,{onSaved:form?async(id,name,profile)=>{
+    form._saveTrackArtist(profile||(await api('/api/studio/artists/'+encodeURIComponent(id),'GET',undefined,{fresh:true})).profile);
    }:null});
   }
  }catch(err){toast(err.message);}finally{button.disabled=false;}

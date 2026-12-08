@@ -40,8 +40,12 @@ function preserveBlockNavigation(){
 function canCacheRoute(raw){
  const [route]=raw.replace(/^#/,'').split('?'),[base,param]=route.split('/');
  if(raw.startsWith('community/following?')&&new URLSearchParams(raw.split('?')[1]).has('people'))return false;
- if(base==='collections'||base==='search'&&new URLSearchParams(raw.split('?')[1]||'').get('type')==='playlists')return false;
- if(['member','charts','discover','search','collections','artists','producers','artist','following','history'].includes(base))return true;
+ if(base==='search'){
+  const {tab,commercial}=searchState(raw);
+  return tab!=='playlists'&&!commercial;
+ }
+ if(base==='collections')return false;
+ if(['member','charts','discover','artists','producers','artist','following','history'].includes(base))return true;
  if(base==='library'&&param==='playlists')return false;
  if(base==='library')return !param||['likes','playlists','artists','producers','following','followers','history'].includes(param);
  return base==='community'&&(!param||['recommend','covers','latest','duets','following'].includes(param));
@@ -344,7 +348,7 @@ async function renderRoute(showCachedRoute){
    if(profile.kind==='cover'){
     html=coverEditHTML(profile,fromWorks);
     if(profile.status==='published')explorer={listeningEdit:profile};
-   }else html=trackEditHTML({...profile,alignment,karaoke},studioData,fromWorks);
+   }else html=trackEditHTML({...profile,alignment,karaoke},fromWorks);
   }
   else if(base==='studio'||base==='manage'){
    const d=await readApi('/api/studio','GET',undefined,{fresh:true});
@@ -448,9 +452,14 @@ function songCreditCardHTML(t){
  if(t.kind==='cover')return '';
  const display=value=>Array.isArray(value)?value.filter(Boolean).join(' · '):value;
  const genres=t.genres?.length?t.genres:[t.genre].filter(Boolean);
- const moods=(t.moods||[]).map(id=>AifectGenres.MOODS.find(m=>m.id===id)?.name||id);
- const fields=[['AI 도구',AifectProductionCredits.productionCreditLabel(t.ai_tool)],['사람의 참여',t.participation],['장르',genres],['기분 · 활동',moods],['태그',t.tags]];
- return '<section class="surface song-credit-card"><h3>이 음악의 크레딧</h3><dl class="production-info">'+fields.map(([label,value])=>'<dt>'+label+'</dt><dd>'+esc(display(value)||'—')+'</dd>').join('')+'</dl></section>';
+ const moods=(t.moods||[]).map(AifectGenres.moodName);
+ const fields=[['AI 도구',AifectProductionCredits.productionCreditLabel(t.ai_tool)],['제작 참여',t.participation],['장르',genres],['기분 · 활동',moods],['태그',t.tags]];
+ const license=t.allow_commercial_use===true?`<div class="song-commercial-use">
+  <strong>${icon('check',16)}${AifectCommercialUse.commercialUseNotice}</strong>
+  <p>사용 전 제작자의 허락을 받아 주세요.</p>
+  ${t.producer_id&&t.user_id!==me?.id?`<a class="small-button" href="#dm/${encodeURIComponent(t.producer_id)}">제작자에게 문의하기</a>`:''}
+ </div>`:'';
+ return '<section class="surface song-credit-card"><h3>곡 정보</h3><dl class="production-info">'+fields.map(([label,value])=>'<dt>'+label+'</dt><dd>'+esc(display(value)||'—')+'</dd>').join('')+'</dl>'+license+'</section>';
 }
 function songSupportCardsHTML(){
  const silver='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="11" cy="6" rx="9" ry="3.5"/><path d="M2 6v15c0 1.9 4 3.5 9 3.5M20 6v5M2 11c0 1.9 4 3.5 9 3.5M2 16c0 1.9 4 3.5 9 3.5"/><circle cx="22" cy="21" r="9" fill="var(--ds-panel)"/><path d="M24.7 17.8c-.6-.8-1.6-1.2-2.7-1.2-1.7 0-2.8.8-2.8 2.1 0 1.2 1.1 1.8 2.8 2.2s2.8 1 2.8 2.3c0 1.4-1.2 2.3-2.9 2.3-1.3 0-2.5-.5-3.1-1.4"/></svg>';

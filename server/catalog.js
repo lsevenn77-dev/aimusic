@@ -214,7 +214,7 @@ export async function catalogRoute(req,env,path,user){
     ...sceneFields('cover',detail),
     duet_joinable:detail.cover_mode==='duet'&&detail.duet_open===1&&!detail.duet_parent_id&&detail.user_id!==user?.id&&!!await one(env,`SELECT 1 FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND ${SINGABLE()}`,detail.original_id),
    }:{};
-   return json({track:{...track,...coverListening,...(canManageCoverPick?{can_manage_cover_pick:true}:{}),creator_description:creatorDescription,gift_block_reason:await giftBlockReason(env,user?.id,detail),ai_comments:ai.n,...listenerLyrics(lyricSource,user),karaoke_ready:!!karaoke}});
+   return json({track:{...track,...coverListening,...(canManageCoverPick?{can_manage_cover_pick:true}:{}),creator_description:creatorDescription,allow_commercial_use:detail.kind==='original'&&detail.allow_commercial_use===1,gift_block_reason:await giftBlockReason(env,user?.id,detail),ai_comments:ai.n,...listenerLyrics(lyricSource,user),karaoke_ready:!!karaoke}});
   }
   if(m[2]==='covers'){
    if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);

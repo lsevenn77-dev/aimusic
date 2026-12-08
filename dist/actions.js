@@ -1,5 +1,5 @@
 function bindSearchForms(){
- for(const form of [$('#search-form'),$('#global-search')].filter(Boolean))form.onsubmit=e=>{e.preventDefault();const q=String(new FormData(form).get('q')||'').trim();if(!q){form.elements.q.focus();return;}const target='#search/'+encodeURIComponent(q);if(location.hash===target)void render();else location.hash=target;};
+ for(const form of [$('#search-form'),$('#global-search')].filter(Boolean))form.onsubmit=e=>{e.preventDefault();const q=String(new FormData(form).get('q')||'').trim();const target='#search'+(q?'/'+encodeURIComponent(q):'');if(location.hash===target)void render();else location.hash=target;};
 }
 // The shell search must work before a route has finished loading, including home.
 bindSearchForms();
@@ -196,7 +196,7 @@ async function upload(fd){
  if(!fd.getAll('genres').length)throw Object.assign(Error('장르를 추가해 주세요.'),{field:'#upload-genre-search'});
  const consent=fd.get('upload_consent_version');
  if(consent!==AifectSite.ORIGINAL_UPLOAD_TERMS_VERSION)throw invalid('upload_consent_version','음원 권리 확인 및 이용허락에 동의해 주세요.');
- const body={...textFields(fd),participation:fd.getAll('participation').join(', '),...productionCreditPayload(fd),rights:true,karaoke:true,upload_consent_version:consent,promo_consent:fd.has('promo_consent'),extension:ext,bytes:file.size};
+ const body={...textFields(fd),participation:fd.getAll('participation').join(', '),...productionCreditPayload(fd),rights:true,karaoke:true,upload_consent_version:consent,promo_consent:fd.has('promo_consent'),allow_commercial_use:fd.has('allow_commercial_use'),extension:ext,bytes:file.size};
  uploadStage(form,'1 / 3 · 곡 정보와 프로필을 저장하고 있습니다.');form.querySelector('#upload-submit').textContent='업로드 중…';
  const audioKey=JSON.stringify([file.name,file.size,file.lastModified]);
  const fingerprint=JSON.stringify([body,file.name,file.lastModified]);

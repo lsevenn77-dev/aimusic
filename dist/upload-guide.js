@@ -1,6 +1,6 @@
 const uploadGuideSteps = [
  {
-  title:'음원과 기본 정보',intro:'첫 번째 카드에 원본 음원, 커버 이미지, 곡 제목을 등록합니다.',
+  title:'음원과 기본 정보',intro:'첫 번째 카드에서 원본 음원을 선택해 미리 듣고, 커버 이미지·곡 제목·곡 소개를 입력합니다.',
   groups:[{
    images:'files',
    actions:['원본 음원을 선택하거나 파일을 변경합니다.','민트색 버튼을 눌러 미리 듣고, 재생바를 움직여 원하는 부분을 찾아보세요. 오른쪽 보라색 바에서 볼륨을 조절합니다.'],
@@ -31,7 +31,7 @@ const uploadGuideSteps = [
    notes:['장르는 최대 3개까지 등록할 수 있습니다.']
   },{
    images:'moods',
-   actions:['선택한 기분·활동을 위에서 확인합니다.','새벽 산책처럼 원하는 이름을 검색하거나 직접 입력해 추가합니다.','추천 항목도 눌러 선택할 수 있습니다.'],
+   actions:['선택한 기분·활동을 위에서 확인합니다.','새벽 산책처럼 원하는 이름을 검색하거나 직접 입력해 추가합니다.','‘추천 기분 · 활동’을 펼쳐 필요한 항목을 선택할 수 있습니다.'],
    notes:['기분·활동은 최대 4개까지 등록할 수 있습니다.']
   },{
    images:'tags',
@@ -47,18 +47,18 @@ const uploadGuideSteps = [
   }]
  },
  {
-  title:'제작 크레딧',intro:'사용한 도구와 사람이 참여한 부분을 표시하세요.',
+  title:'음악 제작 정보',intro:'사용한 AI 도구와 제작 참여 항목을 표시하세요.',
   groups:[{
    images:'credits',
    actions:['음원·가사에 사용한 AI 도구를 모두 선택합니다. 목록에 없으면 ‘기타’에 적습니다.','사용한 도구가 없다면 ‘AI 사용 안 함’을 선택합니다.','사람이 참여한 작사·작곡·편곡·보컬·믹싱을 표시합니다.'],
-   callout:['AI 없이 직접 만든 곡도 등록할 수 있습니다.','입력한 제작 정보는 곡 이야기의 크레딧에 표시됩니다.']
+   callout:['AI 없이 직접 만든 곡도 등록할 수 있습니다.','입력한 음악 제작 정보는 곡 이야기의 곡 정보에 표시됩니다.']
   }]
  },
  {
   title:'등록 동의',intro:'필수 동의 내용을 확인하고 페이지 맨 아래에서 등록합니다.',
   groups:[{
    images:'consent',
-   actions:['‘동의 내용 펼쳐보기’로 권리 확인과 이용허락 원문을 읽고 동의에 체크합니다.','공식 SNS 홍보를 원하는 경우 별도로 체크합니다. 상세 내용도 펼쳐볼 수 있습니다.','남은 필수 입력을 확인한 뒤 카드 맨 아래 ‘음원 등록’을 누릅니다.'],
+   actions:['‘동의 내용 펼쳐보기’로 권리 확인과 이용허락 원문을 읽고 동의에 체크합니다.','공식 SNS 홍보를 원하는 경우 체크합니다. 상세 내용도 펼쳐볼 수 있습니다.','제작자 허락을 조건으로 무료 상업적 이용을 허용하려면 음원 이용허락을 선택하세요. 이용자는 사용 전에 제작자의 허락을 받아야 합니다.','남은 필수 입력을 확인한 뒤 카드 맨 아래 ‘음원 등록’을 누릅니다.'],
    notes:['등록 후 스튜디오에서 음원 변환과 가사·반주 준비 상태를 확인할 수 있습니다.']
   }]
  }
@@ -66,22 +66,22 @@ const uploadGuideSteps = [
 
 // Marker heights are percentages of each original crop.
 const uploadGuideScreens = {
- files:[{name:'files',width:712,height:446,alt:'원본 음원 파일 변경과 선택 해제, 재생 위치와 볼륨 조절',marks:[[1,22.8],[2,88.2]]}],
+ files:[{name:'files',width:1582,height:454,alt:'원본 음원 파일 변경과 선택 해제, 재생 위치와 볼륨 조절',marks:[[1,22.5],[2,88.3]]}],
  basics:[
-  {name:'cover',width:712,height:422,alt:'커버 미리보기와 다른 사진 선택, 이미지 편집',marks:[[1,89.5]]},
-  {name:'basics',width:780,height:622,alt:'곡 제목과 곡 소개 입력란 및 글자 수',marks:[[2,20.8],[3,68.8]]}
+  {name:'cover',width:1582,height:434,alt:'커버 미리보기와 다른 사진 선택, 이미지 편집',marks:[[1,50]]},
+  {name:'basics',width:1582,height:547,alt:'곡 제목과 곡 소개 입력란 및 글자 수',marks:[[2,20],[3,76.5]]}
  ],
- lyrics:[{name:'lyrics',width:740,height:1220,alt:'가사 등록 방식, 언어, TXT 파일 불러오기와 가사 입력',marks:[[1,17.4],[2,44.9]]}],
- backing:[{name:'backing',width:740,height:864,alt:'직접 만든 반주 파일과 반주 미리듣기',marks:[[1,53.1],[2,92.4]]}],
- genres:[{name:'genres',width:740,height:800,alt:'Dream Pop과 Indie Pop을 선택한 상태의 장르 검색 및 추천',marks:[[1,20.5],[2,34.2],[3,46.2]]}],
- moods:[{name:'moods',width:740,height:678,alt:'새벽 산책과 드라이브를 선택한 상태의 기분·활동 검색 및 추천',marks:[[1,18.2],[2,34.4],[3,48.5]]}],
- tags:[{name:'tags',width:740,height:638,alt:'태그 입력과 곡 제목 및 가사 기반 추천 태그',marks:[[1,18.9],[2,55.9]]}],
+ lyrics:[{name:'lyrics',width:1582,height:1302,alt:'가사 등록 방식, 언어, TXT 파일 불러오기와 가사 입력',marks:[[1,15],[2,73.6]]}],
+ backing:[{name:'backing',width:1582,height:774,alt:'직접 만든 반주 파일과 반주 미리듣기',marks:[[1,48.1],[2,93.1]]}],
+ genres:[{name:'genres',width:1582,height:1012,alt:'Dream Pop과 Indie Pop을 선택한 상태의 장르 검색 및 추천',marks:[[1,15.1],[2,26.1],[3,35.5]]}],
+ moods:[{name:'moods',width:1582,height:556,alt:'새벽 산책과 드라이브를 선택한 상태의 기분·활동 검색 및 추천',marks:[[1,20.2],[2,40.3],[3,57.5]]}],
+ tags:[{name:'tags',width:1582,height:620,alt:'태그 입력과 곡 제목 및 가사 기반 추천 태그',marks:[[1,16.7],[2,54.9]]}],
  artist:[
-  {name:'producer',width:740,height:124,alt:'제작자 프로필 사진과 프로필 수정 버튼',marks:[[1,49.8]]},
-  {name:'artist',width:740,height:520,alt:'아티스트 등록 버튼, 표시 이름과 제작자·아티스트 선택 카드',marks:[[2,16.3],[3,69.9]]}
+  {name:'producer',width:1582,height:98,alt:'제작자 프로필 사진과 프로필 수정 버튼',marks:[[1,50]]},
+  {name:'artist',width:1582,height:518,alt:'아티스트 등록 버튼, 표시 이름과 제작자·아티스트 선택 카드',marks:[[2,14.2],[3,70.6]]}
  ],
- credits:[{name:'credits',width:780,height:1064,alt:'AI 도구 선택과 AI 사용 안 함, 사람이 참여한 부분',marks:[[1,24.4],[2,71.2],[3,87.5]]}],
- consent:[{name:'consent',width:780,height:1676,alt:'펼친 음원 이용허락, 선택 SNS 홍보 동의와 하단 음원 등록',marks:[[1,19.7],[2,66.9],[3,95.4]]}]
+ credits:[{name:'credits',width:1682,height:728,alt:'AI 도구 선택과 AI 사용 안 함, 사람이 참여한 부분',marks:[[1,56.1],[2,69.9],[3,87.1]]}],
+ consent:[{name:'consent',width:1682,height:1988,alt:'펼친 등록 동의, 선택 SNS 홍보와 음원 이용허락, 하단 음원 등록',marks:[[1,18.1],[2,47.4],[3,77.8],[4,95.3]]}]
 };
 
 function uploadGuideImage({name,width,height,alt,marks}){

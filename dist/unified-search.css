@@ -23,7 +23,11 @@
 .unified-search-results{min-width:0}
 .search-back{display:inline-flex;align-items:center;gap:4px;min-height:44px;margin-bottom:4px;padding:0;border:0;background:none;font:inherit;font-size:.875rem;cursor:pointer;color:var(--ds-body)}
 .search-back:hover{color:var(--ds-selected)}
-.search-type-tabs{display:flex;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;margin-bottom:24px}
+.search-type-row{display:flex;align-items:center;gap:12px;min-width:0;margin-bottom:24px}
+#main .search-type-row .search-type-tabs{display:flex;flex-wrap:nowrap;justify-content:flex-start;flex:1;min-width:0;white-space:nowrap;overflow-x:auto;margin:0}
+.search-commercial-filter{display:flex;align-items:center;gap:5px;min-height:44px;flex:none;white-space:nowrap;font-size:.8125rem;color:var(--ds-text)}
+.search-commercial-filter input{width:14px;height:14px;margin:0;accent-color:#8EDDD2}
+.search-commercial-filter:has(input:disabled){color:var(--ds-muted)}
 .search-type-tabs .tab{flex:none}
 .search-recommendation-shelf{grid-auto-flow:column;grid-template-rows:auto;overflow-x:auto;overflow-y:hidden;padding-bottom:14px;scroll-snap-type:x proximity}
 .search-recommendation-shelf>.album-card{scroll-snap-align:start}
@@ -56,6 +60,6 @@
  #main .unified-search-results .music-list-region .song-table .song-table-row .song-table-tools{grid-column:3;grid-row:1}
  #main .unified-search-results .song-table-head,#main .unified-search-results .song-table-position,#main .unified-search-results .music-list-region .song-table .song-table-row .song-table-stat{display:none}
  .unified-search-results .song-table-tools .icon-button{width:44px;height:44px}
- .search-type-tabs{gap:10px;justify-content:space-between}
+ .search-type-row{gap:6px}.search-type-tabs{gap:10px}.search-commercial-filter{font-size:.75rem}
  .search-type-tabs .tab{font-size:.75rem;min-height:44px}
 }

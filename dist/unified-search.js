@@ -14,16 +14,23 @@ function bindHeaderSearch(){
  document.addEventListener('pointerdown',dismissOutside);
  document.addEventListener('focusin',dismissOutside);
  document.addEventListener('keydown',e=>{if(open()&&e.key==='Escape'&&!e.isComposing){e.preventDefault();close(true);}});
- form.addEventListener('submit',()=>{if(input.value.trim())close(true);});
+ form.addEventListener('submit',()=>close(true));
  window.addEventListener('hashchange',()=>close());
  matchMedia('(max-width:800px)').addEventListener('change',()=>close());
 }
 bindHeaderSearch();
+const searchTypes=[['all','전체'],['tracks','제작곡'],['covers','커버곡'],['artists','아티스트'],['producers','제작자'],['playlists','플레이리스트']];
+const canFilterCommercial=tab=>tab==='all'||tab==='tracks';
+const songResultTabs=['all','tracks','covers'];
+
 function searchState(raw){
  const [path,query='']=raw.replace(/^#/,'').split('?'),params=new URLSearchParams(query);
- const genre=params.get('genre')||'',mood=params.get('mood')||'',q=decodeURIComponent(path.split('/')[1]||'');
- const label=genre||AifectGenres.MOODS.find(m=>m.id===mood)?.name||mood||q;
- return {q,genre,mood,label,params};
+ const genre=params.get('genre')||'',mood=params.get('mood')||'';
+ let q=path.split('/')[1]||'';try{q=decodeURIComponent(q);}catch{}
+ const tab=searchTypes.find(([key])=>key===params.get('type'))?.[0]||'all';
+ const label=genre||(mood?AifectGenres.moodName(mood):q);
+ const commercial=canFilterCommercial(tab)&&AifectCommercialUse.commercialSearchIntent(q.trim().slice(0,100),params.get('commercial')).commercial;
+ return {q,genre,mood,label,params,tab,commercial};
 }
 function searchRoute(raw){return /^search(?:[/?]|$)/.test(raw);}
 function syncSearchNavigation(raw){
@@ -44,26 +51,53 @@ function searchBack(){
  const origin=history.state?.aifectSearch;
  if(origin?.depth>0)history.go(-origin.depth);else location.hash=origin?.route||'home';
 }
-function searchQuery(state){const query=new URLSearchParams();if(state.q)query.set('q',state.q);if(state.genre)query.set('genre',state.genre);if(state.mood)query.set('mood',state.mood);return query;}
+function searchQuery(state){
+ const query=new URLSearchParams({type:state.tab});
+ if(state.q)query.set('q',state.q);
+ if(state.genre)query.set('genre',state.genre);
+ if(state.mood)query.set('mood',state.mood);
+ if(state.params.has('commercial'))query.set('commercial',state.params.get('commercial'));
+ return query;
+}
+function searchTabHref(state,tab,filter){
+ const params=new URLSearchParams(state.params);
+ params.set('type',tab);
+ if(filter!==undefined||!canFilterCommercial(tab))params.set('commercial',filter?'1':'0');
+ return '#search'+(state.q?'/'+encodeURIComponent(state.q):'')+'?'+params;
+}
 function songCorrectionNotice(data){
  return data.search_correction?.type==='typo'&&data.tracks.length
   ? `<p class="field-help" role="status">검색어와 비슷한 곡을 찾았습니다. 추천 곡: <strong>${esc(data.search_correction.suggestion)}</strong></p>` : '';
 }
 async function unifiedSearchView(param,raw,readApi=api){
- const state=searchState(raw),tab=['tracks','artists','producers','playlists'].includes(state.params.get('type'))?state.params.get('type'):'tracks';
+ const state=searchState(raw),{tab,commercial}=state,songs=songResultTabs.includes(tab);
  const d=await readApi('/api/search?'+searchQuery(state)),counts=d.counts||Object.fromEntries(['tracks','artists','producers','playlists'].map(k=>[k,d[k].length]));
+ const total=tab==='all'?Object.values(counts).reduce((sum,n)=>sum+n,0):songs?counts.tracks:counts[tab];
+ const tabCounts={...counts,...d.track_types,all:tab==='all'?total:undefined,tracks:tab==='covers'?undefined:d.track_types?.tracks??counts.tracks,covers:tab==='covers'?counts.tracks:d.track_types?.covers};
+ const countLabel=songs&&(tab!=='all'||commercial)?'곡':'개';
  let html='<div class="unified-search-results"><button type="button" class="text-link search-back" data-search-back>'+icon('chevron-left')+' 돌아가기</button>';
- if(tab==='tracks')html+=songCorrectionNotice(d);
+ if(songs)html+=songCorrectionNotice(d);
  if(d.recommended?.length)html+='<section class="listening-home-v2 home-content-refresh search-recommendations" aria-label="추천 검색결과">'+section('추천 검색결과')+'<div class="home-music-grid search-recommendation-shelf" tabindex="0" aria-label="추천 검색결과 · 좌우로 이동">'+d.recommended.slice(0,6).map(homeCard).join('')+'</div></section>';
- html+='<div class="search-gradient-divider" aria-hidden="true"></div><section class="search-all-results" aria-label="전체 검색결과"><div class="section-heading search-results-heading"><h2>전체 검색결과</h2>'+`<span class="search-result-count" role="status">${number(counts[tab])}${tab==='tracks'?'곡':'개'}</span></div><nav class="tabs search-type-tabs" aria-label="검색 유형">`;
- html+=[['tracks','노래'],['artists','아티스트'],['producers','제작자'],['playlists','플레이리스트']].map(([key,label])=>{const params=new URLSearchParams(state.params);params.set('type',key);return `<a class="tab ${tab===key?'active':''}" ${tab===key?'aria-current="page"':''} href="#search${state.q?'/'+encodeURIComponent(state.q):''}?${esc(params)}">${label} <span>${number(counts[key])}</span></a>`;}).join('')+'</nav><div id="search-result-items">';
- html+=!d[tab].length?empty(AifectMessages.searchEmpty,'다른 검색어나 결과 탭을 선택해 보세요.','#discover','음악 발견하기'):tab==='tracks'?list(d.tracks):tab==='playlists'?collectionGrid(d.playlists):identityCards(d[tab],tab==='artists'?'artist':'producer');
- html+='</div>'+(tab==='tracks'&&d.has_more?'<button class="small-button" data-search-more>더 보기</button>':'')+'</section></div>';
+ html+=`<div class="search-gradient-divider" aria-hidden="true"></div><section class="search-all-results" aria-label="전체 검색결과"><div class="section-heading search-results-heading"><h2>전체 검색결과</h2><span class="search-result-count" role="status">${number(total)}${countLabel}</span></div><div class="search-type-row"><nav class="tabs search-type-tabs" aria-label="검색 유형">`;
+ html+=searchTypes.map(([key,label])=>`<a class="tab ${tab===key?'active':''}" ${tab===key?'aria-current="page"':''} href="${esc(searchTabHref(state,key))}">${label}${tabCounts[key]!=null&&(!commercial||canFilterCommercial(key))?` <span>${number(tabCounts[key])}</span>`:''}</a>`).join('');
+ html+=`</nav><label class="search-commercial-filter"><input type="checkbox" data-search-commercial ${commercial?'checked':''} ${canFilterCommercial(tab)?'':'disabled'}>상업적 이용 가능</label></div><div id="search-result-items">`;
+ const identityResults=type=>type==='playlists'?collectionGrid(d.playlists):identityCards(d[type],type==='artists'?'artist':'producer');
+ html+=!total?empty(AifectMessages.searchEmpty,'다른 검색어나 결과 탭을 선택해 보세요.','#discover','음악 발견하기'):songs?(d.tracks.length?list(d.tracks):''):identityResults(tab);
+ html+='</div>'+(songs&&d.has_more?'<button class="small-button" data-search-more>더 보기</button>':'');
+ if(tab==='all'&&!commercial)for(const [key,label] of searchTypes.slice(3))if(d[key].length)html+=section(label)+identityResults(key);
+ html+='</section></div>';
  return {html,tracks:remember([...d.tracks,...(d.recommended||[])]),unifiedSearch:{state,tracks:d.tracks,offset:d.tracks.length}};
 }
 function bindUnifiedSearch(view){
  searchResizeCleanup?.();searchResizeCleanup=null;
  const back=document.querySelector('[data-search-back]');if(back)back.onclick=searchBack;
+ const filter=document.querySelector('[data-search-commercial]');
+ if(filter&&view?.unifiedSearch){
+  const {state}=view.unifiedSearch;
+  filter.onchange=()=>{location.hash=searchTabHref(state,state.tab,filter.checked);};
+  const tabs=document.querySelector('.search-type-tabs'),active=tabs.querySelector('[aria-current]');
+  tabs.scrollLeft=Math.max(0,active.getBoundingClientRect().right-tabs.getBoundingClientRect().right);
+ }
  const shelf=document.querySelector('.search-recommendation-shelf');
  if(shelf){
   // Reuse homeCard and its grid gap; fit six slots on PC and three on mobile.

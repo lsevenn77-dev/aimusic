@@ -16,7 +16,7 @@ import {published,GENRES,VISIBLE} from './catalog.js';
 import {storeImage} from './images.js';
 import {replaceStoredPNG} from './image-maintenance.js';
 import {libraryTransaction} from './library-transactions.js';
-import {studioRoute} from './studio.js';
+import {commercialUseValue,studioRoute} from './studio.js';
 import {uploadPromoWrites} from './promo-consent.js';
 import {lyricsFields} from './lyrics.js';
 import {alignmentInternalRoute,alignmentWrite} from './alignment.js';
@@ -91,7 +91,7 @@ export async function mediaRoute(req,env,path,user){
   const existing=async()=>b.request_id&&await one(env,`SELECT t.id,t.status,t.producer_id,CASE WHEN ${namedArtistSQL()} THEN t.artist_id END artist_id FROM tracks t JOIN artists a ON a.id=t.artist_id WHERE t.id=? AND t.user_id=? AND t.kind='original'`,tid,user.id);
   const prior=await existing();
   if(prior){if(prior.status==='deleted')fail(409,'이미 삭제한 등록 요청입니다.');if(!b.resume||prior.status!=='uploading')return json(prior);}
-  const promoWrites=uploadPromoWrites(env,user.id,tid,b);
+  const commercialUse=commercialUseValue(b),promoWrites=uploadPromoWrites(env,user.id,tid,b);
   await rate(env,'upload-original:'+user.id,30,60);if(!prior)await requireUploadQuota(env,user);
   const title=str(b.title,120),producerName=str(b.producer,60),credit=productionCreditFields(b),tool=credit.ai_tool,lyricData=lyricsFields(b);
   const performance=b.performance_mode??'solo';if(!['solo','duet'].includes(performance))fail(400,'솔로 또는 듀엣을 선택해 주세요.');
@@ -119,12 +119,12 @@ export async function mediaRoute(req,env,path,user){
   if(!Number.isSafeInteger(revision))fail(409,'등록 정보가 변경되었습니다. 스튜디오에서 확인해 주세요.');
   const guard="EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND kind='original' AND status='uploading' AND classification_revision=? AND original_ext=? AND original_bytes=?)";
   await libraryTransaction(env,[[guard,[tid,user.id,revision,b.extension,b.bytes]],artistSelectionGuard(artist,producer.id)],[
-   query(env,`UPDATE tracks SET artist_id=?,title=?,genre=?,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,lyrics=?,lyrics_mode=?,lyrics_input=?,performance_mode=?,genres_json=?,moods_json=?,classification_source=?,classification_revision=classification_revision+1 WHERE id=?`,
-    artist.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),lyricData.lyrics,lyricData.mode,lyricData.input||'',performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',tid),...jobWrites,...promoWrites]);
+   query(env,`UPDATE tracks SET artist_id=?,title=?,genre=?,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,lyrics=?,lyrics_mode=?,lyrics_input=?,performance_mode=?,genres_json=?,moods_json=?,classification_source=?,allow_commercial_use=COALESCE(?,allow_commercial_use),classification_revision=classification_revision+1 WHERE id=?`,
+    artist.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),lyricData.lyrics,lyricData.mode,lyricData.input||'',performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',commercialUse,tid),...jobWrites,...promoWrites]);
   return json({id:tid,artist_id:artist.selected?artist.id:null,producer_id:producer.id,revision:revision+1});
  }
   try{
-   await libraryTransaction(env,[artistSelectionGuard(artist,producer.id)],[query(env,'INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,tags,description,ai_tool,is_ai,participation,rights_accepted,original_ext,original_bytes,created,lyrics,lyrics_mode,karaoke_terms,karaoke_at,performance_mode,genres_json,moods_json,classification_source,lyrics_input) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',tid,user.id,artist.id,producer.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),now(),b.extension,b.bytes,now(),lyricData.lyrics,lyricData.mode,termsVersion,now(),performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',lyricData.input||''),...jobWrites,...promoWrites]);
+   await libraryTransaction(env,[artistSelectionGuard(artist,producer.id)],[query(env,'INSERT INTO tracks(id,user_id,artist_id,producer_id,title,genre,tags,description,ai_tool,is_ai,participation,rights_accepted,original_ext,original_bytes,created,lyrics,lyrics_mode,karaoke_terms,karaoke_at,performance_mode,genres_json,moods_json,classification_source,lyrics_input,allow_commercial_use) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',tid,user.id,artist.id,producer.id,title,b.genre,str(b.tags||'',300,false),str(b.description||'',4000,false),tool,credit.is_ai,str(b.participation||'',100,false),now(),b.extension,b.bytes,now(),lyricData.lyrics,lyricData.mode,termsVersion,now(),performance,JSON.stringify(classification.genres),JSON.stringify(classification.moods),manual?'manual':'legacy',lyricData.input||'',commercialUse??0),...jobWrites,...promoWrites]);
   }catch(error){const duplicate=await existing();if(!duplicate||duplicate.status==='deleted')throw error;return json(duplicate);}
   return json({id:tid,artist_id:artist.selected?artist.id:null,producer_id:producer.id},201);
  }

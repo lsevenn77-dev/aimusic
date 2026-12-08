@@ -12,11 +12,11 @@ import {fixture} from './fixture.mjs';
 const read=f=>readFileSync(new URL('../dist/'+f,import.meta.url),'utf8');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 test('shell search is bound before home renders, supports Enter submission and repeat queries',()=>{
- let focused=0,prevented=0,renders=0;const form={query:' Caught Ya! ',elements:{q:{focus(){focused++;}}}},location={hash:'#home'};
+ let prevented=0,renders=0;const form={query:' Caught Ya! '},location={hash:'#home'};
  const c=nicknameContext({$:s=>s==='#global-search'?form:null,FormData:class{constructor(f){this.f=f;}get(){return this.f.query;}},location,render(){renders++;}});
  vm.runInContext(read('actions.js').split('function formError')[0],c);
  form.onsubmit({preventDefault(){prevented++;}});assert.equal(location.hash,'#search/Caught%20Ya!');assert.equal(prevented,1);
- form.onsubmit({preventDefault(){}});assert.equal(renders,1);form.query='  ';form.onsubmit({preventDefault(){}});assert.equal(focused,1);assert.equal(location.hash,'#search/Caught%20Ya!');
+ form.onsubmit({preventDefault(){}});assert.equal(renders,1);form.query='  ';form.onsubmit({preventDefault(){}});assert.equal(location.hash,'#search');
 });
 function ui(){const c=nicknameContext({me:null,queueMicrotask,document:{addEventListener(){}},window:{addEventListener(){}},setInterval(){},esc,empty:()=>'<p>EMPTY</p>',time:s=>'0:'+String(Number(s)||0).padStart(2,'0'),number:n=>Number(n||0).toLocaleString('ko-KR'),icon:()=>'',heading:s=>'<h1>'+s+'</h1>',communityNavigation:()=>'',portrait:()=>'',followed:()=>false,liked:()=>false,giftButton:()=>'',cover:()=>'',credits:()=>''});for(const f of ['music-ui.js','social-layouts.js','social-chat.js','release-refinements.js'])vm.runInContext(read(f),c);return c;}
 test('release date is the registered timestamp in Korea, without inventing missing dates',()=>{

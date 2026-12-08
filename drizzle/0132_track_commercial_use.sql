@@ -1,0 +1,2 @@
+ALTER TABLE `tracks` ADD `allow_commercial_use` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+CREATE INDEX `tracks_commercial_public` ON `tracks` (`created`,`id`) WHERE "tracks"."status"='published' AND "tracks"."kind"='original' AND "tracks"."allow_commercial_use"=1;

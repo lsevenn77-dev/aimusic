@@ -157,6 +157,7 @@ await build({entryPoints:['shared/site-info.js'],outfile:'dist/client/site-info.
 await build({entryPoints:['shared/crew-tags.js'],outfile:'dist/client/crew-tags-core.js',bundle:true,format:'iife',globalName:'AifectCrewTags',target:'es2022',minify:true});
 await build({entryPoints:['shared/system-messages.js'],outfile:'dist/client/system-messages.js',bundle:true,format:'iife',globalName:'AifectMessages',target:'es2022',minify:true});
 await build({entryPoints:['shared/genres.js'],outfile:'dist/client/genres-core.js',bundle:true,format:'iife',globalName:'AifectGenres',target:'es2022',minify:true});
+await build({entryPoints:['shared/commercial-use.js'],outfile:'dist/client/commercial-use.js',bundle:true,format:'iife',globalName:'AifectCommercialUse',target:'es2022',minify:true});
 await build({entryPoints:['shared/production-credits.js'],outfile:'dist/client/production-credits-core.js',bundle:true,format:'iife',globalName:'AifectProductionCredits',target:'es2022',minify:true});
 await build({entryPoints:['shared/alignment.js'],outfile:'dist/client/alignment-core.js',bundle:true,format:'iife',globalName:'AifectAlignment',target:'es2022',minify:true});
 await build({entryPoints:['shared/queue.js'],outfile:'dist/client/queue-core.js',bundle:true,format:'iife',globalName:'AifectQueue',target:'es2022',minify:true});

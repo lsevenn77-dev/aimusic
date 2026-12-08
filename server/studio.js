@@ -20,6 +20,12 @@ import {lyricsFields} from './lyrics.js';
 import {alignmentStatus,alignmentWrite,studioEditBatch} from './alignment.js';
 import {karaokeQueue,karaokeStatus} from './karaoke.js';
 
+export function commercialUseValue(body){
+ if(!Object.hasOwn(body,'allow_commercial_use'))return null;
+ if(typeof body.allow_commercial_use!=='boolean')fail(400,'음원 이용허락 설정을 확인해 주세요.');
+ return Number(body.allow_commercial_use);
+}
+
 export async function studioRoute(req,env,path,user){
  const artistResult=await studioArtistsRoute(req,env,path,user);
  if(artistResult)return artistResult;
@@ -74,7 +80,7 @@ export async function studioRoute(req,env,path,user){
   const [audio,cover]=await Promise.all([env.BUCKET.head(originalKey(entity)),entity.cover_version?env.BUCKET.head('images/track/'+entity.id+'/'+entity.cover_version):null]);
   uploaded={audio:audio?.size===entity.original_bytes,cover:!!cover?.size};
  }
- if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,...(entity.kind==='cover'?sceneFields('cover',entity):{}),...await one(env,`SELECT ${trackArtworkSQL()},promo.promo_consent,COALESCE(promo.id,0) promo_revision,o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t ${latestPromoJoin} LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
+ if(req.method==='GET')return json({uploaded,profile:table==='tracks'?trackClassification({...entity,allow_commercial_use:entity.kind==='original'&&entity.allow_commercial_use===1,...(entity.kind==='cover'?sceneFields('cover',entity):{}),...await one(env,`SELECT ${trackArtworkSQL()},promo.promo_consent,COALESCE(promo.id,0) promo_revision,o.has_cover original_has_cover,o.cover_version original_cover_version FROM tracks t ${latestPromoJoin} LEFT JOIN tracks o ON o.id=t.original_id WHERE t.id=?`,entity.id)}):entity,...(table==='tracks'?{alignment:await alignmentStatus(env,entity.id),karaoke:await karaokeStatus(env,entity.id)}:{})});
  const partial=req.method==='PATCH'&&table==='tracks'&&entity.kind==='original';
  if(req.method!=='PUT'&&!partial)fail(405,AifectMessages.unsupportedRequest);
  const b=await req.json();
@@ -89,7 +95,8 @@ export async function studioRoute(req,env,path,user){
  }
  if(table==='tracks'){
   if(partial&&(!Number.isSafeInteger(b.expected_revision)||b.expected_revision<0))fail(400,'곡 정보의 변경 상태를 다시 확인해 주세요.');
-  const credit=productionCreditFields(b,entity);
+  // Older Android builds PUT a copy of the profile they opened, including unknown fields.
+  const commercialUse=partial?commercialUseValue(b):null,credit=productionCreditFields(b,entity);
   const performance=b.performance_mode??entity.performance_mode;if(!['solo','duet'].includes(performance))fail(400,'솔로 또는 듀엣을 선택해 주세요.');
   const editLyrics=['lyrics_mode','lyrics','lyrics_source','lyrics_job_id'].some(key=>b[key]!==undefined);
   const lyricData=editLyrics?lyricsFields(b,entity):null;
@@ -111,10 +118,10 @@ export async function studioRoute(req,env,path,user){
   const value=(key,max,required=false)=>partial&&!Object.hasOwn(b,key)?entity[key]:str(required?b[key]:b[key]||'',max,required);
   await studioEditBatch(env,entity,user.id,revision,[
    ...(artist?[artistCreditAudit(env,user.id,'id=?',[entityId],artist.id)]:[]),
-   query(env,'UPDATE tracks SET title=?,genre=?,genres_json=?,moods_json=?,classification_source=?,classification_revision=classification_revision+1,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,artist_id=?,performance_mode=?,release_date=?,lyrics_input=?'+lyricUpdate+' WHERE id=?'+guard,
+   query(env,'UPDATE tracks SET title=?,genre=?,genres_json=?,moods_json=?,classification_source=?,classification_revision=classification_revision+1,tags=?,description=?,ai_tool=?,is_ai=?,participation=?,artist_id=?,performance_mode=?,release_date=?,lyrics_input=?,allow_commercial_use=COALESCE(?,allow_commercial_use)'+lyricUpdate+' WHERE id=?'+guard,
     value('title',120,true),genre,genres,moods,classificationChanged?'manual':entity.classification_source,
     value('tags',300),value('description',4000),credit.ai_tool,partial&&!Object.hasOwn(b,'ai_tool')?entity.is_ai:credit.is_ai,
-    value('participation',100),artist?.id??entity.artist_id,performance,release,lyricData?(lyricData.input||''):entity.lyrics_input,...lyricArgs,entityId,...(b.lyrics_job_id?[b.lyrics_job_id]:[])),
+    value('participation',100),artist?.id??entity.artist_id,performance,release,lyricData?(lyricData.input||''):entity.lyrics_input,commercialUse,...lyricArgs,entityId,...(b.lyrics_job_id?[b.lyrics_job_id]:[])),
    ...(artist?[query(env,"UPDATE tracks SET artist_id=? WHERE kind='cover' AND original_id=? AND artist_id!=?",artist.id,entityId,artist.id)]:[]),
    ...jobWrites,...karaoke,...(classificationChanged?coverClassificationWrites(env,{originalId:entityId}):[])
   ],artist?[artistSelectionGuard(artist,entity.producer_id)]:[]);
