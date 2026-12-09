@@ -17,7 +17,7 @@ const content=(text=title)=>({format:1,title:text,blocks:[{type:'p',runs:[{text:
 const audience=(type,ids=[])=>({type,ids});
 const member=(f,name,provider='email',type='human')=>f.sql.prepare(
  'INSERT INTO users(id,email,name,provider,account_type,created) VALUES(?,?,?,?,?,unixepoch())'
-).run(name,name+'@example.test',name,provider,type);
+).run(name,name+'@example.test',name.slice(0,12),provider,type);
 const login=async(f,name)=>f.sql.prepare('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,unixepoch()+3600)').run(await hash(name),name);
 const check=(f,target)=>f.call(root+'/targets','POST',{audience:target});
 const delivery=(body,checkId,request_id=crypto.randomUUID())=>({request_id,content:body,check_id:checkId});
@@ -249,12 +249,12 @@ test('exact public IDs and UUIDs, nickname fragments, exclusions, and the defaul
 
 test('migrates test settings and sends one receipt per selected registered account without touching drafts or other recipients',async t=>{
  const f=await fixture(t,operator);
- for(const user of ['default-tester','previous-tester','unchecked-tester']){
+ for(const user of ['default-tester','prior-tester','unchecked-tester']){
   member(f,user);await login(f,user);
  }
  f.sql.exec("DROP TRIGGER public_profile_ids_immutable");
  const setCode=f.sql.prepare('UPDATE public_profile_ids SET code=? WHERE user_id=?');
- setCode.run('RGT4228','default-tester');setCode.run('ZZZ8081','previous-tester');setCode.run('ZZZ8082','unchecked-tester');
+ setCode.run('RGT4228','default-tester');setCode.run('ZZZ8081','prior-tester');setCode.run('ZZZ8082','unchecked-tester');
  f.sql.exec("INSERT INTO notice_test_settings VALUES('default','ZZZ8081','owner',10)");
  f.sql.exec("INSERT INTO producers(id,user_id,name,image_version,created) VALUES('test-picture','default-tester','사진 회원','4',0)");
  migrateTestRecipients(f);
@@ -281,7 +281,7 @@ test('migrates test settings and sends one receipt per selected registered accou
  const [first,replay]=await Promise.all([send(message),send({...message,recipient_codes:[...message.recipient_codes].reverse()})]);
  assert.equal(first.body.recipients,2,JSON.stringify(first.body));assert.equal(replay.body.id,first.body.id);
  assert.equal((await selectors(f,'default-tester')).body.items[0].rich.title,'환영 사진 회원');
- assert.equal((await selectors(f,'previous-tester')).body.items[0].rich.title,'환영 previous-tester');
+ assert.equal((await selectors(f,'prior-tester')).body.items[0].rich.title,'환영 prior-tester');
  for(const user of ['owner','other','unchecked-tester'])assert.equal((await selectors(f,user)).body.items.length,0);
  assert.equal((await f.call(root+'?test=test')).body.items[0].original,2);
  assert.equal((await f.call(root)).body.items.length,0);

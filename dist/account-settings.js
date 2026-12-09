@@ -1,9 +1,10 @@
 // Shared by browser and server. Do not canonicalize prohibited full-width characters.
+const NICKNAME_MAX=12;
 const NICKNAME_DAYS=30;
 const BLOCKED_NICKNAME_PARTS=['운영자','관리자','어드민','공식계정','고객센터','admin','administrator','moderator','aifect','씨발','시발','병신','개새끼','fuck','shit'];
-function nicknamePolicy(value){
+function nicknamePolicy(value,maxLength=NICKNAME_MAX){
  const name=typeof value==='string'?value.trim():'';
- if(name.length<2||name.length>8)return {name,error:'닉네임은 2~8자로 입력해 주세요.'};
+ if(name.length<2||Array.from(name).length>maxLength)return {name,error:`닉네임은 2~${maxLength}자로 입력해 주세요.`};
  if(!/^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_]+$/.test(name))return {name,error:'닉네임은 한글, 영문, 숫자, 밑줄(_)만 사용할 수 있습니다.'};
  const key=name.toLowerCase();
  if(BLOCKED_NICKNAME_PARTS.some(word=>key.replaceAll('_','').includes(word)))return {name,error:'운영자 사칭 또는 금지어가 포함된 닉네임은 사용할 수 없습니다.'};
@@ -183,19 +184,29 @@ function bindAccountSettings(data){
  };
  root.addEventListener('click',e=>{const action=e.target.closest('[data-app-action]')?.dataset.appAction;if(action)accountApp()?.perform(action);});
 }
+function bindNicknameCounter(input){
+ const count=document.createElement('small');
+ count.id=input.form.id+'-nickname-count';count.className='field-help nickname-count';
+ input.maxLength=NICKNAME_MAX;
+ input.closest('label').after(count);
+ input.setAttribute('aria-describedby',[input.getAttribute('aria-describedby'),count.id].filter(Boolean).join(' '));
+ const update=()=>{count.textContent=Array.from(input.value).length+'/'+NICKNAME_MAX;};
+ input.addEventListener('input',update);
+ input.addEventListener('blur',()=>{if(input.value!==input.defaultValue)input.value=input.value.trim();update();});
+ update();
+}
 function bindNicknameAvailability(form,input,status){
- if(!input||input.dataset.nicknameBound)return;input.dataset.nicknameBound='1';
+ if(!input||input.dataset.nicknameBound)return;input.dataset.nicknameBound='1';bindNicknameCounter(input);
  const original=input.value;let revision=0,timer;
  const submit=form.querySelector('[type=submit],button.primary-button');
  input.addEventListener('input',()=>{const serial=++revision;clearTimeout(timer);input.setCustomValidity('');if(input.value===original&&form.id!=='auth-form'){status.textContent='';if(submit)submit.disabled=false;return;}
   const result=nicknamePolicy(input.value);if(result.error){input.setCustomValidity(result.error);status.textContent=result.error;if(submit)submit.disabled=true;return;}
   status.textContent='확인 중…';if(submit)submit.disabled=true;
-  timer=setTimeout(async()=>{try{const out=await api('/api/account/nickname?name='+encodeURIComponent(result.name),'GET',undefined,{fresh:true});if(serial!==revision||!input.isConnected)return;status.textContent=out.message;input.setCustomValidity(out.available?'':out.message);if(submit)submit.disabled=!out.available;}catch(e){if(serial!==revision)return;status.textContent=e.message;if(submit)submit.disabled=true;}},350);
+  timer=setTimeout(async()=>{try{const out=await api('/api/account/nickname?name='+encodeURIComponent(result.name),'GET',undefined,{fresh:true});if(serial!==revision||!input.isConnected||input.disabled)return;status.textContent=out.message;input.setCustomValidity(out.available?'':out.message);if(submit)submit.disabled=!out.available;}catch(e){if(serial!==revision||input.disabled)return;status.textContent=e.message;if(submit)submit.disabled=true;}},350);
  });
- input.addEventListener('blur',()=>{input.value=input.value.trim();});
 }
 function bindIdentityInputs(){
- for(const selector of ['#auth-form','#public-profile-form','#producer-form']){const form=document.querySelector(selector);if(!form)continue;const input=form.elements.name;if(!input||input.dataset.nicknameBound)continue;const status=document.createElement('p');status.className='field-help';status.setAttribute('role','status');input.closest('label').after(status);bindNicknameAvailability(form,input,status);}
+ for(const selector of ['#auth-form','#public-profile-form','#producer-form','#profile-gallery-upload']){const form=document.querySelector(selector);if(!form)continue;const input=form.elements.namedItem('name')||form.elements.namedItem('nickname');if(!input||input.dataset.nicknameBound)continue;const status=document.createElement('p');status.className='field-help';status.setAttribute('role','status');input.closest('label').after(status);bindNicknameAvailability(form,input,status);}
 }
 new MutationObserver(bindIdentityInputs).observe(document.body,{childList:true,subtree:true});
 

@@ -1,7 +1,7 @@
 // One temporary draft shared by every own-profile edit entry point.
 let profileEditor=null,profileEditorSerial=0;
 function profileEditorNameError(value,original,availableAt,at=Date.now()/1000){
- if(value.trim()===original)return ''; // Preserve unchanged legacy nicknames.
+ if(value===original||value.trim()===original)return ''; // Preserve unchanged legacy nicknames.
  return nicknamePolicy(value).error||(availableAt>at?'닉네임은 30일에 한 번 변경할 수 있습니다.':'');
 }
 function profileEditorHTML(p){
@@ -12,7 +12,7 @@ function profileEditorHTML(p){
    <div class="profile-edit-fields">
     <div class="profile-edit-photo-actions"><button type="button" class="small-button" data-profile-photo-change>사진 변경</button><button type="button" class="small-button" data-profile-photo-remove ${p.image_version?'':'hidden'}>사진 삭제</button></div>
     <input type="file" name="image" accept="image/jpeg,image/png,image/webp" aria-label="프로필 사진 선택" hidden>
-    <label class="form-field">닉네임<input name="name" value="${esc(p.name)}" autocomplete="nickname" maxlength="8" aria-describedby="profile-edit-name-status"></label>
+    <label class="form-field">닉네임<input name="name" value="${esc(p.name)}" autocomplete="nickname" maxlength="12" aria-describedby="profile-edit-name-status"></label>
     <p id="profile-edit-name-status" class="field-help" role="status"></p>
    </div>
   </div>
@@ -81,8 +81,9 @@ async function openProfileEditor(origin=document.activeElement){
   s.isDirty=()=>name.value!==name.defaultValue||bio.value!==bio.defaultValue||changedSocialFields().length>0||!!(s.file||s.bannerFile||s.removed||s.bannerRemoved||s.selections.size);
   window.addEventListener('beforeunload',e=>{if(s.isDirty()){e.preventDefault();e.returnValue='';}},{signal:s.controller.signal});
   const validate=()=>{const message=profileEditorNameError(name.value,s.profile.name,s.availableAt);name.setCustomValidity(message);status.textContent=message;submit.disabled=s.saving||!!s.selections.size;return !message;};
+  bindNicknameCounter(name);
   name.addEventListener('input',validate);
-  name.addEventListener('blur',()=>{name.value=name.value.trim();validate();});
+  name.addEventListener('blur',validate);
   panel.addEventListener('cancel',e=>{e.preventDefault();closeProfileEditor();});
   panel.addEventListener('close',()=>{if(profileEditor===s)closeProfileEditor(true);});
   panel.querySelectorAll('[data-profile-edit-close]').forEach(b=>b.onclick=()=>closeProfileEditor());
@@ -109,7 +110,7 @@ async function openProfileEditor(origin=document.activeElement){
    event.preventDefault();if(s.saving||s.selections.size)return;
    if(!validate()){chooseTab('basic');name.focus();return;}
    if(bio.value.length>1000){chooseTab('basic');error.textContent='소개는 1,000자 이하로 입력해 주세요.';bio.focus();return;}
-   const draft=new FormData();draft.set('name',name.value.trim());draft.set('bio',bio.value);
+   const draft=new FormData();draft.set('name',name.value===name.defaultValue?name.value:name.value.trim());draft.set('bio',bio.value);
    const editedLinks=changedSocialFields();
    let links;
    if(editedLinks.length){

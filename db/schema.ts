@@ -278,6 +278,7 @@ export const giftSources=sqliteTable('gift_sources',{
  sourceType:text('source_type').notNull(),sourceId:text('source_id').notNull(),
  sourceTitle:text('source_title').notNull(),workKind:text('work_kind')
 },t=>[primaryKey({columns:[t.currency,t.giftId]})]);
+// Migration 0134 enforces new member nickname lengths with triggers so existing names survive unrelated edits.
 export const accountHandles=sqliteTable('account_handles',{userId:text('user_id').primaryKey().references(()=>users.id,{onDelete:'cascade'}),normalized:text('normalized').notNull()},t=>[uniqueIndex('account_handles_normalized').on(t.normalized)]);
 export const oauth=sqliteTable('oauth_states',{state:text('state').primaryKey(),provider:text('provider').notNull(),verifier:text('verifier').notNull(),nonce:text('nonce').notNull(),expires:integer('expires').notNull()});
 export const producers=sqliteTable('producers',{id:text('id').primaryKey(),nicknameConfirmed:integer('nickname_confirmed').notNull().default(0),userId:text('user_id').notNull().references(()=>users.id),name:text('name').notNull(),bio:text('bio').notNull().default(''),imageVersion:text('image_version').notNull().default(''),imageType:text('image_type').notNull().default(''),bannerVersion:text('banner_version').notNull().default(''),bannerType:text('banner_type').notNull().default(''),created:integer('created').notNull()},t=>[uniqueIndex('producers_owner').on(t.userId)]);

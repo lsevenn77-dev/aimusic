@@ -6,9 +6,9 @@ import {fixture} from './fixture.mjs';
 import {nicknamePolicy} from '../shared/nickname-policy.js';
 const migration=readFileSync(new URL('../drizzle/0079_rare_leader.sql',import.meta.url),'utf8');
 test('policy trims edges, rejects prohibited input, and browser uses the same policy',()=>{
- for(const value of ['가나','AB','Ab_123','abcdefgh','ㄱㅏ'])assert.equal(nicknamePolicy(value).error,undefined,value);
+ for(const value of ['가나','AB','Ab_123','abcdefgh','abcdefghijkL','123456789012','가나다라마바사아자차카타','한글AB12345678','ㄱㅏ'])assert.equal(nicknamePolicy(value).error,undefined,value);
  assert.equal(nicknamePolicy('  Veil  ').name,'Veil');
- for(const value of ['a','abcdefghi','두 글자','two words','😀a','a-b','a.b','ＡＢ','a\nB','a\u200bB','관리자2','AIFECT_공식','Ad_min','씨발12'])assert.ok(nicknamePolicy(value).error,value);
+ for(const value of ['a','abcdefghijklm','가나다라마바사아자차카타파','두 글자','two words','😀a','a-b','a.b','ＡＢ','a\nB','a\u200bB','관리자2','AIFECT_공식','Ad_min','씨발12'])assert.ok(nicknamePolicy(value).error,value);
  const shared=readFileSync(new URL('../shared/nickname-policy.js',import.meta.url),'utf8').replaceAll('export ','');
  assert.ok(readFileSync(new URL('../dist/account-settings.js',import.meta.url),'utf8').startsWith(shared));
 });
@@ -29,7 +29,7 @@ test('migration backfills with collision retries, preserves valid codes and all 
 });
 test('signup availability is anonymous, duplicate signup is atomic, native-compatible payload remains additive',async t=>{
  const f=await fixture(t,{AUTH_PEPPER:'local-only'});
- const tooLong=await f.call('/api/auth/register','POST',{email:'too-long@example.test',password:'test-password-long',name:'Fresh_001'},null);assert.equal(tooLong.status,400);
+ const tooLong=await f.call('/api/auth/register','POST',{email:'too-long@example.test',password:'test-password-long',name:'Fresh_0000001'},null);assert.equal(tooLong.status,400);
  assert.equal(f.sql.prepare("SELECT count(*) n FROM users WHERE email='too-long@example.test'").get().n,0);
  const available=await f.call('/api/account/nickname?name=Fresh_01','GET',undefined,null);assert.equal(available.status,200);assert.equal(available.body.message,'사용 가능한 닉네임입니다');
  const signup=await f.call('/api/auth/register','POST',{email:'new@example.test',password:'test-password-long',name:'  Fresh_01  ',public_id:'AAA0000'},null);assert.equal(signup.status,200,JSON.stringify(signup));
@@ -56,6 +56,50 @@ test('30-day limit covers all writers, exact boundary, unchanged legacy names an
  assert.equal((await f.call('/api/account/nickname','PUT',{name:'두번째변경'},'other')).status,429);
  f.sql.exec("UPDATE producers SET name='기존 공백 닉네임',nickname_confirmed=1 WHERE user_id='owner'");
  assert.equal((await f.call('/api/me/profile','PUT',{name:'기존 공백 닉네임',bio:'유지'})).status,200);
+});
+test('12-character registration and profile edits persist unchanged; every public writer rejects a thirteenth character',async t=>{
+ const f=await fixture(t,{AUTH_PEPPER:'local-only'});
+ const names=['가나다라마바사아자차카타','ABCDEFGHIJKL','123456789012','별빛AB12345678'];
+ for(const [index,name] of names.entries()){
+  const {status,body}=await f.call('/api/auth/register','POST',{email:`twelve${index}@example.test`,password:'fixture-password',name},null);
+  assert.equal(status,200);assert.equal(body.user.name,name);
+  assert.equal(f.sql.prepare('SELECT normalized FROM account_handles WHERE user_id=?').get(body.user.id).normalized,name.toLowerCase());
+ }
+ const name='해달별빛구름노래AB12';
+ for(const path of ['/api/me/profile','/api/account/nickname','/api/studio/profile','/api/studio/producers/producer']){
+  assert.equal((await f.call(path,'PUT',{name:name+'끝'})).status,400,path);
+ }
+ const saved=await f.call('/api/me/profile','PUT',{name});
+ assert.equal(saved.status,200);assert.equal(saved.body.profile.name,name);
+ assert.equal((await f.call('/api/me/profile')).body.profile.name,name);
+ assert.equal(f.sql.prepare("SELECT name FROM users WHERE id='owner'").get().name,name);
+ assert.equal((await f.call('/api/account/nickname','PUT',{name:'abcdefghijkL'},'other')).status,409);
+ assert.equal((await f.call('/api/account/nickname','PUT',{name:'관리자ABC123456'},'other')).status,400);
+});
+test('DB guards preserve pre-migration names, permit unchanged UPSERTs, and protect new member rows',()=>{
+ const db=new DatabaseSync(':memory:');
+ const legacy=' 기존회원의아주긴닉네임그대로 ';
+ const migration=readFileSync(new URL('../drizzle/0134_member_nickname_length.sql',import.meta.url),'utf8');
+ try{
+  db.exec("CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT,account_type TEXT DEFAULT 'human',provider TEXT DEFAULT 'email'); CREATE TABLE producers(user_id TEXT PRIMARY KEY,name TEXT,bio TEXT,id TEXT,nickname_confirmed INTEGER DEFAULT 0); CREATE TABLE tracks(producer_id TEXT,kind TEXT); CREATE TABLE account_handles(user_id TEXT PRIMARY KEY,normalized TEXT)");
+  db.prepare("INSERT INTO users(id,name) VALUES('legacy',?)").run(legacy);
+  db.prepare("INSERT INTO account_handles VALUES('legacy',?)").run(legacy);
+  db.exec(migration);
+  db.prepare("INSERT INTO producers(user_id,name,bio) VALUES('legacy',?,'')").run(legacy);
+  db.prepare("INSERT INTO producers(user_id,name,bio) VALUES('legacy',?,'소개') ON CONFLICT(user_id) DO UPDATE SET name=excluded.name,bio=excluded.bio").run(legacy);
+  assert.deepEqual({...db.prepare("SELECT name,bio FROM producers").get()},{name:legacy,bio:'소개'});
+  for(const stmt of ["INSERT INTO users(id,name) VALUES('new',?)","UPDATE users SET name=?","UPDATE producers SET name=?","UPDATE account_handles SET normalized=?"]){
+   assert.throws(()=>db.prepare(stmt).run('가나다라마바사아자차카타파'),/member_nickname_length/);
+  }
+  db.exec("INSERT INTO users(id,name) VALUES('new','정상회원')");
+  for(const stmt of ["INSERT INTO producers(user_id,name,bio) VALUES('new',?,'')","INSERT INTO account_handles VALUES('new',?)"]){
+   assert.throws(()=>db.prepare(stmt).run('abcdefghijklm'),/member_nickname_length/);
+  }
+  assert.equal(db.prepare("SELECT name FROM users WHERE id='legacy'").get().name,legacy);
+  db.prepare("INSERT INTO users(id,name,provider) VALUES('oauth',?,'google')").run(legacy);
+  db.prepare("INSERT INTO producers(user_id,name,bio) VALUES('oauth',?,'')").run(legacy);
+  assert.throws(()=>db.exec("UPDATE producers SET nickname_confirmed=1 WHERE user_id='oauth'"),/member_nickname_length/);
+ }finally{db.close();}
 });
 test('duplicates remain untouched; concurrent claims, stable ID search and profile routes preserve related data',async t=>{
  const f=await fixture(t);

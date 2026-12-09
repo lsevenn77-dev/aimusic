@@ -16,7 +16,7 @@ const decision=(reports,action,extra={})=>({request_id:crypto.randomUUID(),repor
 async function setup(t,...members){
   const f=await fixture(t,settings);
   for(const id of ['operator',...members]){
-    f.sql.prepare('INSERT INTO users(id,email,name,created) VALUES(?,?,?,0)').run(id,id+'@example.test',id);
+    f.sql.prepare('INSERT INTO users(id,email,name,created) VALUES(?,?,?,0)').run(id,id+'@example.test',id.slice(0,12));
     f.sql.prepare('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,unixepoch()+3600)').run(await hash(id),id);
   }
   return f;

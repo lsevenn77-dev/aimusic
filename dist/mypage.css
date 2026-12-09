@@ -125,6 +125,8 @@ main .social-profile-identity h2>.mp-public-id{display:block;font-size:13px;font
 #main .mp-profile .mp-avatar>:is(.player-frame-artwork,.decoration-avatar-overlay){max-width:none;border-radius:0;object-fit:contain}
 #main .mypage-layout .mp-profile-area .mp-identity{min-width:0;padding:0;overflow-wrap:anywhere;color:var(--ds-text)}
 #main .mp-profile .mp-identity h2{margin:0;font-size:30px;line-height:1.2;letter-spacing:-.025em;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+.mp-profile .mp-byline h2{min-width:0}
+.mp-profile .mp-byline h2>[data-profile-preview]{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .mp-profile .mp-identity::before{content:'';float:right;width:100px;height:44px}
 .mp-header-tools{
  position:absolute;top:0;right:0;z-index:2;display:grid;grid-template-columns:44px 44px;align-items:start;gap:4px;

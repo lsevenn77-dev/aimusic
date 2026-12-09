@@ -55,9 +55,10 @@ test('rename migration audits original names and handles while preserving humans
  const audit=f.sql.prepare('SELECT * FROM ai_bot_audit ORDER BY id').all();f.sql.exec(migration);assert.deepEqual(f.sql.prepare('SELECT * FROM ai_bot_audit ORDER BY id').all(),audit);assert.deepEqual(f.sql.prepare('PRAGMA foreign_key_check').all(),[]);
  const status=await botNicknameStatus({DB:f.DB});assert.equal(status.total,4);assert.equal(status.audited,4);for(const k of ['invalid','duplicates','handle_mismatches','profile_mismatches'])assert.equal(status[k],0,k);
 });
-test('AI badge is limited to full profile; signup and profile editors enforce eight characters',()=>{
+test('AI badge is limited to full profile; member and bot editors keep separate length limits',()=>{
  assert.match(read('dist/mypage.js'),/ai-account-badge/);
  assert.doesNotMatch(read('dist/account-settings.js'),/id="account-nickname-form"/);
  for(const file of ['profile-preview','music-ui','dubbing-community','dubbing-casting','views','admin-ai-bots'])assert.doesNotMatch(read('dist/'+file+'.js'),/ai-account-badge/,file);
- for(const file of ['views','profile-editor','admin-ai-bots'])assert.match(read('dist/'+file+'.js'),/maxlength="8"/,file);
+ for(const file of ['views','profile-editor'])assert.match(read('dist/'+file+'.js'),/maxlength="12"/,file);
+ assert.match(read('dist/admin-ai-bots.js'),/maxlength="8"/);
 });

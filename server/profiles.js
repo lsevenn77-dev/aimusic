@@ -106,7 +106,8 @@ export async function profileRoute(req,env,path,user){
  }
  if(req.method==='PUT'){
   const {body:b,image,banner}=path==='/api/me/profile'?await profileDraft(req):{body:await req.json()};
-  const name=typeof b.name==='string'?b.name.trim():b.name,previous=await one(env,'SELECT id,bio FROM producers WHERE user_id=?',user.id),bio=str((path==='/api/account/nickname'?previous?.bio:undefined)??b.bio??'',1000,false);
+  const previous=await one(env,'SELECT id,name,bio FROM producers WHERE user_id=?',user.id);
+  const name=typeof b.name==='string'&&b.name!==(previous?.name??user.name)?b.name.trim():b.name,bio=str((path==='/api/account/nickname'?previous?.bio:undefined)??b.bio??'',1000,false);
   if(image&&b.remove_image)fail(400,'변경할 사진을 다시 선택해 주세요.');
   if(banner&&b.remove_banner)fail(400,'변경할 배경 이미지를 다시 선택해 주세요.');
   await rate(env,'nickname-change:'+user.id,20,3600);

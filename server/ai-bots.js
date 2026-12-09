@@ -17,7 +17,7 @@ export async function botSettings(env){const r=await one(env,'SELECT * FROM ai_b
 const paging=url=>[Math.max(1,Math.min(100,Number(url.searchParams.get('limit'))||50)),Math.max(0,Math.min(100000,Number(url.searchParams.get('offset'))||0))];
 const assetKey=sha=>'images/ai-bot-staging/'+sha;
 const sourceKey=value=>str(value,160);
-const validName=value=>nickname(value).name;
+const validName=value=>nickname(value,8).name;
 
 export async function aiBotsRoute(req,env,path,user){
  if(!path.startsWith(base))return null;
