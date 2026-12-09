@@ -19,7 +19,7 @@ import {attachmentJSONLimit,loungeAttachmentJSONLimit} from './case-images.js';
 import {inquiryRoute} from './support-inquiries.js';
 import {reportRoute} from './support-reports.js';
 import {imageOriginRequest,imageExportRequest} from './image-mirror.js';
-import {recordVisit,pruneVisits} from './visitors.js';
+import {recordVisit,recordProfileEvent,pruneVisits} from './visitors.js';
 import {cleanKaraokeFiles} from './karaoke-media.js';
 import {publicPath,tryPublicOrigin} from './cafe24-origin.js';
 import {brandAliases,brandPublicDocument} from '../shared/web-brand.js';
@@ -229,7 +229,7 @@ async function fetchRequest(req,env,ctx){
   const supportWrite=req.method==='POST'&&/^\/api\/(?:admin\/)?support\/(?:inquiries|reports)(?:\/[\w-]+\/(?:messages|appeal))?$/.test(path);
   const artistProfileWrite=/^\/api\/studio\/artists(?:\/[\w-]+)?$/.test(path)&&['POST','PUT'].includes(req.method);
   const attachmentWrite=(req.method==='POST'&&/^\/api\/(?:support\/inquiries(?:\/[\w-]+\/messages)?|(?:admin\/)?lounge)$/.test(path))||(req.method==='PATCH'&&/^\/api\/lounge\/[\w-]+$/.test(path));
-  const maxJson=attachmentWrite?(path.startsWith('/api/support/')?attachmentJSONLimit:loungeAttachmentJSONLimit):artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:path==='/api/visits'?256:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
+  const maxJson=attachmentWrite?(path.startsWith('/api/support/')?attachmentJSONLimit:loungeAttachmentJSONLimit):artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:(path==='/api/visits'||path==='/api/profile-events')?512:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
   const binary=path==='/api/listening/photos'||path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
   // Some ingress requests expose an empty stream for HEAD/GET (Content-Length: 0).
   // Rebuilding those with a body throws before the public media handler runs.
@@ -281,6 +281,7 @@ async function fetchRequest(req,env,ctx){
   const bots=await aiBotsRoute(req,env,path,user);if(bots)return bots;
   const coverCompression=await coverCompressionAdmin(req,env,path,user);if(coverCompression)return coverCompression;
   env=await blockedContext(env,user);
+  if(path==='/api/profile-events')return await recordProfileEvent(req,env,user);
   const lounge=await loungeRoute(req,env,path,user);
   if(lounge){
    if(lounge.ok&&req.method==='POST'&&/^\/api\/admin\/lounge\/(?:lounge_post|lounge_comment|member)\//.test(path))

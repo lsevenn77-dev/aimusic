@@ -6,15 +6,15 @@ import worker from '../server/index.js';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
-test('only the owner sees the common profile editor next to the background action',()=>{
- const context={document:{addEventListener(){}},heading:()=>'',portrait:()=>'<div>portrait</div>',esc:String,number:String,followed:()=>false,section:()=>'',list:()=>'',icon:()=>''};
+test('legacy profile tab renders home and only the owner can edit the artist',()=>{
+ const context={document:{addEventListener(){}},heading:()=>'',portrait:()=>'<div>portrait</div>',esc:String,number:String,followed:()=>false,section:()=>'',list:()=>'',artistMusicList:()=>'',icon:()=>''};
  nicknameContext(context);vm.runInContext(readFileSync(new URL('../dist/artist-fanpage.js',import.meta.url),'utf8'),context);
  const data={profile:{name:'Artist',bio:'상단 소개'},fanpage:{settings:{introduction:'상세 소개'}},tracks:[],followers:0};
  const visitor=context.artistFanpageHTML(data,'artist','profile');
  assert.doesNotMatch(visitor,/data-directory-edit|data-fan-banner|음악 스타일과 콘셉트/);
  assert.match(visitor,/상단 소개[\s\S]*상세 소개/);
  const owner=context.artistFanpageHTML({...data,can_manage:true},'artist','profile');
- assert.equal((owner.match(/data-directory-edit="artist"/g)||[]).length,2);
+ assert.equal((owner.match(/data-directory-edit="artist"/g)||[]).length,1);
  assert.match(owner,/data-fan-banner/);assert.doesNotMatch(owner,/data-artist-image-pick|data-fan-operators|data-follow="artist/);
 });
 

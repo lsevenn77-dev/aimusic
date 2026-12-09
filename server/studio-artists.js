@@ -1,21 +1,24 @@
+import {readShowcase,prepareShowcase} from './artist-showcase.js';
 import {one,query,id,now,str,json,fail,rate} from './db.js';
 import {requireUser,hash} from './auth.js';
-import {hasArtistName,namedArtistSQL,chooseArtist,artistSelectionGuard} from './artist-identity.js';
+import {artistIntroduction,hasArtistName,namedArtistSQL,chooseArtist,artistSelectionGuard} from './artist-identity.js';
 import {producerNameSQL} from './identity.js';
 import {validGenre} from '../shared/genres.js';
 import {libraryTransaction} from './library-transactions.js';
 import {storeImage} from './images.js';
 import {artistPinUpdate} from './profile-collections.js';
 
-const fields=`json_array(a.name,a.bio,a.genre,a.image_version,coalesce(s.introduction,''),coalesce(s.concept,''),coalesce(s.world,''))`;
-const joined='FROM artists a JOIN producers p ON p.id=a.producer_id LEFT JOIN artist_fan_settings s ON s.artist_id=a.id';
+const fields=`json_array(a.name,a.bio,a.genre,a.image_version,coalesce(s.introduction,''),coalesce(s.concept,''),coalesce(s.world,'')) || coalesce(m.settings_json,'')`;
+const joined='FROM artists a JOIN producers p ON p.id=a.producer_id LEFT JOIN artist_fan_settings s ON s.artist_id=a.id LEFT JOIN artist_showcases m ON m.artist_id=a.id';
 const active=`${joined} WHERE a.id=? AND p.user_id=? AND ${namedArtistSQL()}`;
 const linked=`SELECT count(*) FROM tracks WHERE artist_id=a.id AND kind='original' AND status!='deleted'`;
 
 async function ownedArtist(env,aid,uid){
- const artist=await one(env,`SELECT a.*,coalesce(s.introduction,'') introduction,coalesce(s.concept,'') concept,
+ const artist=await one(env,`SELECT a.*,m.settings_json,coalesce(s.introduction,'') introduction,coalesce(s.concept,'') concept,
   coalesce(s.world,'') world,${producerNameSQL()} producer_name,(${linked}) track_count,${fields} snapshot ${active}`,aid,uid);
  if(!artist)fail(404,'내 아티스트를 찾을 수 없습니다.');
+ artist.showcase=readShowcase(artist.settings_json);delete artist.settings_json;
+ artist.full_introduction=artistIntroduction(artist.bio,artist.introduction);
  artist.revision=await hash(artist.snapshot);
  return artist;
 }
@@ -70,12 +73,14 @@ async function saveProfile(req,env,user,a,producer,newProducer=false){
   if(!(imageFile instanceof Blob)||!imageFile.size)fail(400,'사진을 선택해 주세요.');
  }else b=await req.json();
  if(!b||typeof b!=='object'||Array.isArray(b))fail(400,'프로필 입력 내용을 확인해 주세요.');
- const name=str(b.name,60),genre=b.genre;
- if(!hasArtistName(name)||!validGenre(genre))fail(400,'아티스트 이름과 장르를 확인해 주세요.');
+ const name=str(b.name,60),genre=b.genre??a?.genre??'';
+ if(!hasArtistName(name)||(b.genre!==undefined&&genre!==''&&!validGenre(genre)))fail(400,'아티스트 이름과 장르를 확인해 주세요.');
  if(a&&b.expected_revision!==undefined&&b.expected_revision!==a.revision)fail(409,'다른 화면에서 프로필이 변경되었습니다. 입력을 보관한 뒤 최신 프로필을 확인해 주세요.');
  if(imageFile&&b.reset_image)fail(400,'사진 변경과 기본 이미지 복원 중 하나를 선택해 주세요.');
- const intro=str(b.introduction??a?.introduction??'',4000,false),concept=str(b.concept??a?.concept??'',2000,false),world=str(b.world??a?.world??'',4000,false);
- const bio=str(b.bio??(b.introduction!==undefined?intro.slice(0,1000):a?.bio??''),1000,false);
+ const intro=b.introduction===undefined?(a?.introduction??''):str(b.introduction,4000,false);
+ const concept=b.concept===undefined?(a?.concept??''):str(b.concept,2000,false);
+ const world=b.world===undefined?(a?.world??''):str(b.world,4000,false);
+ const bio=b.bio===undefined?(b.introduction===undefined?(a?.bio??''):intro.slice(0,1000)):str(b.bio,1000,false);
  // Repeating a create for the same owner/name resolves to the original artist.
  if(!a){
   const existing=await one(env,'SELECT id,name,image_version FROM artists WHERE producer_id=? AND name=?',producer,name);
@@ -83,6 +88,11 @@ async function saveProfile(req,env,user,a,producer,newProducer=false){
  }
  const aid=a?.id||id(),conditions=a?[artistGuard(a,user.id)]:[['NOT EXISTS(SELECT 1 FROM artists WHERE producer_id=? AND name=?)',[producer,name]]];
  const writes=[];
+ if(b.showcase!==undefined){
+  if(!a||b.expected_revision===undefined)fail(400,'현재 아티스트 설정을 다시 열어 주세요.');
+  const showcase=await prepareShowcase(b.showcase,a.showcase);
+  writes.push(query(env,'INSERT INTO artist_showcases(artist_id,settings_json) VALUES(?,?) ON CONFLICT(artist_id) DO UPDATE SET settings_json=excluded.settings_json',aid,JSON.stringify(showcase)));
+ }
  if(b.pins!==undefined){
   if(!a||!Array.isArray(b.expected_pins))fail(400,'기존 상단 고정을 확인해 주세요.');
   const pins=artistPinUpdate(env,producer,b.pins);

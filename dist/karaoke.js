@@ -412,7 +412,7 @@ async function startSinging(){
  const partIssue=!sing.punchRange&&duetAssignmentIssue(sing);if(partIssue){setSingStatus(partIssue);openDuetEditor();return;}
  if(nativeSinging()&&!sing.punchRange){
   const s=sing,preparationOpen=s.preparationOpen;s.preparationOpen=false;s.startingRecording=true;++playSerial;window.AifectAudioAds?.cancel();audio.pause();s.state='loading';updateTransport();$('#sing-panel').innerHTML='<p class="field-help">노래방을 열고 있습니다…</p>';
-  try{const result=await nativeSinging().open({trackId:s.id,coverMode:s.mode,duetPart:s.part,duetParentId:s.parent||''});if(result.uploadedId){if(sing===s)cleanupSing();toast('커버곡을 올렸습니다! 변환이 끝나면 공개됩니다.');location.hash='studio';return;}if(sing===s){s.preparationOpen=preparationOpen;s.state='idle';$('#sing-panel').innerHTML=singStartHTML();}}
+  try{const result=await nativeSinging().open({trackId:s.id,coverMode:s.mode,duetPart:s.part,duetParentId:s.parent||''});if(result.uploadedId){attributedArtistEvent(s.data.track.artist_id,'cover',result.uploadedId);if(sing===s)cleanupSing();toast('커버곡을 올렸습니다! 변환이 끝나면 공개됩니다.');location.hash='studio';return;}if(sing===s){s.preparationOpen=preparationOpen;s.state='idle';$('#sing-panel').innerHTML=singStartHTML();}}
   catch(e){if(sing===s){s.preparationOpen=preparationOpen;s.state='idle';setSingStatus(e.message||'노래방을 열지 못했습니다.',true);$('#sing-panel').innerHTML=singStartHTML(e.message||'노래방을 열지 못했습니다.');}}
   finally{s.startingRecording=false;if(sing===s)updateTransport();}return;
  }
@@ -792,6 +792,7 @@ async function uploadSung(fd){
    if(photo){note.textContent='커버사진을 저장하고 있습니다.';await uploadFile(`/api/uploads/${draft.id}/cover`,photo,undefined,{allowFallback:true});}
    else if(draft.has_cover)await api(`/api/studio/tracks/${draft.id}/image`,'DELETE');
    completed=await api(`/api/uploads/${draft.id}/complete`,'POST');
+   attributedArtistEvent(s.data.track.artist_id,'cover',draft.id);
   }
   if(sing!==s)return;await removeSingDraft(s);s.dirty=false;cleanupSing();toast('커버곡을 올렸습니다! 변환이 끝나면 공개됩니다.');location.hash='studio';if(completed.show_upload_ad)window.AifectUploadAds?.afterCoverUpload(draft.id);
  }finally{if(sing===s){s.state='review';updateTransport();}}

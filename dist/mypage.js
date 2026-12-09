@@ -103,7 +103,7 @@ function myProfileHeader(d){
    ${p.account_type==='ai_bot'?'<p class="field-help">공식 AI 응원 계정</p>':''}
    ${p.public_id?`<p class="mp-public-id">ID · ${esc(p.public_id)} <button type="button" class="text-link" data-copy-public-id="${esc(p.public_id)}" aria-label="고유 ID 복사"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></p>`:''}
    ${c?`<div class="mp-crew-line"><a href="#crew/${esc(c.id)}">${crewName}</a></div>`:''}
-   </div>${settings}${bio&&bio!=='-'?`<p class="mp-profile-bio">${esc(bio)}</p>`:''}${myProfileStats(d,own)}
+   </div>${settings}${bio&&bio!=='-'?`<p class="mp-profile-bio">${esc(bio)}</p>`:''}${myProfileStats(d,own)}${p.social_links?profileSocialRow(p.social_links,'producer',p.id):''}
   </div>${actions}</header>
   <div id="mp-profile-share" popover="auto" role="dialog" aria-label="프로필 공유"></div></div>`;
 }

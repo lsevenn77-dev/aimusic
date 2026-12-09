@@ -1,3 +1,4 @@
+import {youtubeMetadata} from './artist-showcase.js';
 import {hash,isAdmin,requireUser} from './auth.js';
 import {isConsoleAdmin} from './admin-session.js';
 import {isMcpAdmin} from './admin-mcp-auth.js';
@@ -214,15 +215,7 @@ export async function loungeRoute(req,env,path,user){
  if(path==='/api/lounge/youtube'&&method==='GET'){
   const id=q.get('id');
   if(!loungeVideoId(id))fail(400,'유튜브 영상 주소를 확인해 주세요.');
-  let title=null;
-  try{
-   const endpoint='https://www.youtube.com/oembed?'+new URLSearchParams({url:loungeVideoURL(id),format:'json'});
-   const response=await fetch(endpoint,{redirect:'manual',signal:AbortSignal.timeout(3500),cf:{cacheTtl:300}});
-   if(response.ok){
-    const metadata=await response.json();
-    if(typeof metadata.title==='string')title=metadata.title.trim().slice(0,200)||null;
-   }
-  }catch{}
+  const title=(await youtubeMetadata(id,false))?.original_title||null;
   return new Response(JSON.stringify({title}),{headers:{'content-type':'application/json; charset=utf-8','cache-control':title?'public, max-age=300':'public, max-age=20'}});
  }
  const sanction=/^\/api\/lounge\/sanctions\/([\w-]{1,96})$/.exec(path);

@@ -286,7 +286,8 @@ export async function catalogRoute(req,env,path,user){
  m=path.match(/^\/api\/(artists|producers)\/([\w-]+)(\/follow)?$/);
  if(m){
   const kind=m[1]==='artists'?'artist':'producer';
-  const entity=await one(env,`SELECT id,${kind==='producer'?producerNameSQL('producers'):'name'} name,bio,created,image_version${kind==='producer'?',banner_version,user_id,(SELECT account_type FROM users WHERE id=producers.user_id) account_type,'+partnerBadgeSQL('producers.user_id')+' partner_eligible,'+producerNameSQL('producers')+' display_name':''} FROM ${m[1]} WHERE id=?${kind==='artist'?' AND '+publicArtistSQL('artists'):" AND EXISTS(SELECT 1 FROM users pu WHERE pu.id=producers.user_id AND pu.provider!='deleted')"}`,m[2]);if(!entity)fail(404,'프로필을 찾을 수 없습니다.');
+  const entity=await one(env,`SELECT id,${kind==='producer'?producerNameSQL('producers'):'name'} name,bio,created,image_version${kind==='producer'?',banner_version,user_id,(SELECT links FROM member_social_links WHERE user_id=producers.user_id) social_links,(SELECT account_type FROM users WHERE id=producers.user_id) account_type,'+partnerBadgeSQL('producers.user_id')+' partner_eligible,'+producerNameSQL('producers')+' display_name':''} FROM ${m[1]} WHERE id=?${kind==='artist'?' AND '+publicArtistSQL('artists'):" AND EXISTS(SELECT 1 FROM users pu WHERE pu.id=producers.user_id AND pu.provider!='deleted')"}`,m[2]);if(!entity)fail(404,'프로필을 찾을 수 없습니다.');
+  if(kind==='producer')entity.social_links=JSON.parse(entity.social_links||'{}');
   const partnerBadge=entity.partner_eligible?'공식 파트너':null;delete entity.partner_eligible;
   const owner=kind==='producer'?entity:await one(env,'SELECT p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id WHERE a.id=?',entity.id);assertUnblocked(env,owner?.user_id);
   if(kind==='artist')await assertArtistInteraction(env,entity.id,user?.id);

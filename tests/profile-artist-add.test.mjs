@@ -7,7 +7,8 @@ test('profile artist creation requires a signed-in owner, validates fields and p
  const body={name:'새 아티스트',genre:'K-POP',bio:'소개'};
  assert.equal((await f.call('/api/studio/artists','POST',body,null)).status,401);
  assert.equal((await f.call('/api/studio/artists','POST',{...body,name:'없음'})).status,400);
- assert.equal((await f.call('/api/studio/artists','POST',{...body,genre:''})).status,400);
+ assert.equal((await f.call('/api/studio/artists','POST',{...body,name:'장르 선택 없음',genre:''})).status,201);
+ assert.equal((await f.call('/api/studio/artists','POST',{...body,genre:'x'.repeat(300)})).status,400);
  const created=await f.call('/api/studio/artists','POST',body);
  assert.equal(created.status,201);
  const artist=f.sql.prepare('SELECT * FROM artists WHERE id=?').get(created.body.id);

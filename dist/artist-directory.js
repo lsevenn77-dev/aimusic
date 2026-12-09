@@ -1,5 +1,5 @@
 // Both directories use the same portrait, name and information panel.
-function directoryArtistCard(artist, {management = false, owner = false} = {}) {
+function directoryArtistCard(artist, {management = false, owner = false, pins = []} = {}) {
  const id = esc(artist.id), name = esc(artist.name);
  const href = '#artist/' + encodeURIComponent(artist.id);
  const key = 'artist/' + id;
@@ -10,6 +10,8 @@ function directoryArtistCard(artist, {management = false, owner = false} = {}) {
  } else if (owner) {
   actions = `<div class="directory-card-actions">
    <button type="button" class="directory-card-action" data-directory-edit="${id}" aria-label="${name} 편집">편집</button>
+   <button type="button" class="directory-card-action" data-pin-artist="${id}" aria-pressed="${pins.includes(artist.id)}">${pins.includes(artist.id)?'고정 해제':'상단 고정'}</button>
+   ${pins.indexOf(artist.id)>0?`<button type="button" class="directory-card-action" data-pin-up="${id}" aria-label="고정 순서 위로">위로</button>`:''}
    <button type="button" class="directory-card-action" data-directory-delete="${id}" aria-label="${name} 삭제">삭제</button>
   </div>`;
  }
@@ -38,7 +40,7 @@ function directoryAddCard() {
 }
 function ownedArtistDirectory(d,pins,pid){
  const owner=!!pins.can_manage&&me?.id===d.profile.user_id;
- return `<section class="artist-directory artist-directory-owned" data-can-manage="${owner}"><header class="directory-heading"><div><h1>소속 아티스트</h1><p>${owner?'내가 제작하고 관리하는 AI 아티스트입니다.':esc(d.profile.name)+'의 AI 아티스트입니다.'}</p></div><div class="directory-controls"><span>총 ${number(d.artists.length)}명</span>${owner?`<button type="button" class="primary-button directory-add" data-mp-artist-add>${icon('plus',18)} 아티스트 추가</button>`:''}</div></header><div class="directory-grid">${d.artists.map(a=>directoryArtistCard(a,{management:true,owner})).join('')}${owner?directoryAddCard():''}</div>${!d.artists.length&&!owner?'<p class="directory-empty">등록된 아티스트가 없습니다.</p>':''}</section>`;
+ return `<section class="artist-directory artist-directory-owned" data-can-manage="${owner}" data-pin-owner="${esc(pid)}" data-pins="${esc(JSON.stringify(pins.ids||[]))}"><header class="directory-heading"><div><h1>소속 아티스트</h1><p>${owner?'내가 제작하고 관리하는 AI 아티스트입니다.':esc(d.profile.name)+'의 AI 아티스트입니다.'}</p></div><div class="directory-controls"><span>총 ${number(d.artists.length)}명</span>${owner?`<button type="button" class="primary-button directory-add" data-mp-artist-add>${icon('plus',18)} 아티스트 추가</button>`:''}</div></header><div class="directory-grid">${d.artists.map(a=>directoryArtistCard(a,{management:true,owner,pins:pins.ids||[]})).join('')}${owner?directoryAddCard():''}</div>${!d.artists.length&&!owner?'<p class="directory-empty">등록된 아티스트가 없습니다.</p>':''}</section>`;
 }
 function publicArtistDirectory(d){
  const sort=d.sort||'popular';
@@ -53,26 +55,27 @@ function directoryPinChange(ids,id,action){
  else if(index<0){if(next.length>=3)throw new Error('최대 3명까지 고정할 수 있습니다. 먼저 한 명을 해제해 주세요.');next.push(id);}
  return next;
 }
-async function openArtistEditor(aid,trigger,{onSaved,embedded=false}={}){
+async function openArtistEditor(aid,trigger,{onSaved,embedded=false,tab='basic'}={}){
  if(document.querySelector('#directory-editor'))return;
  const ticket=typeof renderId==='number'?renderId:0;
- const [d,detail]=await Promise.all([api('/api/studio','GET',undefined,{fresh:true}),aid?api('/api/studio/artists/'+encodeURIComponent(aid),'GET',undefined,{fresh:true}):null]);
- const a=detail?.profile||{},editing=!!aid;
- const savedPins=editing?await api('/api/producers/'+encodeURIComponent(a.producer_id)+'/pinned-artists','GET',undefined,{fresh:true}):{ids:[]};
- if(editing&&!savedPins.can_manage)throw Error('편집 권한을 확인해 주세요.');
+ const a=aid?(await api('/api/studio/artists/'+encodeURIComponent(aid),'GET',undefined,{fresh:true})).profile:{},editing=!!aid;
  if(document.querySelector('#directory-editor')||ticket!==renderId)return;
- let ids=[...savedPins.ids],savedId='',image=null,imageURL='',resetImage=false;
- const legacyBio=a.bio&&a.introduction&&!a.introduction.startsWith(a.bio);
- const field=(key,label,max,value)=>`<label class="form-field">${label}<textarea name="${key}" rows="3" maxlength="${max}">${esc(value||'')}</textarea></label>`;
- const title=editing?'프로필 수정':'아티스트 등록';
+ let savedId='',image=null,imageURL='',resetImage=false;
+ const introduction=a.full_introduction??(a.introduction||a.bio||'');
+ const title=editing?'아티스트 설정':'아티스트 등록';
  const modal=document.createElement('dialog');modal.id='directory-editor';modal.className='compact-popup';modal.setAttribute('aria-labelledby','directory-editor-title');
- modal.innerHTML=`<header><h2 id="directory-editor-title">${title}</h2><button type="button" class="dialog-close" data-directory-close aria-label="닫기">×</button></header><form id="directory-edit-form" class="upload-form">${imageField('프로필 사진','image',profileImageURL(a,'artist'),{round:true})}<button type="button" class="text-link" data-default-photo ${a.image_version?'':'hidden'}>기본 이미지로 복원</button>${formField('아티스트명','name','text',a.name||'','required maxlength="60"')}${legacyBio?field('bio','기존 상단 소개',1000,a.bio):''}${field('introduction','상세 소개',4000,a.introduction||a.bio)}${genreField(a.genre||'K-POP')}${field('concept','음악 스타일과 콘셉트',2000,a.concept)}${field('world','세계관',4000,a.world)}<label class="form-field">소속 제작자<output>${esc(a.producer_name||me?.display_name||d.producer?.name||me?.name)}</output></label><section ${editing?'':'hidden'} class="directory-editor-pins"><label class="checkbox-line"><input type="checkbox" data-directory-pin>프로필 상단 고정</label><p class="field-help">최대 3명 · 아래 순서대로 표시합니다. 변경 후 프로필을 저장해 주세요.</p><div data-directory-pin-list></div></section><p class="form-error" role="alert"></p><footer><button type="submit" class="primary-button">${editing?'프로필 저장':'아티스트 등록'}</button></footer></form>`;
+ const basic=`${imageField('프로필 사진','image',profileImageURL(a,'artist'),{round:true})}<button type="button" class="text-link" data-default-photo ${a.image_version?'':'hidden'}>기본 이미지로 복원</button>
+  ${formField('아티스트명','name','text',a.name||'','required maxlength="60"')}
+  <label class="form-field">아티스트 소개<textarea name="introduction" rows="3" maxlength="4000">${esc(introduction)}</textarea></label>
+  <label class="form-field">소속 제작자<output>${esc(a.producer_name||me?.display_name||me?.name||'')}</output></label>`;
+ modal.innerHTML=`<header><h2 id="directory-editor-title">${title}</h2><button type="button" class="dialog-close" data-directory-close aria-label="닫기">×</button></header>
+  ${editing?artistSettingsTabList():''}<form id="directory-edit-form" class="upload-form" novalidate><div class="artist-settings-body">${editing?artistSettingsPanel('basic',basic)+artistMediaEditorHTML(a.showcase):basic}</div>
+  <p class="form-error" role="alert"></p><footer><button type="submit" class="primary-button">${editing?'저장':'아티스트 등록'}</button></footer></form>`;
  document.body.append(modal);
- const form=modal.querySelector('form'),pin=form.querySelector('[data-directory-pin]'),list=form.querySelector('[data-directory-pin-list]');
- const paintPins=()=>{pin.checked=ids.includes(a.id);list.innerHTML=ids.map((id,i)=>`<div class="directory-editor-pin-row"><span title="${esc(d.artists.find(x=>x.id===id)?.name||id)}">${i+1}. ${esc(d.artists.find(x=>x.id===id)?.name||id)}</span><button type="button" class="small-button" data-directory-pin-up="${esc(id)}" ${i===0?'disabled':''} aria-label="${esc(d.artists.find(x=>x.id===id)?.name||id)} 위로 이동">위로</button><button type="button" class="small-button" data-directory-pin-remove="${esc(id)}" aria-label="${esc(d.artists.find(x=>x.id===id)?.name||id)} 고정 해제">해제</button></div>`).join('');};
- paintPins();
+ const form=modal.querySelector('form');
  const input=form.elements.image,preview=form.querySelector('.image-preview img'),cancel=form.querySelector('[data-reset-image]'),restore=form.querySelector('[data-default-photo]'),status=form.querySelector('.image-selection');
  const imageController=new AbortController();
+ const media=editing?mountArtistMediaEditor(modal,aid,a.showcase,tab,imageController.signal):null;
  function paintPhoto(){
   if(imageURL)URL.revokeObjectURL(imageURL);
   imageURL=image?URL.createObjectURL(image):'';
@@ -91,7 +94,7 @@ async function openArtistEditor(aid,trigger,{onSaved,embedded=false}={}){
  };
  cancel.onclick=()=>{image=null;resetImage=false;paintPhoto();};
  restore.onclick=()=>{image=null;resetImage=true;paintPhoto();};
- const snapshot=()=>JSON.stringify([...new FormData(form)].map(([k,v])=>[k,typeof v==='string'?v:(v.size?[v.name,v.size,v.lastModified]:null)]).concat([['pins',ids],['image',image?.lastModified,resetImage],['genre-choice',form.querySelector('[data-genre-select]').value]]));
+ const snapshot=()=>JSON.stringify([form.elements.name.value,form.elements.introduction.value,image?.lastModified,resetImage,media?.dirty()]);
  const initial=snapshot();
  const requestClose=()=>{
   if(form._busy)return;
@@ -108,13 +111,14 @@ async function openArtistEditor(aid,trigger,{onSaved,embedded=false}={}){
  const warn=e=>{if(snapshot()!==initial){e.preventDefault();e.returnValue='';}};
  window.addEventListener('beforeunload',warn);
  modal.addEventListener('close',()=>{window.removeEventListener('beforeunload',warn);imageController.abort();if(imageURL)URL.revokeObjectURL(imageURL);modal.remove();trigger?.focus();if(embedded)artistEditorClosed(savedId);},{once:true});
- pin.onchange=()=>{try{ids=directoryPinChange(ids,a.id,pin.checked?'add':'remove');formError(form).textContent='';}catch(err){formError(form).textContent=err.message;}paintPins();};
- list.onclick=e=>{if(form._busy)return;const b=e.target.closest('[data-directory-pin-up],[data-directory-pin-remove]');if(!b)return;ids=directoryPinChange(ids,b.dataset.directoryPinUp||b.dataset.directoryPinRemove,b.dataset.directoryPinUp?'up':'remove');paintPins();};
  form.onsubmit=busyForm(form,async fd=>{
-  const body=textFields(fd);
-  if(editing)body.expected_revision=a.revision;
+  if(!form.elements.name.value.trim()){
+   modal.querySelector('[data-settings-tab="basic"]')?.click();form.elements.name.focus();throw Error('아티스트명을 입력해 주세요.');
+  }
+  const body={name:fd.get('name')};
+  if(!editing||fd.get('introduction')!==introduction)body.introduction=fd.get('introduction');
+  if(editing){body.expected_revision=a.revision;body.showcase=media.validate();}
   if(resetImage)body.reset_image=true;
-  if(JSON.stringify(ids)!==JSON.stringify(savedPins.ids))Object.assign(body,{pins:ids,expected_pins:savedPins.ids});
   const controls=[...form.querySelectorAll('input,select,textarea,button')],disabled=controls.map(c=>c.disabled);
   controls.forEach(c=>c.disabled=true);
   try{
@@ -175,7 +179,7 @@ document.addEventListener('click',async e=>{
    await deleteDirectoryArtist(profile);
   }else{
    const form=button.closest('.track-editor-workspace');
-   await openArtistEditor(button.dataset.directoryEdit||null,button,{onSaved:form?async(id,name,profile)=>{
+   await openArtistEditor(button.dataset.directoryEdit||null,button,{tab:button.dataset.artistSettingsTab||'basic',onSaved:form?async(id,name,profile)=>{
     form._saveTrackArtist(profile||(await api('/api/studio/artists/'+encodeURIComponent(id),'GET',undefined,{fresh:true})).profile);
    }:null});
   }

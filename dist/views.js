@@ -102,6 +102,13 @@ function watchCachedNavigation(main){
 }
 let presentationSerial=0;
 function render(event){
+ const legacyArtist=location.hash.match(/^#\/?artist\/([\w-]+)\?(.+)$/);
+ if(legacyArtist){
+  const params=new URLSearchParams(legacyArtist[2]);
+  if(params.get('tab')==='profile'){
+   params.set('tab','home');history.replaceState(history.state,'','#artist/'+legacyArtist[1]+'?'+params);
+  }
+ }
  const raw=location.hash.slice(1);
  if(event?.type==='hashchange'&&raw.startsWith('song/')&&document.documentElement.dataset.renderState==='ready'&&refreshSongCoverRoute(raw)){
   $('#main').dataset.route=raw;window.AifectRender?.syncTarget();return Promise.resolve();

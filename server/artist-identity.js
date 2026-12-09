@@ -5,6 +5,9 @@ import {one,run,id,now,str,fail} from './db.js';
 export const namedArtistSQL=(name='a.name')=>`trim(${name}) NOT IN ('','없음','미등록','-','선택 안함','선택안함','삭제된 아티스트')`;
 export const hasArtistName=name=>!!name&&!['','없음','미등록','-','선택 안함','선택안함','삭제된 아티스트'].includes(name.trim());
 export const publicArtistSQL=(alias='a')=>`${namedArtistSQL(alias+'.name')} AND EXISTS(SELECT 1 FROM producers ap JOIN users au ON au.id=ap.user_id WHERE ap.id=${alias}.producer_id AND au.provider!='deleted')`;
+export function artistIntroduction(bio='',detail=''){
+ return detail.startsWith(bio)?detail:bio.startsWith(detail)?bio:[bio,detail].join('\n\n');
+}
 export function artistSelectionGuard(artist,producerId){
  return [`EXISTS(SELECT 1 FROM artists a JOIN producers p ON p.id=a.producer_id JOIN users u ON u.id=p.user_id WHERE a.id=? AND a.producer_id=? AND u.provider!='deleted' AND ${artist.selected?namedArtistSQL():"a.name='없음'"})`,[artist.id,producerId]];
 }

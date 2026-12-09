@@ -1,10 +1,11 @@
+import {readShowcase,youtubeMetadata} from './artist-showcase.js';
 import {acceptLegacyReport} from './support-reports.js';
 import {reportVisibleSQL} from './support-visibility.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {assertArtistInteraction} from './follow-management.js';
 import {canManageArtist} from './artist-fan-access.js';
 import {one,rows,run,query,id,now,str,json,fail,rate} from './db.js';
-import {hasArtistName} from './artist-identity.js';
+import {artistIntroduction,hasArtistName} from './artist-identity.js';
 import {requireUser} from './auth.js';
 import {assertUnblocked} from './account-safety.js';
 import {publicNameSQL,producerNameSQL} from './identity.js';
@@ -21,11 +22,11 @@ function bannerFocus(values){
  });
 }
 export async function fanpageData(env,aid){
- const settings=await one(env,'SELECT * FROM artist_fan_settings WHERE artist_id=?',aid);
+ const [settings,media]=await Promise.all([one(env,'SELECT * FROM artist_fan_settings WHERE artist_id=?',aid),one(env,'SELECT settings_json FROM artist_showcases WHERE artist_id=?',aid)]);
  const owner=await one(env,`SELECT p.id,${producerNameSQL()} name,a.bio FROM artists a JOIN producers p ON p.id=a.producer_id WHERE a.id=?`,aid);
  const intro=settings?.introduction||'',bio=owner?.bio||'';
- const fullIntro=intro.startsWith(bio)?intro:bio.startsWith(intro)?bio:[bio,intro].join('\n\n');
- return {settings:{...settings,full_introduction:fullIntro},producer:owner?{id:owner.id,name:owner.name}:null,operators:[]};
+ const fullIntro=artistIntroduction(bio,intro);
+ return {showcase:readShowcase(media?.settings_json),settings:{...settings,full_introduction:fullIntro},producer:owner?{id:owner.id,name:owner.name}:null,operators:[]};
 }
 async function posts(env,aid,user,kind,parent,offset,focus=null){
  const blocked=env.AIFECT_BLOCKED||[],visible=blocked.length?' AND f.user_id NOT IN ('+blocked.map(()=>'?').join(',')+')':'';
@@ -40,7 +41,7 @@ async function posts(env,aid,user,kind,parent,offset,focus=null){
  return {items:items.slice(0,20).map(p=>p.withdrawn?{...p,user_id:null,author:'탈퇴한 회원',producer_id:null,profile_id:null,image_version:'',title:'',body:'',official:0,operator:0,deleted:1,can_delete:0}:p),next:items.length>20?offset+20:null,...(parent?{parent_replies:(await one(env,`SELECT count(*) n FROM artist_fan_posts f WHERE parent_id=? AND artist_id=? AND deleted=0 AND ${reportVisibleSQL('fan_post','f.id')}`,parent,aid)).n}:{})};
 }
 export async function artistFanpageRoute(req,env,path,user){
- const m=path.match(/^\/api\/artists\/([\w-]+)\/fanpage(?:\/(banner|photos|posts)(?:\/([\w-]+)(?:\/(like|report|replies|pin))?)?)?$/),media=path.match(/^\/media\/artist-banner\/([\w-]+)$/);
+ const m=path.match(/^\/api\/artists\/([\w-]+)\/fanpage(?:\/(banner|photos|posts|youtube)(?:\/([\w-]+)(?:\/(like|report|replies|pin))?)?)?$/),media=path.match(/^\/media\/artist-banner\/([\w-]+)$/);
  if(!m&&!media)return null;
  const aid=m?.[1]||media[1],artist=await one(env,"SELECT a.id,a.name,p.user_id FROM artists a JOIN producers p ON p.id=a.producer_id JOIN users u ON u.id=p.user_id WHERE a.id=? AND u.provider!='deleted'",aid);
  if(!artist||!hasArtistName(artist.name))fail(404,'아티스트를 찾을 수 없습니다.');assertUnblocked(env,artist.user_id);await assertArtistInteraction(env,aid,user?.id);
@@ -50,6 +51,15 @@ export async function artistFanpageRoute(req,env,path,user){
   const s=await one(env,'SELECT banner_version,banner_type FROM artist_fan_settings WHERE artist_id=?',aid);
   if(!s?.banner_version)fail(404,'배경이 없습니다.');
   return objectResponse(req,env,`images/artist/${aid}/banner/${s.banner_version}`,s.banner_type,true,{imageVersion:s.banner_version});
+ }
+ if(part==='youtube'){
+  requireUser(user);
+  if(!manage)fail(403,'해당 아티스트의 제작자만 관리할 수 있습니다.');
+  if(req.method!=='GET'||pid)fail(405,AifectMessages.unsupportedRequest);
+  await rate(env,'artist-video-info:'+user.id,60,60);
+  const video=await youtubeMetadata(url.searchParams.get('id'));
+  if(!video)fail(422,'YouTube에서 영상 정보를 확인할 수 없습니다. 공개 상태와 주소를 확인해 주세요.');
+  return json({video});
  }
  const post=pid?await one(env,`SELECT f.*,u.provider='deleted' withdrawn FROM artist_fan_posts f JOIN users u ON u.id=f.user_id WHERE f.id=? AND f.artist_id=? AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')}`,pid,aid):null;
  if(pid&&!post)fail(404,'게시물을 찾을 수 없습니다.');if(post)assertUnblocked(env,post.user_id);

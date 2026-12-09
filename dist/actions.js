@@ -249,6 +249,7 @@ async function uploadCover(fd){
  if(['published','processing','queued'].includes(draft.status)){location.hash='studio';return;}
  if(!image?.size&&draft.has_cover)await api(`/api/studio/tracks/${draft.id}/image`,'DELETE');
  await sendUploadFiles(form,draft.id,file,image);
+ attributedArtistEvent(trackMap.get(body.original_id)?.artist_id,'cover',draft.id);
 }
 async function sendUploadFiles(form,id,file,image){
  uploadStage(form,'2 / 3 · 음원 전송을 시작하고 있습니다.',0);

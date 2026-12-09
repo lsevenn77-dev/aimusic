@@ -26,6 +26,7 @@ function profileEditorHTML(p){
    <p class="field-help">배경을 삭제하면 프로필 사진이, 사진도 없으면 사이트 배경이 보입니다.</p>
   </div>
   <label class="form-field profile-edit-bio">소개<textarea name="bio" rows="3" maxlength="1000">${esc(p.bio||'')}</textarea></label>
+  ${profileSocialFields(p.social_links)}
   <p class="form-error" role="alert"></p>
   <div class="profile-edit-actions"><button type="button" class="small-button" data-profile-edit-close>취소</button><button type="submit" class="primary-button">저장</button></div>
  </form>`;
@@ -101,6 +102,7 @@ async function openProfileEditor(origin=document.activeElement){
    let out;
    try{
     const draft=new FormData();draft.set('name',name.value.trim());draft.set('bio',form.elements.bio.value);
+    draft.set('social_links',JSON.stringify(readProfileSocial(form)));
     if(s.file)draft.set('image',await optimizeUploadImage(s.file,{allowFallback:true}));else if(s.removed)draft.set('remove_image','true');
     if(s.bannerFile)draft.set('banner',await optimizeUploadImage(s.bannerFile));else if(s.bannerRemoved)draft.set('remove_banner','true');
     if(profileEditor!==s||uid!==me?.id)return;

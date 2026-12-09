@@ -476,3 +476,33 @@
 }
 
 .fan-profile section>p,.fan-bio[data-expanded="true"]{white-space:pre-line;overflow-wrap:anywhere}
+
+/* Compact links sit directly below the profile's existing activity counters. */
+.profile-social-links{display:flex;align-items:center;flex-wrap:wrap;gap:0;min-width:0}
+.profile-social-links a{display:grid;place-items:center;width:28px;min-height:44px;color:#A5ADBA;background:none;border:0;box-shadow:none;text-decoration:none}
+.profile-social-links a:is(:hover,:focus-visible){color:white}
+.profile-social-links svg,.profile-social-fields svg{width:16px;height:16px;flex:none;fill:currentColor}
+.profile-social-fields{display:grid;gap:10px}
+.profile-social-fields label>span{display:flex;align-items:center;gap:8px}
+.profile-social-fields svg{color:#A5ADBA}
+.artist-video-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.fan-home-music .artist-video-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.artist-video-card{min-width:0;margin:0}
+.artist-video-screen{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:var(--ds-radius-sm,8px);background:#10151e}
+.artist-video-screen>button,.artist-video-screen>iframe{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:none}
+.artist-video-screen>button{color:white;cursor:pointer}
+.artist-video-screen img{width:100%;height:100%;display:block;object-fit:cover}
+.artist-video-screen>button>span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#111a}
+.artist-video-card figcaption{display:grid;gap:4px;margin-top:7px;font-size:14px}
+.artist-video-card figcaption strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.artist-video-card [data-youtube-status]:empty{display:none}
+.artist-video-card [data-youtube-status],.fan-featured-fallback{font-size:13px;color:var(--ds-muted)}
+.artist-video-card [data-video-external],.fan-featured-fallback a{font-size:13px;text-decoration:underline}
+.artist-fanpage [data-featured-stage]{position:relative;width:min(100%,640px);margin:8px auto 20px}
+.artist-fanpage [data-gallery-stage][hidden],.artist-fanpage [data-featured-stage][hidden],.artist-video-screen button[hidden]{display:none}
+#artist-video-dialog.compact-popup{width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:4px 12px 12px;overflow:auto}
+#artist-video-dialog>header{display:flex;justify-content:flex-end;min-height:44px}
+#artist-video-dialog.compact-popup .dialog-close{position:static;flex:none;width:44px;height:44px;margin:0}
+#artist-video-dialog.compact-popup .artist-video-screen>button{height:100%;width:100%;padding:0}
+@media(max-width:800px){.artist-video-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
+@media(max-width:490px){.artist-video-grid{grid-template-columns:minmax(0,1fr)}.fan-home-music .artist-video-grid{gap:8px}}

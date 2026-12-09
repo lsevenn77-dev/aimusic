@@ -659,6 +659,18 @@ export const nicknameChanges=sqliteTable('nickname_changes',{userId:text('user_i
 // Fanpage records are separate from song comments and reuse artist image objects.
 export const artistFanSettings=sqliteTable('artist_fan_settings',{artistId:text('artist_id').primaryKey().references(()=>artists.id,{onDelete:'cascade'}),bannerVersion:text('banner_version').notNull().default(''),bannerType:text('banner_type').notNull().default(''),focusX:real('focus_x').notNull().default(50),focusY:real('focus_y').notNull().default(50),mobileX:real('mobile_x').notNull().default(50),mobileY:real('mobile_y').notNull().default(50),introduction:text('introduction').notNull().default(''),concept:text('concept').notNull().default(''),world:text('world').notNull().default('')});
 export const artistPhotoLayout=sqliteTable('artist_photo_layout',{photoId:text('photo_id').primaryKey().references(()=>artistPhotos.id,{onDelete:'cascade'}),position:integer('position').notNull().default(0),carousel:integer('carousel').notNull().default(0)},t=>[check('artist_photo_carousel',sql`${t.carousel} IN (0,1)`)]);
+export const memberSocialLinks=sqliteTable('member_social_links',{
+ userId:text('user_id').primaryKey().references(()=>users.id,{onDelete:'cascade'}),
+ links:text('links').notNull().default('{}')
+});
+export const artistShowcases=sqliteTable('artist_showcases',{
+ artistId:text('artist_id').primaryKey().references(()=>artists.id,{onDelete:'cascade'}),
+ settingsJson:text('settings_json').notNull().default('{}')
+});
+export const profileEventDays=sqliteTable('profile_event_days',{
+ day:integer('day').notNull(),kind:text('kind').notNull(),profileId:text('profile_id').notNull(),
+ event:text('event').notNull(),detail:text('detail').notNull().default(''),count:integer('count').notNull().default(0)
+},t=>[primaryKey({columns:[t.day,t.kind,t.profileId,t.event,t.detail]})]);
 export const artistFanPosts=sqliteTable('artist_fan_posts',{replyToId:text('reply_to_id'),id:text('id').primaryKey(),artistId:text('artist_id').notNull().references(()=>artists.id,{onDelete:'cascade'}),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),kind:text('kind').notNull(),title:text('title').notNull().default(''),body:text('body').notNull(),parentId:text('parent_id'),requestId:text('request_id').notNull(),pinned:integer('pinned').notNull().default(0),created:integer('created').notNull(),edited:integer('edited').notNull().default(0),deleted:integer('deleted').notNull().default(0)},t=>[uniqueIndex('artist_fan_request').on(t.artistId,t.userId,t.requestId),index('artist_fan_feed').on(t.artistId,t.kind,t.parentId,t.pinned,t.created),check('artist_fan_kind',sql`${t.kind} IN ('lounge','news')`)]);
 export const artistFanLikes=sqliteTable('artist_fan_likes',{userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),postId:text('post_id').notNull().references(()=>artistFanPosts.id,{onDelete:'cascade'})},t=>[primaryKey({columns:[t.userId,t.postId]})]);
 export const artistFanReports=sqliteTable('artist_fan_reports',{id:text('id').primaryKey(),postId:text('post_id').notNull().references(()=>artistFanPosts.id,{onDelete:'cascade'}),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),reason:text('reason').notNull(),created:integer('created').notNull(),status:text('status').notNull().default('pending')},t=>[uniqueIndex('artist_fan_report_once').on(t.postId,t.userId)]);

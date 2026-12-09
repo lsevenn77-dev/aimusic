@@ -1,3 +1,4 @@
+import {validatedSocialLinks} from './artist-showcase.js';
 import * as AifectMessages from '../shared/system-messages.js';
 import {crewBadgeUrl,crewLevel} from '../shared/crews.js';
 import {namedArtistSQL} from './artist-identity.js';
@@ -25,7 +26,9 @@ async function profileDraft(req){
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit){await reader.cancel();fail(413,'프로필과 배경 이미지는 각각 5MB 이하로 업로드해 주세요.');}chunks.push(value);}
  const form=await new Response(new Blob(chunks),{headers:{'content-type':req.headers.get('content-type')}}).formData();
  const image=form.get('image'),banner=form.get('banner');
- return {body:{name:form.get('name'),bio:form.get('bio'),remove_image:form.get('remove_image')==='true',remove_banner:form.get('remove_banner')==='true'},image:image?.size?image:null,banner:banner?.size?banner:null};
+ let links;
+ if(form.has('social_links')){try{links=JSON.parse(form.get('social_links'));}catch{fail(400,'SNS 링크 입력을 확인해 주세요.');}}
+ return {body:{social_links:links,name:form.get('name'),bio:form.get('bio'),remove_image:form.get('remove_image')==='true',remove_banner:form.get('remove_banner')==='true'},image:image?.size?image:null,banner:banner?.size?banner:null};
 }
 
 async function previewCrew(env,userId){
@@ -108,6 +111,10 @@ export async function profileRoute(req,env,path,user){
   if(banner&&b.remove_banner)fail(400,'변경할 배경 이미지를 다시 선택해 주세요.');
   await rate(env,'nickname-change:'+user.id,20,3600);
   const pid=previous?.id||id(),writes=[query(env,'INSERT INTO producers(id,user_id,name,bio,created,nickname_confirmed) VALUES(?,?,?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET name=excluded.name,bio=excluded.bio,nickname_confirmed=1',pid,user.id,name,bio,now())];
+  if(path==='/api/me/profile'&&b.social_links!==undefined){
+   const links=validatedSocialLinks(b.social_links);
+   writes.push(query(env,'INSERT INTO member_social_links(user_id,links) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET links=excluded.links',user.id,JSON.stringify(links)));
+  }
   const staged=[];
   try{
    for(const [file,remove,kind,column] of [[image,b.remove_image,'producer','image'],[banner,b.remove_banner,'banner','banner']]){
@@ -124,7 +131,8 @@ export async function profileRoute(req,env,path,user){
    await nicknameBatch(env,user.id,name,writes);
   }catch(error){await Promise.all(staged.map(key=>env.BUCKET.delete(key).catch(()=>{})));throw error;}
  }else if(req.method!=='GET')fail(405,AifectMessages.unsupportedRequest);
- const profile=await one(env,`SELECT p.id,${producerNameSQL()} name,p.bio,p.image_version,p.banner_version FROM producers p WHERE p.user_id=?`,user.id);
+ const profile=await one(env,`SELECT p.id,${producerNameSQL()} name,p.bio,p.image_version,p.banner_version,(SELECT links FROM member_social_links WHERE user_id=p.user_id) social_links FROM producers p WHERE p.user_id=?`,user.id);
+ if(profile)profile.social_links=JSON.parse(profile.social_links||'{}');
  const [followers,counts,identity,number]=await Promise.all([
  profile?rows(env,`SELECT p.id,u.id user_id,${playerColumnsSQL('u.id')},${publicNameSQL()} name,p.image_version,'producer' profile_kind FROM follows f JOIN users u ON u.id=f.user_id LEFT JOIN producers p ON p.user_id=f.user_id WHERE f.kind='producer' AND f.target_id=? ORDER BY f.created DESC LIMIT 200`,profile.id):[],
  followCounts(env,user.id,user.id),playerIdentity(env,user.id),one(env,'SELECT number public_number,(SELECT code FROM public_profile_ids WHERE user_id=public_member_ids.user_id) public_id FROM public_member_ids WHERE user_id=?',user.id)]);

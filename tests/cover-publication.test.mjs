@@ -38,9 +38,10 @@ test('a joined performance cannot remove its partner or become a new invitation'
  assert.doesNotMatch(c.coverPublicationHTML(s),/<select/);
 });
 test('file uploads require explicit publication and stop before audio on inconsistent server metadata',async()=>{
- const form={dataset:{original:'one'}},sent=[],files=[];
+ const form={dataset:{original:'one'}},sent=[],files=[],events=[];
  const c=nicknameContext({crypto,$:selector=>selector==='#cover-upload-form'?form:null,document:{addEventListener(){}},window:{},validateImage:async()=>{}});
  vm.runInContext(readFileSync(new URL('../dist/actions.js',import.meta.url),'utf8').split('document.addEventListener')[0],c);
+ c.trackMap=new Map([['one',{artist_id:'artist'}]]);c.attributedArtistEvent=(...args)=>events.push(args);
  c.uploadStage=()=>{};c.existingUploadSubmitted=async()=>false;c.sendUploadFiles=async(...args)=>files.push(args);
  c.uploadRequest=async(path,method,body)=>{sent.push(body);return {id:'draft',publish_as:body.publish_as,cover_mode:body.cover_mode,duet_parent_id:null};};
  const data=(kind,consent=false)=>({get:key=>({cover_kind:kind,collaboration_voice_consent:'collaboration-voice-v1',audio:{name:'cover.mp3',size:128,lastModified:1}}[key]),has:key=>key==='duet_consent'?consent:true});
@@ -49,6 +50,7 @@ test('file uploads require explicit publication and stop before audio on inconsi
  await c.uploadCover(data('duet',true));assert.equal(sent[1].cover_mode,'duet');assert.equal(sent[1].publish_as,'duet_invitation');assert.equal(files.length,2);
  form._draft=null;c.uploadRequest=async()=>({id:'wrong',cover_mode:'duet',publish_as:'duet_invitation'});
  await assert.rejects(c.uploadCover(data('solo')),/공개 종류가 선택과 달라/);assert.equal(files.length,2);
+ assert.deepEqual(events,[['artist','cover','draft'],['artist','cover','draft']]);
 });
 test('server rejects inconsistent confirmed publication before creating rows and persists correct types',async t=>{
  const f=await fixture(t);f.sql.exec("UPDATE tracks SET karaoke_at=1,duration=20,lyrics='함께 부르는 가사' WHERE id='one'");

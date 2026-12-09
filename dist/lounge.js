@@ -94,13 +94,13 @@
  function videoCard({id,short},editControls=''){
   const source='https://i.ytimg.com/vi/'+encodeURIComponent(id)+'/hqdefault.jpg';
   const cover=`<img src="${source}" alt="" loading="lazy" draggable="false"><span>${icon('play',24)}</span>`;
-  return `<figure class="lounge-video${short?' lounge-video-short':''}" data-lounge-video="${esc(id)}">
+  return `<figure class="lounge-video${short?' lounge-video-short':''}" data-lounge-video="${esc(id)}" data-youtube-id="${esc(id)}">
    <div class="lounge-video-screen">
     ${editControls?`<div class="lounge-video-cover">${cover}</div>`:`<button type="button" class="lounge-video-cover" data-lounge-video-play aria-label="유튜브 영상 재생">${cover}</button>`}
    </div>
-   <figcaption><div class="lounge-video-caption"><strong data-lounge-video-title>${videoFallback}</strong><span>YouTube</span></div>
+   <figcaption><div class="lounge-video-caption"><strong data-lounge-video-title data-youtube-title>${videoFallback}</strong><span>YouTube</span></div>
     ${editControls||`<a class="text-link" href="${loungeVideoURL(id)}" target="_blank" rel="noopener noreferrer ugc nofollow">YouTube에서 보기</a>`}
-    <p class="lounge-video-status" role="status"></p>
+    <p class="lounge-video-status" data-youtube-status role="status"></p>
    </figcaption>
   </figure>`;
  }
@@ -119,71 +119,9 @@
   const text=await title;
   if(text&&card.isConnected)card.querySelector('[data-lounge-video-title]').textContent=text;
  }
- let youtubeAPI;
- function loadYouTube(){
-  if(window.YT?.Player)return Promise.resolve(window.YT);
-  return youtubeAPI??=new Promise((resolve,reject)=>{
-   const script=document.createElement('script'),previous=window.onYouTubeIframeAPIReady;
-   function finish(){
-    clearTimeout(timer);
-    if(window.onYouTubeIframeAPIReady===ready)window.onYouTubeIframeAPIReady=previous;
-    if(window.YT?.Player){resolve(window.YT);return;}
-    script.remove();reject(Error('유튜브 플레이어를 불러오지 못했습니다.'));
-   }
-   const ready=()=>{try{previous?.();}finally{finish();}};
-   const timer=setTimeout(finish,10000);
-   window.onYouTubeIframeAPIReady=ready;
-   script.src='https://www.youtube.com/iframe_api';script.async=true;script.onerror=finish;
-   document.head.append(script);
-  }).catch(error=>{youtubeAPI=null;throw error;});
- }
  function bindVideos(root){
-  let active;
-  const pause=()=>active?.player?.pauseVideo?.();
-  function clear(){
-   if(!active)return;
-   const {player,frame,button,status,timer}=active;
-   active=null;clearTimeout(timer);player?.destroy?.();frame?.remove();
-   button.hidden=false;button.disabled=false;status.textContent='';
-  }
   for(const card of root.querySelectorAll('[data-lounge-video]'))void hydrateVideo(card);
-  audio.addEventListener('play',pause);
-  window.addEventListener('aifect-ad-start',pause);
-  registerRouteCleanup(()=>{
-   audio.removeEventListener('play',pause);window.removeEventListener('aifect-ad-start',pause);clear();
-  });
-  return async button=>{
-   clear();
-   const card=button.closest('[data-lounge-video]'),status=card.querySelector('.lounge-video-status');
-   const entry={button,status};
-   active=entry;button.disabled=true;status.textContent='유튜브 플레이어를 불러오고 있습니다.';
-   function fail(message){
-    if(active!==entry)return;
-    clear();status.textContent=message;
-   }
-   try{
-    const youtube=await loadYouTube();
-    if(active!==entry||!card.isConnected)return;
-    const frame=entry.frame=document.createElement('iframe');
-    const playerParams=new URLSearchParams({autoplay:'0',playsinline:'1',enablejsapi:'1',origin:location.origin});
-    frame.src='https://www.youtube.com/embed/'+encodeURIComponent(card.dataset.loungeVideo)+'?'+playerParams;
-    frame.title=card.querySelector('[data-lounge-video-title]').textContent;
-    frame.referrerPolicy='strict-origin-when-cross-origin';frame.allow='encrypted-media; picture-in-picture; fullscreen';
-    frame.allowFullscreen=true;
-    button.after(frame);button.hidden=true;
-    entry.timer=setTimeout(()=>fail('유튜브 플레이어를 불러오지 못했습니다.'),15000);
-    entry.player=new youtube.Player(frame,{events:{
-     onReady:()=>{clearTimeout(entry.timer);if(active===entry){status.textContent='';frame.focus({preventScroll:true});}},
-     onStateChange:({data,target})=>{
-      if(active!==entry||data!==youtube.PlayerState.PLAYING)return;
-      if(window.AifectAudioAds?.active){target.pauseVideo();return;}
-      audio.pause();
-     },
-     onError:({data})=>fail(data===100?'삭제되었거나 비공개된 영상입니다.':
-      [101,150].includes(data)?'이 영상은 YouTube에서 감상할 수 있습니다.':'영상을 재생할 수 없습니다.')
-    }});
-   }catch(error){fail(error.message);}
-  };
+  return bindYouTubePlayer().open;
  }
  const pager=(q,page,more,base=listRoute)=>page===1&&!more?'':`<nav class="lounge-pagination" aria-label="페이지 이동">
   ${page>1?link(withParams(q,{page:page-1},base),'이전'):''}<span>${page} 페이지</span>${more?link(withParams(q,{page:page+1},base),'다음'):''}</nav>`;

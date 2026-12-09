@@ -1,3 +1,4 @@
+import * as AifectProfileLinks from '../shared/profile-links.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -100,7 +101,8 @@ test('banner storage and transaction failures roll back both images without dele
  assert.equal(f.sql.prepare("SELECT count(*) n FROM nickname_changes WHERE user_id='owner'").get().n,0);
 });
 test('editor uses shared policy, accepts unchanged legacy names and exposes only compact draft controls',()=>{
- const c=vm.createContext({document:{addEventListener(){}},window:{addEventListener(){}},nicknamePolicy,esc:s=>String(s??''),avatarImage:()=>'<img class="profile-avatar-image">',playerFrameURL:()=>'',playerAvatarClass:()=>'',playerBadgeHTML:()=>''});
+ const c=vm.createContext({AifectProfileLinks,location:{hash:''},audio:{addEventListener(){}},document:{addEventListener(){}},window:{addEventListener(){}},nicknamePolicy,esc:s=>String(s??''),avatarImage:()=>'<img class="profile-avatar-image">',playerFrameURL:()=>'',playerAvatarClass:()=>'',playerBadgeHTML:()=>''});
+ vm.runInContext(readFileSync(new URL('../dist/profile-social.js',import.meta.url),'utf8'),c);
  vm.runInContext(readFileSync(new URL('../dist/profile-editor.js',import.meta.url),'utf8'),c);
  assert.equal(c.profileIdentityName(' 기존회원(ZERO) ','기존회원','새회원'),' 새회원(ZERO) ');
  assert.equal(c.profileIdentityName('기존회원(ZERO) 프로필 사진','기존회원','새회원'),'새회원(ZERO) 프로필 사진');

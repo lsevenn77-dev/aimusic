@@ -5,7 +5,7 @@ function fanHeaderBackground(profile,settings,artistId){
  return '<div class="fan-header-background fan-header-profile" aria-hidden="true"><img class="fan-background-blur" src="'+esc(media)+'" alt=""></div>';
 }
 function artistFanpageHTML(d,aid,tab='home'){
- const tabs=[['home','홈'],['music','음악'],['gallery','갤러리'],['lounge','팬라운지'],['news','소식'],['profile','프로필']];
+ const tabs=[['home','홈'],['music','음악'],['videos','영상'],['gallery','갤러리'],['lounge','팬라운지'],['news','소식']];
  if(!tabs.some(t=>t[0]===tab))tab='home';
  const portraitOwner=d.can_manage&&d.can_edit_portrait!==false;
  const p=d.profile,photos=d.gallery||[],s=d.fanpage?.settings||{},producer=d.fanpage?.producer,href=t=>'#artist/'+esc(aid)+'?tab='+t;
@@ -20,17 +20,23 @@ function artistFanpageHTML(d,aid,tab='home'){
  if(tab==='gallery')content=gallery;
  if(tab==='music')content='<div class="fan-music-tools"><button class="small-button" data-play-all>전체듣기</button><button class="small-button" data-fan-shuffle>섞어듣기</button><select data-dropdown="md" data-fan-sort aria-label="음악 정렬"><option value="recent">최신순</option><option value="plays">인기순</option><option value="likes">좋아요순</option></select></div><div data-fan-music>'+artistMusicList(d.tracks)+'</div>';
  if(tab==='lounge'||tab==='news')content='<section class="fan-section"><div class="section-heading">'+(tab==='news'?'<h2>공식 소식</h2>':'<p class="fan-lounge-prompt">응원의 한마디를 남겨 보세요.</p>')+''+((tab==='lounge'||d.can_manage)?'<button class="small-button" data-fan-compose="'+tab+'">'+(tab==='news'?'소식 쓰기':'응원글 쓰기')+'</button>':'')+'</div>'+stream(tab)+'</section>';
- if(tab==='profile')content='<section class="fan-profile">'+[['상세 소개',fullIntro],['음악 스타일과 콘셉트',s.concept],['세계관',s.world]].filter(([,text])=>text).map(([title,text])=>'<section><h2>'+title+'</h2><p>'+esc(text)+'</p></section>').join('')+(producer?'<section><h2>소속 제작자</h2><a href="#producer/'+esc(producer.id)+'">'+userNickname(producer.name,{profileId:producer.id})+'</a></section>':'')+(portraitOwner?'<button class="small-button" data-directory-edit="'+esc(aid)+'">프로필 수정</button>':'')+'</section>';
- if(tab==='home')content='<div class="fan-home-columns"><div class="fan-home-music">'+more('최신 음악','music',artistMusicList(d.tracks.slice(0,3)))+'</div><div class="fan-home-updates">'+more('최근 공식 소식','news',stream('news'))+more('최신 팬 응원글','lounge',stream('lounge'))+'</div></div>';
+ const showcase=d.fanpage?.showcase||{},videos=showcase.videos||[],featured=showcase.featured_type==='video'&&videos.find(v=>v.id===showcase.featured_video_id);
+ const videoGrid=(items,placement)=>'<div class="artist-video-grid">'+items.map(v=>artistVideoCard(v,placement)).join('')+'</div>';
+ if(tab==='videos')content='<section class="fan-section"><div class="section-heading"><h2>영상</h2>'+(d.can_manage?'<button type="button" class="small-button" data-directory-edit="'+esc(aid)+'" data-artist-settings-tab="videos">+ 영상 등록</button>':'')+'</div>'+(videos.length?videoGrid(videos,'list'):'<p class="fan-empty">아직 등록된 영상이 없습니다.</p>')+'</section>';
+ const latest=tab==='home'&&videos.length?more('최신 영상','videos',videoGrid([...videos].sort((a,b)=>b.registered_at-a.registered_at).slice(0,2),'home')):'';
+ if(tab==='home')content='<div class="fan-home-columns"><div class="fan-home-music">'+more('최신 음악','music',artistMusicList(d.tracks.slice(0,3)))+latest+'</div><div class="fan-home-updates">'+more('최근 공식 소식','news',stream('news'))+more('최신 팬 응원글','lounge',stream('lounge'))+'</div></div>';
  const share='<button type="button" class="fan-icon" data-fan-share="'+esc(p.name)+'" aria-label="팬페이지 공유" title="팬페이지 공유" aria-haspopup="dialog">'+icon('share',20)+'</button>';
- const headerActions='<div class="fan-header-actions">'+share+(portraitOwner?'<div class="fan-settings-anchor"><button class="fan-icon" data-fan-menu-toggle aria-label="아티스트 설정" aria-expanded="false" aria-controls="fan-header-menu">'+icon('settings',20)+'</button><div class="fan-settings-menu" id="fan-header-menu" aria-label="아티스트 관리" hidden><button type="button" data-directory-edit="'+esc(aid)+'">프로필 수정</button><button type="button" data-fan-banner>배경 이미지 변경</button></div></div>':'')+'</div>';
-
+ const headerActions='<div class="fan-header-actions">'+share+(portraitOwner?'<button type="button" class="fan-icon" data-directory-edit="'+esc(aid)+'" aria-label="아티스트 설정" aria-haspopup="dialog">'+icon('settings',20)+'</button>':'')+'</div>';
+ const bannerButton=portraitOwner?'<button type="button" class="small-button" data-fan-banner>배경 이미지 변경</button>':'';
+ if(tab==='gallery'&&bannerButton)content=content.replace('<div class="inline-actions">','<div class="inline-actions">'+bannerButton);
+ const unavailable=featured&&unavailableFeaturedVideo(aid,featured.id);
+ const stage=featured?'<div '+(unavailable?'hidden ':'')+'data-featured-stage="'+esc(featured.id)+'">'+artistVideoCard(featured,'featured')+'</div><div data-gallery-stage '+(unavailable?'':'hidden')+'>'+carousel+'</div><p class="fan-featured-fallback" data-featured-fallback '+(unavailable?'':'hidden')+'><span role="status">'+(unavailable?'이 영상은 YouTube에서 확인해 주세요.':'')+'</span> <a href="'+esc(featured.url)+'" target="_blank" rel="noopener noreferrer">YouTube에서 보기</a></p>':carousel;
  const stats='<div class="fan-stats"><span class="fan-stats-group">'+
   '<span>공개곡 '+number(d.tracks.length)+'</span><span aria-hidden="true">·</span>'+
   '<a href="#artist-followers/'+encodeURIComponent(aid)+'" data-followers="artist/'+esc(aid)+'" data-count="'+Number(d.followers||0)+'">팔로워 <span data-follow-count>'+number(d.followers||0)+'</span></a></span>'+
   (portraitOwner?'':'<span class="fan-stats-divider" aria-hidden="true">·</span>'+
   '<button type="button" class="primary-button fan-follow-button" data-follow-presentation="profile" data-follow="artist/'+esc(aid)+'" aria-pressed="'+followed('artist',aid)+'"><span data-follow-label>'+ (followed('artist',aid)?'팔로우중':'팔로우') +'</span></button>')+'</div>';
- return '<article class="artist-fanpage" data-fanpage="'+esc(JSON.stringify({aid,tab,photos,settings:s,can_manage:!!d.can_manage,is_owner:!!portraitOwner,tracks:d.tracks}))+'"><div class="fan-hero-shell" style="--fan-focus:'+Number(s.focus_x??50)+'% '+Number(s.focus_y??50)+'%;--fan-mobile-focus:'+Number(s.mobile_x??50)+'% '+Number(s.mobile_y??50)+'%">'+fanHeaderBackground(p,s,aid)+'<header class="fan-header">'+headerActions+'<div class="fan-identity"><div class="fan-photo-follow">'+portrait(p,'artist')+'</div><div class="fan-identity-text"><h1><span data-profile-preview="artist:'+esc(aid)+'" role="button" tabindex="0" aria-haspopup="dialog">'+esc(p.name)+'</span></h1><div class="fan-bio-summary"><p class="fan-bio" id="fan-artist-bio" data-fan-bio data-expanded="false">'+esc(fullIntro||'새로운 음악으로 만나 뵙겠습니다.')+'</p><button type="button" class="fan-bio-toggle" data-fan-bio-toggle aria-controls="fan-artist-bio" aria-expanded="false" hidden>+더보기</button></div>'+(producer?'<a class="fan-affiliation" href="#producer/'+esc(producer.id)+'">소속 '+esc(producer.name)+'</a>':'')+stats+'</div></div></header>'+carousel+'</div><nav class="profile-content-tabs fan-tabs aifect-main-tabs" aria-label="아티스트 카테고리">'+tabs.map(([key,title],index)=>'<a href="'+href(key)+'" data-tab-tone="'+['pink','mint','purple'][index%3]+'" '+(tab===key?'class="active" aria-current="page"':'')+'>'+title+'</a>').join('')+'</nav><div class="fan-content">'+content+'</div></article>';
+ return '<article class="artist-fanpage" data-fanpage="'+esc(JSON.stringify({aid,tab,photos,videos,settings:s,can_manage:!!d.can_manage,is_owner:!!portraitOwner,tracks:d.tracks}))+'"><div class="fan-hero-shell" style="--fan-focus:'+Number(s.focus_x??50)+'% '+Number(s.focus_y??50)+'%;--fan-mobile-focus:'+Number(s.mobile_x??50)+'% '+Number(s.mobile_y??50)+'%">'+fanHeaderBackground(p,s,aid)+'<header class="fan-header">'+headerActions+'<div class="fan-identity"><div class="fan-photo-follow">'+portrait(p,'artist')+'</div><div class="fan-identity-text"><h1><span data-profile-preview="artist:'+esc(aid)+'" role="button" tabindex="0" aria-haspopup="dialog">'+esc(p.name)+'</span></h1><div class="fan-bio-summary"><p class="fan-bio" id="fan-artist-bio" data-fan-bio data-expanded="false">'+esc(fullIntro||'새로운 음악으로 만나 뵙겠습니다.')+'</p><button type="button" class="fan-bio-toggle" data-fan-bio-toggle aria-controls="fan-artist-bio" aria-expanded="false" hidden>+더보기</button></div>'+(producer?'<a class="fan-affiliation" href="#producer/'+esc(producer.id)+'">소속 '+esc(producer.name)+'</a>':'')+stats+(showcase.social_links?profileSocialRow(showcase.social_links,'artist',aid):'')+'</div></div></header>'+stage+(tab!=='gallery'&&bannerButton?'<div hidden>'+bannerButton+'</div>':'')+'</div><nav class="profile-content-tabs fan-tabs aifect-main-tabs" aria-label="아티스트 카테고리">'+tabs.map(([key,title],index)=>'<a href="'+href(key)+'" data-tab-tone="'+['pink','mint','purple'][index%3]+'" '+(tab===key?'class="active" aria-current="page"':'')+'>'+title+'</a>').join('')+'</nav><div class="fan-content">'+content+'</div></article>';
 }
 
 let artistFanpageCleanup=null;
@@ -71,13 +77,8 @@ function bindArtistFanpage(){
   document.fonts?.ready.then(measureBio);
   on(document.fonts,'loadingdone',measureBio);
  }
- const menu=root.querySelector('[id="fan-header-menu"]'),menuToggle=root.querySelector('[data-fan-menu-toggle]');
- const closeMenu=(restore=false)=>{if(!menu)return;menu.hidden=true;menuToggle.setAttribute('aria-expanded','false');if(restore)menuToggle.focus();};
- on(menuToggle,'click',()=>{menu.hidden=!menu.hidden;menuToggle.setAttribute('aria-expanded',String(!menu.hidden));});
- on(document,'click',e=>{if(menu&&!menu.hidden&&!menu.contains(e.target)&&!menuToggle.contains(e.target))closeMenu();});
- on(document,'keydown',e=>{if(e.key==='Escape'&&menu&&!menu.hidden){e.preventDefault();closeMenu(true);}});
- // Keep file selection inside the existing trusted document click handler.
- on(menu,'click',e=>{if(e.target.closest('button:not(:disabled),a'))queueMicrotask(()=>closeMenu());});
+ if(d.videos?.length)bindArtistVideos(root,d,signal);
+ if(typeof enterArtistProfile==='function')enterArtistProfile(d.aid);
  const header=root.querySelector('.fan-hero-shell'),pageWrap=root.closest?.('.page-wrap');
  const tabs=root.querySelector('.fan-tabs'),active=tabs?.querySelector('[aria-current="page"]');
  const revealTab=()=>{
@@ -143,7 +144,7 @@ function bindArtistFanpage(){
  };
  const move=(delta,dragX=0)=>{if(cards.length<2||transitions.size||performance.now()<movingUntil)return;movingUntil=performance.now()+(reduced.matches?0:750);currentIndex=(currentIndex+delta+cards.length)%cards.length;paint(dragX);};
  const schedule=()=>{
-  clearTimeout(timer);const stopped=signal.aborted||paused||hover||touch||focus||document.hidden;
+  clearTimeout(timer);const stopped=signal.aborted||paused||hover||touch||focus||document.hidden||!!carousel?.closest?.("[hidden]");
   if(carousel)carousel.dataset.motionPaused=String(stopped);
   for(const animation of transitions){if(reduced.matches)animation.finish();else if(document.hidden)animation.pause();else animation.play();}
   if(!stopped&&cards.length>1&&!reduced.matches)timer=setTimeout(()=>{timer=null;if(!root.isConnected)return controller.abort();move(1);schedule();},7000);
@@ -168,7 +169,7 @@ function bindArtistFanpage(){
   paint();schedule();
   if(typeof ResizeObserver!=='undefined'){
    const sizeObserver=new ResizeObserver(()=>{finishDrag(null,true);cancelTransitions();cards.forEach(c=>c.removeAttribute('data-motion-ready'));paint();});
-   sizeObserver.observe(carousel);signal.addEventListener('abort',()=>sizeObserver.disconnect(),{once:true});
+   sizeObserver.observe(carousel);on(root,'fan-gallery-revealed',schedule);signal.addEventListener('abort',()=>sizeObserver.disconnect(),{once:true});
   }
   root.querySelectorAll('[data-fan-dot]').forEach(dot=>on(dot,'click',()=>{move(Number(dot.dataset.fanDot)-currentIndex);schedule();}));
   on(carousel,'pointerenter',e=>{if(e.pointerType==='mouse'){hover=true;schedule();}});
