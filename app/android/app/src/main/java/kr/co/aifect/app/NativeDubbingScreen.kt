@@ -732,7 +732,7 @@ internal class DubbingSaveJobs:ViewModel(){
    }
   }
   if(comments.isEmpty()&&error==null)Text("아직 댓글이 없어요.",color=Muted,fontSize=13.sp)
-  comments.forEach{c->Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(12.dp)).padding(12.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(c.optString("name"),fontWeight=FontWeight.Bold,fontSize=14.sp);OfficialAiBadge(c)};Text(c.optString("body"),fontSize=14.sp,color=SoftText);if(c.optBoolean("canDelete"))TextButton({task{api.call("$path/comments/${c.getString("id")}","DELETE");load()}}){Text("삭제",fontSize=12.sp)}}}
+  comments.forEach{c->Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(12.dp)).padding(12.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(c.optString("name"),Modifier.weight(1f,false),fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis);OfficialAiBadge(c)};Text(c.optString("body"),fontSize=14.sp,color=SoftText);if(c.optBoolean("canDelete"))TextButton({task{api.call("$path/comments/${c.getString("id")}","DELETE");load()}}){Text("삭제",fontSize=12.sp)}}}
   error?.let{Text(it,color=Pink,fontSize=12.sp)}
  }
 }

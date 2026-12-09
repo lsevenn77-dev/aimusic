@@ -184,7 +184,7 @@ import kotlinx.coroutines.delay
       if(notice.optBoolean("is_pinned")||notice.optInt("is_pinned")==1)Text("고정 공지",color=Pink,fontSize=12.sp)
       Text(notice.optString("title"),fontSize=18.sp,fontWeight=FontWeight.Bold)
       val created=notice.optLong("created")
-      Text(listOfNotNull(notice.optString("author_name").takeIf{it.isNotBlank()},if(created>0)activityDate(created) else null).joinToString(" · "),fontSize=12.sp,color=Muted)
+      Text(listOfNotNull(notice.optString("author_name").takeIf{it.isNotBlank()},if(created>0)activityDate(created) else null).joinToString(" · "),fontSize=12.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
       val body=notice.optString("body")
       if(body.isNotBlank())Text(body,fontSize=15.sp,lineHeight=22.sp)
       notice.optJSONArray("images").objects().forEach{photo->

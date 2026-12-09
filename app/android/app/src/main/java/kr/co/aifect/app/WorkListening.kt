@@ -418,7 +418,7 @@ internal class WorkAppearance(template:String,description:String,initialPhotos:J
     items(recipients,key={it.optString("id")}){person->
      TextButton({recipient=person},enabled=!sending,modifier=Modifier.fillMaxWidth()){
       RadioButton(selected=recipient?.optString("id")==person.optString("id"),onClick=null)
-      Text(person.optString("nickname"),Modifier.padding(start=6.dp))
+      Text(person.optString("nickname"),Modifier.padding(start=6.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
      }
     }
    }
