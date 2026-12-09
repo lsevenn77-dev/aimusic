@@ -760,7 +760,9 @@ class NativeAppTest {
   ui.onNodeWithText("비밀번호 · 12자 이상").performTextInput("nickname-password")
   ui.onNodeWithText("가입하고 시작하기").performScrollTo().performClick()
   ui.waitUntil(10000){user.optString("name")==registered}
-  ui.onNodeWithText("프로필 수정").performScrollTo().performClick()
+  waitText(registered)
+  ui.onNodeWithTag("main-tab-6").performClick()
+  ui.onNodeWithContentDescription("프로필 수정").performClick()
   val edited="가나다라마바사아자차카타"
   val profile=ui.onNodeWithText("공개 닉네임")
   profile.performTextReplacement(edited);ui.onNodeWithText("12/12").assertExists()
