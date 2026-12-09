@@ -283,7 +283,7 @@ struct WorkMessageShareView: View {
                 ForEach(recipients, id: \.selfID) { person in
                     Button { selected = person.selfID } label: {
                         HStack {
-                            Text(person.string("nickname"))
+                            Text(person.string("nickname")).lineLimit(1)
                             Spacer()
                             if selected == person.selfID { Image(systemName: "checkmark").accessibilityLabel("선택됨") }
                         }

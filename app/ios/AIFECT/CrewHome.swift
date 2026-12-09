@@ -199,7 +199,7 @@ struct CrewNoticesView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if item.flag("is_pinned") { Text("고정 공지").font(.system(size: 12)).foregroundStyle(Brand.pink) }
                     Text(item.string("title")).font(.system(size: 18, weight: .bold))
-                    HStack { Text(item.string("author_name")); if item.number("created") > 0 { Text(Date(timeIntervalSince1970: item.number("created")), style: .date) } }.font(.system(size: 12)).foregroundStyle(AifectDesign.muted)
+                    HStack { Text(item.string("author_name")).lineLimit(1); if item.number("created") > 0 { Text(Date(timeIntervalSince1970: item.number("created")), style: .date) } }.font(.system(size: 12)).foregroundStyle(AifectDesign.muted)
                     Text(item.string("body")).font(.system(size: 15)).lineSpacing(6)
                     ForEach(item.objects("images"), id: \.selfID) { photo in
                         RemoteArtwork(url: try? Endpoint.url(photo.string("url"))) { $0.resizable().scaledToFit() } placeholder: { Color.clear }

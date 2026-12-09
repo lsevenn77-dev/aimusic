@@ -650,7 +650,7 @@ struct NativeDubbingComments: View {
             if rows.isEmpty && error == nil { Text("아직 댓글이 없어요.").font(.caption).foregroundStyle(AifectDesign.muted) }
             ForEach(rows, id: \.selfID) { row in
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack { Text(row.string("name")).font(.subheadline.bold()); OfficialAIBadge(person: row); Spacer(); if row.flag("canDelete") { Button("삭제", role: .destructive) { deleting = row.selfID }.font(.caption) } }
+                    HStack { Text(row.string("name")).font(.subheadline.bold()).lineLimit(1); OfficialAIBadge(person: row); Spacer(); if row.flag("canDelete") { Button("삭제", role: .destructive) { deleting = row.selfID }.font(.caption) } }
                     Text(row.string("body")).font(.subheadline).foregroundStyle(AifectDesign.secondaryText)
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Brand.card, in: RoundedRectangle(cornerRadius: 12))
             }
