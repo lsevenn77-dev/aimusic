@@ -1,4 +1,4 @@
-const artistSettingsTabs=[['basic','기본 정보'],['featured','대표 콘텐츠'],['social','SNS 링크'],['videos','영상 관리']];
+const artistSettingsTabs=[['basic','기본 정보'],['featured','대표 콘텐츠'],['social','SNS 링크']];
 
 function artistSettingsTabList(){
  return '<div class="artist-settings-tabs" role="tablist" aria-label="아티스트 설정">'+artistSettingsTabs.map(([key,title])=>
@@ -7,22 +7,95 @@ function artistSettingsTabList(){
 function artistSettingsPanel(key,body){
  return `<section class="artist-settings-panel" id="as-${key}" role="tabpanel" aria-labelledby="as-tab-${key}" hidden>${body}</section>`;
 }
+
+function artistModePreview(mode){
+ const gallery=`<g fill="#45566c"><rect x="44" y="46" width="43" height="43" rx="4"/><rect x="121" y="46" width="43" height="43" rx="4"/></g>
+  <path fill="#78849b" d="m45 79 17-19 17 15v13H48q-3 0-3-3zm87-4 16-18 15 16v12q0 3-3 3h-28z"/>
+  <rect x="75" y="38" width="58" height="58" rx="5" fill="#a5b0c5"/><circle cx="117" cy="52" r="6" fill="#e7d4bb"/>
+  <path d="m76 78 20-21 18 19 8-9 10 12v12q0 4-4 4H80q-4 0-4-4z" fill="#536777"/>
+  <path d="m30 63-5 5 5 5m148-10 5 5-5 5" fill="none" stroke="#aab5c5" stroke-width="2"/>
+  <rect x="93" y="102" width="10" height="3" rx="1.5" fill="#b9b7d7"/><g fill="#596577"><circle cx="109" cy="103.5" r="1.5"/><circle cx="115" cy="103.5" r="1.5"/></g>`;
+ const video=`<rect x="48" y="38" width="112" height="63" rx="5" fill="#43536b"/>
+  <path d="m49 85 32-32 22 22 15-12 41 29v4q0 4-4 4H53q-4 0-4-4z" fill="#324051"/>
+  <circle cx="104" cy="69" r="12" fill="#17202c"/><path d="m101 63 9 6-9 6z" fill="#e3e8ef"/>
+  <path d="M55 95h98" stroke="#6c798b" stroke-width="2"/><path d="M55 95h31" stroke="#d4c6e6" stroke-width="2"/>`;
+ return `<svg class="artist-mode-preview" viewBox="0 0 208 116" aria-hidden="true" focusable="false">
+  <rect width="208" height="116" rx="6" fill="#192330"/>
+  <circle cx="26" cy="20" r="10" fill="#56667a"/><circle cx="26" cy="17" r="3" fill="#ccd4dc"/><path d="M20 25q1-8 6-6 5-2 6 6" fill="#ccd4dc"/>
+  <rect x="43" y="14" width="49" height="4" rx="2" fill="#c1cad6"/><rect x="43" y="23" width="32" height="3" rx="1.5" fill="#788698"/>
+  ${mode==='gallery'?gallery:video}<path d="M14 111h180" stroke="#35414e"/>
+ </svg>`;
+}
+function artistModeCard(mode,title,description,selected){
+ return `<button type="button" class="artist-mode" data-feature-mode="${mode}" aria-pressed="${selected===mode}">
+  ${artistModePreview(mode)}<span class="artist-mode-copy"><strong>${title}</strong><span>${description}</span></span>
+  <span class="artist-mode-check" aria-hidden="true">${icon('check',14)}</span></button>`;
+}
+function artistVideoField(value='',featured=false,hidden=false){
+ return `<div class="artist-video-field" data-video-fields ${hidden?'hidden':''}>
+  <label class="form-field">유튜브 영상 URL<input type="url" inputmode="url" data-video-url value="${esc(value)}" placeholder="https://www.youtube.com/watch?v=…" aria-describedby="${featured?'artist-url-help ':''}artist-url-error"></label>
+  ${featured?'<p id="artist-url-help">대표로 표시할 유튜브 영상의 주소를 입력해 주세요.</p>':''}
+  <p class="form-error" id="artist-url-error" role="alert"></p><div data-video-preview role="status"></div></div>`;
+}
 function artistMediaEditorHTML(showcase){
- return artistSettingsPanel('featured','<div data-featured-editor></div>')+
-  artistSettingsPanel('social',profileSocialFields(showcase.social_links))+
-  artistSettingsPanel('videos',`<label class="form-field">YouTube 영상 URL<input type="url" data-video-url inputmode="url" placeholder="https://www.youtube.com/watch?v=…"></label>
-  <button type="button" class="small-button" data-video-lookup>영상 정보 확인</button><div data-video-preview aria-live="polite"></div><div data-video-list></div>`);
+ const mode=showcase.featured_type, featured=showcase.videos.find(v=>v.id===showcase.featured_video_id);
+ return artistSettingsPanel('featured',`<div class="artist-modes" role="group" aria-label="대표 콘텐츠 유형">
+  ${artistModeCard('gallery','갤러리 슬라이드','등록된 사진을 슬라이드로 표시',mode)}
+  ${artistModeCard('video','유튜브 대표 영상','유튜브 영상 한 편을 표시',mode)}</div>
+  ${artistVideoField(featured?.url,true,mode!=='video')}`)+artistSettingsPanel('social',profileSocialFields(showcase.social_links));
+}
+const artistVideoThumb=v=>`<img src="${esc(v.thumbnail_url)}" alt="" decoding="async">`;
+const artistShowcaseDraft=state=>({...state,videos:state.videos.map(({id,display_title})=>({id,display_title}))});
+
+function mountArtistVideoField(form,aid,videos,signal,adding=false){
+ const fields=form.querySelector('[data-video-fields]'),url=fields.querySelector('input');
+ const error=fields.querySelector('[role=alert]'),preview=fields.querySelector('[data-video-preview]');
+ let timer,lookup,selected=null;
+ function clear(){
+  clearTimeout(timer);selected=null;preview.replaceChildren();error.textContent='';url.removeAttribute('aria-invalid');
+ }
+ function invalid(message){
+  error.textContent=message;url.setAttribute('aria-invalid','true');
+ }
+ async function resolve(required=false){
+  clearTimeout(timer);
+  const value=url.value.trim(),id=AifectProfileLinks.parseLoungeVideo(value)?.id;
+  if(!id){if(value||required)invalid('올바른 유튜브 영상 주소를 입력해 주세요.');return null;}
+  const existing=videos.find(v=>v.id===id);
+  if(adding&&existing){invalid('이미 등록된 영상입니다.');return null;}
+  const current=()=>!signal.aborted&&!fields.hidden&&value===url.value.trim();
+  try{
+   if(!existing&&lookup?.id!==id){
+    lookup={id,promise:api('/api/artists/'+encodeURIComponent(aid)+'/fanpage/youtube?id='+encodeURIComponent(id),'GET',undefined,{signal,fresh:true})};
+   }
+   const video=existing||(await lookup.promise).video;
+   if(!current())return null;
+   error.textContent='';url.removeAttribute('aria-invalid');
+   if(selected?.id!==id&&!fields.closest('[hidden]')){
+    preview.innerHTML=`<div class="artist-video-summary">${artistVideoThumb(video)}<strong>${esc(video.display_title||video.original_title)}</strong>
+     ${adding?'<button type="button" class="small-button" data-add-video>영상 추가</button>':''}</div>`;
+   }
+   selected=video;return video;
+  }catch(err){
+   if(lookup?.id===id)lookup=null;
+   if(current())invalid(err.message);
+   return null;
+  }
+ }
+ function update(){
+  clear();
+  if(!fields.hidden&&url.value.trim())timer=setTimeout(()=>void resolve(),220);
+ }
+ url.oninput=update;
+ signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+ return {fields,url,update,resolve,get selected(){return selected;}};
 }
 
-function mountArtistMediaEditor(modal,aid,stored,initialTab,signal){
- const form=modal.querySelector('form'), error=formError(form);
- const state={...stored,videos:stored.videos.map(v=>({...v}))};
- const buttons=[...modal.querySelectorAll('[data-settings-tab]')], url=form.querySelector('[data-video-url]');
- let pending=null,lookupSerial=0,loading=false;
- const action=(attr,label,disabled=false)=>`<button type="button" class="small-button" ${attr} ${disabled?'disabled':''}>${label}</button>`;
- const thumb=v=>`<img src="${esc(v.thumbnail_url)}" alt="" decoding="async">`;
- const title=v=>esc(v.display_title||v.original_title);
- const chooseTab=(key,focus=false)=>{
+function mountArtistMediaEditor(modal,aid,stored,signal){
+ const form=modal.querySelector('form'),buttons=[...modal.querySelectorAll('[data-settings-tab]')];
+ const field=mountArtistVideoField(form,aid,stored.videos,signal);
+ let mode=stored.featured_type;
+ function chooseTab(key,focus=false){
   for(const b of buttons){
    const selected=b.dataset.settingsTab===key;
    b.setAttribute('aria-selected',String(selected));b.tabIndex=selected?0:-1;
@@ -30,67 +103,63 @@ function mountArtistMediaEditor(modal,aid,stored,initialTab,signal){
    if(selected&&focus)b.focus();
   }
   modal.querySelector('.artist-settings-body').scrollTop=0;
- };
+ }
  for(const [i,b] of buttons.entries()){
-  b.onclick=()=>chooseTab(b.dataset.settingsTab);
+  const activate=(key,focus)=>{chooseTab(key,focus);if(key==='featured')field.update();};
+  b.onclick=()=>activate(b.dataset.settingsTab,false);
   b.onkeydown=e=>{
-   const indices={ArrowLeft:(i+3)%4,ArrowRight:(i+1)%4,Home:0,End:3};
+   const n=buttons.length,indices={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1};
    if(!Object.hasOwn(indices,e.key))return;
-   e.preventDefault();chooseTab(buttons[indices[e.key]].dataset.settingsTab,true);
+   e.preventDefault();activate(buttons[indices[e.key]].dataset.settingsTab,true);
   };
  }
- function paintFeatured(){
-  const options=[['gallery','갤러리 슬라이드'],['video','유튜브 대표 영상']];
-  const previews=options.map(([mode,label])=>`<button type="button" class="artist-mode" data-feature-mode="${mode}" aria-pressed="${state.featured_type===mode}"><span class="artist-mode-preview preview-${mode}" aria-hidden="true">${mode==='video'?icon('play',18):'<i></i><i></i><i></i>'}</span>${label}</button>`).join('');
-  const choices=state.videos.map(v=>`<button type="button" class="artist-feature-choice" data-choose-feature="${esc(v.id)}" aria-pressed="${state.featured_video_id===v.id}">${thumb(v)}<span>${title(v)}</span></button>`).join('');
-  form.querySelector('[data-featured-editor]').innerHTML=`<div class="artist-modes">${previews}</div>${state.videos.length?(state.featured_type==='video'?'<div class="artist-feature-list">'+choices+'</div>':''):'<p>등록된 영상이 없습니다.</p>'+action('data-open-video-tab','영상 등록하기')}`;
- }
+ const cards=[...form.querySelectorAll('[data-feature-mode]')];
+ for(const card of cards)card.onclick=()=>{
+  if(mode===card.dataset.featureMode)return;
+  mode=card.dataset.featureMode;
+  for(const b of cards)b.setAttribute('aria-pressed',String(b===card));
+  field.fields.hidden=mode!=='video';field.update();
+ };
+ chooseTab('basic');
+ return {
+  dirty:()=>JSON.stringify([mode,mode==='video'?field.url.value:'',...Array.from(form.querySelectorAll('[data-social-field]'),f=>f.value)]),
+  async validate(){
+   const state={...stored,featured_type:mode};
+   if(mode==='video'){
+    const video=await field.resolve(true);
+    if(!video){chooseTab('featured');return null;}
+    state.featured_video_id=video.id;
+    if(!stored.videos.some(v=>v.id===video.id))state.videos=[...stored.videos,{...video,display_title:''}];
+   }
+   try{state.social_links=readProfileSocial(form);}catch(err){chooseTab('social');throw err;}
+   return artistShowcaseDraft(state);
+  }
+ };
+}
+
+function mountArtistVideoManager(form,aid,stored,signal){
+ const state={...stored,videos:stored.videos.map(v=>({...v}))};
+ const field=mountArtistVideoField(form,aid,state.videos,signal,true);
+ const action=(attr,label,disabled=false)=>`<button type="button" class="small-button" ${attr} ${disabled?'disabled':''}>${label}</button>`;
  function paintVideos(){
   form.querySelector('[data-video-list]').innerHTML=state.videos.map((v,i)=>`<article class="artist-managed-video" data-edit-video="${esc(v.id)}">
-   ${thumb(v)}<div><strong>${esc(v.original_title)}</strong>
+   ${artistVideoThumb(v)}<div><strong>${esc(v.original_title)}</strong>
    <label class="form-field">표시 제목<input data-display-title maxlength="200" value="${esc(v.display_title)}" placeholder="${esc(v.original_title)}"></label>
    <div class="artist-video-actions">${action('data-video-up aria-label="위로 이동"','위로',i===0)}${action('data-video-down aria-label="아래로 이동"','아래로',i===state.videos.length-1)}${action('data-video-feature aria-pressed="'+(state.featured_video_id===v.id)+'"',state.featured_video_id===v.id?'대표 영상':'대표 지정')}${action('data-video-delete','삭제')}</div></div></article>`).join('')||'<p class="fan-empty">아직 등록된 영상이 없습니다.</p>';
-  paintFeatured();
  }
- function resetLookup(){
-  lookupSerial++;pending=null;loading=false;form.querySelector('[data-video-preview]').replaceChildren();
-  form.querySelector('[data-video-lookup]').disabled=false;
- }
- url.oninput=resetLookup;
- url.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();form.querySelector('[data-video-lookup]').click();}};
- form.querySelector('[data-video-lookup]').onclick=async e=>{
-  resetLookup();error.textContent='';
-  const parsed=AifectProfileLinks.parseLoungeVideo(url.value.trim());
-  if(!parsed){error.textContent='올바른 YouTube 영상 주소를 입력해 주세요.';return;}
-  if(state.videos.some(v=>v.id===parsed.id)){error.textContent='이미 등록된 영상입니다.';return;}
-  const serial=lookupSerial,button=e.currentTarget;button.disabled=true;loading=true;
-  try{
-   const {video}=await api('/api/artists/'+encodeURIComponent(aid)+'/fanpage/youtube?id='+encodeURIComponent(parsed.id),'GET',undefined,{signal,fresh:true});
-   if(signal.aborted||serial!==lookupSerial)return;
-   pending=video;
-   form.querySelector('[data-video-preview]').innerHTML=`<div class="artist-feature-choice">${thumb(video)}<span>${title(video)}</span>${action('data-add-video','영상 추가')}</div>`;
-  }catch(err){if(!signal.aborted&&serial===lookupSerial)error.textContent=err.message;}
-  finally{if(serial===lookupSerial){loading=false;button.disabled=false;}}
- };
  form.addEventListener('input',e=>{
   if(e.target.matches('[data-display-title]')){
-   const video=state.videos.find(v=>v.id===e.target.closest('[data-edit-video]').dataset.editVideo);
-   video.display_title=e.target.value;paintFeatured();
+   state.videos.find(v=>v.id===e.target.closest('[data-edit-video]').dataset.editVideo).display_title=e.target.value;
   }
  });
  form.addEventListener('click',e=>{
   const b=e.target.closest('button[type=button]');if(!b||form._busy)return;
   const row=b.closest('[data-edit-video]'),index=row?state.videos.findIndex(v=>v.id===row.dataset.editVideo):-1;
-  if(b.hasAttribute('data-open-video-tab')){chooseTab('videos',true);url.focus();return;}
-  if(b.hasAttribute('data-add-video')&&pending){
-   state.videos.push({...pending,display_title:''});url.value='';resetLookup();error.textContent='';
-  }else if(b.dataset.featureMode){
-   if(b.dataset.featureMode==='video'&&!state.videos.length){chooseTab('videos',true);url.focus();return;}
-   state.featured_type=b.dataset.featureMode;
-   if(state.featured_type==='video'&&!state.featured_video_id)state.featured_video_id=state.videos[0].id;
-  }else if(b.dataset.chooseFeature){state.featured_video_id=b.dataset.chooseFeature;}
-  else if(index>=0&&b.hasAttribute('data-video-feature')){state.featured_video_id=row.dataset.editVideo;state.featured_type='video';}
-  else if(index>=0&&b.hasAttribute('data-video-delete')){
+  if(b.hasAttribute('data-add-video')&&field.selected){
+   state.videos.push({...field.selected,display_title:''});field.url.value='';field.update();
+  }else if(index>=0&&b.hasAttribute('data-video-feature')){
+   state.featured_video_id=row.dataset.editVideo;state.featured_type='video';
+  }else if(index>=0&&b.hasAttribute('data-video-delete')){
    state.videos.splice(index,1);
    if(state.featured_video_id===row.dataset.editVideo){state.featured_video_id='';state.featured_type='gallery';}
   }else if(index>=0&&(b.hasAttribute('data-video-up')||b.hasAttribute('data-video-down'))){
@@ -100,12 +169,11 @@ function mountArtistMediaEditor(modal,aid,stored,initialTab,signal){
   }else return;
   paintVideos();
  });
- const draft=()=>({featured_type:state.featured_type,featured_video_id:state.featured_video_id,
-  videos:state.videos.map(({id,display_title})=>({id,display_title})),social_links:readProfileSocial(form)});
- paintVideos();chooseTab(initialTab||'basic');
- return {draft,dirty:()=>JSON.stringify([state.featured_type,state.featured_video_id,state.videos,url.value,...form.querySelectorAll('[data-social-field]')].map(v=>v instanceof HTMLInputElement?v.value:v)),
-  validate(){if(loading||url.value.trim()){chooseTab('videos');throw Error(loading?'영상 정보를 확인하고 있습니다.':'확인한 영상을 추가하거나 입력한 URL을 지워 주세요.');}
-   try{return draft();}catch(error){chooseTab('social');throw error;}}};
+ paintVideos();
+ return {dirty:()=>JSON.stringify([state,field.url.value]),validate(){
+  if(field.url.value.trim())throw Error('확인한 영상을 추가하거나 입력한 URL을 지워 주세요.');
+  return artistShowcaseDraft(state);
+ }};
 }
 
 function artistVideoCard(v,placement){

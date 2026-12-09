@@ -55,27 +55,28 @@ function directoryPinChange(ids,id,action){
  else if(index<0){if(next.length>=3)throw new Error('최대 3명까지 고정할 수 있습니다. 먼저 한 명을 해제해 주세요.');next.push(id);}
  return next;
 }
-async function openArtistEditor(aid,trigger,{onSaved,embedded=false,tab='basic'}={}){
+async function openArtistEditor(aid,trigger,{onSaved,embedded=false,manageVideos=false}={}){
  if(document.querySelector('#directory-editor'))return;
  const ticket=typeof renderId==='number'?renderId:0;
  const a=aid?(await api('/api/studio/artists/'+encodeURIComponent(aid),'GET',undefined,{fresh:true})).profile:{},editing=!!aid;
  if(document.querySelector('#directory-editor')||ticket!==renderId)return;
  let savedId='',image=null,imageURL='',resetImage=false;
  const introduction=a.full_introduction??(a.introduction||a.bio||'');
- const title=editing?'아티스트 설정':'아티스트 등록';
+ const title=manageVideos?'영상 관리':editing?'아티스트 설정':'아티스트 등록';
  const modal=document.createElement('dialog');modal.id='directory-editor';modal.className='compact-popup';modal.setAttribute('aria-labelledby','directory-editor-title');
- const basic=`${imageField('프로필 사진','image',profileImageURL(a,'artist'),{round:true})}<button type="button" class="text-link" data-default-photo ${a.image_version?'':'hidden'}>기본 이미지로 복원</button>
+ const basic=`${imageField('프로필 사진','image',profileImageURL(a,'artist'),{round:true})}<button type="button" data-default-photo ${a.image_version?'':'hidden'}>기본 이미지로 복원</button>
   ${formField('아티스트명','name','text',a.name||'','required maxlength="60"')}
   <label class="form-field">아티스트 소개<textarea name="introduction" rows="3" maxlength="4000">${esc(introduction)}</textarea></label>
   <label class="form-field">소속 제작자<output>${esc(a.producer_name||me?.display_name||me?.name||'')}</output></label>`;
+ const panels=manageVideos?artistVideoField()+'<div data-video-list></div>':editing?artistSettingsPanel('basic',basic)+artistMediaEditorHTML(a.showcase):basic;
  modal.innerHTML=`<header><h2 id="directory-editor-title">${title}</h2><button type="button" class="dialog-close" data-directory-close aria-label="닫기">×</button></header>
-  ${editing?artistSettingsTabList():''}<form id="directory-edit-form" class="upload-form" novalidate><div class="artist-settings-body">${editing?artistSettingsPanel('basic',basic)+artistMediaEditorHTML(a.showcase):basic}</div>
+  ${editing&&!manageVideos?artistSettingsTabList():''}<form id="directory-edit-form" class="upload-form" novalidate><div class="artist-settings-body">${panels}</div>
   <p class="form-error" role="alert"></p><footer><button type="submit" class="primary-button">${editing?'저장':'아티스트 등록'}</button></footer></form>`;
  document.body.append(modal);
  const form=modal.querySelector('form');
  const input=form.elements.image,preview=form.querySelector('.image-preview img'),cancel=form.querySelector('[data-reset-image]'),restore=form.querySelector('[data-default-photo]'),status=form.querySelector('.image-selection');
  const imageController=new AbortController();
- const media=editing?mountArtistMediaEditor(modal,aid,a.showcase,tab,imageController.signal):null;
+ const media=manageVideos?mountArtistVideoManager(form,aid,a.showcase,imageController.signal):editing?mountArtistMediaEditor(modal,aid,a.showcase,imageController.signal):null;
  function paintPhoto(){
   if(imageURL)URL.revokeObjectURL(imageURL);
   imageURL=image?URL.createObjectURL(image):'';
@@ -84,17 +85,20 @@ async function openArtistEditor(aid,trigger,{onSaved,embedded=false,tab='basic'}
   restore.hidden=resetImage||!a.image_version;
   status.textContent=image?image.name:resetImage?'저장하면 기본 이미지로 표시됩니다.':'';
  }
- input.dataset.bound='true';
- input.onchange=async()=>{
-  const picked=input.files[0];input.value='';if(!picked)return;
-  input.disabled=true;
-  try{const photo=await cropPhotoEditor(picked,{shape:'circle',signal:imageController.signal});image=photo;resetImage=false;paintPhoto();}
-  catch(error){if(error.name!=='AbortError')formError(form).textContent=error.message;}
-  finally{input.disabled=false;}
- };
- cancel.onclick=()=>{image=null;resetImage=false;paintPhoto();};
- restore.onclick=()=>{image=null;resetImage=true;paintPhoto();};
- const snapshot=()=>JSON.stringify([form.elements.name.value,form.elements.introduction.value,image?.lastModified,resetImage,media?.dirty()]);
+ if(input){
+  form.querySelector('.image-field .field-help').after(restore);
+  input.dataset.bound='true';
+  input.onchange=async()=>{
+   const picked=input.files[0];input.value='';if(!picked)return;
+   input.disabled=true;
+   try{const photo=await cropPhotoEditor(picked,{shape:'circle',signal:imageController.signal});image=photo;resetImage=false;paintPhoto();}
+   catch(error){if(error.name!=='AbortError')formError(form).textContent=error.message;}
+   finally{input.disabled=false;}
+  };
+  cancel.onclick=()=>{image=null;resetImage=false;paintPhoto();};
+  restore.onclick=()=>{image=null;resetImage=true;paintPhoto();};
+ }
+ const snapshot=()=>JSON.stringify([form.elements.name?.value,form.elements.introduction?.value,image?.lastModified,resetImage,media?.dirty()]);
  const initial=snapshot();
  const requestClose=()=>{
   if(form._busy)return;
@@ -112,25 +116,32 @@ async function openArtistEditor(aid,trigger,{onSaved,embedded=false,tab='basic'}
  window.addEventListener('beforeunload',warn);
  modal.addEventListener('close',()=>{window.removeEventListener('beforeunload',warn);imageController.abort();if(imageURL)URL.revokeObjectURL(imageURL);modal.remove();trigger?.focus();if(embedded)artistEditorClosed(savedId);},{once:true});
  form.onsubmit=busyForm(form,async fd=>{
-  if(!form.elements.name.value.trim()){
+  const name=manageVideos?a.name:fd.get('name');
+  if(!name.trim()){
    modal.querySelector('[data-settings-tab="basic"]')?.click();form.elements.name.focus();throw Error('아티스트명을 입력해 주세요.');
   }
-  const body={name:fd.get('name')};
-  if(!editing||fd.get('introduction')!==introduction)body.introduction=fd.get('introduction');
-  if(editing){body.expected_revision=a.revision;body.showcase=media.validate();}
+  const body={name};
+  if(!manageVideos&&(!editing||fd.get('introduction')!==introduction))body.introduction=fd.get('introduction');
   if(resetImage)body.reset_image=true;
   const controls=[...form.querySelectorAll('input,select,textarea,button')],disabled=controls.map(c=>c.disabled);
   controls.forEach(c=>c.disabled=true);
   try{
+   if(editing){
+    body.expected_revision=a.revision;body.showcase=await media.validate();
+    if(!body.showcase)return;
+   }
    let data=body;
    if(image){data=new FormData();data.append('profile',JSON.stringify(body));data.append('image',image);}
    const result=await api('/api/studio/artists'+(editing?'/'+encodeURIComponent(aid):''),editing?'PUT':'POST',data);
-   if(editing)updateArtistCredits({artistId:aid,assignedId:aid,name:body.name});
+   if(editing&&!manageVideos)updateArtistCredits({artistId:aid,assignedId:aid,name:body.name});
    savedId=result.id;modal.close();
    if(onSaved)await onSaved(result.id,body.name,result.profile);
    else if(!embedded)await refreshMyPageProfile();
-   toast(result.existing?'이미 등록된 아티스트를 선택했습니다.':editing?'아티스트 프로필을 저장했습니다.':'아티스트를 등록했습니다.');
-  }finally{controls.forEach((c,i)=>c.disabled=disabled[i]);}
+   toast(manageVideos?'영상 목록을 저장했습니다.':result.existing?'이미 등록된 아티스트를 선택했습니다.':editing?'아티스트 프로필을 저장했습니다.':'아티스트를 등록했습니다.');
+  }finally{
+   controls.forEach((c,i)=>c.disabled=disabled[i]);
+   if(modal.open)form.querySelector('[aria-invalid="true"]')?.focus();
+  }
  });
  modal.showModal();
 }
@@ -172,14 +183,14 @@ async function deleteDirectoryArtist(a){
  });
 }
 document.addEventListener('click',async e=>{
- const button=e.target.closest('[data-directory-edit],[data-directory-delete],[data-mp-artist-add],[data-track-artist-add]');if(!button||button.disabled)return;e.preventDefault();button.disabled=true;
+ const button=e.target.closest('[data-directory-edit],[data-manage-artist-videos],[data-directory-delete],[data-mp-artist-add],[data-track-artist-add]');if(!button||button.disabled)return;e.preventDefault();button.disabled=true;
  try{
   if(button.hasAttribute('data-directory-delete')){
    const {profile}=await api('/api/studio/artists/'+encodeURIComponent(button.dataset.directoryDelete),'GET',undefined,{fresh:true});
    await deleteDirectoryArtist(profile);
   }else{
    const form=button.closest('.track-editor-workspace');
-   await openArtistEditor(button.dataset.directoryEdit||null,button,{tab:button.dataset.artistSettingsTab||'basic',onSaved:form?async(id,name,profile)=>{
+   await openArtistEditor(button.dataset.directoryEdit||button.dataset.manageArtistVideos||null,button,{manageVideos:button.hasAttribute('data-manage-artist-videos'),onSaved:form?async(id,name,profile)=>{
     form._saveTrackArtist(profile||(await api('/api/studio/artists/'+encodeURIComponent(id),'GET',undefined,{fresh:true})).profile);
    }:null});
   }

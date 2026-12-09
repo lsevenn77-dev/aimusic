@@ -119,6 +119,25 @@ test('home renders the latest two, the list uses saved order and the empty profi
  html=c.artistFanpageHTML(data,'artist');assert.doesNotMatch(html,/<iframe/);assert.match(html,/data-gallery-stage hidden/);
  assert.deepEqual([...html.matchAll(/data-youtube-id="([^"]+)" data-video-placement="home"/g)].map(x=>x[1]),[third,second]);
  assert.deepEqual([...c.artistFanpageHTML(data,'artist','videos').matchAll(/data-youtube-id="([^"]+)" data-video-placement="list"/g)].map(x=>x[1]),[first,third,second]);
- assert.doesNotMatch(c.artistFanpageHTML(data,'artist','videos'),/\+ 영상 등록/);assert.match(c.artistFanpageHTML({...data,can_manage:true},'artist','videos'),/\+ 영상 등록/);
+ assert.doesNotMatch(c.artistFanpageHTML(data,'artist','videos'),/data-manage-artist-videos/);
+ assert.match(c.artistFanpageHTML({...data,can_manage:true},'artist','videos'),/data-manage-artist-videos="artist"[^>]*>영상 관리</);
+ data.fanpage.showcase.videos=[];
+ assert.match(c.artistFanpageHTML({...data,can_manage:true},'artist','videos'),/data-manage-artist-videos="artist"[^>]*>\+ 영상 등록</);
  assert.equal((html.match(/data-social-service=/g)||[]).length,1);
+});
+
+test('artist settings show three tabs, two local layout previews and a prefilled URL only in video mode',()=>{
+ const c=vm.createContext({esc:s=>String(s??''),icon:()=>'',profileSocialFields:()=>''});
+ vm.runInContext(readFileSync('dist/artist-showcase.js','utf8'),c);
+ assert.deepEqual([...c.artistSettingsTabList().matchAll(/role="tab"[^>]+>([^<]+)/g)].map(m=>m[1]),['기본 정보','대표 콘텐츠','SNS 링크']);
+ const url='https://www.youtube.com/watch?v='+first;
+ const stored={featured_video_id:first,videos:[{id:first,url}],social_links:{}};
+ for(const mode of ['gallery','video']){
+  const html=c.artistMediaEditorHTML({...stored,featured_type:mode});
+  assert.equal((html.match(/class="artist-mode-preview" viewBox="0 0 208 116"/g)||[]).length,2);
+  assert.match(html,new RegExp('data-feature-mode="'+mode+'" aria-pressed="true"'));
+  assert.equal(/data-video-fields hidden/.test(html),mode==='gallery');
+  assert.ok(html.includes('data-video-url value="'+url+'"'));
+  assert.doesNotMatch(html,/<img|<iframe|영상 등록하기|등록된 영상이 없습니다|data-video-list/);
+ }
 });
