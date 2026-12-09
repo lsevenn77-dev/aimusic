@@ -5,6 +5,16 @@ import FirebaseCore
 
 
 final class AIFECTTests: XCTestCase {
+    @MainActor func testMemberNicknameLength() {
+        for name in ["가나다라마바사아자차카타", "ABCDEFGHIJKL", "123456789012", "별빛AB12345678"] {
+            XCTAssertTrue(MemberNicknameField.validLength(name))
+            XCTAssertFalse(MemberNicknameField.validLength(name + "끝"))
+        }
+        let original = "기존회원의긴닉네임보존합니다"
+        XCTAssertTrue(MemberNicknameField.validLength(original, original: original))
+        XCTAssertFalse(MemberNicknameField.validLength(original + "끝", original: original))
+    }
+
     func testScenePlaybackRetainsExactBoundariesAndSeekOrder() {
         XCTAssertEqual(WorkSceneTiming(seconds: 0).progress, 1)
         XCTAssertEqual(WorkSceneTiming(seconds: 5.099).step, 0)

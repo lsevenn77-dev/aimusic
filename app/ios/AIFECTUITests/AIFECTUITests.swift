@@ -329,6 +329,34 @@ final class AIFECTUITests: XCTestCase {
         let inventory = XCTAttachment(screenshot: app.screenshot()); inventory.name = "Server frames and unearned reward"; inventory.lifetime = .keepAlways; add(inventory)
     }
 
+    @MainActor func testTwelveCharacterNicknameSavesAndReloads() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-feedback-ui-test", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
+        app.launch()
+        let myPage = app.buttons["main-tab-4"]
+        XCTAssertTrue(myPage.waitForExistence(timeout: 15))
+        myPage.tap()
+        app.buttons["edit-my-profile"].tap()
+        let field = app.textFields["profile-name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        let oldName = try XCTUnwrap(field.value as? String)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: oldName.count))
+        field.typeText("Music1234567X")
+        XCTAssertEqual(field.value as? String, "Music1234567")
+        XCTAssertTrue(app.staticTexts["12/12"].exists)
+        app.buttons["프로필 저장"].tap()
+        let saved = app.alerts["AIFECT"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        saved.buttons["확인"].tap()
+        app.navigationBars["내 프로필"].buttons.element(boundBy: 0).tap()
+        app.buttons["edit-my-profile"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        let reloaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Music1234567"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [reloaded], timeout: 8), .completed)
+    }
+
     @MainActor func testMyProfileShortcutWalletAndCrewGrowth() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

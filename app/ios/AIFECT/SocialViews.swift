@@ -14,7 +14,7 @@ struct PersonRow: View {
     let person: [String: Any]
     var body: some View {
         HStack { ProfilePhoto(person: person, kind: person.string("kind", fallback: "producer"), size: 48)
-            VStack(alignment: .leading) { Text(person.displayName()); if !person.string("bio").isEmpty { Text(person.string("bio")).font(.caption).foregroundStyle(.secondary).lineLimit(2) } }
+            VStack(alignment: .leading) { Text(person.displayName()).lineLimit(1); if !person.string("bio").isEmpty { Text(person.string("bio")).font(.caption).foregroundStyle(.secondary).lineLimit(2) } }
         }
     }
 }
@@ -35,7 +35,7 @@ struct ProfilePage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(person.displayName(fallback: "프로필")).font(.system(size: 25, weight: .bold))
+                    Text(person.displayName(fallback: "프로필")).font(.system(size: 25, weight: .bold)).lineLimit(1)
                     if kind == "producer" { PartnerBadge(person: person) }
                     ResponsiveProfilePhoto(person: person, kind: kind)
                     if kind == "producer" { NavigationLink { ProfileGiftRankingView(profileID: id).streamingPage() } label: { Label("선물 랭킹 TOP 50", systemImage: "trophy.fill").font(.system(size: 13)).frame(maxWidth: .infinity, minHeight: 44) } }
@@ -106,6 +106,7 @@ struct ProfilePage: View {
     }
 }
 struct ProfileEditorView: View {
+    @State private var originalName: String?
     @EnvironmentObject var model: AppModel
     @State private var name = ""
     @State private var bio = ""
@@ -115,15 +116,15 @@ struct ProfileEditorView: View {
     var body: some View {
         Form {
             Section("공개 프로필") {
-                TextField("아이디 · 활동명", text: $name).textContentType(.nickname).autocorrectionDisabled().accessibilityIdentifier("profile-name")
+                MemberNicknameField(title: "아이디 · 활동명", name: $name, identifier: "profile-name")
                 TextField("소개", text: $bio, axis: .vertical).lineLimit(3...8)
                 PhotosPicker("프로필 사진 선택", selection: $picked, matching: .images)
                 if picked != nil { Text("선택한 사진이 저장 시 업로드됩니다.").font(.caption) }
-                Button("프로필 저장") { Task { await save() } }.disabled(busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("프로필 저장") { Task { await save() } }.disabled(busy || !MemberNicknameField.validLength(name, original: originalName))
             }
             if let error { Text(error).foregroundStyle(.red) }
         }.navigationTitle("내 프로필").task {
-            do { let value = try await API.shared.call("/api/me/profile").object("profile"); name = value.string("name"); bio = value.string("bio") } catch { self.error = error.localizedDescription }
+            do { let value = try await API.shared.call("/api/me/profile").object("profile"); name = value.string("name"); originalName = name; bio = value.string("bio") } catch { self.error = error.localizedDescription }
         }
     }
     private func save() async {
@@ -266,7 +267,7 @@ struct NewConversationView: View {
                             HStack(spacing: 12) {
                                 ProfilePhoto(person: person, size: 46, showsLevel: false)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 5) { Text(person.displayName()).font(.system(size: 15)); OfficialAIBadge(person: person) }
+                                    HStack(spacing: 5) { Text(person.displayName()).font(.system(size: 15)).lineLimit(1); OfficialAIBadge(person: person) }
                                     if !person.string("public_id").isEmpty { Text("ID " + person.string("public_id")).font(.system(size: 11)).foregroundStyle(AifectDesign.muted) }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 Image(systemName: "bubble.left").foregroundStyle(Brand.pink)

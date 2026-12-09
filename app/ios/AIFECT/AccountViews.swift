@@ -3,6 +3,29 @@ import SwiftUI
 import AuthenticationServices
 import PhotosUI
 
+struct MemberNicknameField: View {
+    static let limit = 12
+    let title: String
+    @Binding var name: String
+    let identifier: String
+
+    static func validLength(_ name: String, original: String? = nil) -> Bool {
+        name == original || (2...limit).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField(title, text: Binding(get: { name }, set: { newValue in
+                let count = newValue.unicodeScalars.count
+                if count <= Self.limit || count < name.unicodeScalars.count { name = newValue }
+            }))
+            .textContentType(.nickname).autocorrectionDisabled().textInputAutocapitalization(.never)
+            .accessibilityIdentifier(identifier)
+            Text("\(name.unicodeScalars.count)/\(Self.limit)").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct LoginView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -24,13 +47,13 @@ struct LoginView: View {
                 }
                 if model.emailEnabled {
                     Section(register ? "새 계정 만들기" : "이메일로 로그인") {
-                        if register { TextField("공개 아이디", text: $name).textContentType(.nickname).autocorrectionDisabled() }
+                        if register { MemberNicknameField(title: "닉네임", name: $name, identifier: "signup-name") }
                         TextField("이메일", text: $email).textContentType(.emailAddress).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("비밀번호", text: $password).textContentType(register ? .newPassword : .password)
                         Button(register ? "가입하기" : "로그인") {
                             error = nil
                             Task { do { try await model.login(email: email, password: password, name: name, register: register) } catch { self.error = error.localizedDescription } }
-                        }.disabled(email.isEmpty || password.isEmpty || (register && name.isEmpty) || model.authBusy)
+                        }.disabled(email.isEmpty || password.isEmpty || (register && !MemberNicknameField.validLength(name)) || model.authBusy)
                         Button(register ? "기존 계정으로 로그인" : "이메일로 가입하기") { register.toggle(); error = nil }
                     }
                 }
