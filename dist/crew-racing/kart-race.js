@@ -192,12 +192,22 @@ import {CARS,raceCalendar,SPEED_RULES} from "./catalog.js?v=kart2";
 
   // ───────── 진행 ─────────
   let S = null, raf = 0, last = 0, acc = 0, paused = false;
+  const raceGuide = $('raceGuide');
+  raceGuide.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.repeat) e.preventDefault();
+  });
   let starting=false;
   async function startRun(practiceOnly = false) {
     if(starting)return;
     starting=true;
     let session=null, runCar, bonus;
     try{
+      if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+        raceGuide.returnValue = '';
+        raceGuide.showModal();
+        await new Promise(resolve => raceGuide.addEventListener('close', resolve, {once: true}));
+        if (raceGuide.returnValue !== 'start') return;
+      }
       await lobbyReady;
       runCar=carId; bonus=CARS.find(c=>c.id===runCar).speedBonus;
       if(!practiceOnly&&crewMember&&!forced){const data=await api('start',{course:COURSE_ID,rules:SPEED_RULES});session=data.id;runCar=data.equipped;bonus=data.speedBonus;renderQuota(data);}
@@ -211,6 +221,7 @@ import {CARS,raceCalendar,SPEED_RULES} from "./catalog.js?v=kart2";
     document.body.classList.add('racing');
     $('lobbyView').hidden = true; $('race').hidden = false;
     $('resultOv').hidden = true; $('pauseOv').hidden = true; $('readyOv').hidden = false;
+    hud();
     cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
   function loop(now) {
@@ -330,7 +341,7 @@ import {CARS,raceCalendar,SPEED_RULES} from "./catalog.js?v=kart2";
   // ───────── 입력 ─────────
   const keyMap = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
   addEventListener('keydown', e => {
-    if (!S || $('race').hidden) return;
+    if (!S || S.ended || $('race').hidden) return;
     if (keyMap[e.code]) { e.preventDefault(); S.input[keyMap[e.code]] = true; }
     else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && !paused) S.input.boost = true; }
     else if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); paused ? resume() : pause(); }

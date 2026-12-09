@@ -149,6 +149,9 @@ kbd { font-family: var(--num); font-style: italic; font-weight: 800; border: 1px
 .panel h2 { margin: 0; font-size: 22px; }
 .count { font-size: clamp(70px, 16vw, 160px); text-shadow: 0 0 34px rgba(62,242,194,.8); }
 .btnrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+#raceGuide dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 24px; margin: 16px 0; }
+#raceGuide dd { margin: 0; }
+#raceGuide .primary-button kbd { margin-inline-start: 8px; color: inherit; border-color: currentColor; font: inherit; font-size: .85em; }
 .restime { font-size: clamp(48px, 10vw, 84px); line-height: 1; }
 .resscore { font-size: clamp(28px, 6vw, 44px); color: var(--mint); }
 .breakdown { text-align: left; }
