@@ -157,7 +157,7 @@ class NativeAppTest {
       path=="/api/dm/person"->{if(method=="POST"){val next=directMessages.length()+1;directMessages.put(payload("id" to "dm-$next","body" to body.optString("body"),"sender_id" to "test-user","recipient_id" to "other","sequence" to next,"created" to System.currentTimeMillis()/1000,"request_id" to body.optString("request_id")))};if(method=="PATCH")for(i in 0 until directMessages.length()){val msg=directMessages.getJSONObject(i);if(msg.optString("recipient_id")=="test-user")msg.put("read_at",System.currentTimeMillis()/1000)};payload("message" to if(method=="POST")directMessages.optJSONObject(directMessages.length()-1)else null,"peer" to payload("id" to "person","name" to "커버 가수","image_version" to if(dmPhotoTest)"fixture-photo" else ""),"messages" to directMessages,"has_more" to false)}
       path=="/api/uploads/cover-fixture"&&method=="DELETE"->{coverDeleted.set(true);payload("ok" to true)}
       path=="/api/me"->payload("user" to if(logged.get())user else null,"membership" to if(qualityTest&&logged.get())payload("plan" to "premium","premium_until" to user.optLong("premium_until"))else JSONObject(),"providers" to JSONArray(),"emailEnabled" to true)
-      path=="/api/auth/login"->{logged.set(true);cookie="Set-Cookie: aifect_session=fixture; Path=/; HttpOnly\r\n";payload("user" to user)}
+      path=="/api/auth/register"||path=="/api/auth/login"->{if(path.endsWith("/register"))user.put("name",body.getString("name"));logged.set(true);cookie="Set-Cookie: aifect_session=fixture; Path=/; HttpOnly\r\n";payload("user" to user)}
       path=="/api/tracks/fixture/report"->{check(method=="POST"&&body.optString("reason")=="low_quality");reported.set(true);payload("reported" to true)}
       path=="/api/blocks/other"->{check(method=="PUT"||method=="DELETE");followed.set(method=="PUT");payload("ok" to true)}
       path=="/api/blocks"->payload("blocks" to if(followed.get())JSONArray().put(payload("id" to "other","name" to "차단 테스트"))else JSONArray())
@@ -748,6 +748,26 @@ class NativeAppTest {
   ui.waitUntil(10000){ui.onAllNodesWithContentDescription("재생바 닫기").fetchSemanticsNodes().isEmpty()}
   InstrumentationRegistry.getInstrumentation().runOnMainSync{assertFalse(control.isPlaying)}
   InstrumentationRegistry.getInstrumentation().runOnMainSync{MediaController.releaseFuture(future)}
+ }
+ @Test fun twelveCharacterNicknameRegistersAndEdits(){
+  ui.onNodeWithTag("main-tab-6").performClick();ui.onNodeWithText("로그인").performClick()
+  ui.onNodeWithText("이메일로 회원가입").performScrollTo().performClick()
+  val nickname=ui.onNodeWithText("닉네임")
+  val registered="별빛AB12345678"
+  nickname.performTextReplacement(registered);ui.onNodeWithText("12/12").assertExists()
+  nickname.performTextInput("끝");nickname.assertTextContains(registered)
+  ui.onNodeWithText("이메일").performTextInput("twelve@example.test")
+  ui.onNodeWithText("비밀번호 · 12자 이상").performTextInput("nickname-password")
+  ui.onNodeWithText("가입하고 시작하기").performScrollTo().performClick()
+  ui.waitUntil(10000){user.optString("name")==registered}
+  ui.onNodeWithText("프로필 수정").performScrollTo().performClick()
+  val edited="가나다라마바사아자차카타"
+  val profile=ui.onNodeWithText("공개 닉네임")
+  profile.performTextReplacement(edited);ui.onNodeWithText("12/12").assertExists()
+  profile.performTextInput("끝")
+  ui.onNodeWithText("프로필 저장").performScrollTo().performClick()
+  ui.waitUntil(10000){user.optString("name")==edited}
+  waitText(edited)
  }
  @Test fun emailLoginAndPlaylistCreationStayNative(){
   ui.onNodeWithTag("main-tab-6").performClick();ui.onNodeWithText("로그인").performClick()

@@ -31,6 +31,19 @@ internal fun threadedComments(comments:List<JSONObject>):List<JSONObject>{
  return roots.flatMap{root->listOf(root)+visible.filter{it.optString("parent_id")==root.optString("id")}.sortedBy{it.optLong("created")}}
 }
 
+internal const val MEMBER_NICKNAME_MAX = 12
+internal fun String.nicknameLength() = codePointCount(0, length)
+internal fun validNicknameLength(name: String, original: String? = null) =
+ name == original || name.trim().nicknameLength() in 2..MEMBER_NICKNAME_MAX
+
+@Composable internal fun MemberNicknameField(name: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
+ OutlinedTextField(value = name, onValueChange = { next ->
+  val count = next.nicknameLength()
+  if (count <= MEMBER_NICKNAME_MAX || count < name.nicknameLength()) onChange(next)
+ }, label = { Text(label) }, supportingText = { Text("${name.nicknameLength()}/$MEMBER_NICKNAME_MAX") },
+  singleLine = true, modifier = modifier.fillMaxWidth())
+}
+
 @Composable internal fun ProfileEditorSheet(m:MusicModel){
  val p=m.ownProfile.optJSONObject("profile")
  var name by remember{mutableStateOf(m.user?.optString("name")?:"")}
@@ -47,10 +60,10 @@ internal fun threadedComments(comments:List<JSONObject>):List<JSONObject>{
    Text("내 프로필",fontSize=25.sp)
    Box(Modifier.clickable{pick.launch("image/*")}){if(image!=null)AsyncImage(image,"선택한 프로필 사진",Modifier.size(90.dp))else Avatar(name,p,90)}
    TextButton(onClick={pick.launch("image/*")}){Text("프로필 사진 바꾸기")}
-   OutlinedTextField(name,{name=it.take(60);edited=true},label={Text("공개 닉네임")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   MemberNicknameField(name,{name=it;edited=true},"공개 닉네임")
    Text("댓글·선물·크루·DM에는 이 이름이 표시돼요.",color=Muted,fontSize=14.sp)
    OutlinedTextField(bio,{bio=it.take(1000);edited=true},label={Text("소개")},modifier=Modifier.fillMaxWidth(),minLines=3)
-   BrandButton(onClick={m.saveProfile(name,bio,image){m.showProfileEdit=false}},enabled=!m.busy&&name.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(if(m.busy)"저장 중…" else "프로필 저장")}
+   BrandButton(onClick={m.saveProfile(name,bio,image){m.showProfileEdit=false}},enabled=!m.busy&&validNicknameLength(name,p?.optString("name")?:m.user?.optString("name")),modifier=Modifier.fillMaxWidth()){Text(if(m.busy)"저장 중…" else "프로필 저장")}
    Spacer(Modifier.height(20.dp))
   }
  }

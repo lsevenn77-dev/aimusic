@@ -424,10 +424,10 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
    if("apple" in m.providers)OutlinedButton(onClick={social("apple")},enabled=!m.busy,modifier=Modifier.fillMaxWidth().padding(top=10.dp).height(52.dp)){Text("Apple로 계속하기",fontSize=15.sp)}
    if(m.providers.isNotEmpty())Text("카카오톡 미설치 시와 Apple 로그인은 인증 화면을 거쳐 앱으로 돌아와요.",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=9.dp,bottom=22.dp))
    if(m.emailEnabled){
-    if(register)OutlinedTextField(name,{name=it},label={Text("닉네임")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+    if(register)MemberNicknameField(name,{name=it},"닉네임")
     OutlinedTextField(email,{email=it},label={Text("이메일")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),singleLine=true,keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=KeyboardType.Email))
     OutlinedTextField(password,{password=it},label={Text("비밀번호 · 12자 이상")},modifier=Modifier.fillMaxWidth().padding(top=8.dp),singleLine=true,visualTransformation=PasswordVisualTransformation(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=KeyboardType.Password))
-    BrandButton(onClick={m.login(email,password,name,register)},enabled=!m.busy&&email.contains("@")&&password.length>=12&&(!register||name.isNotBlank()),modifier=Modifier.fillMaxWidth().padding(top=18.dp).height(50.dp)){if(m.busy)CircularProgressIndicator(Modifier.size(20.dp),color=Ink,strokeWidth=2.dp) else Text(if(register)"가입하고 시작하기" else "이메일로 로그인")}
+    BrandButton(onClick={m.login(email,password,name,register)},enabled=!m.busy&&email.contains("@")&&password.length>=12&&(!register||validNicknameLength(name)),modifier=Modifier.fillMaxWidth().padding(top=18.dp).height(50.dp)){if(m.busy)CircularProgressIndicator(Modifier.size(20.dp),color=Ink,strokeWidth=2.dp) else Text(if(register)"가입하고 시작하기" else "이메일로 로그인")}
     TextButton(onClick={register=!register},modifier=Modifier.align(Alignment.CenterHorizontally)){Text(if(register)"이미 계정이 있어요" else "이메일로 회원가입")}
    }
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){TextButton(onClick={browser(Endpoint.url("/terms"))}){Text("이용약관",fontSize=12.sp)};TextButton(onClick={browser(Endpoint.url("/privacy"))}){Text("개인정보처리방침",fontSize=12.sp)}}
@@ -444,7 +444,7 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
    Row(Modifier.padding(bottom=20.dp),verticalAlignment=Alignment.CenterVertically){
     Avatar(m.user?.optString("name")?:"",m.ownProfile.optJSONObject("profile"),52)
     Column(Modifier.weight(1f).padding(start=14.dp)){
-     Text(m.user?.optString("display_name",m.user?.optString("name")?:"")?:"내 계정",fontSize=22.sp,fontWeight=FontWeight.Bold)
+     Text(m.user?.optString("display_name",m.user?.optString("name")?:"")?:"내 계정",fontSize=22.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
      val premium=m.membership.optLong("premium_until")>System.currentTimeMillis()/1000
      Text(if(premium)"Premium 회원" else "무료 회원",fontSize=13.sp,color=if(premium)Pink else Muted,modifier=Modifier.padding(top=4.dp))
     }
@@ -493,10 +493,10 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
    val email=m.user?.optString("email")?:""
    OutlinedTextField(if(email.endsWith(".invalid"))"소셜 로그인 계정" else email,{},label={Text("이메일 · 확인용")},readOnly=true,modifier=Modifier.fillMaxWidth().padding(top=18.dp),singleLine=true)
    Text("이메일은 이 화면에서 변경할 수 없어요.",fontSize=13.sp,color=Muted,modifier=Modifier.padding(top=6.dp))
-   OutlinedTextField(name,{name=it.take(60);m.nicknameCheck=null;m.accountError=null},label={Text("아이디 · 활동명")},modifier=Modifier.fillMaxWidth().padding(top=18.dp),singleLine=true)
+   MemberNicknameField(name,{name=it;m.nicknameCheck=null;m.accountError=null},"아이디 · 활동명",Modifier.padding(top=18.dp))
    Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-    OutlinedButton(onClick={m.checkNickname(name)},enabled=!m.busy&&name.isNotBlank(),modifier=Modifier.weight(1f)){Text("중복 확인")}
-    BrandButton(onClick={m.saveNickname(name)},enabled=!m.busy&&name.isNotBlank(),modifier=Modifier.weight(1f)){Text("아이디 저장")}
+    OutlinedButton(onClick={m.checkNickname(name)},enabled=!m.busy&&validNicknameLength(name),modifier=Modifier.weight(1f)){Text("중복 확인")}
+    BrandButton(onClick={m.saveNickname(name)},enabled=!m.busy&&validNicknameLength(name,m.user?.optString("name")),modifier=Modifier.weight(1f)){Text("아이디 저장")}
    }
    m.nicknameCheck?.let{Text(it,fontSize=13.sp,color=Pink,modifier=Modifier.padding(top=8.dp))}
    HorizontalDivider(Modifier.padding(vertical=22.dp),color=Stroke)
@@ -572,7 +572,7 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
     Row(Modifier.fillMaxWidth().padding(start=if(!c.isNull("parent_id"))24.dp else 0.dp).padding(vertical=12.dp),verticalAlignment=Alignment.Top){
      Avatar(c.optString("name"),JSONObject().put("id",c.optString("profile_id")).put("image_version",c.optString("image_version")),size=30)
      Column(Modifier.weight(1f).padding(start=11.dp)){
-      Text(c.optString("name")+if(c.optInt("creator")==1)" · 업로더" else "",fontSize=13.sp,fontWeight=FontWeight.Bold)
+      Text(c.optString("name")+if(c.optInt("creator")==1)" · 업로더" else "",fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
       if(!c.isNull("parent_id"))Text("└ 답글",fontSize=11.sp,color=Violet,modifier=Modifier.padding(top=4.dp))
       Text(c.optString("body"),fontSize=14.sp,color=if(c.optLong("deleted_at")>0)Muted else MaterialTheme.colorScheme.onSurface,modifier=Modifier.padding(top=7.dp))
       if(c.optLong("deleted_at")==0L)Row(verticalAlignment=Alignment.CenterVertically){
