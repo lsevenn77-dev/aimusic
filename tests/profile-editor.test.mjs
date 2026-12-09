@@ -14,8 +14,9 @@ async function setup(t){
  const f=await fixture(t,{BUCKET});
  f.sql.exec("UPDATE producers SET name='기존회원',bio='이전 소개',image_version='old',image_type='image/png',nickname_confirmed=1 WHERE user_id='owner';INSERT INTO crews(id,owner_id,name,created) VALUES('crew','owner','크루',0);INSERT INTO crew_members(crew_id,user_id,role,joined) VALUES('crew','owner','leader',0);INSERT INTO player_inventory(id,user_id,item_key,source,source_ref,granted_at,expires_at) VALUES('frame','owner','crew-outline','reward','frame',0,unixepoch()+86400);INSERT OR REPLACE INTO player_equipment(user_id,frame_inventory_id) VALUES('owner','frame')");
  const snapshot=()=>({...f.sql.prepare("SELECT * FROM producers WHERE user_id='owner'").get()});
- const save=async({name='기존회원',bio='새 소개',image,banner,remove=false,removeBanner=false,user='owner',DB=f.DB,origin='https://aifect.test'}={})=>{
+ const save=async({name='기존회원',bio='새 소개',image,banner,social,remove=false,removeBanner=false,user='owner',DB=f.DB,origin='https://aifect.test'}={})=>{
   const fd=new FormData();fd.set('name',name);fd.set('bio',bio);if(image)fd.set('image',image,'test.png');if(banner)fd.set('banner',banner,'banner.png');if(remove)fd.set('remove_image','true');if(removeBanner)fd.set('remove_banner','true');
+  if(social!==undefined)fd.set('social_links',JSON.stringify(social));
   const r=await worker.fetch(new Request('https://aifect.test/api/me/profile',{method:'PUT',headers:{Origin:origin,...(user?{Cookie:'aifect_session='+user}:{})},body:fd}),{DB,BUCKET},{waitUntil(p){p.catch(()=>{});}});
   return {status:r.status,body:await r.json()};
  };
@@ -92,6 +93,21 @@ test('a bad second image cannot save the first image or text and invalid banner 
  }
  assert.equal((await f.save({remove:true,banner:image,removeBanner:true})).status,400);assert.deepEqual(f.snapshot(),before);
 });
+test('tab drafts preserve the other tab on fresh reads, including removal of the last link',async t=>{
+ const f=await setup(t),image=new Blob([png],{type:'image/png'});
+ const social={instagram:'https://www.instagram.com/first',website:'https://example.com/'};
+ const initial=await f.save({image,banner:image,social});assert.equal(initial.status,200);
+ const read=async()=>(await f.call('/api/me/profile')).body.profile;
+ const name='수정회원',bio='변경한 소개';
+ assert.equal((await f.save({name,bio})).status,200);
+ assert.deepEqual((await read()).social_links,social);
+ const basic=f.snapshot();
+ for(const links of [{instagram:'https://www.instagram.com/second'},{}]){
+  assert.equal((await f.save({name,bio,social:links})).status,200);
+  assert.deepEqual((await read()).social_links,links);
+  assert.deepEqual(f.snapshot(),basic);
+ }
+});
 test('banner storage and transaction failures roll back both images without deleting retained originals',async t=>{
  const f=await setup(t),before=f.snapshot(),image=new Blob([png],{type:'image/png'}),put=f.BUCKET.put;
  f.BUCKET.put=async(key,value)=>{if(key.startsWith('images/banner/'))throw Error('fixture banner upload failure');return put(key,value);};
@@ -103,10 +119,19 @@ test('banner storage and transaction failures roll back both images without dele
 test('editor uses shared policy, accepts unchanged legacy names and exposes only compact draft controls',()=>{
  const c=vm.createContext({AifectProfileLinks,location:{hash:''},audio:{addEventListener(){}},document:{addEventListener(){}},window:{addEventListener(){}},nicknamePolicy,esc:s=>String(s??''),avatarImage:()=>'<img class="profile-avatar-image">',playerFrameURL:()=>'',playerAvatarClass:()=>'',playerBadgeHTML:()=>''});
  vm.runInContext(readFileSync(new URL('../dist/profile-social.js',import.meta.url),'utf8'),c);
+ vm.runInContext(readFileSync(new URL('../dist/artist-showcase.js',import.meta.url),'utf8'),c);
  vm.runInContext(readFileSync(new URL('../dist/profile-editor.js',import.meta.url),'utf8'),c);
  assert.equal(c.profileIdentityName(' 기존회원(ZERO) ','기존회원','새회원'),' 새회원(ZERO) ');
  assert.equal(c.profileIdentityName('기존회원(ZERO) 프로필 사진','기존회원','새회원'),'새회원(ZERO) 프로필 사진');
  assert.equal(c.profileIdentityName('기존회원의 음악','기존회원','새회원'),'기존회원의 음악');
  assert.equal(c.profileEditorNameError('기존 이름','기존 이름',999,1),'');assert.match(c.profileEditorNameError('새이름','기존 이름',999,1),/30일/);assert.match(c.profileEditorNameError('a','기존 이름',0,1),/2~8/);assert.equal(c.profileEditorNameError('새이름','기존 이름',0,1),'');
- const html=c.profileEditorHTML({name:'기존회원',bio:'소개',image_version:''});assert.doesNotMatch(html,/프로필 수정|내 페이지|로그아웃|이용권|<h[1-6]/);assert.match(html,/type="file"[^>]* hidden/);assert.match(html,/data-profile-photo-remove hidden/);assert.match(html,/rows="3"/);
+ const html=c.profileEditorHTML({name:'기존회원',bio:'소개',image_version:''});
+ assert.match(html,/<h2 id="profile-edit-title">프로필 수정<\/h2>/);
+ assert.match(html,/aria-controls="profile-edit-basic"[^>]*>기본 정보</);
+ assert.match(html,/aria-controls="profile-edit-social"[^>]*>SNS 링크</);
+ const panels=html.split(/<section class="artist-settings-panel"/).slice(1);
+ assert.equal(panels.length,2);assert.doesNotMatch(panels[0],/data-social-field|SNS/);
+ assert.match(panels[1],/aria-labelledby="profile-edit-tab-social" hidden/);
+ assert.deepEqual([...panels[1].matchAll(/data-social-field="([^"]+)"/g)].map(m=>m[1]),Object.keys(AifectProfileLinks.services));
+ assert.doesNotMatch(html,/내 페이지|로그아웃|이용권/);assert.match(html,/type="file"[^>]* hidden/);assert.match(html,/data-profile-photo-remove hidden/);assert.match(html,/rows="3"/);
 });

@@ -7,9 +7,7 @@ function profileEditorNameError(value,original,availableAt,at=Date.now()/1000){
 function profileEditorHTML(p){
  const path=playerFrameURL(p),frame=path&&!AifectPlayer.PLAYER_ITEMS[p.profile_frame]?.paid?'<img class="player-frame-artwork" src="'+esc(profileFrameCanvasArtwork(path))+'" alt="" aria-hidden="true">':'';
  const background=p.banner_version?'/media/banner/'+encodeURIComponent(p.id)+'?v='+encodeURIComponent(p.banner_version):p.image_version?'/media/producer/'+encodeURIComponent(p.id)+'?v='+encodeURIComponent(p.image_version):'';
- return `<button type="button" class="dialog-close" data-profile-edit-close aria-label="닫기" autofocus>×</button>
- <form id="profile-edit-form" novalidate>
-  <div class="profile-edit-top">
+ const basic=`<div class="profile-edit-top">
    <div class="profile-edit-avatar profile-frame-canvas avatar-frame-host">${avatarImage(p,'producer',false)}${frame}</div>
    <div class="profile-edit-fields">
     <div class="profile-edit-photo-actions"><button type="button" class="small-button" data-profile-photo-change>사진 변경</button><button type="button" class="small-button" data-profile-photo-remove ${p.image_version?'':'hidden'}>사진 삭제</button></div>
@@ -25,15 +23,21 @@ function profileEditorHTML(p){
    <input type="file" name="banner" accept="image/jpeg,image/png,image/webp" aria-label="프로필 배경 이미지 선택" hidden>
    <p class="field-help">배경을 삭제하면 프로필 사진이, 사진도 없으면 사이트 배경이 보입니다.</p>
   </div>
-  <label class="form-field profile-edit-bio">소개<textarea name="bio" rows="3" maxlength="1000">${esc(p.bio||'')}</textarea></label>
-  ${profileSocialFields(p.social_links)}
+  <label class="form-field profile-edit-bio">소개<textarea name="bio" rows="3" maxlength="1000">${esc(p.bio||'')}</textarea></label>`;
+ return `<header><h2 id="profile-edit-title">프로필 수정</h2><button type="button" class="dialog-close" data-profile-edit-close aria-label="닫기" autofocus>×</button></header>
+ ${artistSettingsTabList([['basic','기본 정보'],['social','SNS 링크']],'프로필 수정','profile-edit')}
+ <form id="profile-edit-form" novalidate>
+  <div class="artist-settings-body">${artistSettingsPanel('basic',basic,'profile-edit')}${artistSettingsPanel('social',profileSocialFields(p.social_links),'profile-edit')}</div>
   <p class="form-error" role="alert"></p>
-  <div class="profile-edit-actions"><button type="button" class="small-button" data-profile-edit-close>취소</button><button type="submit" class="primary-button">저장</button></div>
+  <footer class="profile-edit-actions"><button type="button" class="small-button" data-profile-edit-close>취소</button><button type="submit" class="primary-button">저장</button></footer>
  </form>`;
 }
-function closeProfileEditor(force=false){
+function closeProfileEditor(force=false,afterClose){
  const s=profileEditor;
  if(s?.saving&&!force)return;
+ if(!force&&s?.isDirty()){
+  confirmSettingsDiscard(s.panel,()=>closeProfileEditor(true,afterClose));return;
+ }
  ++profileEditorSerial;if(!s)return;
  profileEditor=null;
  if(s.url)URL.revokeObjectURL(s.url);
@@ -43,6 +47,7 @@ function closeProfileEditor(force=false){
  document.documentElement.style.scrollbarGutter=s.gutter;
  if(s.origin?.isConnected)s.origin.focus({preventScroll:true});
  if(location.hash===s.route)window.scrollTo({left:s.scrollX,top:s.scrollY,behavior:'instant'});
+ afterClose?.();
 }
 function paintProfileDraft(s){
  const img=s.panel.querySelector('.profile-avatar-image');
@@ -62,15 +67,20 @@ async function openProfileEditor(origin=document.activeElement){
  try{
   const d=await api('/api/me/profile','GET',undefined,{fresh:true});
   if(serial!==profileEditorSerial||route!==location.hash||uid!==me?.id)return;
-  const panel=document.createElement('dialog');panel.className='profile-edit-dialog compact-popup';panel.setAttribute('aria-label','프로필 편집');panel.setAttribute('aria-modal','true');panel.innerHTML=profileEditorHTML(d.profile);
+  const panel=document.createElement('dialog');panel.className='profile-edit-dialog compact-popup';panel.setAttribute('aria-labelledby','profile-edit-title');panel.setAttribute('aria-modal','true');panel.innerHTML=profileEditorHTML(d.profile);
   const s=profileEditor={panel,profile:d.profile,availableAt:d.nickname_change_available_at||0,origin,uid,route,file:null,removed:false,url:'',bannerFile:null,bannerRemoved:false,bannerUrl:'',originalBanner:d.profile.banner_version?'/media/banner/'+encodeURIComponent(d.profile.id)+'?v='+encodeURIComponent(d.profile.banner_version):'',saving:false,selections:new Set(),controller:new AbortController(),scrollX:window.scrollX,scrollY:window.scrollY,overflow:document.documentElement.style.overflow,gutter:document.documentElement.style.scrollbarGutter};
   s.originalImage=panel.querySelector('.profile-avatar-image').getAttribute('src');
   document.documentElement.style.scrollbarGutter='stable';document.documentElement.style.overflow='hidden';
+  const chooseTab=bindSettingsTabs(panel);
   document.body.append(panel);panel.showModal();panel.querySelector('[data-profile-edit-close]').focus({preventScroll:true});
   // Native dialog autofocus and scroll-lock style changes must not move the page.
   window.scrollTo({left:s.scrollX,top:s.scrollY,behavior:'instant'});
   const form=panel.querySelector('form'),name=form.elements.name,status=panel.querySelector('[role=status]'),error=panel.querySelector('[role=alert]'),submit=form.querySelector('[type=submit]');
-  const validate=()=>{const message=profileEditorNameError(name.value,s.profile.name,s.availableAt);name.setCustomValidity(message);status.textContent=message;submit.disabled=s.saving||!!s.selections.size||!!message;return !message;};
+  const bio=form.elements.bio,socialFields=[...form.querySelectorAll('[data-social-field]')];
+  const changedSocialFields=()=>socialFields.filter(input=>input.value!==input.defaultValue);
+  s.isDirty=()=>name.value!==name.defaultValue||bio.value!==bio.defaultValue||changedSocialFields().length>0||!!(s.file||s.bannerFile||s.removed||s.bannerRemoved||s.selections.size);
+  window.addEventListener('beforeunload',e=>{if(s.isDirty()){e.preventDefault();e.returnValue='';}},{signal:s.controller.signal});
+  const validate=()=>{const message=profileEditorNameError(name.value,s.profile.name,s.availableAt);name.setCustomValidity(message);status.textContent=message;submit.disabled=s.saving||!!s.selections.size;return !message;};
   name.addEventListener('input',validate);
   name.addEventListener('blur',()=>{name.value=name.value.trim();validate();});
   panel.addEventListener('cancel',e=>{e.preventDefault();closeProfileEditor();});
@@ -80,7 +90,7 @@ async function openProfileEditor(origin=document.activeElement){
    let selection=0;const input=form.elements[field];
    panel.querySelector('[data-profile-'+button+'-change]').onclick=()=>input.click();
    panel.querySelector('[data-profile-'+button+'-remove]').onclick=()=>{
-    ++selection;s.selections.delete(field);if(s[urlKey])URL.revokeObjectURL(s[urlKey]);s[urlKey]='';s[fileKey]=null;s[removedKey]=true;input.value='';error.textContent='';paintProfileDraft(s);validate();
+    ++selection;s.selections.delete(field);if(s[urlKey])URL.revokeObjectURL(s[urlKey]);s[urlKey]='';s[fileKey]=null;s[removedKey]=!!s.profile[field+'_version'];input.value='';error.textContent='';paintProfileDraft(s);validate();
    };
    input.onchange=async()=>{
     const file=input.files?.[0];input.value='';if(!file)return;
@@ -96,15 +106,37 @@ async function openProfileEditor(origin=document.activeElement){
    };
   }
   form.onsubmit=async event=>{
-   event.preventDefault();if(s.saving||s.selections.size||!validate())return;
-   if(form.elements.bio.value.length>1000){error.textContent='소개는 1,000자 이하로 입력해 주세요.';return;}
+   event.preventDefault();if(s.saving||s.selections.size)return;
+   if(!validate()){chooseTab('basic');name.focus();return;}
+   if(bio.value.length>1000){chooseTab('basic');error.textContent='소개는 1,000자 이하로 입력해 주세요.';bio.focus();return;}
+   const draft=new FormData();draft.set('name',name.value.trim());draft.set('bio',bio.value);
+   const editedLinks=changedSocialFields();
+   let links;
+   if(editedLinks.length){
+    try{links=readProfileSocial(form);}
+    catch(e){
+     chooseTab('social');error.textContent=e.message;
+     socialFields.find(input=>input.value.trim()&&!AifectProfileLinks.socialURL(input.dataset.socialField,input.value))?.focus();return;
+    }
+   }
    s.saving=true;error.textContent='';panel.setAttribute('aria-busy','true');panel.querySelectorAll('button,input,textarea').forEach(b=>b.disabled=true);submit.textContent='저장 중…';
    let out;
    try{
-    const draft=new FormData();draft.set('name',name.value.trim());draft.set('bio',form.elements.bio.value);
-    draft.set('social_links',JSON.stringify(readProfileSocial(form)));
     if(s.file)draft.set('image',await optimizeUploadImage(s.file,{allowFallback:true}));else if(s.removed)draft.set('remove_image','true');
     if(s.bannerFile)draft.set('banner',await optimizeUploadImage(s.bannerFile));else if(s.bannerRemoved)draft.set('remove_banner','true');
+    if(editedLinks.length){
+     // The existing PUT needs full text and link values. Keep edits saved from another open profile.
+     const {profile}=await api('/api/me/profile','GET',undefined,{fresh:true,signal:s.controller.signal});
+     if(profile.user_id!==uid)throw Error('로그인 정보가 변경되었습니다. 프로필을 다시 열어 주세요.');
+     const merged={...profile.social_links};
+     for(const input of editedLinks){
+      const key=input.dataset.socialField;
+      if(links[key])merged[key]=links[key];else delete merged[key];
+     }
+     draft.set('social_links',JSON.stringify(merged));
+     if(name.value===name.defaultValue)draft.set('name',profile.name);
+     if(bio.value===bio.defaultValue)draft.set('bio',profile.bio??'');
+    }
     if(profileEditor!==s||uid!==me?.id)return;
     const response=await fetch('/api/me/profile',{method:'PUT',credentials:'same-origin',body:draft,signal:s.controller.signal});
     out=await response.json();if(!response.ok)throw Error(out.error||'프로필을 저장하지 못했습니다. 다시 시도해 주세요.');
@@ -173,4 +205,13 @@ document.addEventListener('click',event=>{
  if(trigger.closest('.profile-preview')){closeProfilePreview();origin=document.activeElement;}
  void openProfileEditor(origin);
 },true);
-window.addEventListener('hashchange',()=>closeProfileEditor(true));
+window.addEventListener('hashchange',event=>{
+ const s=profileEditor;
+ if(s&&s.uid===me?.id&&location.hash!==s.route&&(s.saving||s.isDirty())){
+  const destination=location.href;
+  history.replaceState(history.state,'',event.oldURL);event.stopImmediatePropagation();
+  window.AifectRender?.syncTarget();
+  closeProfileEditor(false,()=>location.assign(destination));return;
+ }
+ closeProfileEditor(true);
+},true);

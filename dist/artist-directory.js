@@ -103,12 +103,7 @@ async function openArtistEditor(aid,trigger,{onSaved,embedded=false,manageVideos
  const requestClose=()=>{
   if(form._busy)return;
   if(snapshot()===initial){modal.close();return;}
-  if(modal.querySelector('.directory-discard'))return;
-  const confirmation=document.createElement('div');confirmation.className='directory-discard';confirmation.setAttribute('role','alertdialog');confirmation.setAttribute('aria-label','저장하지 않은 변경 사항');
-  confirmation.innerHTML='<p>저장하지 않은 변경 사항이 있습니다. 저장하지 않고 닫을까요?</p><div><button type="button" class="small-button" data-keep-editing>계속 수정</button><button type="button" class="small-button" data-discard>저장 없이 닫기</button></div>';
-  form.inert=true;modal.append(confirmation);
-  confirmation.querySelector('[data-keep-editing]').onclick=()=>{form.inert=false;confirmation.remove();modal.querySelector('[data-directory-close]').focus();};
-  confirmation.querySelector('[data-discard]').onclick=()=>modal.close();confirmation.querySelector('[data-keep-editing]').focus();
+  confirmSettingsDiscard(modal,()=>modal.close());
  };
  modal.querySelector('[data-directory-close]').onclick=requestClose;
  modal.addEventListener('cancel',e=>{e.preventDefault();requestClose();});

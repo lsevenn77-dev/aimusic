@@ -180,9 +180,9 @@
 #directory-editor{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(500px,calc(100vw - 24px));max-width:calc(100vw - 24px);height:fit-content;min-height:0;max-height:calc(100dvh - 24px);padding:20px;overflow:auto;overscroll-behavior:contain;border-radius:var(--ds-radius-card);color:var(--ds-text);font-size:14px}
 #directory-editor::backdrop{background:rgba(0,0,0,.65);backdrop-filter:none}
 body:has(#directory-editor[open]){overflow:hidden}
-#directory-editor>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-#directory-editor h2{font-size:20px;margin:0;line-height:1.4}
-#directory-editor .dialog-close{position:static;width:44px;height:44px;min-height:44px;flex:none;margin:-10px -10px -10px 0;font-size:26px}
+:is(#directory-editor,.profile-edit-dialog)>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+:is(#directory-editor,.profile-edit-dialog)>header h2{font-size:var(--popup-title-size,20px);font-weight:600;margin:0;line-height:1.4;letter-spacing:-.02em}
+:is(#directory-editor,.profile-edit-dialog) .dialog-close{position:static;width:44px;height:44px;min-height:44px;flex:none;margin:-10px -10px -10px 0;font-size:26px}
 #directory-editor .upload-form{display:grid;gap:12px;margin:0;padding:0;min-width:0}
 #directory-editor .form-field{display:flex;flex-direction:column;gap:6px;margin:0;min-width:0;font-size:13px}
 #directory-editor :is(input:not([type=checkbox]),select,textarea){box-sizing:border-box;width:100%;min-width:0;max-width:100%;font-size:14px;line-height:1.5;margin:0;padding:8px 10px}
@@ -216,24 +216,24 @@ body:has(#directory-editor[open]){overflow:hidden}
 @media(max-width:600px){#directory-editor{padding:16px}#directory-editor .image-field{grid-template-columns:60px minmax(0,1fr);gap:10px}#directory-editor .image-preview{width:60px;height:60px}#directory-editor .genre-field{grid-template-columns:minmax(0,1fr)}#directory-editor .directory-editor-pin-row button{min-height:44px}}
 
 #directory-editor .directory-editor-pins{margin:0;padding:0}
-#directory-editor .directory-discard{position:sticky;bottom:0;padding:12px;border:1px solid var(--ds-line);border-radius:12px;background:var(--ds-panel);font-size:13px}
-#directory-editor .directory-discard p{margin:0 0 10px}
-#directory-editor .directory-discard>div{display:flex;justify-content:flex-end;gap:8px}
-#directory-editor .directory-discard button{width:auto;min-height:44px}
+:is(#directory-editor,.profile-edit-dialog) .directory-discard{flex:none;padding:12px;border:1px solid var(--ds-line);border-radius:12px;background:var(--ds-panel);font-size:13px}
+:is(#directory-editor,.profile-edit-dialog) .directory-discard p{margin:0 0 10px}
+:is(#directory-editor,.profile-edit-dialog) .directory-discard>div{display:flex;justify-content:flex-end;gap:8px}
+:is(#directory-editor,.profile-edit-dialog) .directory-discard button{width:auto;min-height:44px}
 
 #main .mp-artist-slot{position:relative;display:grid;min-width:0;min-height:0}
 #main .mp-artist-slot>[data-directory-edit]{position:absolute;top:4px;right:4px;z-index:1;padding:4px 8px;border-radius:var(--ds-radius-card);background:var(--ds-panel);color:var(--ds-text)}
 @media(pointer:coarse){#main .mp-artist-slot>[data-directory-edit]{min-height:44px;min-width:44px}}
 
-#directory-editor[open]{display:flex;flex-direction:column;overflow:hidden;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
-#directory-editor>header,#directory-editor .artist-settings-tabs,#directory-editor footer{flex:none}
-#directory-editor.compact-popup .artist-settings-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0 0 12px;border-bottom:1px solid var(--ds-line)}
-#directory-editor.compact-popup .artist-settings-tabs>button[role=tab]{width:100%;min-width:0;min-height:44px;padding:4px 2px;margin:0;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--ds-muted);font-size:14px}
-#directory-editor.compact-popup .artist-settings-tabs>button[aria-selected=true]{color:var(--ds-text);border-bottom-color:var(--fan-mint,#8EDDD2)}
-#directory-editor .upload-form{display:flex;flex-direction:column;min-height:0}
-#directory-editor .artist-settings-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:1px 3px 2px;scrollbar-gutter:stable}
-#directory-editor .artist-settings-panel,.artist-settings-body:not(:has(.artist-settings-panel)){display:grid;gap:12px}
-#directory-editor .artist-settings-panel[hidden]{display:none}
+:is(#directory-editor,.profile-edit-dialog).compact-popup[open]{display:flex;flex-direction:column;overflow:hidden;height:fit-content;max-height:calc(100dvh - 24px);width:min(560px,calc(100vw - 24px))}
+:is(#directory-editor,.profile-edit-dialog) :is(header,.artist-settings-tabs,footer){flex:none}
+:is(#directory-editor,.profile-edit-dialog).compact-popup .artist-settings-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;margin:0 0 12px;border-bottom:1px solid var(--ds-line)}
+:is(#directory-editor,.profile-edit-dialog).compact-popup .artist-settings-tabs>button[role=tab]{width:100%;min-width:0;min-height:44px;padding:4px 2px;margin:0;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--ds-muted);font-size:14px}
+:is(#directory-editor,.profile-edit-dialog).compact-popup .artist-settings-tabs>button[aria-selected=true]{color:var(--ds-text);border-bottom-color:var(--fan-mint,#8EDDD2)}
+#directory-editor .upload-form,.profile-edit-dialog #profile-edit-form{display:flex;flex-direction:column;min-height:0}
+:is(#directory-editor,.profile-edit-dialog) .artist-settings-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:1px 3px 2px;scrollbar-gutter:stable}
+.artist-settings-panel,.artist-settings-body:not(:has(.artist-settings-panel)){display:grid;gap:12px}
+.artist-settings-panel[hidden]{display:none}
 #directory-editor footer{padding-top:4px}
 #directory-editor .artist-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #directory-editor.compact-popup .artist-modes>button.artist-mode{position:relative;display:flex;align-items:stretch;justify-content:flex-start;flex-direction:column;gap:0;width:100%;min-width:0;height:auto;margin:0;padding:5px;border:1px solid var(--ds-line);border-radius:var(--ds-radius-sm,8px);background:var(--ds-panel);color:var(--ds-text);text-align:left;white-space:normal;cursor:pointer}
@@ -258,5 +258,11 @@ body:has(#directory-editor[open]){overflow:hidden}
 .artist-video-actions{display:flex;flex-wrap:wrap;gap:4px}
 #directory-editor.compact-popup .artist-video-actions button{height:auto;min-height:44px;width:auto;padding:4px 8px;font-size:13px}
 #directory-editor .artist-video-actions [aria-pressed=true]{border-color:var(--fan-mint,#8EDDD2);color:var(--fan-mint,#8EDDD2)}
-#directory-editor .directory-discard{flex:none}
-@media(max-width:420px){#directory-editor.compact-popup>header .dialog-close{margin:0}#directory-editor.compact-popup .artist-settings-tabs>button[role=tab]{font-size:13px;line-height:1.25;white-space:normal;word-break:keep-all}.artist-managed-video img,.artist-video-summary img{width:56px}}
+:is(#directory-editor,.profile-edit-dialog).compact-popup .profile-social-fields .form-field{display:grid;grid-template-columns:7.5rem minmax(0,1fr);align-items:center;gap:4px 12px;min-width:0;margin:0}
+:is(#directory-editor,.profile-edit-dialog).compact-popup .profile-social-fields input{box-sizing:border-box;width:100%;min-width:0;height:44px;min-height:44px;margin:0}
+@media(max-width:600px){
+ :is(#directory-editor,.profile-edit-dialog).compact-popup .profile-social-fields .form-field{grid-template-columns:6.5rem minmax(0,1fr);column-gap:8px}
+ :is(#directory-editor,.profile-edit-dialog).compact-popup .profile-social-fields input{font-size:16px}
+}
+@media(max-width:420px){:is(#directory-editor,.profile-edit-dialog).compact-popup>header .dialog-close{margin:0}:is(#directory-editor,.profile-edit-dialog).compact-popup .artist-settings-tabs>button[role=tab]{font-size:13px;line-height:1.25;white-space:normal;word-break:keep-all}.artist-managed-video img,.artist-video-summary img{width:56px}}
+@media(max-width:360px){:is(#directory-editor,.profile-edit-dialog).compact-popup .profile-social-fields .form-field{grid-template-columns:minmax(0,1fr)}}

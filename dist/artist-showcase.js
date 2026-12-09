@@ -1,11 +1,11 @@
 const artistSettingsTabs=[['basic','기본 정보'],['featured','대표 콘텐츠'],['social','SNS 링크']];
 
-function artistSettingsTabList(){
- return '<div class="artist-settings-tabs" role="tablist" aria-label="아티스트 설정">'+artistSettingsTabs.map(([key,title])=>
-  `<button type="button" role="tab" id="as-tab-${key}" aria-controls="as-${key}" data-settings-tab="${key}">${title}</button>`).join('')+'</div>';
+function artistSettingsTabList(tabs=artistSettingsTabs,label='아티스트 설정',prefix='as'){
+ return `<div class="artist-settings-tabs" role="tablist" aria-label="${label}">`+tabs.map(([key,title])=>
+  `<button type="button" role="tab" id="${prefix}-tab-${key}" aria-controls="${prefix}-${key}" data-settings-tab="${key}">${title}</button>`).join('')+'</div>';
 }
-function artistSettingsPanel(key,body){
- return `<section class="artist-settings-panel" id="as-${key}" role="tabpanel" aria-labelledby="as-tab-${key}" hidden>${body}</section>`;
+function artistSettingsPanel(key,body,prefix='as'){
+ return `<section class="artist-settings-panel" id="${prefix}-${key}" role="tabpanel" aria-labelledby="${prefix}-tab-${key}"${key==='basic'?'':' hidden'}>${body}</section>`;
 }
 
 function artistModePreview(mode){
@@ -91,28 +91,50 @@ function mountArtistVideoField(form,aid,videos,signal,adding=false){
  return {fields,url,update,resolve,get selected(){return selected;}};
 }
 
-function mountArtistMediaEditor(modal,aid,stored,signal){
- const form=modal.querySelector('form'),buttons=[...modal.querySelectorAll('[data-settings-tab]')];
- const field=mountArtistVideoField(form,aid,stored.videos,signal);
- let mode=stored.featured_type;
- function chooseTab(key,focus=false){
+function bindSettingsTabs(modal,onActivate){
+ const buttons=[...modal.querySelectorAll('[data-settings-tab]')],count=buttons.length;
+ const chooseTab=(key,focus=false)=>{
   for(const b of buttons){
    const selected=b.dataset.settingsTab===key;
    b.setAttribute('aria-selected',String(selected));b.tabIndex=selected?0:-1;
-   modal.querySelector('#as-'+b.dataset.settingsTab).hidden=!selected;
+   modal.querySelector('#'+b.getAttribute('aria-controls')).hidden=!selected;
    if(selected&&focus)b.focus();
   }
   modal.querySelector('.artist-settings-body').scrollTop=0;
- }
+ };
+ const activate=(button,focus=false)=>{
+  const key=button.dataset.settingsTab;chooseTab(key,focus);onActivate?.(key);
+ };
  for(const [i,b] of buttons.entries()){
-  const activate=(key,focus)=>{chooseTab(key,focus);if(key==='featured')field.update();};
-  b.onclick=()=>activate(b.dataset.settingsTab,false);
+  b.onclick=()=>activate(b);
   b.onkeydown=e=>{
-   const n=buttons.length,indices={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1};
+   const indices={ArrowLeft:(i+count-1)%count,ArrowRight:(i+1)%count,Home:0,End:count-1};
    if(!Object.hasOwn(indices,e.key))return;
-   e.preventDefault();activate(buttons[indices[e.key]].dataset.settingsTab,true);
+   e.preventDefault();activate(buttons[indices[e.key]],true);
   };
  }
+ chooseTab('basic');
+ return chooseTab;
+}
+function confirmSettingsDiscard(modal,discard){
+ if(modal.querySelector('.directory-discard'))return;
+ const restoreFocus=document.activeElement,controls=[...modal.children].filter(el=>!el.inert);
+ const confirmation=document.createElement('div');
+ confirmation.className='directory-discard';confirmation.setAttribute('role','alertdialog');confirmation.setAttribute('aria-label','저장하지 않은 변경 사항');
+ confirmation.innerHTML='<p>저장하지 않은 변경 사항이 있습니다. 저장하지 않고 닫을까요?</p><div><button type="button" class="small-button" data-keep-editing>계속 수정</button><button type="button" class="small-button" data-discard>저장 없이 닫기</button></div>';
+ controls.forEach(el=>el.inert=true);modal.append(confirmation);
+ const keep=confirmation.querySelector('[data-keep-editing]');
+ keep.onclick=()=>{controls.forEach(el=>el.inert=false);confirmation.remove();(modal.contains(restoreFocus)?restoreFocus:modal.querySelector('.dialog-close')).focus();};
+ confirmation.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();keep.click();}};
+ confirmation.querySelector('[data-discard]').onclick=discard;
+ keep.focus();
+}
+
+function mountArtistMediaEditor(modal,aid,stored,signal){
+ const form=modal.querySelector('form');
+ const field=mountArtistVideoField(form,aid,stored.videos,signal);
+ let mode=stored.featured_type;
+ const chooseTab=bindSettingsTabs(modal,key=>{if(key==='featured')field.update();});
  const cards=[...form.querySelectorAll('[data-feature-mode]')];
  for(const card of cards)card.onclick=()=>{
   if(mode===card.dataset.featureMode)return;
@@ -120,7 +142,6 @@ function mountArtistMediaEditor(modal,aid,stored,signal){
   for(const b of cards)b.setAttribute('aria-pressed',String(b===card));
   field.fields.hidden=mode!=='video';field.update();
  };
- chooseTab('basic');
  return {
   dirty:()=>JSON.stringify([mode,mode==='video'?field.url.value:'',...Array.from(form.querySelectorAll('[data-social-field]'),f=>f.value)]),
   async validate(){
