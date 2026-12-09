@@ -357,6 +357,34 @@ final class AIFECTUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [reloaded], timeout: 8), .completed)
     }
 
+    @MainActor func testTwelveCharacterNicknameRegisters() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-feedback-ui-test", "-nickname-signup-test", "-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"]
+        app.launch()
+        let myPage = app.buttons["main-tab-4"]
+        XCTAssertTrue(myPage.waitForExistence(timeout: 15))
+        myPage.tap()
+        let login = app.buttons["로그인"].firstMatch
+        XCTAssertTrue(login.waitForExistence(timeout: 8))
+        login.tap()
+        app.buttons["이메일로 가입하기"].tap()
+        let field = app.textFields["signup-name"]
+        field.tap()
+        field.typeText("Star12345678X")
+        XCTAssertEqual(field.value as? String, "Star12345678")
+        XCTAssertTrue(app.staticTexts["12/12"].exists)
+        let email = app.textFields["이메일"]
+        email.tap()
+        email.typeText("nickname@example.test")
+        let password = app.secureTextFields["비밀번호"]
+        password.tap()
+        password.typeText("fixture-password")
+        app.buttons["가입하기"].tap()
+        let stored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Star12345678"), object: app.staticTexts["my-profile-name"])
+        XCTAssertEqual(XCTWaiter.wait(for: [stored], timeout: 10), .completed)
+    }
+
     @MainActor func testMyProfileShortcutWalletAndCrewGrowth() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

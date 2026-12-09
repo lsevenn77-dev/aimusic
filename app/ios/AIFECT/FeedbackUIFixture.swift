@@ -79,7 +79,7 @@ final class FeedbackURLProtocol: URLProtocol {
          "partner": ["tier": "general", "eligible_krw": 55012, "threshold_krw": 1000000], "history": []]
     }
     private static let profileLock = NSLock()
-    private static var storedName = "검증 계정"
+    private static var storedName = ProcessInfo.processInfo.arguments.contains("-nickname-signup-test") ? "" : "검증 계정"
     static var profileName: String {
         get { profileLock.withLock { storedName } }
         set { profileLock.withLock { storedName = newValue } }
@@ -106,7 +106,12 @@ final class FeedbackURLProtocol: URLProtocol {
         }
         if path == "/api/chat/events" { client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL)); return }
         var data: [String: Any] = [:]
-        if path == "/api/me" { data = ["user": ["id": "fixture-user", "name": Self.profileName], "providers": []] }
+        if path == "/api/me" {
+            let name = Self.profileName
+            data = ["providers": [], "emailEnabled": true]
+            if !name.isEmpty { data["user"] = ["id": "fixture-user", "name": name] }
+        }
+        else if path == "/api/auth/register" { Self.profileName = requestBody().string("name"); data = ["user": ["id": "fixture-user", "name": Self.profileName]] }
         else if path == "/api/karaoke/fixture-original" {
             data = ["track": ["id": "fixture-original", "title": "부르기 검증 원곡", "duration": 20], "mr": "/media/fixture-original/mr", "words": FeedbackUIFixture.lyrics.map { ["s": $0.number("time"), "w": [["t": $0.string("text")]]] }]
         }
