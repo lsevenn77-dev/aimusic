@@ -92,7 +92,8 @@ test('scoped profile event counts use their own table and leave listening and se
  const count=table=>f.sql.prepare('SELECT count(*) n FROM '+table).get().n;
  const tables=['listens','stream_settlements','payout_statements'],before=tables.map(count);
  const event=(name,detail,viewer=null,kind='artist',id='artist')=>f.call('/api/profile-events','POST',{kind,id,event:name,detail},viewer);
- for(const [name,detail] of [['sns_entry','threads'],['sns_click','instagram'],['featured_video_start',third],['video_start',third],['music_play','one']])assert.equal((await event(name,detail)).status,200);
+ for(const [name,detail] of [['sns_entry','threads'],['sns_click','instagram'],['featured_video_start',third],['featured_video_autoplay',third],['video_start',third],['music_play','one']])assert.equal((await event(name,detail)).status,200);
+ assert.equal((await event('featured_video_autoplay',first)).status,400);
  assert.equal((await event('featured_video_start',first)).status,400);assert.equal((await event('sns_click','x')).status,400);
  assert.equal((await event('follow','','other')).status,400);
  await f.call('/api/artists/artist/follow','PUT',{},'other');assert.equal((await event('follow','','other')).status,200);
@@ -101,7 +102,8 @@ test('scoped profile event counts use their own table and leave listening and se
  assert.equal((await f.call('/api/me/profile','PUT',{name:'제작자',bio:'',social_links:{instagram:sharedURL}})).status,200);
  assert.equal((await event('sns_click','instagram',null,'producer','producer')).status,200);
  assert.equal((await event('video_start',third)).status,200);
- assert.equal(count('profile_event_days'),8);
+ assert.equal(count('profile_event_days'),9);
+ for(const name of ['featured_video_start','featured_video_autoplay'])assert.equal(f.sql.prepare('SELECT count FROM profile_event_days WHERE event=?').get(name).count,1);
  assert.equal(f.sql.prepare("SELECT count FROM profile_event_days WHERE event='video_start'").get().count,2);
  assert.deepEqual(tables.map(count),before);
 });

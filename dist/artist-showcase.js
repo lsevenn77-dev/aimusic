@@ -212,33 +212,41 @@ function unavailableFeaturedVideo(artist,id){
  }catch{return false;}
 }
 function bindArtistVideos(root,d,signal){
- const videos=d.videos||[];
- if(!videos.length)return;
- let popup=null;
+ let popup=null,featuredButton=null;
  const close=()=>{if(popup?.open)popup.close();};
- const player=bindYouTubePlayer({stopOutside:true,onLeave:close,
-  onStart(card){
+ function started(card,mode){
    if(unavailableFeaturedVideo(d.aid,card.dataset.youtubeId))try{sessionStorage.removeItem('aifect.featured-error.'+d.aid);}catch{}
-   profileEvent('artist',d.aid,card.dataset.videoPlacement==='featured'?'featured_video_start':'video_start',card.dataset.youtubeId);},
-  onError(card,code,message){
+   const event=card.dataset.videoPlacement!=='featured'?'video_start':mode==='auto'?'featured_video_autoplay':'featured_video_start';
+   profileEvent('artist',d.aid,event,card.dataset.youtubeId);
+ }
+ function failed(card,code,message){
    card.querySelector('[data-video-external]').hidden=false;
    if([100,101,150].includes(code))try{
     sessionStorage.setItem('aifect.featured-error.'+d.aid,JSON.stringify({id:card.dataset.youtubeId,until:Date.now()+300000}));
    }catch{}
    const featured=root.querySelector('[data-featured-stage]');
-   if(featured?.dataset.featuredStage===card.dataset.youtubeId){
+   if(featured?.contains(card)){
     featured.hidden=true;root.querySelector('[data-gallery-stage]').hidden=false;
     const fallback=root.querySelector('[data-featured-fallback]');fallback.hidden=false;
     fallback.querySelector('[role=status]').textContent=message;
     root.dispatchEvent(new Event('fan-gallery-revealed'));
    }
-  }});
+  }
+ const feature=bindYouTubePlayer({featured:true,signal,onStart(card,mode){if(popup?.open)feature.pause();else started(card,mode);},onError:failed});
+ const player=bindYouTubePlayer({stopOutside:true,signal,onLeave:close,onStart(card){feature.pause();started(card);},onError:failed});
+ function syncFeatured(){
+  const button=root.querySelector('[data-featured-stage]:not([hidden]) [data-artist-video-play]');
+  if(button===featuredButton)return;
+  featuredButton=button;
+  if(button)void feature.open(button);else feature.clear();
+ }
+ syncFeatured();
  root.addEventListener('click',e=>{
   const b=e.target.closest('[data-artist-video-play]');if(!b)return;
   const card=b.closest('[data-youtube-id]'),placement=card.dataset.videoPlacement;
-  if(placement==='featured'){void player.open(b);return;}
-  player.clear();close();
-  const v=videos.find(item=>item.id===card.dataset.youtubeId);if(!v)return;
+  if(placement==='featured'){void feature.open(b);return;}
+  feature.pause();player.clear();close();
+  const v=d.videos.find(item=>item.id===card.dataset.youtubeId);if(!v)return;
   const dialog=document.createElement('dialog');popup=dialog;
   dialog.id='artist-video-dialog';dialog.className='compact-popup artist-video-dialog';dialog.setAttribute('aria-label',v.display_title||v.original_title);
   dialog.innerHTML='<header><button type="button" class="dialog-close" aria-label="닫기">×</button></header>'+artistVideoCard(v,placement);
@@ -247,5 +255,8 @@ function bindArtistVideos(root,d,signal){
   document.body.append(dialog);dialog.showModal();
   const play=dialog.querySelector('[data-artist-video-play]');play.onclick=()=>void player.open(play);void player.open(play);
  },{signal});
- signal.addEventListener('abort',()=>{player.clear();close();},{once:true});
+ window.addEventListener('pagehide',()=>{feature.clear();featuredButton=null;player.clear();close();},{signal});
+ window.addEventListener('pageshow',event=>{if(event.persisted)syncFeatured();},{signal});
+ signal.addEventListener('abort',close,{once:true});
+ return {syncFeatured};
 }

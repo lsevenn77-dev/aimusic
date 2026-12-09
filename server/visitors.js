@@ -41,7 +41,7 @@ export async function recordProfileEvent(req,env,user){
  const b=await req.json().catch(()=>null);
  if(!b||!['artist','producer'].includes(b.kind)||typeof b.id!=='string'||!/^[-\w]{1,96}$/.test(b.id))fail(400,'프로필을 확인해 주세요.');
  const {kind,id,event}=b,detail=b.detail;
- const events=['sns_click','sns_entry','video_start','featured_video_start','music_play','follow','cover'];
+ const events=['sns_click','sns_entry','video_start','featured_video_start','featured_video_autoplay','music_play','follow','cover'];
  if(!events.includes(event)||typeof detail!=='string'||detail.length>96||kind==='producer'&&event!=='sns_click')fail(400,'집계 항목을 확인해 주세요.');
  const day=visitDay(),ip=req.headers.get('cf-connecting-ip')||'local';
  await rate(env,'profile-events:'+await hash(day+':'+ip),180,60);
@@ -55,8 +55,8 @@ export async function recordProfileEvent(req,env,user){
  let countDetail=detail,valid=false;
  if(event==='sns_click')valid=Object.hasOwn(services,detail)&&!!(kind==='artist'?settings.social_links:JSON.parse(profile.links||'{}'))?.[detail];
  else if(event==='sns_entry')valid=detail!=='website'&&Object.hasOwn(services,detail);
- else if(event==='video_start'||event==='featured_video_start')
-  valid=settings.videos?.some(v=>v.id===detail)&&(event!=='featured_video_start'||settings.featured_type==='video'&&settings.featured_video_id===detail);
+ else if(['video_start','featured_video_start','featured_video_autoplay'].includes(event))
+  valid=settings.videos?.some(v=>v.id===detail)&&(event==='video_start'||settings.featured_type==='video'&&settings.featured_video_id===detail);
  else if(event==='follow'){valid=user&&await one(env,"SELECT 1 FROM follows WHERE user_id=? AND kind='artist' AND target_id=?",user.id,id);countDetail='';}
  else if(event==='cover'){valid=user&&await one(env,"SELECT 1 FROM tracks WHERE id=? AND user_id=? AND artist_id=? AND kind='cover' AND status IN ('queued','processing','published')",detail,user.id,id);countDetail='';}
  else if(event==='music_play'){valid=await one(env,"SELECT 1 FROM tracks WHERE id=? AND artist_id=? AND status='published'",detail,id);countDetail='';}

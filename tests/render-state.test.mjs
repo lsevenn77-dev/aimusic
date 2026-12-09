@@ -153,7 +153,8 @@ test('bare home URL is normalized without pushing history and no-JS fallback rem
  const id=c.api.begin('home',undefined,()=>{});c.api.ready(id);assert.equal(c.location.hash,'#home');assert.deepEqual(c.history.state,{retained:true});
  const html=readFileSync('dist/index.html','utf8'),css=readFileSync('dist/render-state.css','utf8');
  assert.ok(html.indexOf('data-render-target hidden')<html.indexOf('<main id="main"'));
- assert.match(css,/html\[data-render-state="ready"\]:not\(:has\(\[data-render-target\]:target,[^\n]+\[data-song-cover-route-target\]:target\)\) #main\{display:none!important\}/);
+ const guard=css.split(/\r?\n/).find(line=>line.startsWith('html[data-render-state="ready"]:not(:has(')&&line.endsWith(' #main{display:none!important}'));
+ for(const target of ['render','song-cover-route','artist-route'])assert.ok(guard?.includes('[data-'+target+'-target]:target'),target);
 });
 
 test('first-paint colors match the shared palette before the stylesheet loads',()=>{

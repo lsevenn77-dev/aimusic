@@ -256,7 +256,7 @@ test('ranking URL normalization retains legacy shared links and validated catego
 });
 
 test('ranking API reads can reuse the short cache while crew membership and room state stay live',()=>{
- const definition=source('app.js').match(/^function canCacheApiRead\(path\)\{[^\n]+\}/m);
+ const definition=source('app.js').match(/^function canCacheApiRead\(path\)\{[\s\S]*?^\}/m);
  assert.ok(definition,'the real API cache policy must be available');
  const c=vm.createContext({});vm.runInContext(definition[0],c);
  for(const path of ['/api/community/rankings','/api/community/rankings?category=crew&period=week&limit=20','/api/community/rankings?category=work&period=week&workKind=duet&offset=20'])assert.equal(c.canCacheApiRead(path),true,path);
