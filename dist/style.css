@@ -155,7 +155,7 @@ details summary{cursor:pointer;color:var(--ds-body);font-size:0.8958125rem}
 .login-card>p{font-size:0.9583125rem;color:var(--ds-muted);margin-bottom:27px}
 .social-login{display:flex;align-items:center;justify-content:center;position:relative;width:100%;min-height:49px;border-radius:7px;margin-top:11px;font-size:0.9583125rem;font-weight:500}
 .social-login b{position:absolute;left:20px;font-size:1.2708125rem}
-.social-login.google{background:#f4f5f0;color:var(--ds-ink)}
+.social-login.google{background:var(--ds-panel);color:var(--ds-text);border:1px solid var(--ds-line)}
 .social-login.apple{background:#0d0f0c;color:var(--ds-text);border:1px solid #4b5147}
 .social-login.kakao{background:#fee500;color:var(--ds-ink)}
 .social-login.email{background:#303a2c;border:1px solid #46523f;color:var(--ds-body)}

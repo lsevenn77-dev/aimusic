@@ -60,14 +60,25 @@ function bindForms(base,param){
  bindStudioForms();bindMoodFields();bindLyricsPanel();if(base==='sing')bindSing(param);
 }
 let googleScriptPromise;
+function observeGoogleButton(host){
+ let lastWidth=0;
+ const observer=new ResizeObserver(([entry])=>{
+  const width=Math.min(400,Math.floor(entry.contentRect.width));
+  if(!width||width===lastWidth)return;
+  lastWidth=width;
+  host.replaceChildren();
+  google.accounts.id.renderButton(host,{theme:'outline_dark',size:'large',type:'standard',text:'continue_with',width,locale:'ko',click_listener:saveResume});
+ });
+ observer.observe(host);
+ return registerRouteCleanup(()=>observer.disconnect());
+}
 async function prepareGoogle(){
- const old=document.querySelector('.social-login.google');let host=$('#google-signin');if(!old&&!host)return;
- if(old){host=document.createElement('div');host.id='google-signin';old.replaceWith(host);}else host.replaceChildren();
+ const host=$('#google-signin');if(!host)return;
  const {nonce}=await api('/api/auth/google/nonce','POST');
  googleScriptPromise ||=new Promise((resolve,reject)=>{if(window.google?.accounts?.id)return resolve();const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=resolve;script.onerror=()=>{googleScriptPromise=null;reject(new Error('Google 로그인 버튼을 불러오지 못했습니다.'));};document.head.appendChild(script);});
  await googleScriptPromise;if(!host.isConnected)return;
- google.accounts.id.initialize({client_id:authConfig.googleClientId,nonce,auto_select:false,callback:async result=>{try{saveResume();const d=await api('/api/auth/google/token','POST',{credential:result.credential});me=d.user;await refreshAuthState();await refreshLibrary();updateAccount();await resumeAfterLogin();location.hash=returnRoute;await render();toast('Google 계정으로 로그인했습니다.');}catch(e){toast(e.message);await prepareGoogle();}}});
- google.accounts.id.renderButton(host,{theme:'outline',size:'large',type:'standard',text:'continue_with',width:Math.min(host.parentElement.clientWidth-60,340),locale:'ko',click_listener:saveResume});
+ google.accounts.id.initialize({client_id:authConfig.googleClientId,nonce,auto_select:false,callback:async result=>{try{saveResume();const d=await api('/api/auth/google/token','POST',{credential:result.credential});me=d.user;await refreshAuthState();await refreshLibrary();updateAccount();await resumeAfterLogin();location.hash=returnRoute;await render();toast('Google 계정으로 로그인했습니다.');}catch(e){toast(e.message);stopButton();if(host.isConnected){host.replaceChildren();await prepareGoogle();}}}});
+ const stopButton=observeGoogleButton(host);
 }
 async function reloadComments(tid,refreshCount=false){
  const list=$('#comments');

@@ -41,13 +41,21 @@
   display:inline-flex;align-items:center;min-height:44px;margin:0;padding:calc(8px) 0;
   color:var(--ds-selected);font-size:var(--pc-font-control,14px);line-height:1.6;text-align:left;
 }
+#main[data-route^="account"] .social-login-group {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:calc(10px);
+  width:min(100%,400px);margin:calc(20px) auto 0;
+}
 #main[data-route^="account"] .account-login-panel .login-divider {
-  gap:calc(12px);margin:calc(20px) 0 calc(16px);font-size:var(--pc-font-caption,13px);line-height:1.5;
+  gap:calc(12px);margin:0;font-size:var(--pc-font-caption,13px);line-height:1.5;
 }
 #main[data-route^="account"] .account-login-panel .login-divider::before,
 #main[data-route^="account"] .account-login-panel .login-divider::after {background:var(--ds-line)}
+#google-signin {
+  /* Match the embedded document's color scheme so its focus margins stay transparent. */
+  color-scheme:light;display:grid;align-items:center;min-width:0;height:40px;
+}
 #main[data-route^="account"] .account-login-panel .social-login {
-  min-height:44px;padding:calc(10px) calc(16px);margin-top:calc(10px);
+  min-height:0;height:40px;padding:0 calc(16px);margin:0;
   border-radius:var(--ds-radius-input);font-size:var(--pc-font-control,14px);line-height:1.5;box-shadow:none;
 }
 #main[data-route^="account"] .account-login-panel .social-login.apple {background:var(--ds-bg);border-color:var(--ds-line)}
