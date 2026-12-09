@@ -8,6 +8,7 @@ struct MemberNicknameField: View {
     let title: String
     @Binding var name: String
     let identifier: String
+    var original: String? = nil
 
     static func validLength(_ name: String, original: String? = nil) -> Bool {
         name == original || (2...limit).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count)
@@ -15,12 +16,14 @@ struct MemberNicknameField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField(title, text: Binding(get: { name }, set: { newValue in
-                let count = newValue.unicodeScalars.count
-                if count <= Self.limit || count < name.unicodeScalars.count { name = newValue }
-            }))
-            .textContentType(.nickname).autocorrectionDisabled().textInputAutocapitalization(.never)
-            .accessibilityIdentifier(identifier)
+            TextField(title, text: $name)
+                .textContentType(.nickname).autocorrectionDisabled().textInputAutocapitalization(.never)
+                .accessibilityIdentifier(identifier)
+                .onChange(of: name) { previous, entered in
+                    let count = entered.unicodeScalars.count
+                    guard entered != original, count > Self.limit, count >= previous.unicodeScalars.count else { return }
+                    name = previous.unicodeScalars.count > Self.limit ? previous : String(entered.unicodeScalars.prefix(Self.limit))
+                }
             Text("\(name.unicodeScalars.count)/\(Self.limit)").font(.caption).foregroundStyle(.secondary)
         }
     }

@@ -116,7 +116,7 @@ struct ProfileEditorView: View {
     var body: some View {
         Form {
             Section("공개 프로필") {
-                MemberNicknameField(title: "아이디 · 활동명", name: $name, identifier: "profile-name")
+                MemberNicknameField(title: "아이디 · 활동명", name: $name, identifier: "profile-name", original: originalName)
                 TextField("소개", text: $bio, axis: .vertical).lineLimit(3...8)
                 PhotosPicker("프로필 사진 선택", selection: $picked, matching: .images)
                 if picked != nil { Text("선택한 사진이 저장 시 업로드됩니다.").font(.caption) }
