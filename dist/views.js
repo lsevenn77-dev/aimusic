@@ -230,6 +230,7 @@ async function renderRoute(showCachedRoute,hashNavigation=false){
  updateBrowseNavigation(base,param);
  const main=$('#main'),account=me?.id||'guest';
  if(!artist)cleanupRouteBindings(main);
+ if(base==='artists'&&main.dataset.route!==raw&&window.history?.state?.artistDirectory)restoreArtistDirectory(main,history.state.artistDirectory);
  const previous=navigationSnapshots.get(navigationKey(main.dataset.route));if(previous&&main.dataset.account===account)previous.scroll=window.scrollY||0;
  let cached=navigationSnapshots.get(navigationKey(raw));
  const pendingView=(typeof playPendingView==='function'?playPendingView(base,param,raw):null)||(typeof crewPendingView==='function'?crewPendingView(base,param,raw):null)||(typeof communityPendingView==='function'?communityPendingView(base,param,raw):null);

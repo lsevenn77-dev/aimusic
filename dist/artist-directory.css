@@ -81,6 +81,9 @@
  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 .artist-directory .directory-name {font-size:var(--pc-font-card,16px); line-height:22px; font-weight:600; color:var(--ds-text)}
+.artist-directory-public .directory-artist {position:relative}
+.artist-directory-public .directory-name a::after {content:""; position:absolute; inset:0}
+.artist-directory-public :is(.directory-photo,.directory-followers,button,[data-user-nickname]) {position:relative; z-index:1}
 .artist-directory .artist-ui-affiliation {margin:0; color:#BB9AD7; font-size:var(--pc-font-meta,13px); line-height:20px}
 .artist-directory .directory-stats {
  grid-row:3; display:flex; justify-content:center; align-items:center; gap:4px;

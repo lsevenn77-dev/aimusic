@@ -1,7 +1,8 @@
 // Both directories use the same portrait, name and information panel.
 function directoryArtistCard(artist, {management = false, owner = false, pins = []} = {}) {
  const id = esc(artist.id), name = esc(artist.name);
- const href = '#artist/' + encodeURIComponent(artist.id);
+ const href = '#artist/' + encodeURIComponent(artist.id) + (management ? '' : '?tab=home');
+ const popup = management ? ' aria-haspopup="dialog"' : '';
  const key = 'artist/' + id;
  const affiliation = management ? '' : `<p class="artist-ui-affiliation" title="소속 ${esc(artist.producer_name)}">소속 ${userNickname(artist.producer_name,{profileId:artist.producer_id})}</p>`;
  let actions = '';
@@ -16,9 +17,9 @@ function directoryArtistCard(artist, {management = false, owner = false, pins = 
   </div>`;
  }
  return `<article class="directory-artist">
-  <a class="directory-photo" href="${href}" aria-label="${name} 프로필 보기" aria-haspopup="dialog">${avatarImage(artist,'artist',false)}</a>
+  <a class="directory-photo" href="${href}" aria-label="${name} ${management?'프로필 보기':'팬페이지'}"${popup}>${avatarImage(artist,'artist',false)}</a>
   <div class="directory-card-info">
-   <div class="directory-name"><a href="${href}" title="${name}" aria-haspopup="dialog">${name}</a></div>
+   <div class="directory-name"><a href="${href}" title="${name}"${popup}>${name}</a></div>
    ${affiliation}
    <div class="directory-stats">
     <span>곡 <span>${number(artist.track_count)}</span></span>
@@ -45,7 +46,22 @@ function ownedArtistDirectory(d,pins,pid){
 function publicArtistDirectory(d){
  const sort=d.sort||'popular';
  const href=o=>'#artists?'+new URLSearchParams({sort,offset:o});
- return `<section class="artist-directory"><header class="directory-heading"><div><h1>AI 아티스트</h1><p>다양한 AI 아티스트의 음악을 만나보세요.</p></div><div class="directory-controls"><span>총 ${number(d.total)}명</span><select data-dropdown="md" data-directory-sort aria-label="아티스트 정렬"><option value="popular" ${sort==='popular'?'selected':''}>인기순</option><option value="recent" ${sort==='recent'?'selected':''}>최신순</option></select></div></header>${d.artists.length?`<div class="directory-grid">${d.artists.map(a=>directoryArtistCard(a)).join('')}</div>`:'<p class="directory-empty">아직 공개된 AI 아티스트가 없습니다.</p>'}<nav class="directory-pagination" aria-label="아티스트 페이지">${d.offset?`<a class="small-button" href="${esc(href(Math.max(0,d.offset-50)))}">이전</a>`:''}${d.nextOffset!==null?`<a class="small-button" href="${esc(href(d.nextOffset))}">다음</a>`:''}</nav></section>`;
+ return `<section class="artist-directory artist-directory-public"><header class="directory-heading"><div><h1>AI 아티스트</h1><p>다양한 AI 아티스트의 음악을 만나보세요.</p></div><div class="directory-controls"><span>총 ${number(d.total)}명</span><select data-dropdown="md" data-directory-sort aria-label="아티스트 정렬"><option value="popular" ${sort==='popular'?'selected':''}>인기순</option><option value="recent" ${sort==='recent'?'selected':''}>최신순</option></select></div></header>${d.artists.length?`<div class="directory-grid">${d.artists.map(a=>directoryArtistCard(a)).join('')}</div>`:'<p class="directory-empty">아직 공개된 AI 아티스트가 없습니다.</p>'}<nav class="directory-pagination" aria-label="아티스트 페이지">${d.offset?`<a class="small-button" href="${esc(href(Math.max(0,d.offset-50)))}">이전</a>`:''}${d.nextOffset!==null?`<a class="small-button" href="${esc(href(d.nextOffset))}">다음</a>`:''}</nav></section>`;
+}
+document.addEventListener('click',event=>{
+ if(!event.target.closest('.artist-directory-public a[href^="#artist/"]')||event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+ history.replaceState({...history.state,artistDirectory:{scroll:window.scrollY,search:$('#global-search').elements.q.value}},'');
+});
+function restoreArtistDirectory(main,saved){
+ // The router hides #main while loading. Restore once the list has its real height.
+ const observer=new ResizeObserver(()=>{
+  if(!main.offsetHeight||!main.querySelector('.artist-directory-public'))return;
+  release();
+  $('#global-search').elements.q.value=saved.search;
+  window.scrollTo({top:saved.scroll,behavior:'instant'});
+ });
+ const release=registerRouteCleanup(()=>observer.disconnect());
+ observer.observe(main);
 }
 // Draft pin operations use the same ordered IDs and three-artist limit as the API.
 function directoryPinChange(ids,id,action){

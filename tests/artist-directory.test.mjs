@@ -1,6 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 import {fixture} from './fixture.mjs';
+import {nicknameContext} from './nickname-context.mjs';
+
+test('public directory photo and name link to the artist home while managed cards keep profile previews',()=>{
+ const context=nicknameContext({esc:String,number:String,icon:()=>'',avatarImage:()=>'',followed:()=>false,
+  document:{addEventListener(){}},window:{addEventListener(){}}});
+ for(const file of ['artist-directory.js','profile-preview.js']){
+  vm.runInContext(readFileSync(new URL('../dist/'+file,import.meta.url),'utf8'),context);
+ }
+ const artist={id:'artist-27',name:'동명이인',producer_id:'producer-2',producer_name:'제작자'};
+ for(const management of [false,true]){
+  const html=context.directoryArtistCard(artist,{management});
+  const links=[...html.matchAll(/<a (?:class="directory-photo" )?href="(#artist\/[^"]+)"([^>]*)>/g)];
+  assert.equal(links.length,2);
+  for(const [,href,attrs] of links){
+   assert.equal(href,management?'#artist/artist-27':'#artist/artist-27?tab=home');
+   assert.equal(attrs.includes('aria-haspopup="dialog"'),management);
+   const link={getAttribute:()=>href,matches:()=>true,closest:selector=>selector==='a[href]'?link:null};
+   assert.equal(context.previewTarget(link)?.key,management?'artist:artist-27':undefined);
+  }
+  assert.match(html,/data-followers="artist\/artist-27"/);
+  if(!management){
+   assert.match(html,/data-follow="artist\/artist-27"/);
+   assert.match(html,/data-profile-preview="producer-2"/);
+  }
+ }
+});
+
 test('artist directory counts all public artists, sorts real follows and paginates without losing identity',async t=>{
  const f=await fixture(t);
  for(let i=0;i<52;i++){
