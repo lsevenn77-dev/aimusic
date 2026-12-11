@@ -96,6 +96,7 @@ import {coverRoute} from './covers.js';
 import {duetRoute} from './duets.js';
 import {giftRoute} from './gifts.js';
 import {payoutRoute} from './payouts.js';
+import {workboardStats} from './workboard-stats.js';
 import {adminDashboardRoute} from './admin-dashboard.js';
 import {adminProductRoute} from './admin-products.js';
 import {checkDeletionAfterInventory,checkPendingDeletions} from './product-deletion-policy.js';
@@ -123,6 +124,7 @@ async function fetchRequest(req,env,ctx){
  const url=new URL(req.url),path=url.pathname;
  const fishingClock=path.startsWith('/api/crew-fishing/')?{receivedTime:Date.now(),started:performance.now()}:undefined;
  try{
+  if(path==='/api/integrations/workboard/stats')return await workboardStats(req,env,url.searchParams);
   queueWelcomeCampaign(req,env,ctx);
   queuePremiumOpenNotice(req,env,ctx);
   if(url.hostname==='www.aifect.co.kr'){
