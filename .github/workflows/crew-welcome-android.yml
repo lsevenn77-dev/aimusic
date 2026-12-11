@@ -24,16 +24,32 @@ jobs:
       - working-directory: app/android
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          bash gradlew --console=plain --max-workers=3 -PaifectTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+          cat > "$RUNNER_TEMP/crew-maven.init.gradle" <<'GRADLE'
+          allprojects {
+              [buildscript.repositories, repositories].each { repositories ->
+                  repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach {
+                      if (url.host == 'repo.maven.apache.org') url = uri('https://maven-central.storage-download.googleapis.com/maven2')
+                  }
+              }
+          }
+          GRADLE
+          bash gradlew -I "$RUNNER_TEMP/crew-maven.init.gradle" --console=plain --max-workers=3 -PaifectTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
           mkdir -p "$RUNNER_TEMP/lyrics-apks"
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/lyrics-apks/"
           cd "$RUNNER_TEMP/lyrics-apks"
           sha256sum *.apk > SHA256SUMS
-      - run: AIFECT_TEST_SUITE=kr.co.aifect.app.DesignCaptureTest bash .github/scripts/lyrics-android.sh crewWelcomeSendsImmediatelyAndStaysHiddenAfterReopening crewVisitorIntroductionWaitsForConfirmationAndChatStillRequiresFreshHistory
+      - name: Verify the welcome button and membership guard on the emulator
+        run: |
+          for attempt in 1 2; do
+            if AIFECT_TEST_SUITE=kr.co.aifect.app.DesignCaptureTest bash .github/scripts/lyrics-android.sh crewWelcomeSendsImmediatelyAndStaysHiddenAfterReopening crewVisitorIntroductionWaitsForConfirmationAndChatStillRequiresFreshHistory; then exit 0; fi
+            if [[ "$attempt" == 2 ]] || ! grep -q 'performMeasureAndLayout called during measure layout' "$RUNNER_TEMP/lyrics-android/instrumentation.txt"; then exit 1; fi
+            cp "$RUNNER_TEMP/lyrics-android/instrumentation.txt" "$RUNNER_TEMP/lyrics-android/first-instrumentation.txt"
+          done
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
           name: Android-crew-welcome-verification
           path: ${{ runner.temp }}/lyrics-android/
           retention-days: 7
+
 
