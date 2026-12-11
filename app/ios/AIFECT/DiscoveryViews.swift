@@ -136,7 +136,11 @@ struct CoverRankingView: View {
                     HStack(spacing: 12) {
                         Text("\(periodName) 좋아요 \(row.int("rank_likes"))").font(.system(size: 12)).foregroundStyle(Brand.aqua)
                         Spacer(minLength: 0)
-                        Button { Task { await model.toggleLike(song) } } label: { Image(systemName: model.likes.contains { $0.id == song.id } ? "heart.fill" : "heart").font(.system(size: 15)).foregroundStyle(Brand.pink) }.accessibilityLabel(song.title + " 좋아요")
+                        Button { Task { await model.toggleLike(song) } } label: {
+                            TrackEngagementView(song: song) { likes, _ in
+                                Label("\(likes)", systemImage: model.likes.contains { $0.id == song.id } ? "heart.fill" : "heart")
+                            }.font(.system(size: 12)).foregroundStyle(Brand.pink)
+                        }.accessibilityLabel(song.title + " 좋아요")
                         Button { model.navigationPath.append(song) } label: { TrackEngagementView(song: song) { _, comments in Label("\(comments)", systemImage: "bubble.right") }.font(.system(size: 12)) }.accessibilityLabel(song.title + " 댓글")
                     }.frame(minHeight: 32)
                 }.frame(maxWidth: .infinity, alignment: .leading)
