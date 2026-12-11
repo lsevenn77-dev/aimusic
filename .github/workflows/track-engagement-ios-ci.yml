@@ -9,9 +9,11 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa45551a30e30af803
-        with:
-          persist-credentials: false
+      - name: Check out the verification commit
+        run: |
+          git init
+          git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
       - name: Test track metrics in the iPhone simulator
         run: |
           xcodebuild test -project app/ios/AIFECT.xcodeproj -scheme AIFECT -configuration Debug \
