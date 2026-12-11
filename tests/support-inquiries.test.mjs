@@ -4,6 +4,8 @@ import {inflateSync} from 'node:zlib';
 import {fixture} from './fixture.mjs';
 import worker from '../server/index.js';
 import {hash} from '../server/auth.js';
+import {dispatchPush} from '../server/push.js';
+import {exportPKCS8,generateKeyPair} from 'jose';
 
 const memberAPI='/api/support/inquiries',adminAPI='/api/admin/support/inquiries';
 const settings={ADMIN_USER_IDS:'owner,operator'};
@@ -27,7 +29,7 @@ test('member receipt, operator response and follow-up share one private thread e
   const id=responses[0].body.id;
   assert.equal(responses[1].body.id,id);
   assert.equal((await f.call(memberAPI,'POST',{...body,body:'changed'},'other')).status,409);
-  assert.deepEqual(counts(f),[1,1,1,0]);
+  assert.deepEqual(counts(f),[1,1,2,0]);
 
   const own=memberAPI+'/'+id,admin=adminAPI+'/'+id;
   assert.equal((await f.call(own,'GET',null,'owner')).status,404);
@@ -45,18 +47,21 @@ test('member receipt, operator response and follow-up share one private thread e
   assert.equal((await f.call(own+'/messages','POST',reply('followup',2),'other')).status,201);
   const notices=(await f.call('/api/notifications','GET',null,'other')).body.items;
   assert.deepEqual(notices.map(n=>[n.kind,n.source_title,n.detail]).sort(),[
-    ['inquiry_answered','문의하신 내용에 답변이 등록되었습니다.','고객센터 답변을 확인해 주세요.'],
+    ['inquiry_answered','1:1 문의 답변이 등록되었습니다.','문의하신 내용에 대한 답변이 등록되었습니다. 내 문의 내역에서 확인해 주세요.'],
     ['inquiry_received','문의가 접수되었습니다.','문의하신 내용을 확인한 후 답변을 안내해 드리겠습니다.']
   ]);
-  assert.ok(notices.every(n=>n.available===1&&n.href==='#notifications?inquiry='+id));
+  assert.ok(notices.every(n=>n.available===1&&n.href===(n.kind==='inquiry_answered'?'#support/inquiries/':'#notifications?inquiry=')+id));
+  const adminNotices=(await f.call('/api/notifications')).body.items;
+  assert.deepEqual(adminNotices.map(n=>n.kind).sort(),['inquiry_followup','inquiry_submitted']);
+  assert.ok(adminNotices.every(n=>n.available===1&&n.href==='#notifications?inquiry_admin='+id));
   await f.call('/api/notifications/read','POST',{ids:notices.map(n=>n.id)},'other');
   const detail=(await f.call(own,'GET',null,'other')).body;
   assert.equal(detail.inquiry.status,'followup');
   assert.deepEqual(detail.messages.map(m=>[m.sequence,m.author_role]),[[1,'member'],[2,'operator'],[3,'member']]);
   assert.equal(detail.inquiry.context,undefined);
-  assert.deepEqual(counts(f),[1,3,2,1]);
+  assert.deepEqual(counts(f),[1,3,4,1]);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM direct_messages').get().n,0);
-  assert.equal(f.sql.prepare('SELECT count(*) n FROM push_outbox').get().n,0);
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM push_outbox').get().n,3);
 });
 
 test('two operators replying to the same version produce one answer, audit and notification',async t=>{
@@ -67,7 +72,7 @@ test('two operators replying to the same version produce one answer, audit and n
   const thread=adminAPI+'/'+id+'/messages';
   const actions=await Promise.all([f.call(thread,'POST',reply('answer',1),'owner'),f.call(thread,'POST',reply('answer',1),'operator')]);
   assert.deepEqual(actions.map(r=>r.status).sort(),[201,409]);
-  assert.deepEqual(counts(f),[1,2,2,1]);
+  assert.deepEqual(counts(f),[1,2,4,1]);
   const closed=await f.call(thread,'POST',reply('close',2));
   assert.equal(closed.status,201);
   const own=memberAPI+'/'+id,followup=reply('followup',3);
@@ -128,11 +133,54 @@ test('notification write failure rolls back each complete transaction and the sa
   const path=adminAPI+'/'+id+'/messages',answer=reply('answer',1);
   interrupt();
   assert.equal((await f.call(path,'POST',answer)).status,500);
-  assert.deepEqual(counts(f),[1,1,1,0]);
+  assert.deepEqual(counts(f),[1,1,2,0]);
   const prior=(await f.call(adminAPI+'/'+id)).body.inquiry;
   assert.deepEqual([prior.status,prior.version],['open',1]);
   resume();
   assert.equal((await f.call(path,'POST',answer)).status,201);
   assert.equal((await f.call(path,'POST',answer)).status,200);
-  assert.deepEqual(counts(f),[1,2,2,1]);
+  assert.deepEqual(counts(f),[1,2,3,1]);
+});
+
+test('inquiry notifications send each committed message once and link to the permitted detail',async t=>{
+  const f=await fixture(t,settings),appTokens={owner:'o'.repeat(40),other:'m'.repeat(40)};
+  for(const [user,token] of Object.entries(appTokens)){
+    assert.equal((await f.call('/api/push/device','PUT',{token,platform:user==='owner'?'android':'ios',account_id:user},user)).status,200);
+  }
+  const id=(await f.call(memberAPI,'POST',form(),'other')).body.id;
+  const admin=adminAPI+'/'+id,own=memberAPI+'/'+id;
+  const answer=reply('answer',1);
+  assert.equal((await f.call(admin+'/messages','POST',answer)).status,201);
+  assert.equal((await f.call(admin+'/messages','POST',answer)).status,200);
+  const first=(await f.call(admin)).body.messages.at(-1);
+  assert.equal((await f.call(admin+'/manage','POST',{...reply('edit',2),message_id:first.id})).status,200);
+  assert.equal((await f.call(own+'/messages','POST',reply('followup',3),'other')).status,201);
+  assert.deepEqual((await f.call(adminAPI+'?status=followup&sort=recent')).body.items.map(x=>x.id),[id]);
+  assert.equal((await f.call(admin+'/messages','POST',reply('answer',4))).status,201);
+  assert.equal((await f.call(adminAPI+'?status=followup')).body.items.length,0);
+  assert.equal((await f.call(own,'GET',null,'other')).body.inquiry.status,'answered');
+  assert.equal((await f.call('/api/notifications/summary','GET',null,'other')).body.unread,3);
+
+  const {privateKey}=await generateKeyPair('RS256',{extractable:true});
+  const env={DB:f.DB,...settings,FCM_SERVICE_ACCOUNT:JSON.stringify({project_id:'aifect-test',client_email:'test@example.test',private_key:await exportPKCS8(privateKey)})};
+  const original=globalThis.fetch,delivered=[];
+  t.after(()=>{globalThis.fetch=original;});
+  globalThis.fetch=async(url,options)=>{
+    if(url.includes('oauth2'))return Response.json({access_token:'isolated-test',expires_in:3600});
+    delivered.push(JSON.parse(options.body).message);
+    return Response.json({});
+  };
+  await dispatchPush(env);
+  await dispatchPush(env);
+  assert.equal(delivered.length,4);
+  const member=delivered.filter(message=>message.token===appTokens.other);
+  const operator=delivered.filter(message=>message.token===appTokens.owner);
+  assert.equal(member.length,2);
+  assert.ok(member.every(({data,apns})=>data.route==='#support/inquiries/'+id&&data.title==='1:1 문의 답변이 등록되었습니다.'&&data.body===apns.payload.aps.alert.body));
+  assert.deepEqual(operator.map(({data})=>data.activity).sort(),['inquiry_followup','inquiry_submitted']);
+  assert.ok(operator.every(({data})=>data.route==='#notifications?inquiry_admin='+id));
+  const notification='/api/notifications/'+encodeURIComponent(member[0].data.notification_id)+'/open';
+  assert.equal((await f.call(notification,'POST',{},'owner')).status,404);
+  assert.equal((await f.call(notification,'POST',{},'other')).body.href,'#support/inquiries/'+id);
+  assert.equal((await f.call('/api/notifications/summary','GET',null,'other')).body.unread,2);
 });

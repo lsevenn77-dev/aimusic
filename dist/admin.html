@@ -13,6 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/admin.css?v=contact-inquiries">
+  <link rel="stylesheet" href="/support-ui.css">
   <link rel="stylesheet" href="/promo-consent.css">
   <link rel="stylesheet" href="/admin-products.css?v=product-deletion">
   <link rel="stylesheet" href="/lounge-moderation.css">
@@ -212,7 +213,8 @@
                 <form class="inline-controls" id="support-filters">
                   <input type="search" id="support-keyword" name="q" maxlength="160" aria-label="회원 닉네임, ID, 제목 또는 문의 내용" placeholder="회원 · 제목 · 내용 검색">
                   <select name="category" aria-label="문의 유형"><option value="">모든 유형</option></select>
-                  <select name="status" aria-label="처리 상태"><option value="">모든 상태</option><option value="pending">답변 대기</option><option value="open">접수 완료</option><option value="waiting">검토 중</option><option value="answered">답변 완료</option></select>
+                  <select name="status" aria-label="처리 상태"><option value="">모든 상태</option><option value="pending">답변 대기</option><option value="followup">추가 문의 · 답변 대기</option><option value="waiting">검토 중</option><option value="answered">답변 완료</option></select>
+                  <select name="sort" aria-label="문의 정렬"><option value="pending">답변 대기 우선</option><option value="recent">최근 회원 문의순</option></select>
                   <label>접수 시작일 <input type="date" name="from"></label><label>접수 종료일 <input type="date" name="to"></label>
                   <input type="hidden" name="member"><button type="submit" class="small-button">조회</button>
                   <button type="button" class="small-button" id="support-member-clear" hidden>이전 문의 필터 해제</button>
@@ -289,6 +291,7 @@
   <script defer src="/admin-gift-dispatch.js?v=product-operations"></script>
   <script defer src="/admin-support-reports.js"></script>
   <script defer src="/lounge-core.js"></script>
+  <script defer src="/case-images.js"></script>
   <script defer src="/lounge-moderation-ui.js"></script>
   <script defer src="/admin-lounge.js"></script>
   <script defer src="/promo-consent.js"></script>

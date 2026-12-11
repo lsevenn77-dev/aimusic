@@ -1,6 +1,6 @@
 import {SUPPORT_MESSAGE_PREFIX} from '../shared/site-info.js';
 import {one,rows,query,now,fail,str,json,rate} from './db.js';
-import {hash,isAdmin,requireUser} from './auth.js';
+import {configuredAdminIds,hash,isAdmin,requireUser} from './auth.js';
 import {inquiryLabels,inquiryTypes,noticeText} from '../shared/support-cases.js';
 import {loungeLimits} from '../shared/lounge.js';
 import {attachmentBytes,attachmentResponse} from './case-images.js';
@@ -86,10 +86,23 @@ async function send(req,env,user,admin,caseId,content){
   writes.push(query(env,'INSERT INTO admin_audit(id,admin_id,action,target,created) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=?)',
     'audit:'+key,user.id,'support:'+action,JSON.stringify({inquiry:cid,message:key}),at,key));
  }
- if(admin&&parent.user_id!==user.id){
+ if(admin){
   const [label,detail]=noticeText.inquiry_answered;
-  writes.push(query(env,"INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created) SELECT ?,?,'inquiry_answered','inquiry',?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=?)",
+  writes.push(query(env,`INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created)
+   SELECT ?,?,'inquiry_answered','inquiry',?,?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=?)`,
    'answer:'+key,parent.user_id,cid,label,detail,at,key));
+  writes.push(query(env,`INSERT INTO push_outbox(id,recipient,kind,target,created)
+   SELECT id,recipient,kind,target,created FROM activity_notifications WHERE id=?`,'answer:'+key));
+ }else{
+  const kind=creating?'inquiry_submitted':'inquiry_followup',admins=configuredAdminIds(env);
+  const [label,detail]=noticeText[kind],prefix=kind+':'+key+':';
+  writes.push(query(env,`INSERT INTO activity_notifications(id,recipient,kind,target_kind,target,source_title,detail,created)
+   SELECT ?||id,id,?,'inquiry',?,?,?,? FROM users
+   WHERE id IN (SELECT value FROM json_each(?)) AND provider!='deleted' AND account_type='human'
+   AND EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=?)`,prefix,kind,cid,label,detail,at,JSON.stringify(admins),key));
+  writes.push(query(env,`INSERT INTO push_outbox(id,recipient,kind,target,created)
+   SELECT id,recipient,kind,target,created FROM activity_notifications
+   WHERE target=? AND kind=? AND substr(id,1,?)=?`,cid,kind,prefix.length,prefix));
  }
  for(const [position,data] of images.entries())writes.push(query(env,`INSERT INTO support_inquiry_images(message_id,position,data)
   SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM support_inquiry_messages WHERE id=? AND request_hash=?) ON CONFLICT DO NOTHING`,key,position,data,key,signature));
@@ -120,7 +133,7 @@ async function inquiryList(env,q,user,admin){
  const filters=[],args=[];
  if(!admin){filters.push('c.user_id=?');args.push(user.id);}
  const status=q.get('status')||'';
- const states={pending:`c.status IN ${pendingStates}`,answered:`c.status IN ${answerStates}`,open:"c.status IN ('open','followup')",waiting:"c.status='waiting'"};
+ const states={pending:`c.status IN ${pendingStates}`,answered:`c.status IN ${answerStates}`,open:"c.status IN ('open','followup')",waiting:"c.status='waiting'",followup:"c.status='followup'"};
  if(status){if(!Object.hasOwn(states,status)||(!admin&&!['pending','answered'].includes(status)))fail(400,'문의 상태를 확인해 주세요.');filters.push(states[status]);}
  if(admin){
   const category=q.get('category'),member=q.get('member'),term=(q.get('q')||'').trim().slice(0,160);
@@ -140,11 +153,15 @@ async function inquiryList(env,q,user,admin){
    filters.push(clause);args.push(date/1000+(key==='to'?86400:0));
   }
  }
+ const order=q.get('sort')||'pending';
+ if(admin&&!['pending','recent'].includes(order))fail(400,'문의 정렬을 확인해 주세요.');
  const items=await rows(env,`SELECT c.id,c.category,c.title,c.source,c.status,c.created,c.updated,c.answered_at,
-  ${admin?`c.user_id,k.code public_id,${publicNameSQL('u')} member_name`:unreadSQL+' unread'} FROM support_inquiries c
+  ${admin?`c.user_id,k.code public_id,${publicNameSQL('u')} member_name,
+   COALESCE((SELECT m.created FROM support_inquiry_messages m WHERE m.inquiry_id=c.id AND m.author_role='member' ORDER BY m.sequence DESC LIMIT 1),c.created) last_member_at`:unreadSQL+' unread'} FROM support_inquiries c
   ${admin?'LEFT JOIN users u ON u.id=c.user_id LEFT JOIN public_profile_ids k ON k.user_id=u.id':''}
   ${filters.length?'WHERE '+filters.join(' AND '):''}
-  ORDER BY ${admin?`c.status IN ${pendingStates} DESC,`:''} c.updated DESC,c.id DESC LIMIT 51 OFFSET ?`,...args,offset);
+  ORDER BY ${admin?(order==='pending'?`c.status IN ${pendingStates} DESC,`:'')+' last_member_at DESC,':''}
+   c.updated DESC,c.id DESC LIMIT 51 OFFSET ?`,...args,offset);
  return json({items:items.slice(0,50),more:items.length>50});
 }
 
@@ -250,11 +267,12 @@ export async function inquiryRoute(req,env,path,user){
  }
  if(operation)fail(404,'문의를 찾을 수 없습니다.');
  const messages=await rows(env,`SELECT id,author_role,body,image IS NOT NULL has_image,sequence,created,edited_at,
-  (SELECT json_group_array(a.position) FROM support_inquiry_images a WHERE a.message_id=m.id) images
+  (SELECT json_group_array(a.position ORDER BY a.position) FROM support_inquiry_images a WHERE a.message_id=m.id) images
   ${admin?',actor_id':''} FROM support_inquiry_messages m WHERE inquiry_id=? ORDER BY sequence`,id);
  for(const m of messages)m.images=JSON.parse(m.images);
- const member=admin?await one(env,`SELECT u.id,${publicNameSQL('u')} name,k.code public_id,u.provider='deleted' withdrawn
-  FROM users u LEFT JOIN public_profile_ids k ON k.user_id=u.id WHERE u.id=?`,item.user_id):null;
+ const member=admin?await one(env,`SELECT u.id,${publicNameSQL('u')} name,k.code public_id,u.provider='deleted' withdrawn,
+  CASE WHEN u.provider!='deleted' THEN p.id END profile_id,CASE WHEN u.provider!='deleted' THEN p.image_version END image_version
+  FROM users u LEFT JOIN public_profile_ids k ON k.user_id=u.id LEFT JOIN producers p ON p.user_id=u.id WHERE u.id=?`,item.user_id):null;
  const history=admin?await rows(env,'SELECT actor_id,action,body,target,created FROM support_inquiry_actions WHERE inquiry_id=? ORDER BY created,rowid',id):null;
  return json({inquiry:{id:item.id,title:item.title,category:item.category,status:item.status,version:item.version,created:item.created,source:item.source,
   answered_at:item.answered_at,updated:item.updated,

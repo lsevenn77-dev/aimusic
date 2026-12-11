@@ -228,8 +228,9 @@ async function fetchRequest(req,env,ctx){
   const noticesAdmin=path==='/api/admin/notices'||path.startsWith('/api/admin/notices/');
   const supportWrite=req.method==='POST'&&/^\/api\/(?:admin\/)?support\/(?:inquiries|reports)(?:\/[\w-]+\/(?:messages|appeal))?$/.test(path);
   const artistProfileWrite=/^\/api\/studio\/artists(?:\/[\w-]+)?$/.test(path)&&['POST','PUT'].includes(req.method);
-  const attachmentWrite=(req.method==='POST'&&/^\/api\/(?:support\/inquiries(?:\/[\w-]+\/messages)?|(?:admin\/)?lounge)$/.test(path))||(req.method==='PATCH'&&/^\/api\/lounge\/[\w-]+$/.test(path));
-  const maxJson=attachmentWrite?(path.startsWith('/api/support/')?attachmentJSONLimit:loungeAttachmentJSONLimit):artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:(path==='/api/visits'||path==='/api/profile-events')?512:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
+  const inquiryAttachments=req.method==='POST'&&/^\/api\/(?:support\/inquiries|(?:admin\/)?support\/inquiries\/[\w-]+\/messages)$/.test(path);
+  const attachmentWrite=inquiryAttachments||(req.method==='POST'&&/^\/api\/(?:admin\/)?lounge$/.test(path))||(req.method==='PATCH'&&/^\/api\/lounge\/[\w-]+$/.test(path));
+  const maxJson=attachmentWrite?(inquiryAttachments?attachmentJSONLimit:loungeAttachmentJSONLimit):artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:(path==='/api/visits'||path==='/api/profile-events')?512:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
   const binary=path==='/api/listening/photos'||path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
   // Some ingress requests expose an empty stream for HEAD/GET (Content-Length: 0).
   // Rebuilding those with a body throws before the public media handler runs.
@@ -255,7 +256,11 @@ async function fetchRequest(req,env,ctx){
   if(user&&viewerServiceRestricted(user)&&!serviceRestrictionAllowed(path,req.method))
    fail(403,'서비스 이용이 제한된 상태입니다. 알림에서 사유와 기간을 확인해 주세요.');
   const promo=await promoConsentRoute(req,env,path,user);if(promo)return promo;
-  const inquiry=await inquiryRoute(req,env,path,user);if(inquiry)return inquiry;
+  const inquiry=await inquiryRoute(req,env,path,user);
+  if(inquiry){
+   if(inquiry.status===201)ctx.waitUntil(dispatchPush(env).catch(()=>console.error('Inquiry push dispatch failed')));
+   return inquiry;
+  }
   if(path==='/api/gold/toss/confirm')return await tossGoldConfirmRoute(req,env,user);
   if(path==='/api/account/summary'||path==='/api/account/payments')return await accountOverviewRoute(req,env,path,user);
   if(path==='/api/admin/product-native-review')return await createNativeProductReview(req,env,user);

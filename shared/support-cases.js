@@ -4,7 +4,7 @@ export const inquiryTypes = {
 };
 export const inquiryFormTypes={general:'서비스 이용',technical:'오류 및 버그',billing:'결제 및 환불',account:'계정 및 로그인',payout:'정산 및 수익',suggestion:'건의 및 개선 제안',other:'기타'};
 export const inquiryLabels={...inquiryTypes,...inquiryFormTypes};
-export const inquiryDisplayStates={open:'접수 완료',followup:'접수 완료',waiting:'검토 중',answered:'답변 완료',closed:'답변 완료'};
+export const inquiryDisplayStates={open:'답변 대기',followup:'답변 대기',waiting:'검토 중',answered:'답변 완료',closed:'답변 완료'};
 export const inquiryStates = {open:'접수',answered:'답변 완료',waiting:'추가 자료 요청',followup:'추가 문의',closed:'종결'};
 export const reportReasons = {
   low_quality:'음질 문제', playback:'재생 및 파일 오류', metadata:'가사·콘텐츠 정보 오류',
@@ -13,7 +13,9 @@ export const reportReasons = {
 };
 export const noticeText = {
   inquiry_received:['문의가 접수되었습니다.','문의하신 내용을 확인한 후 답변을 안내해 드리겠습니다.'],
-  inquiry_answered:['문의하신 내용에 답변이 등록되었습니다.','고객센터 답변을 확인해 주세요.'],
+  inquiry_answered:['1:1 문의 답변이 등록되었습니다.','문의하신 내용에 대한 답변이 등록되었습니다. 내 문의 내역에서 확인해 주세요.'],
+  inquiry_submitted:['새 1:1 문의가 등록되었습니다.','어드민 문의 관리에서 확인해 주세요.'],
+  inquiry_followup:['1:1 추가 문의가 등록되었습니다.','어드민 문의 관리에서 확인해 주세요.'],
   report_received:['신고가 접수되었습니다.','운영자가 신고 내용을 검토합니다.'],
   report_resolved:['신고 처리가 완료되었습니다.',''],
   report_action:['운영자의 안내가 도착했습니다.','처리 사유 및 이의제기 방법을 확인해 주세요.']

@@ -10,7 +10,8 @@ import {queueStudioIssueDigests,refreshStudioIssueDigest} from './studio-issue-d
 import {noticeVisible} from './notice-visibility.js';
 
 const kinds=['dm','comment','gift','fan_comment','participation','artist_follower','artist_release','crew_important','work_status'];
-const eventKinds=[...kinds,'crew','person_gift','crew_invite','crew_approved','crew_request','dubbing_complete','dubbing_participation','artist_digest','official_notice','lounge_sanction'];
+const inquiryEvents=['inquiry_submitted','inquiry_followup','inquiry_answered'];
+const eventKinds=[...kinds,'crew','person_gift','crew_invite','crew_approved','crew_request','dubbing_complete','dubbing_participation','artist_digest','official_notice','lounge_sanction',...inquiryEvents];
 let credentialCache;
 let retryAfter=0;
 export function retryPush(env,ctx){
@@ -73,6 +74,8 @@ export function notificationData(event){
  }
  // Existing native apps already open song targets for comment notifications.
  if(event.kind==='artist_digest')return {notification_id:'',kind:'notifications',activity:'artist_digest',target:event.target,recipient:event.recipient,route:'#notifications?filter=artists',title:'오늘의 아티스트 소식',body:event.body||'새 팔로워와 신곡 소식을 알림함에서 확인해 보세요.'};
+ if(inquiryEvents.includes(event.kind))return {notification_id:event.id,kind:'notifications',activity:event.kind,target:event.target,recipient:event.recipient,
+  route:event.route,title:event.title,body:event.body};
  if(event.kind==='lounge_sanction')return {notification_id:event.id,kind:'notifications',activity:event.kind,target:event.target,recipient:event.recipient,
   route:event.route||'#notifications',title:event.title||'라운지 운영정책 안내',body:event.body||'알림에서 자세한 내용을 확인해 주세요.'};
  if(['fan_comment','crew_invite','crew_approved','crew_request','dubbing_complete','dubbing_participation','work_status'].includes(event.kind)){const titles={fan_comment:'팬라운지에 댓글·답글이 달렸습니다',crew_invite:'크루 초대를 받았습니다',crew_approved:'크루 가입이 승인되었습니다',crew_request:'작품 참여 요청이 도착했습니다',dubbing_complete:'참여한 더빙이 완성되었습니다',dubbing_participation:'내 작품에 더빙 참여가 공개되었습니다',work_status:'작품 공개 상태를 확인해 주세요'};return {notification_id:event.id||'',kind:'notifications',activity:event.kind,target:event.target,recipient:event.recipient,route:event.route||'#notifications',title:event.title||titles[event.kind],body:event.body||'알림함에서 자세한 내용을 확인해 보세요.'};}
@@ -104,7 +107,7 @@ export async function dispatchPush(env){
  let auth;try{auth=await accessToken(env);}catch{console.error('Push authorization failed');return;}
  await Promise.allSettled(events.map(async event=>{
   if(!eventKinds.includes(event.kind))return;
-  const sanction=event.kind==='lounge_sanction';
+  const sanction=event.kind==='lounge_sanction',inquiry=inquiryEvents.includes(event.kind);
   const pushResult=result=>env.DB.prepare('UPDATE lounge_moderation SET push_result=? WHERE id=? AND member_id=?').bind(result,event.target,event.recipient);
   const finish=async result=>{
    const complete=env.DB.prepare('UPDATE push_outbox SET delivered=1 WHERE id=?').bind(event.id);
@@ -126,6 +129,9 @@ export async function dispatchPush(env){
   if(sanction&&(!activity||activity.recipient!==event.recipient||activity.target!==event.target||activity.target_kind!=='lounge_sanction')){
    await finish('unavailable');return;
   }
+  if(inquiry&&(!activity||activity.recipient!==event.recipient||activity.target!==event.target||activity.target_kind!=='inquiry'||activity.kind!==event.kind)){
+   await finish('unavailable');return;
+  }
   if(studio&&activity?.entity_id!=='open'){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
   if(!activity&&event.kind==='comment'){const cid=event.id.slice(8).split(':')[0],c=await one(env,'SELECT user_id,deleted_at FROM comments WHERE id=?',cid);if(!c||c.deleted_at){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}activity={kind:'comment',target:event.target,recipient:event.recipient,actor_id:c.user_id,entity_id:cid};}
   if(event.kind==='dm'){const m=await one(env,`SELECT m.sender_id FROM direct_messages m JOIN users u ON u.id=m.sender_id WHERE ${reportVisibleSQL('dm','m.id')} AND m.id=? AND m.recipient_id=? AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=m.sender_id AND blocked_id=m.recipient_id) OR (user_id=m.recipient_id AND blocked_id=m.sender_id))`,event.id.slice(3),event.recipient);if(!m){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}}
@@ -136,12 +142,12 @@ export async function dispatchPush(env){
    if((!resolved.available&&!(gift&&resolved.unavailable_reason==='source'))||activity.actor_id&&!await one(env,"SELECT 1 FROM users WHERE id=? AND provider!='deleted'",activity.actor_id)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
    if(gift)event.source=resolved;
    event.route=resolved.href;
-   if(studio||sanction){event.title=activity.source_title;event.body=activity.detail.slice(0,180);}
+   if(studio||sanction||inquiry){event.title=activity.source_title;event.body=activity.detail.slice(0,180);}
    else event.body=[activity.source_title,activity.detail].filter(Boolean).join(' · ').slice(0,180);
   }
   if(event.kind==='artist_digest'){event.body=await artistDigestBody(env,event.recipient,event.target);if(!event.body){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}}
   if(activity?.actor_id&&await one(env,'SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)',event.recipient,activity.actor_id,activity.actor_id,event.recipient)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}
-  const preference=sanction?'work_status':['crew','official_notice','artist_digest'].includes(event.kind)?'dm':event.kind==='person_gift'?'gift':
+  const preference=sanction||inquiry?'work_status':['crew','official_notice','artist_digest'].includes(event.kind)?'dm':event.kind==='person_gift'?'gift':
    event.kind.startsWith('crew_')?'crew_important':event.kind.startsWith('dubbing_')?'participation':event.kind;
   const preferenceSQL=event.kind==='artist_digest'?'1=1':`COALESCE(p.${preference},1)=1`;
   if(event.kind==='participation'&&!await one(env,`SELECT t.id FROM tracks t WHERE t.id=? AND ${VISIBLE()}`,event.target)){await run(env,'UPDATE push_outbox SET delivered=1 WHERE id=?',event.id);return;}

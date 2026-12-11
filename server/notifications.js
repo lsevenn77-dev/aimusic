@@ -3,7 +3,7 @@ import {noticeText} from '../shared/support-cases.js';
 import {loungeSanctionHref,loungeTarget} from '../shared/lounge.js';
 import {namedArtistSQL} from './artist-identity.js';
 import {one,rows,run,now,fail,json,rate} from './db.js';
-import {requireUser} from './auth.js';
+import {configuredAdminIds,requireUser} from './auth.js';
 import {voiceCall} from './voice-bridge.js';
 import {publicNameSQL,producerNameSQL} from './identity.js';
 import {VISIBLE} from './catalog.js';
@@ -138,8 +138,11 @@ export async function resolveNotification(env,n,{opening=false}={}){
   return {actor_name:'AIFECT',available:Number(!!owned),href:owned?'#notifications?report='+encodeURIComponent(n.target):'',unavailable:owned?'':'신고 처리 내용을 확인할 수 없습니다.'};
  }
  if(n.target_kind==='inquiry'){
-  const owned=await one(env,'SELECT id FROM support_inquiries WHERE id=? AND user_id=?',n.target,n.recipient);
-  return {actor_name:'AIFECT',available:Number(!!owned),href:owned?'#notifications?inquiry='+encodeURIComponent(owned.id):'',unavailable:owned?'':'문의 내용을 확인할 수 없습니다.'};
+  const adminNotice=n.kind==='inquiry_submitted'||n.kind==='inquiry_followup';
+  const allowedAdmin=adminNotice&&configuredAdminIds(env).includes(n.recipient);
+  const inquiry=adminNotice&&!allowedAdmin?null:await one(env,'SELECT id FROM support_inquiries WHERE id=? AND (? OR user_id=?)',n.target,Number(allowedAdmin),n.recipient);
+  const route=adminNotice?'#notifications?inquiry_admin=':n.kind==='inquiry_answered'?'#support/inquiries/':'#notifications?inquiry=';
+  return {actor_name:'AIFECT',available:Number(!!inquiry),href:inquiry?route+encodeURIComponent(inquiry.id):'',unavailable:inquiry?'':'문의 내용을 확인할 수 없습니다.'};
  }
  if(n.kind==='gift'||n.kind==='person_gift')return resolveGift(env,n,opening);
  const enc=encodeURIComponent,blocked=async uid=>uid&&await one(env,'SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)',n.recipient,uid,uid,n.recipient);

@@ -1,5 +1,6 @@
 import {loungeActions,loungeBody,loungeCategories,loungeCategoryBadge,loungeLimits,loungeNoticeTones,loungeReasons,loungeScopes} from '../shared/lounge.js';
 export {inquiryLabels,inquiryDisplayStates} from '../shared/support-cases.js';
+export {inquiryBadge,inquiryTimeline} from '../shared/inquiry-view.js';
 import {loungeReportReasons} from '../shared/support-cases.js';
 import {escapeHTML as esc} from '../shared/site-info.js';
 

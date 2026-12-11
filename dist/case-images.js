@@ -8,14 +8,23 @@
   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return btoa(binary);
  }
- const input=(max,limit=5)=>`<label class="form-field">이미지 첨부 (선택)
+ const input=(max,limit=5,styled=false)=>styled?`<fieldset class="inquiry-file-picker" aria-label="이미지 첨부">
+  <div class="inquiry-file-tools"><input data-case-files type="file" accept="${accepted.join(',')}" multiple hidden>
+   <button class="small-button" type="button" data-case-pick>이미지 첨부</button>
+   <span data-case-count aria-live="polite">0/${limit}장</span></div>
+  <small>JPG·PNG·WebP · 한 장당 ${max}MB 이하</small>
+  <div data-case-previews class="case-previews"></div><p data-case-image-error role="status"></p>
+ </fieldset>`:`<label class="form-field">이미지 첨부 (선택)
   <input data-case-files type="file" accept="${accepted.join(',')}" multiple>
   <small>최대 ${limit}장 · JPG, PNG, WebP · 한 장당 ${max}MB 이하</small></label>
   <div data-case-previews class="case-previews"></div><p data-case-image-error role="status"></p>`;
  function mount(root,{max=5,limit=5,files=[],existing=[],change=()=>{}}={}){
   const fileInput=root.querySelector('[data-case-files]'),previews=root.querySelector('[data-case-previews]'),error=root.querySelector('[data-case-image-error]');
+  const pick=root.querySelector('[data-case-pick]'),count=root.querySelector('[data-case-count]');
+  if(pick)pick.onclick=()=>fileInput.click();
   const paint=()=>{
    previews.replaceChildren();
+   if(count)count.textContent=(existing.length+files.length)+'/'+limit+'장';
    for(const [i,item] of [...existing,...files].entries()){
     const tile=document.createElement('div'),image=new Image(),button=document.createElement('button');
     image.alt='첨부 이미지 '+(i+1);image.src=item.src;button.type='button';button.className='small-button';
@@ -39,7 +48,7 @@
    fileInput.value='';paint();change();
   };
   paint();
-  return async()=>{
+  const encode=async()=>{
    const output=[];
    for(const item of files){
     try{
@@ -49,6 +58,8 @@
    }
    return output;
   };
+  encode.reset=()=>{clear(files);fileInput.value='';error.textContent='';paint();};
+  return encode;
  }
  const clear=files=>files.splice(0).forEach(item=>URL.revokeObjectURL(item.src));
  window.AifectCaseImages={input,mount,clear,accepted,validFile,prepare};

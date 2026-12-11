@@ -1,5 +1,6 @@
 import {BUSINESS,escapeHTML as esc} from '../shared/site-info.js';
 import {inquiryLabels,inquiryFormTypes,inquiryDisplayStates,noticeText,reasonsFor,reasonsForKind,targetTypes,moderationOptions} from '../shared/support-cases.js';
+import {inquiryBadge,inquiryTimeline} from '../shared/inquiry-view.js';
 
 const email='mailto:'+BUSINESS.email;
 let publicMember=false,publicMemberId=null,memberLookup,lookupDone=false;
@@ -117,6 +118,7 @@ async function openLink(q){
  if((type==='track'||Object.hasOwn(targetTypes,type))&&valid(id))return report(type,id,q.get('room_id')||'');
  if(valid(q.get('report')))return reportDetail(q.get('report'));
  if(valid(q.get('inquiry')))return thread(q.get('inquiry'));
+ if(/^[\w-]{1,160}$/.test(q.get('inquiry_admin')||''))return location.replace('/admin/dashboard?inquiry='+encodeURIComponent(q.get('inquiry_admin')));
  throw new Error('문의 또는 신고 대상을 확인해 주세요.');
 }
 function categoryFor(subject){
@@ -131,13 +133,13 @@ function thread(id){supportNavigate('/support/inquiries/'+encodeURIComponent(id)
 const memberPath='/api/support/inquiries',inbox='#support/inquiries',privacyLine='문의하신 내용은 운영자만 확인할 수 있으며, 답변은 내 문의 내역에서 확인하실 수 있습니다.';
 function composeForm(category,followup=false){
  const types=category==='rights'?{...inquiryFormTypes,rights:inquiryLabels.rights}:inquiryFormTypes;
- return `<form class="lounge-form" data-support-form>
+ return `<form class="${followup?'inquiry-composer':'lounge-form'}" data-support-form>
   ${followup?'':`<label class="form-field">문의 유형<select name="category" required><option value="">선택해 주세요</option>${opt(types,category)}</select></label>
    <label class="form-field">제목<input name="title" maxlength="160" required></label>`}
-  <label class="form-field">${followup?'추가 문의':'문의 내용'}<textarea name="body" maxlength="4000" rows="${followup?4:7}" required></textarea></label>
-  ${window.AifectCaseImages.input(10,5)}
+  <label class="form-field">${followup?'추가 문의':'문의 내용'}<textarea name="body" maxlength="4000" rows="${followup?3:7}" required></textarea></label>
+  ${window.AifectCaseImages.input(10,5,followup)}
   <small>비밀번호, 인증 코드, 카드번호 전체, 주민등록번호는 입력하거나 첨부하지 마세요.</small>
-  <p class="form-error" role="alert"></p><div class="lounge-actions">
+  <p class="form-error" role="alert"></p><div class="${followup?'inquiry-submit':'lounge-actions'}">
    <button type="submit" class="primary-button">${followup?'추가 문의 등록':'문의 등록'}</button>
    ${followup?'':window.AifectLounge.link(inbox,'취소')}</div></form>`;
 }
@@ -145,10 +147,6 @@ const supportNav=active=>`<nav class="lounge-tabs" aria-label="고객센터 메�
  <a href="/contact#support-notices">공지사항</a><a href="/contact#support-faq">자주 묻는 질문</a>
  <a href="#support/new"${active==='new'?' aria-current="page"':''}>1:1 문의</a>
  <a href="${inbox}"${active==='inquiries'?' aria-current="page"':''}>내 문의 내역</a></nav>`;
-function supportImages(path,m){
- const prefix=path+'/image/'+encodeURIComponent(m.id),links=[...(m.has_image?[prefix]:[]),...m.images.map(i=>prefix+'/'+i)];
- return links.map((src,i)=>`<button type="button" class="lounge-zoom"><img src="${esc(src)}" alt="문의 첨부 이미지 ${i+1}" loading="lazy"></button>`).join('');
-}
 async function view(base,param,raw,read){
  if(base!=='support')return null;
  const {board,titleBar,link,labelDate,pager,withParams,loginGate,errorView}=window.AifectLounge;
@@ -164,11 +162,12 @@ async function view(base,param,raw,read){
   const id=parts[2];
   if(id){
    const path=memberPath+'/'+encodeURIComponent(id),{inquiry,messages}=await read(path);
-   const timeline=messages.map(m=>`<article class="lounge-comment"><div class="lounge-comment-meta">
-    <strong>${m.author_role==='operator'?'고객센터':'내 문의'}</strong><span>${esc(labelDate(m.created))}</span>${m.edited_at?'<span>수정됨</span>':''}</div>
-    <p class="lounge-comment-body">${esc(m.body)}</p><div class="lounge-images">${supportImages(path,m)}</div></article>`).join('');
-   return {html:board(section+`<div class="lounge-back">${link(inbox,'목록')}</div><h2>${esc(inquiry.title)}</h2>
-    <p>${esc(inquiryLabels[inquiry.category])} · ${esc(inquiryDisplayStates[inquiry.status])}</p>${timeline}`+composeForm(null,true)),supportPage:{q,inquiry}};
+   return {html:board(section+`<section class="inquiry-detail" aria-labelledby="inquiry-title">
+    <div class="lounge-back">${link(inbox,'목록')}</div><header class="inquiry-heading">
+    <div class="inquiry-title"><h2 id="inquiry-title">${esc(inquiry.title)}</h2><div data-inquiry-status>${inquiryBadge(inquiry.status)}</div></div>
+    <p class="inquiry-meta"><span>${esc(inquiryLabels[inquiry.category])}</span><span>최초 문의 ${esc(labelDate(inquiry.created))}</span></p></header>
+    <div class="inquiry-timeline" data-inquiry-timeline>${inquiryTimeline(messages,{path,member:me,date:labelDate})}</div>
+    ${composeForm(null,true)}<button type="button" class="small-button" data-inquiry-retry hidden>문의 내역 다시 불러오기</button></section>`),supportPage:{q,inquiry}};
   }
   const page=Math.max(1,Math.min(1000,Number(q.get('page'))||1)),status=q.get('status')||'';
   const data=await read(memberPath+'?'+new URLSearchParams({status,offset:(page-1)*50}));
@@ -185,21 +184,60 @@ async function view(base,param,raw,read){
 }
 function bindPage({q,inquiry}){
  const root=document.querySelector('.lounge-content');
- root.querySelectorAll('.lounge-zoom').forEach(button=>button.onclick=()=>{
-  const img=button.querySelector('img');photoLightbox(img.src,img.alt);
- });
  const path=inquiry?memberPath+'/'+encodeURIComponent(inquiry.id):memberPath;
- if(inquiry)void api(path+'/read','POST',{sequence:inquiry.version}).catch(()=>{});
  const form=root.querySelector('[data-support-form]');if(!form)return;
- const files=[],encode=window.AifectCaseImages.mount(form,{max:10,files});
- registerRouteCleanup(()=>window.AifectCaseImages.clear(files));
  let request=crypto.randomUUID();
- form.addEventListener('input',()=>{request=crypto.randomUUID();});
+ const resetRequest=()=>{request=crypto.randomUUID();};
+ const files=[],encode=window.AifectCaseImages.mount(form,{max:10,files,change:resetRequest});
+ form.addEventListener('input',resetRequest);
+ let disposed=false,timer,refresh;
+ registerRouteCleanup(()=>{disposed=true;clearInterval(timer);window.AifectCaseImages.clear(files);});
+ if(inquiry){
+  const timeline=root.querySelector('[data-inquiry-timeline]'),retry=root.querySelector('[data-inquiry-retry]');
+  const error=form.querySelector('.form-error');
+  const markRead=()=>api(path+'/read','POST',{sequence:inquiry.version}).then(()=>refreshActivityBadge()).catch(()=>{});
+  void markRead();
+  timeline.onclick=event=>{
+   const image=event.target.closest('[data-support-image]');
+   if(image)photoLightbox(image.dataset.supportImage,'확대된 문의 첨부 이미지');
+  };
+  form._lockWorkspace=lock=>{
+   form.elements.body.readOnly=lock;
+   form.querySelector('.inquiry-file-picker').disabled=lock;
+  };
+  refresh=async({scroll=false,manual=false}={})=>{
+   try{
+    const data=await api(path,'GET',undefined,{fresh:true});
+    if(disposed)return;
+    if(data.inquiry.version>inquiry.version){
+     inquiry=data.inquiry;
+     root.querySelector('[data-inquiry-status]').innerHTML=inquiryBadge(inquiry.status);
+     timeline.innerHTML=inquiryTimeline(data.messages,{path,member:me,date:window.AifectLounge.labelDate});
+     void markRead();
+    }
+    if(scroll){
+     const latest=timeline.lastElementChild;
+     latest?.focus({preventScroll:true});
+     latest?.scrollIntoView({block:'nearest'});
+    }
+    if(!retry.hidden){retry.hidden=true;error.textContent='';}
+   }catch{
+    if(disposed||(!manual&&!scroll))return;
+    retry.hidden=false;
+    error.textContent=scroll?'추가 문의를 등록했습니다. 내역을 불러오지 못했습니다.':'문의 내역을 불러오지 못했습니다.';
+   }
+  };
+  retry.onclick=()=>refresh({manual:true});
+  timer=setInterval(()=>{if(!document.hidden&&!form._busy&&!timeline.querySelector(':focus-visible'))void refresh();},30000);
+ }
  form.onsubmit=busyForm(form,async values=>{
   const body={body:values.get('body'),request_id:request,images:await encode()};
   if(inquiry){
    await api(path+'/messages','POST',{...body,version:inquiry.version});
-   feedback('추가 문의가 접수되었습니다.');void render();
+   if(disposed)return;
+   form.reset();encode.reset();resetRequest();
+   feedback('추가 문의가 접수되었습니다.');
+   await refresh({scroll:true});
   }else{
    const context={page:q.get('page')||'support',content_id:q.get('content_id')};
    if(q.get('sanction_id'))context.sanction_id=q.get('sanction_id');

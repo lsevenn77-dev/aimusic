@@ -80,8 +80,8 @@ async function notificationsView(base,raw,readApi=api){
     <a class="small-button" href="#notifications">알림함</a></div></article></section>`};
   }catch(error){return {html:heading(title)+empty('제재 안내를 열 수 없습니다',error.message,'#notifications','알림함'),tracks:[]};}
  }
- if(q.has('compose')||q.has('target_type')||q.has('inquiry')||q.has('report')){
-  const label=q.has('compose')||q.has('inquiry')?'고객 문의':'신고 안내';
+ if(q.has('compose')||q.has('target_type')||q.has('inquiry')||q.has('inquiry_admin')||q.has('report')){
+  const label=q.has('compose')||q.has('inquiry')||q.has('inquiry_admin')?'고객 문의':'신고 안내';
   return {supportQuery:q,tracks:[],html:heading(label)+'<section class="activity-page"><button type="button" class="small-button" data-open-case>다시 열기</button></section>'};
  }
  if(q.has('unavailable')){

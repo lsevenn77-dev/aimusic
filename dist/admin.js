@@ -61,6 +61,7 @@
     document.dispatchEvent(new Event('aifect-admin-locked'));
     $('#member-list').replaceChildren();
     ++supportListRequest;++supportDetailRequest;
+    clearSupportFiles();
     supportOffset=0;supportCursors.clear();
     $('#support-inquiries').replaceChildren();$('#support-thread').replaceChildren();$('#support-summary').replaceChildren();
     app.classList.add('locked');
@@ -598,7 +599,7 @@
     }catch(error){toast(error.message);}
   }
 
-  const {inquiryDisplayStates:supportStates,inquiryLabels:supportTypes}=AifectAdminLounge;
+  const {inquiryDisplayStates:supportStates,inquiryLabels:supportTypes,inquiryBadge,inquiryTimeline}=AifectAdminLounge;
   const supportFilters=$('#support-filters');
   for(const [value,name] of Object.entries(supportTypes))supportFilters.elements.category.add(new Option(name,value));
   const supportTemplates={
@@ -606,16 +607,17 @@
    details:'정확한 확인을 위해 문제가 발생한 화면과 발생 시각을 추가로 알려 주세요.',
    billing:'결제하신 날짜와 결제 경로를 알려 주세요. 카드번호나 비밀번호를 보내실 필요는 없습니다.'
   };
-  async function updateSupportSummary(){
+  async function updateSupportSummary(quiet=false){
     const ticket=++supportSummaryRequest;
     try{
       const {summary:s}=await api('/api/admin/support/inquiries?summary=1');
       if(ticket!==supportSummaryRequest||!state.me)return;
       setBadge('inquiry',s.open+s.waiting);
-      $('#support-summary').innerHTML=[['전체 문의',s.total],['신규 접수',s.open],['검토 중',s.waiting],['답변 완료',s.answered]]
+      $('#support-summary').innerHTML=[['전체 문의',s.total],['답변 대기',s.open],['검토 중',s.waiting],['답변 완료',s.answered]]
        .map(([name,count])=>`<article class="admin-card admin-case-count"><span>${name}</span><strong>${num(count)}</strong></article>`).join('');
-    }catch(error){if(ticket===supportSummaryRequest&&state.me)toast(error.message);}
+    }catch(error){if(!quiet&&ticket===supportSummaryRequest&&state.me)toast(error.message);}
   }
+  setInterval(()=>{if(state.me&&!document.hidden)void updateSupportSummary(true);},30000);
   function openMember(id){
     directory.group='all'; directory.query=id;
     $('#member-search-query').value=id;$('#member-day').value='';navigate('people');
@@ -630,7 +632,7 @@
   }
   const supportSources={pc_web:'PC 웹',mobile_web:'모바일 웹',android:'Android',ios:'iOS',email:'이메일',report:'신고 추가 자료'};
   const dateSupport=at=>at?new Date(at*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'—';
-  let supportOffset=0,supportListRequest=0,supportDetailRequest=0;
+  let supportOffset=0,supportListRequest=0,supportDetailRequest=0,clearSupportFiles=()=>{};
   const supportCursors=new Map();
   async function loadSupportInquiries(){
     const ticket=++supportListRequest,root=$('#support-inquiries'),source=$('#support-source').value;
@@ -651,42 +653,40 @@
       root.innerHTML=page.items.map(x=>source==='legacy_contact'?
         `<article><strong>${esc(x.name||'회원')}</strong><p>기존 고객센터 메시지 · ${esc(dateSupport(x.created))} · ${esc(x.public_id||'')}</p><p class="inquiry-body">${esc(x.body)}</p></article>`:source==='email'?
         `<article><strong>${esc(x.title)}</strong><p>이메일 · ${esc(dateSupport(x.created))}</p><p>${esc(x.summary)}</p></article>`:
-        `<article class="management-card"><button type="button" class="small-button" data-support-id="${esc(x.id)}">${esc(x.title)}</button>
-        <p>${esc(supportTypes[x.category])} · ${esc(x.member_name||x.user_id)} · ${esc(supportSources[x.source])} · ${esc(supportStates[x.status])}</p>
-        <small title="${esc(x.id)}">문의 번호 ${esc(x.id.slice(-10))} · 접수 ${esc(dateSupport(x.created))} · 최근 문의·답변 ${esc(dateSupport(x.updated))} · 답변 ${esc(dateSupport(x.answered_at))}</small></article>`).join('')||'<p>접수된 문의가 없습니다.</p>';
+        `<article class="management-card inquiry-list-item"><div class="inquiry-title">
+        <button type="button" class="inquiry-list-link" data-support-id="${esc(x.id)}">${esc(x.title)}</button>${inquiryBadge(x.status,true)}</div>
+        <p>${esc(supportTypes[x.category])} · ${esc(x.member_name||x.user_id)} · ${esc(supportSources[x.source])}</p>
+        <small title="${esc(x.id)}">문의 번호 ${esc(x.id.slice(-10))} · 접수 ${esc(dateSupport(x.created))}${x.last_member_at!==x.created?' · 최근 문의 '+esc(dateSupport(x.last_member_at)):''}${x.answered_at?' · 답변 '+esc(dateSupport(x.answered_at)):''}</small></article>`).join('')||'<p>접수된 문의가 없습니다.</p>';
       $('#support-back').disabled=supportOffset===0;$('#support-next').disabled=!page.more;
     }catch(error){if(ticket===supportListRequest)root.textContent=error.message;}
   }
-  async function openSupportInquiry(id){
+  async function openSupportInquiry(id,{latest=false}={}){
     const ticket=++supportDetailRequest,root=$('#support-thread'),path='/api/admin/support/inquiries/'+encodeURIComponent(id);
     try{
       const {inquiry:item,messages,history}=await api(path);if(ticket!==supportDetailRequest)return;
+      clearSupportFiles();
       const details=Object.entries(item.context).filter(([k])=>k!=='operation').map(([k,v])=>esc(({page:'화면',content_id:'콘텐츠 ID',version:'버전',error_at:'오류 시각',error_code:'오류 코드',order_id:'주문번호'})[k]||k)+' '+esc(k==='error_at'?dateSupport(v):v));
       const historyTypes={note:'내부 메모',edit:'수정 전 답변',status:'상태 변경',purge_image:'첨부 파기'};
-      root.innerHTML=`<h3>${esc(item.title)}</h3><p>회원 ${esc(item.member?.name||item.user_id)} · ${esc(item.member?.public_id||item.user_id)} · ${esc(supportStates[item.status])}</p>
-       <p>${details.join(' · ')}</p><div class="inline-controls">
+      const edit=m=>`<details class="inquiry-edit"><summary>답변 수정</summary><form data-support-action="edit" data-message="${esc(m.id)}"><label>수정할 답변<textarea name="body" required maxlength="4000">${esc(m.body)}</textarea></label><button type="submit" class="small-button">수정 저장</button><p role="alert"></p></form></details>`;
+      root.innerHTML=`<section class="inquiry-detail" aria-labelledby="admin-inquiry-title">
+       <header class="inquiry-heading"><div class="inquiry-title"><h3 id="admin-inquiry-title" tabindex="-1">${esc(item.title)}</h3>${inquiryBadge(item.status,true)}</div>
+       <p class="inquiry-meta"><span>${esc(item.member?.name||item.user_id)}${item.member?.public_id?' ('+esc(item.member.public_id)+')':''}</span><span>${esc(supportTypes[item.category])}</span><span>접수 ${esc(dateSupport(item.created))}</span></p>
+       ${details.length?'<p class="inquiry-meta">'+details.join(' · ')+'</p>':''}</header><div class="inline-controls">
        ${item.member&&!item.member.withdrawn?'<button class="small-button" type="button" data-support-member>회원 관리</button>':''}
        <button class="small-button" type="button" data-support-earlier>이 회원의 문의</button>
        ${item.category==='billing'?'<button class="small-button" type="button" data-support-payments>회원 결제 내역</button>':''}
-       <button class="small-button" type="button" data-support-reload>문의 새로고침</button></div><div data-support-ledger></div>`+
-       messages.map(m=>{
-        const prefix=path+'/image/'+encodeURIComponent(m.id),positions=[...(m.has_image?[null]:[]),...m.images];
-        const images=positions.map((position,i)=>{
-          const src=esc(position===null?prefix:prefix+'/'+position);
-          return `<button type="button" class="small-button admin-case-photo" data-support-image="${src}" data-message="${esc(m.id)}" data-position="${position??''}"><img alt="첨부 이미지 ${i+1}" src="${src}" loading="lazy"></button>`;
-        });
-        return `<article class="management-card"><strong>${m.author_role==='operator'?'고객센터':'회원'}</strong> · ${esc(m.actor_id)} · ${esc(dateSupport(m.created))}${m.edited_at?' · 수정 '+esc(dateSupport(m.edited_at)):''}
-         <p class="inquiry-body">${esc(m.body)}</p><div class="inline-controls">${images.join('')}</div>
-         ${m.author_role==='operator'?'<details><summary>답변 수정</summary><form data-support-action="edit" data-message="'+esc(m.id)+'"><label>수정할 답변<textarea name="body" required maxlength="4000">'+esc(m.body)+'</textarea></label><button type="submit" class="small-button">수정 저장</button><p role="alert"></p></form></details>':''}</article>`;
-       }).join('')+
-       (item.status==='closed'?'':`<form data-support-action="answer"><label>답변 템플릿<select data-support-template>
+       <button class="small-button" type="button" data-support-reload>문의 새로고침</button></div><div data-support-ledger></div>
+       <div class="inquiry-timeline">${inquiryTimeline(messages,{path,member:item.member,date:dateSupport,admin:true,edit})}</div>`+
+       (item.status==='closed'?'':`<form class="inquiry-composer" data-support-action="answer"><label>답변 템플릿<select data-support-template>
         <option value="">선택</option><option value="checking">확인 중 안내</option><option value="details">추가 정보 요청</option><option value="billing">결제 정보 안내</option></select></label>
-        <label>회원에게 보낼 답변<textarea name="body" required maxlength="4000"></textarea></label><button type="submit" class="primary-button">답변 등록</button><p role="alert"></p></form>
-        <form data-support-action="status"><label>처리 상태<select name="status"><option value="open">접수 완료</option><option value="waiting">검토 중</option>
+        <label>회원에게 보낼 답변<textarea name="body" rows="3" required maxlength="4000"></textarea></label>
+        ${AifectCaseImages.input(10,5,true)}
+        <p role="alert"></p><div class="inquiry-submit"><button type="submit" class="primary-button">답변 등록</button></div></form>
+        <form data-support-action="status"><label>처리 상태<select name="status"><option value="open">답변 대기</option><option value="waiting">검토 중</option>
         <option value="answered"${item.answered_at?'':' disabled'}>답변 완료</option></select></label><button type="submit" class="small-button">상태 변경</button><p role="alert"></p></form>`)+
        `<form data-support-action="note"><label>운영자 내부 메모<textarea name="body" required maxlength="4000"></textarea></label>
         <button type="submit" class="small-button">메모 저장</button><p role="alert"></p></form>
-        <h4>관리 이력</h4>${history.map(h=>`<article><strong>${esc(historyTypes[h.action]||h.action)}</strong> · ${esc(h.actor_id)} · ${esc(dateSupport(h.created))}<p class="inquiry-body">${esc(h.action==='status'?(supportStates[h.body]||h.body):h.body)}</p></article>`).join('')||'<p>아직 관리 이력이 없습니다.</p>'}`;
+        <details class="inquiry-history"><summary>관리 이력</summary>${history.map(h=>`<article><strong>${esc(historyTypes[h.action]||h.action)}</strong> · ${esc(h.actor_id)} · ${esc(dateSupport(h.created))}<p class="inquiry-body">${esc(h.action==='status'?(supportStates[h.body]||h.body):h.body)}</p></article>`).join('')||'<p>아직 관리 이력이 없습니다.</p>'}</details></section>`;
       root.querySelector('[data-support-member]')?.addEventListener('click',()=>openMember(item.user_id));
       root.querySelector('[data-support-reload]').onclick=()=>openSupportInquiry(id);
       root.querySelector('[data-support-earlier]').onclick=()=>{
@@ -733,19 +733,33 @@
       const stateForm=root.querySelector('[data-support-action="status"]');
       if(stateForm)stateForm.elements.status.value=item.status==='followup'?'open':item.status;
       for(const form of $$('form[data-support-action]',root)){
-        let requestId=crypto.randomUUID();form.oninput=()=>{requestId=crypto.randomUUID();};
+        const action=form.dataset.supportAction,files=[];
+        let requestId=crypto.randomUUID();const resetRequest=()=>{requestId=crypto.randomUUID();};
+        form.oninput=resetRequest;
+        const encode=action==='answer'?AifectCaseImages.mount(form,{files,max:10,change:resetRequest}):null;
+        if(encode)clearSupportFiles=()=>AifectCaseImages.clear(files);
         form.onsubmit=async e=>{
           e.preventDefault();const button=e.submitter||form.querySelector('button[type=submit]');if(button.disabled)return;button.disabled=true;
-          const action=form.dataset.supportAction,payload={...Object.fromEntries(new FormData(form)),version:item.version,action,request_id:requestId,message_id:form.dataset.message};
+          const error=form.querySelector('[role=alert]');error.textContent='';
+          const picker=form.querySelector('.inquiry-file-picker');
+          if(picker){picker.disabled=true;form.elements.body.readOnly=true;}
+          const payload={...Object.fromEntries(new FormData(form)),version:item.version,action,request_id:requestId,message_id:form.dataset.message};
           try{
+            if(encode)payload.images=await encode();
             await api(path+(action==='answer'?'/messages':'/manage'),{method:'POST',body:JSON.stringify(payload)});
-            await Promise.all([loadSupportInquiries(),openSupportInquiry(id),updateSupportSummary()]);
-          }catch(error){form.querySelector('[role=alert]').textContent=error.message;}finally{button.disabled=false;}
+            if(action==='answer')toast('답변이 등록되었습니다.');
+            await Promise.all([loadSupportInquiries(),ticket===supportDetailRequest&&openSupportInquiry(id,{latest:action==='answer'}),updateSupportSummary()]);
+          }catch(err){error.textContent=err.message;}finally{
+            button.disabled=false;if(picker){picker.disabled=false;form.elements.body.readOnly=false;}
+          }
         };
       }
+      const focus=latest?root.querySelector('.inquiry-message:last-child'):root.querySelector('#admin-inquiry-title');
+      focus?.focus({preventScroll:true});focus?.scrollIntoView({block:'nearest'});
     }catch(error){if(ticket===supportDetailRequest)root.textContent=error.message;}
   }
-  $('#support-source').onchange=()=>{supportFilters.hidden=$('#support-source').value!=='internal';supportCursors.clear();supportOffset=0;++supportDetailRequest;$('#support-thread').replaceChildren();loadSupportInquiries();};
+  $('#support-source').onchange=()=>{supportFilters.hidden=$('#support-source').value!=='internal';supportCursors.clear();supportOffset=0;++supportDetailRequest;clearSupportFiles();$('#support-thread').replaceChildren();loadSupportInquiries();};
+  supportFilters.elements.status.onchange=supportFilters.elements.sort.onchange=()=>{supportOffset=0;void loadSupportInquiries();};
   supportFilters.onsubmit=e=>{e.preventDefault();supportOffset=0;void loadSupportInquiries();};
   $('#support-member-clear').onclick=()=>{supportFilters.elements.member.value='';$('#support-member-clear').hidden=true;supportOffset=0;void loadSupportInquiries();};
   $('#support-back').onclick=()=>{supportOffset=Math.max(0,supportOffset-50);loadSupportInquiries();};
@@ -825,7 +839,8 @@
       $('#access-gate').hidden=true;
       $('#admin-content').hidden=false;
       await Promise.all([loadDashboard(),updateSupportSummary(),lounge.summary()]);
-      const member=new URLSearchParams(location.search).get('member');
+      const params=new URLSearchParams(location.search),member=params.get('member'),inquiry=params.get('inquiry');
+      if(inquiry&&/^[\w-]{1,160}$/.test(inquiry)){caseTab='inquiries';navigate('moderation');await openSupportInquiry(inquiry);}
       if(member&&/^[\w-]{1,96}$/.test(member))await openMember(member);
     }catch(error){showLogin(error.message||'로그인 상태를 확인하지 못했습니다.');}
   }
