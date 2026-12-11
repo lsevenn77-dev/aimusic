@@ -379,11 +379,17 @@ final class AIFECTUITests: XCTestCase {
         email.typeText("nickname@example.test")
         let password = app.secureTextFields["비밀번호"]
         password.tap()
-        password.typeText("FixturePassword123")
+        let fillPassword = app.buttons["GenerateStrongPasswordButton"]
+        if fillPassword.waitForExistence(timeout: 4) {
+            fillPassword.tap()
+            XCTAssertTrue(fillPassword.waitForNonExistence(timeout: 8))
+        } else {
+            password.typeText("FixturePassword123")
+        }
         XCTAssertEqual(email.value as? String, "nickname@example.test")
         let submit = app.buttons["가입하기"]
         XCTAssertTrue(submit.isEnabled, "Signup requires email, password, and a valid nickname")
-        app.swipeUp()
+        if app.keyboards.firstMatch.exists { app.swipeUp() }
         XCTAssertTrue(submit.isHittable)
         submit.tap()
         XCTAssertTrue(submit.waitForNonExistence(timeout: 20), app.debugDescription)
