@@ -1,0 +1,37 @@
+name: Type-check iOS live reaction views
+on:
+  push:
+    branches: [codex/qa-track-engagement-ios-compile-20261211]
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Check out the verification commit
+        run: |
+          git init
+          git fetch --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Parse the app and type-check the engagement UI with the iOS SDK
+        run: |
+          set -euo pipefail
+          xcrun swiftc -frontend -parse app/ios/AIFECT/*.swift app/ios/AIFECTUITests/StreamingUITests.swift
+          sed '/^struct TrackCommentsView: View/,$d' app/ios/AIFECT/TrackCommentsView.swift > "$RUNNER_TEMP/TrackEngagement.swift"
+          cat >> "$RUNNER_TEMP/TrackEngagement.swift" <<'SWIFT'
+          struct Song { let id: String; let likes: Int; let comments: Int }
+          enum Endpoint { static func pathID(_ id: String) -> String { id } }
+          @MainActor final class API {
+              static let shared = API()
+              func call(_ path: String, method: String = "GET", body: [String: Any]? = nil, fresh: Bool = false) async throws -> [String: Any] { [:] }
+              func serverEvents(path: String, onChange: @MainActor (String) async -> Void) async throws {}
+          }
+          extension Dictionary where Key == String, Value == Any {
+              func objects(_ key: String) -> [[String: Any]] { self[key] as? [[String: Any]] ?? [] }
+              func string(_ key: String) -> String { self[key] as? String ?? "" }
+              func int(_ key: String) -> Int { self[key] as? Int ?? 0 }
+          }
+          SWIFT
+          xcrun swiftc -typecheck -target arm64-apple-ios17.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" "$RUNNER_TEMP/TrackEngagement.swift"
+          echo "App syntax and real SwiftUI engagement types verified."
