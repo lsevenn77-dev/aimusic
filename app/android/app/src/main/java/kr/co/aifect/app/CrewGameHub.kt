@@ -108,53 +108,133 @@ import kotlinx.coroutines.delay
  val crew=data?.optJSONObject("crew")?:preview?.takeIf{it.has("id")}
  val mine=crew?.optString("id").orEmpty()
  var tab by rememberSaveable(account,mine){mutableStateOf("works")}
+ var kind by rememberSaveable(account,mine){mutableStateOf("전체")}
+ var popular by rememberSaveable(account,mine){mutableStateOf(false)}
  var page by rememberSaveable(account,mine){mutableStateOf<String?>(null)}
  if(fresh?.has("crews")==true||preview?.optBoolean("directory")==true){
   CurrentCrewDirectory(m,home,onRankings)
   return
  }
  val today=rememberCrewKstDate()
+ val notices=currentRead(m,"/api/crews/$mine/notices",enabled=mine.isNotBlank()&&tab=="notice")
+ LaunchedEffect(m.workspace,tab){if(m.workspace==null&&tab=="notice")notices.retry()}
  LazyColumn(Modifier.fillMaxSize().testTag("native-crew-home"),contentPadding=PaddingValues(18.dp,14.dp,18.dp,24.dp),verticalArrangement=Arrangement.spacedBy(18.dp)){
   if(crew==null&&(home.loading||home.error!=null))item{ReadStatus(home)}
   if(crew!=null){
-   item{Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
-    AsyncImage(Endpoint.url("/media/crew/$mine?v=${crew.optString("image_version")}"),"크루 이미지",Modifier.size(88.dp).clip(RoundedCornerShape(19.dp)).background(Panel),contentScale=ContentScale.Crop)
-    Column(Modifier.weight(1f)){Text(crew.optString("name"),fontSize=24.sp,lineHeight=30.sp,fontWeight=FontWeight.Bold);Text("멤버 ${crew.optInt("members")} / ${crew.optInt("capacity")}명",fontSize=14.sp,color=Muted,modifier=Modifier.padding(top=9.dp));Text("Lv.${crew.optInt("level")} · ${crew.optLong("xp")} XP",fontSize=13.sp,color=Pink,modifier=Modifier.padding(top=7.dp))}
+   item{Row(Modifier.fillMaxWidth().testTag("crew-profile-header"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
+    AsyncImage(Endpoint.url("/media/crew/$mine?v=${crew.optString("image_version")}"),"크루 이미지",
+     Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(Panel),contentScale=ContentScale.Crop)
+    Column(Modifier.weight(1f).padding(end=6.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+     Row(verticalAlignment=Alignment.CenterVertically){
+      Text(crew.optString("name"),Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
+      if(data?.optJSONObject("membership")?.optString("role") in setOf("owner","manager","admin")){
+       TextButton({page="membership"},contentPadding=PaddingValues(4.dp)){Text("관리",fontSize=12.sp)}
+      }
+     }
+     Text("Lv.${crew.optInt("level")} · ${crew.optInt("members")}/${crew.optInt("capacity")}명",fontSize=12.sp,color=Muted)
+     crew.optString("interests").takeIf{it.isNotBlank()&&it!="null"}?.let{
+      Text(it,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+     }
+     crew.optString("description").takeIf{it.isNotBlank()&&it!="null"}?.let{
+      Text(it,fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis,color=Muted)
+     }
+     Text(if(crew.optBoolean("recruiting")||crew.optInt("recruiting")==1)"모집 중" else "모집 마감",fontSize=12.sp,color=Aqua)
+     Text(if(crew.isNull("next_xp"))"${crew.optLong("xp")} XP" else "${crew.optLong("xp")} / ${crew.optLong("next_xp")} XP",fontSize=11.sp,color=Violet)
+     LinearProgressIndicator(progress={crew.optDouble("progress",0.0).toFloat().coerceIn(0f,1f)},
+      modifier=Modifier.fillMaxWidth().height(4.dp),color=Violet,trackColor=Raised)
+     Text(if(crew.isNull("next_xp"))"최고 레벨" else "다음 레벨까지 ${(crew.optLong("next_xp")-crew.optLong("xp")).coerceAtLeast(0)} XP",fontSize=10.sp,color=Muted)
+    }
    }}
    if(data!=null&&CrewWeeklyGameSchedule.isBannerDay(today))item(key="crew-weekly-game"){CrewGameButtons(m,mine,today)}
-   item{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Lv.${crew.optInt("level")}  ${crew.optLong("xp")} XP",fontSize=13.sp,color=Pink);Text(if(crew.isNull("next_xp"))"최고 레벨" else "다음 레벨까지 ${(crew.optLong("next_xp")-crew.optLong("xp")).coerceAtLeast(0)} XP",fontSize=11.sp,color=Muted)}
-    LinearProgressIndicator(progress={crew.optDouble("progress",0.0).toFloat().coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),color=Aqua,trackColor=Raised)
-   }}
    item{
-    CurrentTabs(listOf("works" to "작품","members" to "멤버","about" to "소개"),tab,"crew-home-tabs"){tab=it}
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-     TextButton({page="notice"},enabled=data!=null){Text("공지")}
-     TextButton({page="membership"},enabled=data!=null){Text("크루 관리")}
-     Spacer(Modifier.weight(1f))
-     TextButton({browsing=true}){Text("크루 찾기")}
+    Row(Modifier.fillMaxWidth().testTag("crew-home-tabs")){
+     listOf("works" to "작품","members" to "멤버","notice" to "공지","about" to "소개").forEach{(id,label)->
+      Column(Modifier.weight(1f)){
+       TextButton({tab=id},modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(0.dp)){
+        Text(label,color=if(id==tab)Violet else Muted)
+       }
+       HorizontalDivider(color=if(id==tab)Violet else Stroke,thickness=if(id==tab)2.dp else 1.dp)
+      }
+     }
     }
    }
    if(data==null)item{LoadingRows()}else when(tab){
     "members"->items(data.optJSONArray("members").objects(),key={it.optString("id")}){p->Row(Modifier.fillMaxWidth().heightIn(min=68.dp).clickable{m.openProfile(p.optString("id"))},verticalAlignment=Alignment.CenterVertically){Avatar(p.optString("name"),p,46);Column(Modifier.padding(start=12.dp)){Text(p.optString("name"),fontWeight=FontWeight.SemiBold);Text(CrewRoles[p.optString("role")]?:"크루원",color=Muted,fontSize=12.sp)}}}
-    "about"->item{Text(crew.optString("description").ifBlank{"아직 등록된 소개가 없어요."},fontSize=15.sp,lineHeight=23.sp);TextButton({m.openCurrentWorkspace("crew/$mine",crew.optString("name"))}){Text("크루 자세히 보기")}}
+    "notice"->{
+     if(notices.loading||notices.error!=null)item{ReadStatus(notices)}
+     notices.data?.let{result->
+      if(result.optBoolean("can_manage"))item{
+       TextButton({m.openCurrentWorkspace("crew/$mine?tab=notice","공지 관리")}){Text("공지 관리")}
+      }
+      val records=result.optJSONArray("items").objects()
+      if(records.isEmpty())item{CurrentEmpty("등록된 공지가 없어요","새 공지가 올라오면 여기에 표시돼요.")}
+      items(records,key={it.optString("id")}){CrewNoticeCard(it)}
+     }
+    }
+    "about"->item{
+     Text(crew.optString("description").ifBlank{"아직 등록된 소개가 없어요."},fontSize=15.sp,lineHeight=23.sp)
+     TextButton({m.openCrewMessages(mine)}){Text("크루 채팅")}
+     TextButton({m.openCurrentWorkspace("crew/$mine?tab=about",crew.optString("name"))}){Text("크루 토킹룸 · 성장 미션")}
+     TextButton({page="membership"}){Text("크루 관리")}
+     TextButton({browsing=true}){Text("크루 찾기")}
+    }
     else->{
-     val tracks=data.tracks()
-     item{Text("크루 작품  ${tracks.size}",fontSize=22.sp,fontWeight=FontWeight.Bold)}
-     items(tracks.chunked(3),key={it.first().id}){row->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-      row.forEach{song->Column(Modifier.weight(1f)){
+     val works=(data.optJSONArray("tracks").objects()+data.optJSONArray("dubbings").objects())
+      .distinctBy{it.optString("kind") to it.optString("id")}
+      .filter{work->
+       val dub=work.optString("kind")=="dubbing"
+       val open=work.optBoolean("recruiting")||work.optInt("recruiting")==1||work.optInt("duet_open")==1
+       when(kind){
+        "제작곡"->work.optString("kind")=="original"
+        "커버"->work.optString("cover_mode")=="solo"
+        "듀엣"->work.optString("cover_mode")=="duet"
+        "더빙"->dub
+        "모집 중"->open
+        else->true
+       }
+      }.let{ list->
+       if(popular)list.sortedBy{it.optInt("popular_rank",Int.MAX_VALUE)}
+       else list.sortedByDescending{it.optLong("published_at",it.optLong("created"))}
+      }
+     val tracks=works.filter{it.optString("kind")!="dubbing"}.map(::Song)
+     item{
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+       listOf("전체","제작곡","커버","듀엣","더빙","모집 중").forEach{label->
+        Box(Modifier.weight(1f).heightIn(min=48.dp).clickable{kind=label},contentAlignment=Alignment.Center){
+         Box(Modifier.fillMaxWidth().heightIn(min=34.dp).clip(RoundedCornerShape(6.dp))
+          .background(if(kind==label)Violet else Panel),contentAlignment=Alignment.Center){
+          Text(label,color=if(kind==label)Ink else SoftText,fontSize=11.sp,maxLines=2)
+         }
+        }
+       }
+      }
+      Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+       Text("크루 작품 ${works.size}",Modifier.weight(1f),fontWeight=FontWeight.Bold)
+       TextButton({popular=!popular}){Text(if(popular)"인기순" else "최신순")}
+      }
+     }
+     items(works.chunked(3),key={it.first().let{r->r.optString("kind")+":"+r.optString("id")}}){row->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+      row.forEach{work->Column(Modifier.weight(1f)){
+       if(work.optString("kind")=="dubbing"){
+        CurrentDubbingCard(work){id->
+         if(work.optBoolean("recruiting")||work.optInt("recruiting")==1)
+          m.openCurrentWorkspace("dubbing/"+work.optString("root_id",id),"더빙")
+         else m.openFinishedDubbing(id)
+        }
+       }else{
+       val song=Song(work)
        Box(Modifier.fillMaxWidth().aspectRatio(1f)){Artwork(song,Modifier.fillMaxSize().clickable{m.openSong(song)},14.dp);BrandPlayButton("${song.title} 재생",{m.play(song,tracks)},Modifier.align(Alignment.BottomEnd),diameter=32.dp)}
        Text(song.title,fontSize=13.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=7.dp));Text(song.credit,fontSize=11.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+       }
       }};repeat(3-row.size){Spacer(Modifier.weight(1f))}
      }}
-     if(tracks.isEmpty())item{CurrentEmpty("아직 공개된 크루 작품이 없어요","크루원이 공개한 음악이 여기에 표시돼요.")}
+     if(works.isEmpty())item{CurrentEmpty("표시할 크루 작품이 없어요","다른 작품 유형을 선택해 보세요.")}
     }
    }
   }
  }
 
  if(data!=null)when(page){
-  "notice"->CrewNotices(m,mine){page=null}
   "membership"->CrewMembershipPage(m,mine,home,{page=null}){
    page=null
    tab="works"
@@ -164,22 +244,7 @@ import kotlinx.coroutines.delay
  }
 }
 
-@Composable private fun CrewNotices(m:MusicModel,crewId:String,onBack:()->Unit){
- val feed=currentRead(m,"/api/crews/$crewId/notices")
- var editing by rememberSaveable(crewId){mutableStateOf(false)}
- LaunchedEffect(m.workspace,editing){
-  if(editing&&m.workspace==null){editing=false;feed.retry()}
- }
- AppPage("크루 공지",onBack){
-  LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-   if(feed.loading||feed.error!=null)item{ReadStatus(feed)}
-   feed.data?.let{data->
-    if(data.optBoolean("can_manage"))item{
-     TextButton({m.openCurrentWorkspace("crew/$crewId?tab=notice","공지 관리");editing=true}){Text("공지 관리")}
-    }
-    val notices=data.optJSONArray("items").objects()
-    if(notices.isEmpty())item{CurrentEmpty("등록된 공지가 없어요","새 공지가 올라오면 여기에 표시돼요.")}
-    items(notices){notice->
+@Composable private fun CrewNoticeCard(notice:JSONObject){
      Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
       if(notice.optBoolean("is_pinned")||notice.optInt("is_pinned")==1)Text("고정 공지",color=Pink,fontSize=12.sp)
       Text(notice.optString("title"),fontSize=18.sp,fontWeight=FontWeight.Bold)
@@ -193,10 +258,6 @@ import kotlinx.coroutines.delay
        }
       }
      }
-    }
-   }
-  }
- }
 }
 
 @Composable private fun CrewMembershipPage(m:MusicModel,crewId:String,read:CurrentRead,onBack:()->Unit,onLeft:()->Unit){

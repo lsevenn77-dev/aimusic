@@ -86,12 +86,7 @@ private enum class HomeSection(val label:String, val icon:ImageVector) {
 @Composable internal fun ListenScreen(m:MusicModel, sing:(Song)->Unit, onBackdrop:(String?)->Unit={}) {
  val sections = HomeSection.entries.filter { section ->
   when(section) {
-   HomeSection.Recent -> m.history.isNotEmpty()
    HomeSection.Sing -> m.singable.isNotEmpty()
-   HomeSection.Covers -> m.recentCovers.isNotEmpty()
-   HomeSection.Playlists -> m.publicLists.any { it.optInt("tracks") > 0 }
-   HomeSection.Artists -> m.aiArtists.isNotEmpty()
-   HomeSection.People -> m.people.isNotEmpty()
    else -> true
   }
  }
@@ -107,12 +102,29 @@ private enum class HomeSection(val label:String, val icon:ImageVector) {
   if(index in sections.indices) scope.launch { list.animateScrollToItem(index) }
  }
  Column(Modifier.fillMaxSize().padding(horizontal=14.dp)) {
+  if(m.tab==0)Surface(onClick={m.homeSearch=true},modifier=Modifier.fillMaxWidth().padding(bottom=8.dp).testTag("home-search-entry"),
+   shape=RoundedCornerShape(12.dp),color=Panel){
+   Row(Modifier.heightIn(min=48.dp).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
+    Icon(Icons.Rounded.Search,null,Modifier.size(19.dp),tint=Muted)
+    Text("곡 · 아티스트 · 유저 · 작품 검색",Modifier.weight(1f).padding(start=10.dp),fontSize=13.sp,color=Muted)
+    Icon(Icons.Rounded.ChevronRight,null,Modifier.size(18.dp),tint=Muted)
+   }
+  }
   HomePromotionCarousel(m, onBackdrop)
   Spacer(Modifier.height(6.dp))
   val tabSections = sections.filterNot { it == HomeSection.Sing }
   val selectedSection = sections.take(current + 1).last { it != HomeSection.Sing }
   HomeSectionTabs(tabSections, tabSections.indexOf(selectedSection)) { tab ->
-   go(sections.indexOf(tabSections[tab]))
+   when(tabSections[tab]){
+    HomeSection.Discover->m.listenPage="발견"
+    HomeSection.Library->m.library("플레이리스트")
+    HomeSection.Recent->m.library("최근 감상")
+    HomeSection.Covers->m.browseCollection("커버곡 둘러보기","/api/community?kind=cover",asPage=true)
+    HomeSection.Artists->{m.directoryKind="artists";m.selectTab(8)}
+    HomeSection.People->{m.directoryKind="producers";m.selectTab(8)}
+    HomeSection.Playlists->{m.directoryKind="playlists";m.selectTab(8)}
+    else->go(sections.indexOf(tabSections[tab]))
+   }
   }
   BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
    val bodyHeight = maxHeight
@@ -124,7 +136,7 @@ private enum class HomeSection(val label:String, val icon:ImageVector) {
       when(section) {
        HomeSection.Recommended -> {
         StreamingSection("추천 음악",action="모두 보기",onAction={m.showCollection("추천 음악",m.home,twoLineRows=true)})
-        m.home.take(5).forEach { song -> TwoLineSongRow(song,m,m.home,referenceHome=true) }
+        HomeRecommendedGrid(m.home,m)
         if(m.home.isEmpty()&&m.loading)LoadingRows() else if(m.home.isEmpty()) Empty("새로운 음악을 기다려요","발견에서 장르와 아티스트를 둘러보세요.")
        }
        HomeSection.Chart -> {
@@ -196,7 +208,7 @@ private enum class HomeSection(val label:String, val icon:ImageVector) {
         HomeArtistShelf(m.aiArtists.sortedByDescending(m::artistFollowers).take(12),m)
        }
        HomeSection.People -> {
-        Section("음악 뒤의 사람들")
+        Section("음악 뒤의 사람들",action="더보기",onAction={m.directoryKind="producers";m.selectTab(8)})
         LazyRow(Modifier.testTag("home-people-shelf"),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
          items(m.people.take(12),key={it.getString("id")}){PersonCard(it,m)}
         }
@@ -207,10 +219,12 @@ private enum class HomeSection(val label:String, val icon:ImageVector) {
    }
   }
  }
- if(m.listenPage!="추천") AppPage(if(m.listenPage=="차트") "인기 차트" else m.listenPage,{m.listenPage="추천"}) {
+ if(m.listenPage!="추천") AppPage(when(m.listenPage){"차트"->"인기 차트";"발견"->DiscoverTitle;else->m.listenPage},{m.highlights.stop();m.listenPage="추천"}) {
   when(m.listenPage) {
    "차트" -> ChartScreen(m)
-   "발견" -> SearchScreen(m)
+   "발견" -> HighlightFeed(m,"/api/discovery",originals=true,
+    active=currentAppPageTitle()==DiscoverTitle&&!m.showLogin&&!m.showGifts,
+    openDubbing={_,_->})
    else -> LazyColumn(Modifier.fillMaxSize(),contentPadding=PagePadding) {
     item { Section("새롭게 도착한 음악","최근 공개된 제작곡을 차례로 들어보세요");PlayButtons(m.latest,m) }
     items(m.latest,key={it.id}){song->StreamingSongRow(song,m,m.latest);Spacer(Modifier.height(6.dp))}
@@ -218,7 +232,33 @@ private enum class HomeSection(val label:String, val icon:ImageVector) {
    }
   }
  }
+ if(m.homeSearch)AppPage("통합 검색",{m.homeSearch=false}){SearchScreen(m)}
  discoveryPanel?.let{panel->AppPage(if(panel=="genre")"장르별로 발견"else "기분별로 발견",{discoveryPanel=null}){LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp)){item{if(panel=="genre")GenreGrid(m)else MoodShelf(m)}}}}
+}
+
+@Composable private fun HomeRecommendedGrid(tracks:List<Song>,m:MusicModel){
+ val pages=remember(tracks){tracks.filter{it.raw.optString("kind")=="original"}.distinctBy { it.id }.take(27).chunked(9)}
+ if(pages.isEmpty())return
+ val pager=rememberPagerState{pages.size}
+ HorizontalPager(state=pager,verticalAlignment=Alignment.Top,modifier=Modifier.fillMaxWidth().testTag("home-recommendations")){
+  Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+   pages[it].chunked(3).forEach{row->
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+     row.forEach{song->
+      Box(Modifier.weight(1f).aspectRatio(1f)){
+       Artwork(song,Modifier.fillMaxSize().clickable(onClickLabel="곡 이야기 보기"){m.openSong(song)},10.dp)
+       Text(song.title,Modifier.align(Alignment.BottomStart).fillMaxWidth()
+        .background(Ink.copy(alpha=.8f)).padding(5.dp),color=SoftText,fontSize=11.sp,
+        maxLines=1,overflow=TextOverflow.Ellipsis)
+       BrandPlayButton("${song.title} 재생",{m.play(song,pages.flatten())},
+        Modifier.align(Alignment.TopEnd).padding(2.dp),diameter=28.dp)
+      }
+     }
+     repeat(3-row.size){Spacer(Modifier.weight(1f))}
+    }
+   }
+  }
+ }
 }
 
 /** Observe outward drags at the ends without consuming the pager's drag or the list's vertical scroll. */

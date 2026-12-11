@@ -282,7 +282,7 @@ public class KaraokeActivity extends AppCompatActivity {
         }else add(text("듀엣",17,PINK),18);
         if(coverMode.equals("duet")){duetGuideBox=box();add(duetGuideBox,12);}
         if(coverMode.equals("duet"))add(text(duetParent.isEmpty()?"내 파트만 부르면 다른 사람이 이 녹음을 불러와 빈 파트를 더할 수 있어요.":"먼저 녹음한 목소리를 들으며 내 파트를 더하세요.",14,MUTED),8);
-        LinearLayout keyBox=box();keyBox.addView(text("음높이 · 반주 키",16,Color.WHITE));
+        LinearLayout keyBox=box();keyBox.setTag("recording-key-options");keyBox.addView(text("음높이 · 반주 키",16,Color.WHITE));
         LinearLayout keyRow=new LinearLayout(this);keyRow.setGravity(Gravity.CENTER_VERTICAL);
         keyDown=button("−",false);keyDown.setContentDescription("반주 키 낮추기");keyDown.setOnClickListener(v->changeBackingKey(selectedKey-1));
         keyUp=button("+",false);keyUp.setContentDescription("반주 키 높이기");keyUp.setOnClickListener(v->changeBackingKey(selectedKey+1));
@@ -453,11 +453,83 @@ public class KaraokeActivity extends AppCompatActivity {
     private int[] settingsSnapshot(){return new int[]{echo.getProgress(),room.getProgress(),size.getProgress(),voice.getProgress(),backing.getProgress(),hear.getProgress(),noise.getProgress(),effectStrength.getProgress(),toneControl.getProgress()};}
     private void openSettings(){
         if(engine==null||state==State.LOADING||state==State.UPLOADING||state==State.STOPPING)return;if(settingsDialog!=null&&settingsDialog.isShowing())return;
+        if(recordingPanel.getVisibility()==View.VISIBLE){openRecordingSettings();return;}
         int[] before=settingsSnapshot();String previousPreset=presetId;JSONObject previousCustom=customSettings;boolean previousAuto=autoSync.isChecked();boolean[] applied={false};
         android.app.Dialog dialog=new android.app.Dialog(this);settingsDialog=dialog;LinearLayout sheet=box();LinearLayout heading=new LinearLayout(this);TextView name=text("세부 설정",20,Color.WHITE);heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));Button close=button("×",false);close.setContentDescription("세부 설정 닫기");close.setOnClickListener(v->dialog.dismiss());close.setBackground(null);close.setTextSize(24);close.setMinWidth(0);close.setMinimumWidth(0);close.setPadding(0,0,0,0);heading.setGravity(Gravity.CENTER_VERTICAL);heading.addView(close,new LinearLayout.LayoutParams(dp(48),dp(48)));sheet.addView(heading);
         LinearLayout tabs=new LinearLayout(this);Button sound=button("소리 조절",true),reverb=button("리버브",false);tabs.addView(sound,new LinearLayout.LayoutParams(0,-2,1));tabs.addView(reverb,new LinearLayout.LayoutParams(0,-2,1));styleSegment(tabs);reverb.setBackgroundTintList(ColorStateList.valueOf(CARD));sound.setBackgroundTintList(ColorStateList.valueOf(PINK));LinearLayout.LayoutParams tabParams=new LinearLayout.LayoutParams(-1,-2);tabParams.setMargins(0,dp(6),0,dp(10));sheet.addView(tabs,tabParams);ScrollView viewport=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);viewport.addView(body);mountStudioSettings(false);attach(soundSettings,body);attach(reverbSettings,body);reverbSettings.setVisibility(View.GONE);soundSettings.setVisibility(View.VISIBLE);sheet.addView(viewport,new LinearLayout.LayoutParams(-1,Math.min(dp(470),(int)(getResources().getDisplayMetrics().heightPixels*.58))));
         View.OnClickListener switchTab=v->{boolean first=v==sound;soundSettings.setVisibility(first?View.VISIBLE:View.GONE);reverbSettings.setVisibility(first?View.GONE:View.VISIBLE);sound.setBackgroundTintList(ColorStateList.valueOf(first?PINK:CARD));sound.setTextColor(first?BG:Color.WHITE);reverb.setBackgroundTintList(ColorStateList.valueOf(first?CARD:PINK));reverb.setTextColor(first?Color.WHITE:BG);viewport.scrollTo(0,0);};sound.setOnClickListener(switchTab);reverb.setOnClickListener(switchTab);
         Button apply=button("적용하기",true);apply.setOnClickListener(v->{applied[0]=true;saveSession();dialog.dismiss();});sheet.addView(apply);dialog.setContentView(sheet);dialog.setOnDismissListener(d->{if(!applied[0]){updatingPreset=true;SeekBar[] bars={echo,room,size,voice,backing,hear,noise,effectStrength,toneControl};for(int i=0;i<bars.length;i++)bars[i].setProgress(before[i]);presetId=previousPreset;customSettings=previousCustom;autoSync.setChecked(previousAuto);updatingPreset=false;refreshPresets();applySettings();saveSession();}settingsDialog=null;soundSettings.setVisibility(View.VISIBLE);reverbSettings.setVisibility(View.VISIBLE);mountStudioSettings(postPanel.getVisibility()==View.VISIBLE);});dialog.show();Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawableResource(android.R.color.transparent);window.setLayout(getResources().getDisplayMetrics().widthPixels-dp(28),-2);window.setGravity(Gravity.BOTTOM);window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.65f);}
+    }
+    private void openRecordingSettings(){
+        android.app.Dialog dialog=new android.app.Dialog(this);
+        settingsDialog=dialog;
+        LinearLayout sheet=box(), heading=new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(text("녹음 설정",20,Color.WHITE),new LinearLayout.LayoutParams(0,-2,1));
+        Button close=button("×",false);
+        close.setContentDescription("녹음 설정 닫기");
+        close.setOnClickListener(v->dialog.dismiss());
+        heading.addView(close,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        sheet.addView(heading);
+        mountStudioSettings(false);
+
+        LinearLayout audio=new LinearLayout(this), song=new LinearLayout(this);
+        audio.setOrientation(LinearLayout.VERTICAL);
+        song.setOrientation(LinearLayout.VERTICAL);
+        attach(soundSettings,audio);
+        View[] controls={monitor,routeLabel,findViewById(android.R.id.content).findViewWithTag("recording-key-options"),
+            (View)((View)lyricSizeButtons.get(0).getParent()).getParent()};
+        ViewGroup[] parents=new ViewGroup[controls.length];
+        int[] positions=new int[controls.length];
+        for(int i=0;i<controls.length;i++)if(controls[i]!=null){
+            parents[i]=(ViewGroup)controls[i].getParent();
+            positions[i]=parents[i]==null?0:parents[i].indexOfChild(controls[i]);
+        }
+        for(int i=0;i<controls.length;i++)if(controls[i]!=null)attach(controls[i],i<2?audio:song);
+        LinearLayout body=new LinearLayout(this), tabs=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        ScrollView viewport=new ScrollView(this);
+        viewport.addView(body);
+        View[] panels={audio,song,reverbSettings};
+        String[] labels={"오디오","노래","공간 효과"};
+        Button[] buttons=new Button[panels.length];
+        for(int i=0;i<panels.length;i++){
+            final int selected=i;
+            attach(panels[i],body);
+            panels[i].setVisibility(i==0?View.VISIBLE:View.GONE);
+            buttons[i]=button(labels[i],i==0);
+            buttons[i].setTextSize(13);
+            tabs.addView(buttons[i],new LinearLayout.LayoutParams(0,-2,1));
+            buttons[i].setOnClickListener(v->{
+                for(int j=0;j<panels.length;j++){
+                    boolean active=j==selected;
+                    panels[j].setVisibility(active?View.VISIBLE:View.GONE);
+                    buttons[j].setSelected(active);
+                    buttons[j].setBackgroundTintList(ColorStateList.valueOf(active?PINK:CARD));
+                    buttons[j].setTextColor(active?BG:Color.WHITE);
+                }
+                viewport.scrollTo(0,0);
+            });
+        }
+        buttons[0].setSelected(true);
+        sheet.addView(tabs);
+        sheet.addView(viewport,new LinearLayout.LayoutParams(-1,Math.min(dp(470),(int)(getResources().getDisplayMetrics().heightPixels*.58))));
+        dialog.setContentView(sheet);
+        dialog.setOnDismissListener(d->{
+            for(View child:controls)if(child!=null&&child.getParent() instanceof ViewGroup)((ViewGroup)child.getParent()).removeView(child);
+            for(int i:new int[]{0,2,3,1})if(parents[i]!=null)parents[i].addView(controls[i],Math.min(positions[i],parents[i].getChildCount()));
+            settingsDialog=null;
+            soundSettings.setVisibility(View.VISIBLE);reverbSettings.setVisibility(View.VISIBLE);
+            mountStudioSettings(postPanel.getVisibility()==View.VISIBLE);
+            if(!destroyed){applySettings();saveSession();}
+        });
+        dialog.show();
+        Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setLayout(getResources().getDisplayMetrics().widthPixels-dp(28),-2);
+            window.setGravity(Gravity.BOTTOM);window.setDimAmount(.65f);
+        }
     }
     private void refreshWaveform(){long stamp=dry.lastModified()+dry.length();if(!hasTake||waveform==null||stamp==waveformStamp)return;waveformStamp=stamp;files.execute(()->{try{float[] peaks=TakeWaveformView.read(dry);ui.post(()->{if(!destroyed&&waveformStamp==stamp)waveform.peaks(peaks);});}catch(IOException ignored){}});}
     private void loadArtwork(JSONObject song){if(!song.optBoolean("has_cover"))return;String path="/media/"+trackId+"/cover?v="+song.optString("cover_version","original");files.execute(()->{try{File art=new File(directory,"cover-image");api.download(path,art);android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inSampleSize=2;android.graphics.Bitmap image=android.graphics.BitmapFactory.decodeFile(art.getAbsolutePath(),options);ui.post(()->{if(!destroyed&&image!=null)songArt.setImageBitmap(image);});}catch(Exception ignored){}});}

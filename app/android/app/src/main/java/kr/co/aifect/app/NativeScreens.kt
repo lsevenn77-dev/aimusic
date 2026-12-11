@@ -4,6 +4,9 @@ package kr.co.aifect.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.selectable
@@ -30,6 +33,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -48,26 +55,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-internal val Pink=Color(0xFFD6BAFF)
-internal val Aqua=Color(0xFFAEEBDF)
-internal val Ink=Color(0xFF0B1024)
-internal val Panel=Color(0xFF1B2136)
-internal val Muted=Color(0xFFA9B0C1)
-internal val Violet=Color(0xFFB7B6FF)
+internal val Pink=Color(0xFFF4A8CE)
+internal val Aqua=Color(0xFF8EDDD2)
+internal val Ink=Color(0xFF11131D)
+internal val Panel=Color(0xFF1E2232)
+internal val Muted=Color(0xFFBCC2D5)
+internal val Violet=Color(0xFFB9A8FF)
 internal val Stroke=Color(0xFFB7B6FF).copy(alpha=.32f)
-internal val Raised=Color(0xFF1F1F26)
-internal val SoftText=Color(0xFFCDD2DC)
+internal val Raised=Color(0xFF282C3D)
+internal val SoftText=Color(0xFFF8F7FF)
 // Relative leading follows each Text's explicit size instead of retaining the
 // 24sp body line box for tiny captions, counters and profile metadata.
 private fun TextStyle.readable()=copy(fontSize=(fontSize.value+1).sp,lineHeight=1.4.em,platformStyle=androidx.compose.ui.text.PlatformTextStyle(includeFontPadding=false))
 internal val ReadableTypography=Typography().run{copy(displayLarge=displayLarge.readable(),displayMedium=displayMedium.readable(),displaySmall=displaySmall.readable(),headlineLarge=headlineLarge.readable(),headlineMedium=headlineMedium.readable(),headlineSmall=headlineSmall.readable(),titleLarge=titleLarge.readable(),titleMedium=titleMedium.readable(),titleSmall=titleSmall.readable(),bodyLarge=bodyLarge.readable(),bodyMedium=bodyMedium.readable(),bodySmall=bodySmall.readable(),labelLarge=labelLarge.readable(),labelMedium=labelMedium.readable(),labelSmall=labelSmall.readable())}
-internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=Color(0xFF302B42),onPrimaryContainer=Pink,background=Ink,surface=Panel,onSurface=Color(0xFFF5F5FC),surfaceVariant=Stroke,onSurfaceVariant=Muted,secondary=Aqua,onSecondary=Ink,secondaryContainer=Color(0xFF20383C),onSecondaryContainer=Aqua)
+internal val Scheme=darkColorScheme(primary=Violet,onPrimary=Ink,primaryContainer=Color(0xFF302B42),onPrimaryContainer=Violet,background=Ink,surface=Panel,onSurface=SoftText,surfaceVariant=Raised,onSurfaceVariant=Muted,secondary=Aqua,onSecondary=Ink,secondaryContainer=Color(0xFF20383C),onSecondaryContainer=Aqua)
 
 @Composable private fun BrandLockup(wide:Boolean=false){
  Image(painterResource(R.drawable.aifect_wordmark_vector),contentDescription="AIFECT",modifier=Modifier.width(if(wide)120.dp else 104.dp).height(if(wide)29.dp else 25.dp),contentScale=ContentScale.Fit)
 }
 
-@Composable fun AifectApp(m:MusicModel,sing:(Song)->Unit,browser:(String)->Unit,social:(String)->Unit={},adPrivacy:()->Unit={},resumeDraft:(JSONObject)->Unit={}){
+@Composable fun AifectApp(m:MusicModel,sing:(Song)->Unit,browser:(String)->Unit,social:(String)->Unit={},adPrivacy:()->Unit={},resumeDraft:(JSONObject)->Unit={},record:(Song,Boolean)->Unit={_,_->}){
  MaterialTheme(colorScheme=Scheme,typography=ReadableTypography){
   val snack=remember {SnackbarHostState()}
   var listPicker by m::playlistTarget
@@ -84,6 +91,23 @@ internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=
    if(lyricSong!=null&&!lyricSong.dubbing)while(true){m.lyricsAt(lyricSong,m.position/1000.0);delay(500)}
   }
   val keyboardVisible=WindowInsets.isImeVisible
+  var tabsVisible by remember { mutableStateOf(true) }
+  val keepTabs=m.highlightRoute||pageStack.entries.isNotEmpty()
+  val threshold=with(androidx.compose.ui.platform.LocalDensity.current){18.dp.toPx()}
+  LaunchedEffect(m.tab,keepTabs,keyboardVisible){tabsVisible=true}
+  val navigationScroll=remember(keepTabs,threshold){
+   object:NestedScrollConnection{
+    private var travel=0f
+    override fun onPostScroll(consumed:Offset,available:Offset,source:NestedScrollSource):Offset{
+     if(!keepTabs&&source==NestedScrollSource.UserInput&&kotlin.math.abs(consumed.y)>kotlin.math.abs(consumed.x)){
+      val dy=consumed.y
+      travel=if(dy*travel<0)dy else travel+dy
+      if(kotlin.math.abs(travel)>=threshold){tabsVisible=travel>0;travel=0f}
+     }
+     return Offset.Zero
+    }
+   }
+  }
   val navConfiguration=androidx.compose.ui.platform.LocalConfiguration.current
   val compactNavLabels=navConfiguration.screenWidthDp<360||navConfiguration.fontScale>1.2f
   val inboxUnread=m.unreadMessages+m.unreadActivities
@@ -99,24 +123,30 @@ internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=
   AppPageScope(pageStack){
   Scaffold(containerColor=Ink,snackbarHost={SnackbarHost(snack)},bottomBar={
    if(!keyboardVisible&&!m.studioEditing)Column {
-    AnimatedVisibility(!(m.tab==3&&m.communityMode=="rankings")&&m.current!=null&&m.visibleChatCount==0&&!m.fullPlayer&&m.detail==null){m.current?.let {MiniPlayer(m,it)}}
-    HorizontalDivider(color=Stroke,thickness=.5.dp)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart=24.dp,topEnd=24.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF181B34),Ink,Color(0xFF20213B)))).navigationBarsPadding().heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically){
+    AnimatedVisibility(!m.highlightRoute&&!(m.tab==3&&m.communityMode=="rankings")&&m.current!=null&&m.visibleChatCount==0&&!m.fullPlayer&&m.detail==null){m.current?.let {MiniPlayer(m,it)}}
+    AnimatedVisibility(tabsVisible||keepTabs,enter=slideInVertically(tween(240)){it},exit=slideOutVertically(tween(240)){it}){
+    BoxWithConstraints(Modifier.fillMaxWidth().background(Panel).navigationBarsPadding().heightIn(min=52.dp)){
+     val selectedTab=if(m.tab==4)m.libraryReturnTab else m.tab
+     val selectedIndex=listOf(0,3,2,5,6).indexOf(selectedTab)
+     val width=maxWidth/5
+     val offset by animateDpAsState(width*selectedIndex.coerceAtLeast(0)+(width-46.dp)/2,tween(270),label="tab indicator")
+     if(selectedIndex>=0)Box(Modifier.offset(x=offset,y=4.dp).size(46.dp,27.dp).background(Violet,CircleShape))
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
      listOf(Triple(0,"홈",Icons.Outlined.Home),Triple(3,"커뮤니티",Icons.Outlined.PeopleOutline),Triple(2,"플레이",Icons.Outlined.PlayArrow),Triple(5,"메시지",Icons.Outlined.ChatBubbleOutline),Triple(6,"마이",Icons.Outlined.PersonOutline)).forEach{(i,name,icon)->
       val selected=m.tab==i||(m.tab==4&&i==m.libraryReturnTab)
-      Column(Modifier.weight(1f).selectable(selected=selected,role=Role.Tab,onClick={pageStack.closeAll();m.selectTab(i)}).testTag("main-tab-$i").heightIn(min=52.dp).padding(vertical=2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-       Box(Modifier.size(30.dp).then(if(i==2)Modifier.background(Brush.radialGradient(listOf(SoftText.copy(alpha=.16f),Ink)),CircleShape)else Modifier),contentAlignment=Alignment.Center){
+      Column(Modifier.weight(1f).selectable(selected=selected,role=Role.Tab,onClick={pageStack.closeAll();m.selectRootTab(i)}).testTag("main-tab-$i").heightIn(min=52.dp).padding(vertical=2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+       Box(Modifier.size(46.dp,27.dp),contentAlignment=Alignment.Center){
         val navIcon=if(selected)when(i){0->Icons.Rounded.Home;3->Icons.Rounded.People;5->Icons.Rounded.ChatBubble;6->Icons.Rounded.Person;else->icon}else icon
-        BadgedBox(badge={if(i==5&&inboxUnread>0)Badge(modifier=Modifier.testTag("inbox-nav-badge"),containerColor=StreamPurple,contentColor=Ink){Text(if(inboxUnread>99)"99+" else inboxUnread.toString(),fontSize=9.sp)}}){Icon(navIcon,name,Modifier.size(22.dp),tint=if(selected)StreamPurple else Muted)}
+        BadgedBox(badge={if(i==5&&inboxUnread>0)Badge(modifier=Modifier.testTag("inbox-nav-badge"),containerColor=Violet,contentColor=Ink){Text(if(inboxUnread>99)"99+" else inboxUnread.toString(),fontSize=9.sp)}}){Icon(navIcon,name,Modifier.size(20.dp),tint=if(selected)Ink else Muted)}
        }
-       Text(if(compactNavLabels&&i==3)"커뮤" else name,fontSize=11.sp,lineHeight=15.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal,color=if(selected)Pink else Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
-       Spacer(Modifier.padding(top=1.dp).size(28.dp,2.dp).background(if(selected)Pink else Color.Transparent,CircleShape))
+       Text(if(compactNavLabels&&i==3)"커뮤" else name,fontSize=11.sp,lineHeight=15.sp,fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal,color=if(selected)Violet else Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
       }
      }
     }
+    }}
    }
   }){padding->
-   AppPageHost(pageStack,Modifier.padding(padding).consumeWindowInsets(padding)){
+   AppPageHost(pageStack,Modifier.padding(padding).consumeWindowInsets(padding).nestedScroll(navigationScroll)){
    Box(Modifier.fillMaxSize().referenceBackdrop())
    if(m.tab==0&&m.listenPage=="추천")Crossfade(homeBackdrop,animationSpec=tween(500),label="home backdrop",modifier=Modifier.fillMaxSize().testTag("home-art-ambience")){art->
     Box(Modifier.fillMaxSize()){
@@ -126,12 +156,13 @@ internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=
    }
    Column(Modifier.fillMaxSize()){
     if(!keyboardVisible&&!m.studioEditing&&m.tab!=2&&m.tab!=3&&m.tab!=5)Row(Modifier.fillMaxWidth().heightIn(min=50.dp).padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically){
-     if(m.tab==6){BrandLockup();Spacer(Modifier.weight(1f));IconButton(onClick={if(m.authenticated())m.showNotifications=true}){Icon(Icons.Rounded.NotificationsNone,"알림 기록",tint=SoftText)}}
+     if(m.tab==6){BrandLockup();Spacer(Modifier.weight(1f))}
      else {
       Box(Modifier.heightIn(min=48.dp).clickable(role=androidx.compose.ui.semantics.Role.Button,onClickLabel="메뉴 열기"){navigationOpen=true}.testTag("navigation-menu"),contentAlignment=Alignment.CenterStart){BrandLockup(m.tab==0)}
       Spacer(Modifier.weight(1f))
-      IconButton(onClick={if(m.authenticated())m.showNotifications=true}){BadgedBox(badge={if(m.unreadActivities>0)Badge(containerColor=StreamPurple,contentColor=Ink){Text(if(m.unreadActivities>99)"99+" else "${m.unreadActivities}",fontSize=9.sp)}}){Icon(Icons.Rounded.NotificationsNone,"알림 기록",Modifier.size(22.dp),tint=SoftText)}}
-      IconButton(onClick={m.selectTab(1)}){Icon(Icons.Rounded.Search,"검색",Modifier.size(22.dp),tint=SoftText)}
+      if(m.tab==0)TextButton(onClick={m.listenPage="발견"},modifier=Modifier.testTag("discover-entry")){
+       Icon(Icons.Rounded.Explore,null,Modifier.size(18.dp));Spacer(Modifier.width(4.dp));Text("발견")
+      }else IconButton(onClick={m.selectTab(0);m.homeSearch=true}){Icon(Icons.Rounded.Search,"검색",Modifier.size(22.dp),tint=SoftText)}
      }
      if(m.tab==6)IconButton(onClick={if(m.authenticated())myToolsOpen=true},modifier=Modifier.testTag("my-settings")){
       Icon(Icons.Rounded.Settings,"계정 관리",Modifier.size(22.dp),tint=SoftText)
@@ -143,7 +174,7 @@ internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=
     if(m.error!=null)Row(Modifier.fillMaxWidth().background(Color(0xFF36261E)).padding(horizontal=20.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
      Text(m.error?:"",Modifier.weight(1f),fontSize=13.sp,color=Color(0xFFFFC69C));TextButton(onClick=m::refresh){Text("재시도")}
     }
-    pages.SaveableStateProvider(m.tab){when(m.tab){
+    pages.SaveableStateProvider(m.tab){key(m.rootReset){when(m.tab){
      0->ListenScreen(m,sing){homeBackdrop=it}
      1->SearchScreen(m)
      2->CurrentPlayScreen(m,sing,resumeDraft)
@@ -153,7 +184,7 @@ internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=
      6->CurrentMyScreen(m,myToolsOpen){myToolsOpen=it}
      7->CreatorStudioScreen(m)
      8->MusicDirectoryScreen(m)
-    }
+    }}
     }
    }
   if(navigationOpen)NavigationSheet(m,{navigationOpen=false})
@@ -169,6 +200,8 @@ internal val Scheme=darkColorScheme(primary=Pink,onPrimary=Ink,primaryContainer=
   if(m.showInventory)PlayerInventorySheet(m,{m.showInventory=false}){}
   if(m.showRecordingDrafts)RecordingDraftsSheet(m,resumeDraft)
   m.detail?.let { song->key(song.id){SongSheet(m,song,sing,{listPicker=it})} }
+  m.singingEntry?.let { song -> key(song.id){SongEntryPage(m,song,record)} }
+  m.finishedDubbing?.let { id -> key(id){CompletedDubbingDetail(m,id){m.finishedDubbing=null}} }
   m.pendingTrackDelete?.let{song->AlertDialog(onDismissRequest={if(!m.busy)m.pendingTrackDelete=null},title={Text(if(song.cover)"커버곡을 삭제할까요?" else "음원을 삭제할까요?")},text={Text("${song.title}\n삭제하면 되돌릴 수 없어요.")},confirmButton={TextButton({m.deleteOwnTrack(song)},enabled=!m.busy,modifier=Modifier.testTag("delete-track-confirm")){Text("삭제")}},dismissButton={TextButton({m.pendingTrackDelete=null},enabled=!m.busy){Text("취소")}})}
   m.selectedList?.let { PlaylistSheet(m,it) }
   if(m.detail==null&&!m.fullPlayer)m.profile?.let { p->pages.SaveableStateProvider("profile:"+p.optString("id")){ProfileSheet(m,p)} }
@@ -292,7 +325,9 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
   val actionSize=Modifier.width(actionWidth).height(44.dp)
   Column(Modifier.fillMaxWidth().padding(horizontal=9.dp,vertical=2.dp)){
    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-    Row(Modifier.weight(1f).heightIn(min=40.dp).testTag("mini-player-open").clickable{m.fullPlayer=true},verticalAlignment=Alignment.CenterVertically){
+    Row(Modifier.weight(1f).heightIn(min=44.dp).testTag("mini-player-song-detail").clickable{
+     if(song.dubbing)m.openFinishedDubbing(song.id) else m.openSong(song)
+    },verticalAlignment=Alignment.CenterVertically){
      Artwork(song,Modifier.size(35.dp).testTag("mini-player-art"),corner=7.dp)
      Column(Modifier.weight(1f).padding(horizontal=8.dp)){
       if(m.isCoverPicked(song))CoverPickTitle(song,m,Modifier.fillMaxWidth().testTag("mini-player-title"),fontSize=14.sp,lineHeight=17.sp,fontWeight=FontWeight.SemiBold)
@@ -363,6 +398,9 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
     }
     IconButton(onClick={m.pickPlaylist(song)},modifier=actionSize){
      Icon(Icons.AutoMirrored.Rounded.PlaylistAdd,"보관함에 담기",Modifier.size(24.dp))
+    }
+    IconButton(onClick={m.fullPlayer=true},modifier=actionSize.testTag("mini-player-open")){
+     Icon(Icons.Rounded.Add,"플레이어 옵션",Modifier.size(21.dp),tint=Violet)
     }
    }
   }
@@ -541,7 +579,7 @@ internal fun neutralChipBorder(selected:Boolean)=BorderStroke(1.dp,if(selected)P
  var controlsEnd by remember{mutableFloatStateOf(Float.MAX_VALUE)}
  val miniVisible by remember{derivedStateOf{list.firstVisibleItemIndex>0||list.firstVisibleItemScrollOffset>=controlsEnd}}
  var management by remember{mutableStateOf(false)}
- AppPage(title=if(detailsVisible)song.title else "AIFECT",onDismissRequest={m.detail=null},containerColor=Ink,actions={if(!song.cover)IconButton({if(m.authenticated())share=true}){Icon(Icons.Rounded.Share,"공유")};IconButton({management=true},modifier=Modifier.testTag("song-menu")){Icon(Icons.Rounded.Menu,"곡 메뉴")}},backdrop={
+ AppPage(title=if(detailsVisible)song.title else if(song.cover)"작품 감상" else "곡 이야기",onDismissRequest={m.detail=null},containerColor=Ink,actions={if(!song.cover)IconButton({if(m.authenticated())share=true}){Icon(Icons.Rounded.Share,"공유")};IconButton({management=true},modifier=Modifier.testTag("song-menu")){Icon(Icons.Rounded.Menu,"곡 메뉴")}},backdrop={
   if(!detailsVisible&&!song.cover)AlbumListeningBackdrop(song.art,"song-art-backdrop")
  }){
   BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){

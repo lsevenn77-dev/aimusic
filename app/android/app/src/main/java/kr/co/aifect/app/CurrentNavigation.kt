@@ -18,6 +18,8 @@ internal object CurrentNavigation {
    "voice","live"->parts.size==2&&safeID(parts[1])
    "crew"->parts.size==2&&safeID(parts[1])
    "profile-gallery","profile-artists","producer-songs"->parts.size==2&&safeID(parts[1])
+   "lounge"->parts.size==1||parts.size==2&&safeID(parts[1])||parts.size==3&&safeID(parts[1])&&parts[2]=="edit"
+   "support"->path=="support/new"||path=="support/inquiries"||parts.size==3&&parts[1]=="inquiries"&&safeID(parts[2])
    "relations","gift-inventory"->parts.size==1
    else->false
   }
@@ -31,10 +33,10 @@ internal object CurrentNavigation {
   "dubbing"->if(section=="join")"/api/play/participate" else "/api/dubbing/projects?tab="+if(section=="mine")"mine" else "open"
   "browse"->"/api/play/works?tab=${if(section in setOf("recommended","following","popular","latest"))section else "recommended"}&type=${if(type in setOf("all","solo","duet","dubbing"))type else "all"}"
   else->when(section){
-   "duets"->"/api/duets"
+   "duets"->"/api/play/songs?tab=duets"
    "popular"->"/api/play/songs?tab=recommended"
    "genre","latest"->"/api/play/songs?tab=latest"
-   else->"/api/karaoke"
+   else->"/api/play/songs?tab=recommended"
   }
  }
  // A Play tab keeps the list it last showed while it refreshes, so switching tabs swaps

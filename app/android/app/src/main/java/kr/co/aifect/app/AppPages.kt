@@ -30,6 +30,7 @@ internal class AppPageStack {
 }
 private val LocalPageStack=staticCompositionLocalOf<AppPageStack>{error("AppPageHost is required")}
 @Composable internal fun appPageIsOpen()=LocalPageStack.current.entries.isNotEmpty()
+@Composable internal fun currentAppPageTitle()=LocalPageStack.current.entries.lastOrNull()?.state?.value?.title
 
 @Composable internal fun AppPageScope(stack:AppPageStack,content:@Composable ()->Unit){
  CompositionLocalProvider(LocalPageStack provides stack,content=content)

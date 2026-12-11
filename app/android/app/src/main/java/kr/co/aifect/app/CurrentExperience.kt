@@ -102,6 +102,7 @@ internal class CurrentRead {
   HorizontalDivider(color=Stroke)
  }
 }
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun CurrentPlayScreen(m:MusicModel,sing:(Song)->Unit,resumeDraft:(JSONObject)->Unit){
  if(m.playMode=="dubbing"){
   DubbingDiscovery(m)
@@ -112,14 +113,17 @@ internal class CurrentRead {
  var choosingKind by remember{mutableStateOf(false)}
  var finishedId by rememberSaveable(m.playMode){mutableStateOf<String?>(null)}
  val account=m.user?.optString("id")
- var offset by remember(m.playMode,m.playSection,kind,account){mutableIntStateOf(0)}
+ var requestedQuery by remember { mutableStateOf("") }
+ LaunchedEffect(query){delay(300);requestedQuery=query.trim()}
+ var offset by remember(m.playMode,m.playSection,kind,account,requestedQuery){mutableIntStateOf(0)}
  val mode=m.playMode;val section=m.playSection
- val sections=when(mode){"browse"->listOf("recommended" to "추천","following" to "팔로잉","popular" to "인기","latest" to "최신");else->listOf("recommended" to "추천","popular" to "인기","duets" to "듀엣 참여","drafts" to "내 초안")}
+ val highlights=mode=="browse"&&section=="recommended"
+ val sections=when(mode){"browse"->listOf("recommended" to "추천","following" to "팔로잉","popular" to "인기","latest" to "최신");else->listOf("recommended" to "추천곡","duets" to "듀엣참여","latest" to "최신곡","drafts" to "내 초안")}
  val gated=(mode=="song"&&section=="drafts"||mode=="browse"&&section=="following")&&m.user==null
  val base=CurrentNavigation.playPath(mode,section,kind)
- val path=base+(if('?' in base)"&" else "?")+"offset=$offset"
- val read=currentRead(m,path,enabled=!gated&&!(mode=="song"&&section=="drafts"))
- val listKey=CurrentNavigation.playListKey(mode,section,kind)
+ val path=base+(if('?' in base)"&" else "?")+"offset=$offset&q="+CurrentNavigation.query(requestedQuery)
+ val read=currentRead(m,path,enabled=!highlights&&!gated&&!(mode=="song"&&section=="drafts"))
+ val listKey=CurrentNavigation.playListKey(mode,section,kind)+"|"+requestedQuery
  val tabLists=remember(account){mutableMapOf<String,List<JSONObject>>()}
  var records by remember(listKey,account){mutableStateOf(tabLists[listKey].orEmpty())}
  var appliedData by remember(listKey,account){mutableStateOf<JSONObject?>(null)}
@@ -134,25 +138,36 @@ internal class CurrentRead {
  val responseApplied=read.data==null||read.data===appliedData
  val userId=m.user?.optString("id")
  val filtered=remember(records,query,mode,section,userId){records.filter{r->
-  val match=query.isBlank()||listOf("title","artist","producer","ownerName","owner_name").any{r.optString(it).contains(query.trim(),true)}
-  match&&(mode!="song"||section!="duets"||Song(r).openDuetFor(userId))
+  mode!="song"||section!="duets"||Song(r).openDuetFor(userId)
  }}
  val nextOffset=read.data?.takeUnless{it.isNull("nextOffset")}?.optInt("nextOffset")?.takeIf{it>offset}
  val queue=remember(filtered){filtered.filter{it.optString("type")!="dubbing"&&it.optString("kind")!="dubbing"}.map(::Song)}
  Column(Modifier.fillMaxSize().testTag("current-play")){
-  CurrentTabs(listOf("song" to "노래","dubbing" to "더빙","browse" to "둘러보기"),mode,"play-main"){m.playMode=it;m.playSection=if(it=="dubbing")"discover" else "recommended"}
+  CurrentTabs(listOf("song" to "노래","dubbing" to "더빙","browse" to "둘러보기"),mode,"play-main"){m.highlights.stop();m.playMode=it;m.playSection=if(it=="dubbing")"discover" else "recommended"}
   if(mode=="song"){
    StudioSectionTabs(sections,section,"play-section",Modifier.padding(horizontal=12.dp,vertical=8.dp)){m.playSection=it}
   }
-  else DiscoverySections(sections,section,"play-section",Modifier.padding(horizontal=16.dp,vertical=7.dp)){m.playSection=it}
+  else DiscoverySections(sections,section,"play-section",Modifier.padding(horizontal=16.dp,vertical=7.dp)){m.highlights.stop();m.playSection=it}
   if(mode=="song"&&section=="drafts"){
    if(gated)SignInEntry(m)else RecordingDraftsContent(m,resumeDraft)
+  }else if(highlights){
+   Column(Modifier.padding(horizontal=14.dp)){
+    CurrentSearch(query,{query=it},"작품 · 창작자 검색","play-search")
+    SelectionField("작품 유형",mapOf("all" to "전체","solo" to "솔로","duet" to "듀엣","dubbing" to "더빙").getValue(kind),"play-kind-picker",Modifier.fillMaxWidth()){
+     m.highlights.stop();choosingKind=true
+    }
+   }
+   HighlightFeed(m,base+"&q="+CurrentNavigation.query(query.trim()),originals=false,
+    active=!appPageIsOpen()&&!choosingKind&&m.finishedDubbing==null&&!m.showLogin&&!m.showGifts&&!WindowInsets.isImeVisible,
+    openDubbing={id,_->m.openFinishedDubbing(id)})
   }else LazyColumn(Modifier.fillMaxSize().testTag("play-results"),contentPadding=PaddingValues(16.dp,4.dp,16.dp,24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
    if(gated)item{SignInEntry(m)}else{
     item{CurrentSearch(query,{query=it},if(mode=="song")"곡 · 아티스트 · 제작자 검색" else "작품 · 창작자 검색","play-search")}
     if(mode=="browse")item{SelectionField("작품 유형",mapOf("all" to "전체","solo" to "솔로","duet" to "듀엣","dubbing" to "더빙").getValue(kind),"play-kind-picker",Modifier.fillMaxWidth()){choosingKind=true}}
     if(CurrentNavigation.playLoaderVisible(read.loading,records.size,offset)||read.error!=null)item{ReadStatus(read)}
-    items(filtered.chunked(2),key={row->row.joinToString("|"){it.optString("id")}}){row->
+    if(mode=="song"&&section!="duets")items(filtered,key={it.optString("id")}){record->
+     CurrentSongRow(Song(record),m,queue,sing)
+    }else items(filtered.chunked(2),key={row->row.joinToString("|"){it.optString("id")}}){row->
      Row(Modifier.fillMaxWidth().testTag("play-grid-row-"+row.first().optString("id")),horizontalArrangement=Arrangement.spacedBy(14.dp)){
       row.forEach{r->Box(Modifier.weight(1f).testTag("play-grid-card-"+r.optString("id"))){
        when{
@@ -212,7 +227,11 @@ private val NoneDescription:String?=null
  val read=currentRead(m,"/api/voice/public-rooms",m.communityMode=="voice"&&status.data?.optBoolean("enabled")==true,poll=20000)
  val rooms=read.data?.takeIf{status.data?.optBoolean("enabled")==true}?.optJSONArray("rooms").objects().filter{query.isBlank()||(it.optString("title")+" "+it.optString("host_name")).contains(query.trim(),true)}
  Column(Modifier.fillMaxSize().testTag("current-community")){
-  CurrentTabs(listOf("voice" to "라이브","crews" to "크루","rankings" to "랭킹"),m.communityMode,"community-main"){m.communityMode=it}
+  Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
+   Text("커뮤니티",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+   TextButton({m.openCurrentWorkspace("lounge","라운지")}){Text("라운지")}
+  }
+  CurrentTabs(listOf("crews" to "크루","voice" to "룸","rankings" to "랭킹"),m.communityMode,"community-main"){m.communityMode=it}
   when(m.communityMode){
    "crews"->NativeCrewHome(m){rankCategory="crew";m.communityMode="rankings"}
    "rankings"->CurrentRankings(m,rankCategory){rankCategory=it}

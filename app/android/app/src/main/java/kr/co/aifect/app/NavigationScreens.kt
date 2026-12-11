@@ -4,10 +4,12 @@ package kr.co.aifect.app
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -29,6 +31,7 @@ import org.json.JSONObject
    entry("홈",Icons.Outlined.Home){m.selectTab(0);m.listenPage="추천"}
    entry("플레이",Icons.Outlined.PlayArrow){m.selectTab(2)}
    entry("커뮤니티",Icons.Outlined.PeopleOutline){m.selectTab(3)}
+   entry("라운지",Icons.Outlined.Forum){m.openCurrentWorkspace("lounge","라운지")}
    entry("선물함",Icons.Outlined.CardGiftcard,page=true){m.openGifts()}
    entry("메시지",Icons.Outlined.ChatBubbleOutline){m.openMessages()}
    entry("알림 기록",Icons.Outlined.NotificationsNone,page=true){if(m.authenticated())m.showNotifications=true}
@@ -44,11 +47,43 @@ import org.json.JSONObject
    entry("인벤토리",Icons.Outlined.Inventory2,page=true){if(m.authenticated())m.showInventory=true}
    entry("오늘의 실버",Icons.Outlined.Stars,page=true){if(m.authenticated())m.showRewards=true}
    entry("다이아 · 내 정산",Icons.Outlined.AccountBalanceWallet,page=true){if(m.authenticated())m.showDiamonds=true}
+   entry("1:1 문의",Icons.Outlined.HelpOutline){if(m.authenticated())m.openCurrentWorkspace("support/new","1:1 문의")}
+   entry("내 문의 내역",Icons.Outlined.MailOutline){if(m.authenticated())m.openCurrentWorkspace("support/inquiries","내 문의 내역")}
   }
  }
 }
 
 @Composable internal fun MusicDirectoryScreen(m:MusicModel){
+ androidx.activity.compose.BackHandler { m.selectTab(0) }
+ if(m.directoryKind=="producers"){
+  var query by rememberSaveable { mutableStateOf("") }
+  var sort by rememberSaveable { mutableStateOf("popular") }
+  val read=currentRead(m,"/api/discovery/profiles?kind=producer&sort=$sort")
+  val people=read.data?.optJSONArray("profiles").objects().filter {
+   it.optString("name").contains(query.trim(),ignoreCase=true)
+  }
+  LazyColumn(Modifier.fillMaxSize().testTag("creator-directory"),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   item{
+    Heading("창작자")
+    CurrentSearch(query,{query=it},"창작자 닉네임 검색","creator-directory-search")
+    Chips(listOf("인기순","최신순"),if(sort=="popular")"인기순" else "최신순"){
+     sort=if(it=="최신순")"latest" else "popular"
+    }
+    ReadStatus(read)
+   }
+   items(people,key={it.optString("id")}){p->
+    Surface(onClick={m.openProfile(p.optString("id"))},color=Panel,shape=RoundedCornerShape(12.dp)){
+     Row(Modifier.fillMaxWidth().heightIn(min=58.dp).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+      Avatar(p.optString("name"),p,38)
+      Text(p.optString("name"),Modifier.weight(1f).padding(horizontal=10.dp))
+      Icon(Icons.Outlined.ChevronRight,null,tint=Muted)
+     }
+    }
+   }
+   if(!read.loading&&read.error==null&&people.isEmpty())item{CurrentEmpty("창작자가 없어요")}
+  }
+  return
+ }
  val artists=m.directoryKind=="artists"
  var entries by remember(artists){mutableStateOf<List<JSONObject>>(emptyList())}
  var error by remember(artists){mutableStateOf<String?>(null)}

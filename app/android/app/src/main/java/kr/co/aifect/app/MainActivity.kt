@@ -54,7 +54,7 @@ class MainActivity:ComponentActivity(){
      if(!prefs.getBoolean("permission_asked",false)&&!isFinishing){prefs.edit().putBoolean("permission_asked",true).apply();android.app.AlertDialog.Builder(this@MainActivity).setTitle("메시지 알림").setMessage("앱을 닫아도 새 메시지와 활동 소식을 받으려면 알림을 허용해주세요.").setNegativeButton("나중에",null).setPositiveButton("계속"){_,_->notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)}.show()}
     }
    }}
-   AifectApp(model,::sing,::openBrowser,::login,{ads.privacy{model.notice=it}},::resumeDraft)
+   AifectApp(model,::sing,::openBrowser,::login,{ads.privacy{model.notice=it}},::resumeDraft,::record)
   }
   if(savedInstanceState==null)handleLink(intent)
  }
@@ -91,13 +91,24 @@ class MainActivity:ComponentActivity(){
   recordingLauncher.launch(Intent(this,KaraokeActivity::class.java).putExtra("origin",Endpoint.origin).putExtra("ownerId",model.user?.optString("id")).putExtra("resumeDraft",true).putExtra("draftFolder",draft.optString("folder")).putExtra("trackId",draft.getString("trackId")).putExtra("coverMode",draft.optString("coverMode","solo")).putExtra("duetPart",draft.optString("duetPart","")).putExtra("duetParentId",draft.optString("duetParent","")))
  }
  private fun sing(song:Song){
+  if(song.openDuetFor(model.user?.optString("id"))){record(song,true);return}
+  if(song.cover){model.singTarget(song,::sing);return}
+  model.highlights.stop()
+  model.singingEntry=song
+ }
+ private fun record(song:Song,duet:Boolean){
   if(!model.authenticated())return
-  fun open(mode:String,part:String,parent:String=""){
-   model.controller?.pause()
-   recordingLauncher.launch(Intent(this,KaraokeActivity::class.java).putExtra("origin",Endpoint.origin).putExtra("trackId",if(parent.isBlank())song.id else song.raw.optString("original_id")).putExtra("ownerId",model.user?.optString("id")).putExtra("coverMode",mode).putExtra("duetPart",part).putExtra("duetParentId",parent))
-  }
-  if(song.openDuetFor(model.user?.optString("id"))){open("duet",if(song.raw.optString("duet_part")=="male")"female" else "male",song.id);return}
-  if(song.cover){model.singTarget(song){sing(it)};return}
-  open("solo","")
+  val joining=song.openDuetFor(model.user?.optString("id"))
+  if(song.cover&&!joining){model.notice="참여할 수 있는 듀엣인지 다시 확인해 주세요.";return}
+  model.highlights.stop()
+  model.controller?.pause()
+  val part=if(!duet)"" else if(joining&&song.raw.optString("duet_part")=="male")"female" else "male"
+  recordingLauncher.launch(Intent(this,KaraokeActivity::class.java)
+   .putExtra("origin",Endpoint.origin)
+   .putExtra("trackId",if(joining)song.raw.optString("original_id") else song.id)
+   .putExtra("ownerId",model.user?.optString("id"))
+   .putExtra("coverMode",if(duet)"duet" else "solo")
+   .putExtra("duetPart",part)
+   .putExtra("duetParentId",if(joining)song.id else ""))
  }
 }

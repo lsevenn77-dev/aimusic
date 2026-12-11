@@ -15,8 +15,8 @@ class CurrentNavigationTest {
   for(route in listOf("home","account","admin","https://evil.test","//evil.test","dubbing/../admin","voice/a/b","dubbing/a\n","voice/","profile-gallery/../../secret"))assertFalse(route,CurrentNavigation.workspaceRoute(route))
  }
  @Test fun playListsUseCurrentWebEndpointsAndDoNotMixFinishedWorksWithInvitations(){
-  assertEquals("/api/karaoke",CurrentNavigation.playPath("song","recommended"))
-  assertEquals("/api/duets",CurrentNavigation.playPath("song","duets"))
+  assertEquals("/api/play/songs?tab=recommended",CurrentNavigation.playPath("song","recommended"))
+  assertEquals("/api/play/songs?tab=duets",CurrentNavigation.playPath("song","duets"))
   assertEquals("/api/play/songs?tab=latest",CurrentNavigation.playPath("song","latest"))
   assertEquals("/api/play/songs?tab=recommended",CurrentNavigation.playPath("song","popular"))
   assertEquals("/api/play/songs?tab=latest",CurrentNavigation.playPath("song","genre"))

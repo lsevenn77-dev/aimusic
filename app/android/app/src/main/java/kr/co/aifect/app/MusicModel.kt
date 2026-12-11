@@ -22,6 +22,16 @@ import android.util.Base64
 
 class MusicModel(app:Application):AndroidViewModel(app) {
  val api=NativeApi(app)
+ internal val highlights=HighlightPlayback(api)
+ internal var finishedDubbing by mutableStateOf<String?>(null)
+ internal var singingEntry by mutableStateOf<Song?>(null)
+ internal fun openFinishedDubbing(id:String){
+  if(CurrentNavigation.safeID(id)){highlights.stop();finishedDubbing=id}
+ }
+ internal val highlightRoute get()=tab==0&&listenPage=="발견"||tab==2&&playMode=="browse"&&playSection=="recommended"
+ internal var homeSearch by mutableStateOf(false)
+ internal var rootReset by mutableIntStateOf(0)
+ private var playbackCommand=0L
  internal val coverPickUpdates=mutableStateMapOf<String,CoverPickState>()
  private val savingCoverPicks=mutableStateMapOf<String,ReadScope>()
  internal fun isCoverPicked(song:Song):Boolean{
@@ -71,10 +81,11 @@ class MusicModel(app:Application):AndroidViewModel(app) {
  internal var workspace by mutableStateOf<CurrentWorkspace?>(null)
  internal var playMode by mutableStateOf("song")
  internal var playSection by mutableStateOf("recommended")
- internal var communityMode by mutableStateOf("voice")
+ internal var communityMode by mutableStateOf("crews")
  internal fun openCurrentWorkspace(route:String,title:String){
   if(!CurrentNavigation.workspaceRoute(route)){notice="연결할 화면을 확인하지 못했어요.";return}
-  if((route.startsWith("live/")||route.startsWith("voice/")||route=="dubbing/new"||route in setOf("relations","gift-inventory"))&&!authenticated())return
+  if((route.startsWith("live/")||route.startsWith("voice/")||route.startsWith("support/")||route=="lounge/write"||route.endsWith("/edit")||route=="dubbing/new"||route in setOf("relations","gift-inventory"))&&!authenticated())return
+  highlights.stop()
   controller?.pause();fullPlayer=false
   if(MobileExperienceRoute.valid(route)){openMobileExperience(getApplication(),route);return}
   if(route=="live/create"){openNativePerformance(getApplication(),this,"live/create");return}
@@ -201,7 +212,7 @@ class MusicModel(app:Application):AndroidViewModel(app) {
   get()=activeUser
   set(value){
    if(activeUser?.optString("id")!=value?.optString("id")){
-    workspace=null;playMode="song";playSection="recommended";communityMode="voice"
+    highlights.stop();workspace=null;singingEntry=null;finishedDubbing=null;playMode="song";playSection="recommended";communityMode="crews"
     val stopPlayback=activeUser!=null
     val keepStartupHome=activeUser==null&&value!=null&&restoredHomeScope==api.catalogScope
     if(restoredHomeScope!=null&&!keepStartupHome)clearRestoredHome()
@@ -454,12 +465,15 @@ class MusicModel(app:Application):AndroidViewModel(app) {
 
  private var visible=false
  private var progressJob:Job?=null
- fun playbackVisible(value:Boolean){visible=value;updateProgress()}
+ fun playbackVisible(value:Boolean){visible=value;if(!value)highlights.stop();updateProgress()}
  private fun updateProgress(){syncPlayer();if(visible&&controller?.isPlaying==true){if(progressJob?.isActive!=true)progressJob=viewModelScope.launch{while(isActive){delay(350);syncPlayer()}}}else{progressJob?.cancel();progressJob=null}}
  init {
   future.addListener({
    runCatching { controller=future.get();controller?.addListener(object:Player.Listener {
-    override fun onEvents(player:Player,events:Player.Events) { updateProgress() }
+    override fun onEvents(player:Player,events:Player.Events) {
+     if(player.playWhenReady&&highlights.activeKey!=null)highlights.stop()
+     updateProgress()
+    }
     override fun onPlayerError(e:PlaybackException) { playerError="재생을 시작하지 못했어요. 네트워크를 확인하고 다시 시도해주세요.";notice=playerError }
    });updateProgress() }.onFailure { notice="플레이어를 준비하지 못했어요. 앱을 다시 열어주세요." }
   },ContextCompat.getMainExecutor(app))
@@ -606,12 +620,22 @@ class MusicModel(app:Application):AndroidViewModel(app) {
   libraryJob=viewModelScope.launch{try{loadLibrary(fresh,prefetch)}catch(e:Exception){if(e is CancellationException)throw e;failure(e)}}
  }
  fun selectTab(index:Int) {
+  highlights.stop()
   if(collection?.asPage==true)dismissCollection()
   tab=if(index==1)0 else index
   if(index==1)listenPage="발견"
   if(index in listOf(4,6) && user!=null)refreshLibrary()
   if(index==6&&user!=null)refreshMyDashboard()
   if(index==5){messagePeer=null;messageCrew=null}
+ }
+ internal fun selectRootTab(index:Int) {
+  if(index==tab||index==0&&highlightRoute){
+   if(index==2){playMode="song";playSection="recommended"}
+   if(index==3)communityMode="crews"
+   rootReset++
+  }
+  if(index==0){listenPage="추천";homeSearch=false}
+  selectTab(index)
  }
  fun library(page:String){if(tab!=4)libraryReturnTab=tab;libraryPage=page;selectTab(4)}
  fun leaveLibrary(){selectTab(libraryReturnTab)}
@@ -776,11 +800,11 @@ class MusicModel(app:Application):AndroidViewModel(app) {
   val scope=readScope()
   val pending=crewHomeFlight?.takeIf{it.first==scope&&it.second.isActive}?.second
   val work=pending?:viewModelScope.async(start=CoroutineStart.LAZY){
-   val result=api.call("/api/crews?summary=1&home=1",fresh=true)
+   val result=api.call("/api/crews?summary=1&home=1&web=1",fresh=true)
    ensureRead(scope)
    val crew=result.optJSONObject("detail")?.optJSONObject("crew")
    if(crew!=null){
-    rememberCrewPublic("home",crew,listOf("id","name","image_version","level","xp","members","capacity","next_xp","progress"))
+    rememberCrewPublic("home",crew,listOf("id","name","image_version","level","xp","members","capacity","next_xp","progress","interests","recruiting"))
    }else if(result.has("crews")){
     rememberCrewPublic("home",payload("directory" to true),listOf("directory"))
    }
@@ -825,7 +849,14 @@ class MusicModel(app:Application):AndroidViewModel(app) {
  private var playlistPlayRequest=0L
  var playlistPlayLoading by mutableStateOf<String?>(null);private set
  private fun cancelPlaylistPlay(){playlistPlayRequest++;playlistPlayJob?.cancel();playlistPlayJob=null;playlistPlayLoading=null}
+ internal fun pauseForHighlights(){
+  playbackCommand++
+  cancelPlaylistPlay()
+  controller?.pause()
+ }
  fun play(song:Song,queue:List<Song> = listOf(song),shuffled:Boolean?=null,startPosition:Long=0){
+  highlights.stop()
+  val command=++playbackCommand
   cancelPlaylistPlay()
   val c=controller?:run {notice="플레이어를 준비하고 있어요.";return}
   songs.putAll(queue.associateBy {it.id});songs[song.id]=song
@@ -835,6 +866,7 @@ class MusicModel(app:Application):AndroidViewModel(app) {
    .setArtist(t.credit).setArtworkUri(t.art?.let(Uri::parse)).setExtras(android.os.Bundle().apply {putString("song",t.raw.toString())}).build()).build() }
   SongAdBreaks.finishCurrentListen?.invoke()
   SongAdBreaks.atBoundary({c.pause()}){
+   if(command!=playbackCommand)return@atBoundary
    playerError=null
    if(shuffled!=null){
     c.shuffleModeEnabled=shuffled
@@ -857,9 +889,9 @@ class MusicModel(app:Application):AndroidViewModel(app) {
    else->c.repeatMode=Player.REPEAT_MODE_ONE
   }
  }
- fun toggle(){cancelPlaylistPlay();controller?.let {c->
+ fun toggle(){highlights.stop();val command=++playbackCommand;cancelPlaylistPlay();controller?.let {c->
   if(c.isPlaying)c.pause()
-  else if(c.playbackState==Player.STATE_ENDED)SongAdBreaks.atBoundary({}){c.seekTo(0);c.play()}
+  else if(c.playbackState==Player.STATE_ENDED)SongAdBreaks.atBoundary({}){if(command==playbackCommand){c.seekTo(0);c.play()}}
   else {if(c.playbackState==Player.STATE_IDLE)c.prepare();c.play()}
  }}
  fun resetLyrics(){lyricId="";lyric="";lyricRows=emptyList();lyricsAccess="line";lyricUntil=-1.0;lyricFrom=-1.0}
@@ -869,7 +901,7 @@ class MusicModel(app:Application):AndroidViewModel(app) {
   if(lyricsAccess=="full")return lyricRows.lastOrNull{it.first<=at}?.second.orEmpty()
   return lyric.takeIf{at>=lyricFrom&&at<lyricUntil&&it!="♪"&&!it.startsWith("등록된 가사")&&!it.startsWith("가사를 연결")} .orEmpty()
  }
- fun closePlayer(){cancelPlaylistPlay();controller?.stop();controller?.clearMediaItems();current=null;fullPlayer=false;miniLyricsOpen=false;lyricId="";lyricRows=emptyList();playbackBitrateKbps=0;playbackPreview=false;playbackHighQualityPending=false}
+ fun closePlayer(){highlights.stop();playbackCommand++;cancelPlaylistPlay();controller?.stop();controller?.clearMediaItems();current=null;fullPlayer=false;miniLyricsOpen=false;lyricId="";lyricRows=emptyList();playbackBitrateKbps=0;playbackPreview=false;playbackHighQualityPending=false}
  fun login(email:String,password:String,name:String,register:Boolean) = action {
   api.call(if(register)"/api/auth/register" else "/api/auth/login","POST",payload("email" to email.trim(),"password" to password,"name" to name.trim()))
   closePlayer();loadMe();showLogin=false;notice="반가워요, ${user?.optString("name")}님!"
@@ -945,6 +977,7 @@ class MusicModel(app:Application):AndroidViewModel(app) {
   }
  }
  fun openSong(song:Song,refreshTrack:Boolean=true){
+  highlights.stop()
   detailJob?.cancel();val scope=readScope();detail=song;comments=emptyList();detailBusy=true
   detailJob=viewModelScope.launch {
    try{coroutineScope{
@@ -1105,5 +1138,5 @@ class MusicModel(app:Application):AndroidViewModel(app) {
    lyric=line?.optString("text")?.ifBlank {"♪"}?:"등록된 가사가 없어요.";lyricFrom=line?.optDouble("from")?:0.0;lyricUntil=line?.optDouble("until")?.coerceAtLeast(seconds+1)?:Double.MAX_VALUE
   }catch(e:Exception){if(e is CancellationException)throw e;if(!sameAccount(scope))return;lyric="가사를 연결하지 못했어요.";lyricFrom=seconds;lyricUntil=seconds+10}
  }
- override fun onCleared(){MediaController.releaseFuture(future);super.onCleared()}
+ override fun onCleared(){highlights.stop();MediaController.releaseFuture(future);super.onCleared()}
 }
