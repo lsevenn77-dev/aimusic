@@ -295,6 +295,7 @@ function bindArtistTab(root,d,signal,pendingLikes,pageSignal){
  on(root.querySelector('[data-fan-shuffle]'),'click',async()=>{if(!routeTracks.length)return;const tracks=[...routeTracks];for(let i=tracks.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[tracks[i],tracks[j]]=[tracks[j],tracks[i]];}try{await play(tracks[0].id,tracks);}catch(e){toast(e.message);}});
  on(root.querySelector('[data-fan-sort]'),'change',e=>{const sort=e.target.value,tracks=[...d.tracks].sort((a,b)=>Number(b[sort==='recent'?'created':sort]||0)-Number(a[sort==='recent'?'created':sort]||0));root.querySelector('[data-fan-music]').innerHTML=artistMusicList(tracks);routeTracks=remember(tracks);icons();paintInteractions();});
  function postHTML(p){
+  if(p.kind==='lounge'&&p.deleted)return '';
   const own=me?.id===p.user_id,canDelete=!!me&&p.can_delete,comment=p.kind==='lounge',button=(action,text)=>'<button class="fan-text-button'+(action==='like'&&p.liked?' is-active':'')+'" '+(comment?'data-comment-action="'+action+'" ':'')+'data-post-action="'+action+'" data-post-id="'+esc(p.id)+'" '+(action==='reply'?'aria-label="답글 '+p.replies+'개" ':'')+(action==='like'?'aria-label="응원글 좋아요 '+p.likes+'개" aria-pressed="'+!!p.liked+'"':'')+'>'+text+'</button>';
    const nickname=p.producer_id
     ? '<a href="#producer/'+esc(p.producer_id)+'">'+userNickname(p.author,{profileId:p.producer_id})+'</a>'
@@ -304,30 +305,38 @@ function bindArtistTab(root,d,signal,pendingLikes,pageSignal){
    const meta=comment
     ? commentMetaHTML({created:p.created,creator:p.official,edited:p.edited},author,{className:'fan-post-meta',extra})
     : '<div class="fan-post-meta">'+author+(p.official?'<span class="fan-official">공식 제작자</span>':'')+extra+'<time datetime="'+new Date(p.created*1000).toISOString()+'">'+new Date(p.created*1000).toLocaleDateString('ko-KR')+'</time>'+(p.edited?' · 수정됨':'')+'</div>';
-   return '<article class="fan-post" '+(comment&&!p.deleted?'data-comment-card data-comment-id="'+esc(p.id)+'" tabindex="0" aria-label="응원글" ':'')+'data-post="'+esc(p.id)+'">'+meta+(p.title?'<h3>'+esc(p.title)+'</h3>':'')+'<p class="fan-post-body"'+(comment?' data-comment-body':'')+'>'+(p.deleted?'삭제된 글입니다.':esc(p.body))+'</p>'+(!p.deleted?'<div class="fan-post-actions'+(comment?' comment-actions-row':'')+'">'+button('like',icon('ui-heart',16)+' '+p.likes)+(comment?button('reply',icon('message')+'<span>답글 '+p.replies+'</span>'):'')+(own?button('edit','수정'):me?button('report','신고'):'')+(canDelete?button('delete','삭제'):'')+(d.can_manage&&!p.parent_id?button('pin',p.pinned?'고정 해제':'상단 고정'):'')+'</div>':comment&&p.replies?'<div class="fan-post-actions">'+button('reply',icon('message')+'<span>답글 '+p.replies+'</span>')+'</div>':'')+'<div data-fan-replies="'+esc(p.id)+'"></div></article>';
+   return '<article class="fan-post" '+(comment?'data-comment-card data-comment-id="'+esc(p.id)+'" tabindex="0" aria-label="응원글" ':'')+'data-post="'+esc(p.id)+'">'+meta+(p.title?'<h3>'+esc(p.title)+'</h3>':'')+'<p class="fan-post-body"'+(comment?' data-comment-body':'')+'>'+(p.deleted?'삭제된 글입니다.':esc(p.body))+'</p>'+(!p.deleted?'<div class="fan-post-actions'+(comment?' comment-actions-row':'')+'">'+button('like',icon('ui-heart',16)+' '+p.likes)+(comment?button('reply',icon('message')+'<span>답글 '+p.replies+'</span>'):'')+(own?button('edit','수정'):me?button('report','신고'):'')+(canDelete?button('delete','삭제'):'')+(d.can_manage&&!p.parent_id?button('pin',p.pinned?'고정 해제':'상단 고정'):'')+'</div>':'')+'<div data-fan-replies="'+esc(p.id)+'"></div></article>';
  }
  const postMap=new Map(),feedRequests=new WeakMap();
- async function loadFeed(target,kind,offset=0,parent=null){
+ const emptyFeed=(kind,parent)=>'<p class="fan-empty">'+(parent?'아직 답글이 없습니다.':kind==='news'?'아직 등록된 소식이 없습니다.':'첫 응원글을 남겨 보세요.')+'</p>';
+ function feedButton(target,label,load){
+  const button=target.querySelector(':scope > [data-feed-more]')||document.createElement('button');
+  button.className='small-button';button.dataset.feedMore='';button.textContent=label;button.disabled=false;
+  button.onclick=()=>{button.disabled=true;void load();};target.append(button);
+ }
+ async function loadFeed(target,kind,offset=0,parent=null,limit=d.tab==='home'&&!parent?3:20){
   const request=(feedRequests.get(target)||0)+1,editRevision=commentEditRevision;feedRequests.set(target,request);
   try{const path='/posts'+(parent?'/'+encodeURIComponent(parent)+'/replies':'')+'?kind='+kind+'&offset='+offset;
    // Home and the full feed share their first page, including an in-flight read.
    const res=await read(path,'GET',undefined,!parent&&!offset?pageSignal:signal);if(signal.aborted||!target.isConnected||feedRequests.get(target)!==request)return;
-   if(!offset&&editRevision!==commentEditRevision)return loadFeed(target,kind,offset,parent);
-   res.items.forEach(p=>postMap.set(p.id,p));target.querySelector('[data-feed-more]')?.remove();
-   const items=d.tab==='home'&&!parent?res.items.slice(0,3):res.items;
-   if(parent){
-    // The API pages from newest to oldest, so older pages go above the loaded replies.
-    const loaded=new Set(offset?[...target.children].map(el=>el.dataset.post):[]);
-    const replies=items.filter(p=>!loaded.has(p.id)).reverse();
-    const html=replies.map(postHTML).join('');
-    if(offset)target.insertAdjacentHTML('afterbegin',html);else replaceCommentRows(target,html||'<p class="fan-empty">아직 답글이 없습니다.</p>');
-   }else{
-    const html=items.map(postHTML).join('');
-    if(offset)target.insertAdjacentHTML('beforeend',html);else replaceCommentRows(target,html||'<p class="fan-empty">'+(kind==='news'?'아직 등록된 소식이 없습니다.':'첫 응원글을 남겨 보세요.')+'</p>');
-   }
-   if(res.next!==null&&(parent||d.tab!=='home')){const button=document.createElement('button');button.className='small-button';button.dataset.feedMore='';button.textContent='더 불러오기';button.onclick=()=>{button.disabled=true;void loadFeed(target,kind,res.next,parent);};target.append(button);}
+   if(!offset&&editRevision!==commentEditRevision)return loadFeed(target,kind,offset,parent,limit);
+   target.querySelector(':scope > [data-feed-more]')?.remove();
+   const page=res.items.slice(0,limit),loaded=new Set(offset&&(parent||kind==='lounge')?[...target.children].map(el=>el.dataset.post):[]);
+   const items=page.filter(p=>!loaded.has(p.id));
+   items.forEach(p=>postMap.set(p.id,p));
+   // The API returns newest first, but replies read from oldest to newest.
+   const html=(parent?items.reverse():items).map(postHTML).join('');
+   if(offset)target.insertAdjacentHTML(parent?'afterbegin':'beforeend',html);
+   else replaceCommentRows(target,html||emptyFeed(kind,parent));
+   const next=page.length<res.items.length?offset+page.length:res.next;
+   if(next!==null&&(parent||d.tab!=='home'))feedButton(target,'더 불러오기',()=>loadFeed(target,kind,next,parent));
    return res;
-  }catch(e){if(!signal.aborted&&feedRequests.get(target)===request){target.innerHTML='<p role="alert">'+esc(e.message)+'</p>';}}
+  }catch(e){
+   if(signal.aborted||!target.isConnected||feedRequests.get(target)!==request)return;
+   if(kind==='lounge'&&target.querySelector(':scope > [data-post], :scope > .fan-empty')){
+    toast(e.message);feedButton(target,'다시 시도',()=>loadFeed(target,kind,offset,parent,limit));
+   }else target.innerHTML='<p role="alert">'+esc(e.message)+'</p>';
+  }
  }
  function updateReplyCount(parentId,count){
   const parent=postMap.get(parentId),button=root.querySelector('[data-post-action="reply"][data-post-id="'+CSS.escape(parentId)+'"]');
@@ -337,12 +346,15 @@ function bindArtistTab(root,d,signal,pendingLikes,pageSignal){
  const focusId=new URLSearchParams(location.hash.split('?')[1]||'').get('post');
  root.querySelectorAll('[data-fan-feed]').forEach(el=>{
   if(focusId&&el.dataset.fanFeed==='lounge')void (async()=>{
-   try{const res=await read('/posts?kind=lounge&focus='+encodeURIComponent(focusId));if(signal.aborted||!el.isConnected)return;res.items.forEach(p=>postMap.set(p.id,p));
+   // A newer feed load takes precedence over this initial notification link.
+   const current=()=>!signal.aborted&&el.isConnected&&!feedRequests.has(el);
+   try{const res=await read('/posts?kind=lounge&focus='+encodeURIComponent(focusId));if(!current())return;res.items.forEach(p=>postMap.set(p.id,p));
     const parent=res.items.find(p=>!p.parent_id),reply=parent&&res.items.find(p=>p.parent_id===parent.id);
-    el.innerHTML=res.items.filter(p=>p!==reply).map(postHTML).join('')||'<p class="fan-empty">삭제되었거나 볼 수 없는 응원글·댓글입니다.</p>';
+    if(!parent||!res.items.some(p=>p.id===focusId))return loadFeed(el,'lounge');
+    el.innerHTML=postHTML(parent);
     if(reply)el.querySelector('[data-fan-replies="'+CSS.escape(parent.id)+'"]').innerHTML='<div data-reply-list>'+postHTML(reply)+'</div>';
     const node=[...el.querySelectorAll('[data-post]')].find(n=>n.dataset.post===focusId);if(node){node.setAttribute('tabindex','-1');node.scrollIntoView({block:'center'});node.focus({preventScroll:true});}
-   }catch(e){if(!signal.aborted)el.innerHTML='<p role="status">'+esc(e.message)+'</p>';}
+   }catch(e){if(current())el.innerHTML='<p role="status">'+esc(e.message)+'</p>';}
   })();else void loadFeed(el,el.dataset.fanFeed);
  });
  function compose(kind,p=null,parent=null){
@@ -405,9 +417,19 @@ function bindArtistTab(root,d,signal,pendingLikes,pageSignal){
   if(!me){toast(AifectMessages.signIn);return;}
   if(action==='delete'||action==='report'){
    dialog((action==='delete'?'<p class="popup-prompt">이 글을 삭제하시겠습니까?</p><p>삭제하면 복구할 수 없습니다.</p>':'<h2>응원글 신고</h2>')+'<form id="fan-action-form" class="upload-form">'+(action==='report'?'<label class="form-field">신고 사유<textarea name="reason" maxlength="500" required></textarea></label>':'')+'<button class="primary-button">'+(action==='delete'?'삭제':'신고 접수')+'</button><p class="form-error" role="alert"></p></form>');const form=$('#fan-action-form');form.onsubmit=busyForm(form,async fd=>{await read('/posts/'+p.id+(action==='report'?'/report':''),action==='report'?'POST':'DELETE',action==='report'?{reason:fd.get('reason')}:undefined);$('#dialog').close();
-    const list=el.closest('[data-reply-list]');
-    if(action==='delete'&&p.parent_id&&list){
-     const result=await loadFeed(list,p.kind,0,p.parent_id);
+    const card=root.querySelector('[data-post="'+CSS.escape(p.id)+'"]'),replies=card?.closest('[data-reply-list]');
+    const list=replies||(p.kind==='lounge'&&root.querySelector('[data-fan-feed="lounge"]'));
+    if(action==='delete'&&p.kind==='lounge'&&list){
+     card?.remove();postMap.delete(p.id);
+     const remaining=list.querySelectorAll(':scope > [data-post]').length,parent=replies?p.parent_id:null;
+     const thread=parent&&postMap.get(parent);
+     if(thread&&card)updateReplyCount(parent,Math.max(0,thread.replies-1));
+     if(!remaining&&!focusId&&!list.querySelector(':scope > [data-feed-more]'))replaceCommentRows(list,emptyFeed(p.kind,parent));
+     // Keep expanded pages in place and fill the vacant row from the next page.
+     const result=remaining>=20?await loadFeed(list,p.kind,remaining,parent,1):await loadFeed(list,p.kind,0,parent);
+     if(replies&&result)updateReplyCount(p.parent_id,result.parent_replies);
+    }else if(action==='delete'&&p.parent_id&&replies){
+     const result=await loadFeed(replies,p.kind,0,p.parent_id);
      if(result)updateReplyCount(p.parent_id,result.parent_replies);
     }else await refresh();
     toast(action==='report'?'신고를 접수했습니다.':'삭제했습니다.');});return;

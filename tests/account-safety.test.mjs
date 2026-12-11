@@ -107,6 +107,8 @@ test('withdrawal preserves replies, the peer’s text and image, and unpaid stre
 test('legacy account deletion leaves orphan replies visible and actor snapshots blind',async t=>{
  const f=await fixture(t);await f.call('/api/me/profile','PUT',{name:'Old nickname'},'other');
  const fan='/api/artists/artist/fanpage/posts';const post=await f.call(fan,'POST',{kind:'lounge',body:'old private fan text',request_id:'legacy-fan'},'other');assert.equal(post.status,201);
+ const thread=(await f.call(fan,'POST',{body:'active thread',request_id:'active-fan'})).body.id;
+ await f.call(fan,'POST',{body:'old private reply',parent_id:thread,request_id:'legacy-reply'},'other');
  f.sql.exec(`UPDATE users SET provider='deleted' WHERE id='other';
   INSERT INTO comments(id,track_id,user_id,parent_id,body,created) VALUES('orphan','one','owner','missing-root','still here',1);
   INSERT INTO activity_notifications(id,recipient,actor_id,kind,target,source_title,detail,created) VALUES('legacy','owner',NULL,'comment','one','personal title','quoted private text',1)`);
@@ -114,7 +116,9 @@ test('legacy account deletion leaves orphan replies visible and actor snapshots 
  assert.equal(c.parent_id,null);assert.equal(c.body,'still here');
  const n=(await f.call('/api/notifications')).body.items.find(x=>x.id==='legacy');
  assert.equal(n.actor_name,'탈퇴한 회원');assert.equal(n.actor_profile_id,null);
- const direct=(await f.call(fan+'/'+post.body.id)).body.post;assert.equal(direct.withdrawn,true);assert.equal(direct.user_id,null);assert.equal(direct.body,'');
+ assert.equal((await f.call(fan+'/'+post.body.id)).status,404);
+ assert.deepEqual((await f.call(fan)).body.items.map(p=>[p.id,p.replies]),[[thread,0]]);
+ assert.deepEqual((await f.call(fan+'/'+thread+'/replies')).body,{items:[],next:null,parent_replies:0});
  assert.doesNotMatch(JSON.stringify(n),/personal title|quoted private text/);
 });
 

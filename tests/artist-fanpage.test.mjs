@@ -31,6 +31,7 @@ test('fan thread author can delete another reply but cannot edit it',async t=>{
  const after=(await f.call(replies)).body;
  assert.equal(after.parent_replies,0);assert.deepEqual(after.items,[]);
  assert.equal((await f.call(posts)).body.items[0].replies,0);
+ assert.deepEqual((await f.call(posts+'?focus='+child)).body,{items:[],next:null});
 });
 test('fanpage uploads preserve portrait originals while other photo uploads keep their crop flow',async()=>{
  const source=readFileSync(new URL('../dist/actions.js',import.meta.url),'utf8'),start=source.indexOf('async function uploadFile('),end=source.indexOf('async function playlistDialog(',start),crops=[],sent=[];
@@ -82,11 +83,20 @@ test('lounge permissions, retry idempotency, duplicate prevention, replies, like
  let feed=(await f.call(base+'/posts')).body;assert.equal(feed.items.length,1);assert.equal(feed.items[0].likes,1);assert.equal(feed.items[0].replies,1);assert.equal(feed.items[0].pinned,1);
  const replies=(await f.call(base+'/posts/'+pid+'/replies')).body;assert.equal(replies.items[0].official,1);
  assert.equal((await f.call(base+'/posts/'+pid,'DELETE',null,'other')).status,200);
- feed=(await f.call(base+'/posts')).body;assert.equal(feed.items[0].body,'');assert.equal(feed.items[0].deleted,1);
+ feed=(await f.call(base+'/posts')).body;assert.deepEqual(feed,{items:[],next:null});
+ const reply=replies.items[0].id;
+ for(const who of [null,'other','owner']){
+  for(const path of [pid,reply,pid+'/replies'])assert.equal((await f.call(base+'/posts/'+path,'GET',null,who)).status,404);
+  for(const id of [pid,reply])assert.deepEqual((await f.call(base+'/posts?focus='+id,'GET',null,who)).body,{items:[],next:null});
+ }
+ const stored=f.sql.prepare('SELECT deleted,pinned,user_id FROM artist_fan_posts WHERE id=?').get(pid);
+ assert.deepEqual({...stored},{deleted:1,pinned:0,user_id:'other'});
+ assert.equal(f.sql.prepare('SELECT deleted FROM artist_fan_posts WHERE id=?').get(reply).deleted,0);
+ for(const table of ['artist_fan_likes','artist_fan_reports'])assert.equal(f.sql.prepare('SELECT count(*) n FROM '+table+' WHERE post_id=?').get(pid).n,1);
  assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,0);
  assert.equal((await f.call(base+'/posts/'+pid+'/like','PUT',{})).status,409);
 });
-test('official news ownership, pagination and cross-artist reply validation',async t=>{
+test('official news ownership, deleted placeholders and cross-artist reply validation',async t=>{
  const f=await fixture(t),news={kind:'news',title:'신곡',body:'발매 소식',request_id:'news'};
  assert.equal((await f.call(base+'/posts','POST',news,'other')).status,403);
  assert.equal((await f.call(base+'/posts','POST',news)).status,201);
@@ -94,8 +104,19 @@ test('official news ownership, pagination and cross-artist reply validation',asy
  f.sql.exec("INSERT INTO artists(id,producer_id,name,created) VALUES('second','producer','Second',0)");
  const parent=(await f.call(base+'/posts?kind=news')).body.items[0].id;
  assert.equal((await f.call('/api/artists/second/fanpage/posts','POST',{body:'cross',kind:'news',parent_id:parent,request_id:'cross'})).status,400);
- for(let i=0;i<25;i++)f.sql.prepare("INSERT INTO artist_fan_posts(id,artist_id,user_id,kind,body,request_id,created) VALUES(?,'artist','other','lounge','page',?,?)").run('page'+i,'page'+i,i);
- const page=(await f.call(base+'/posts')).body;assert.equal(page.items.length,20);assert.equal(page.next,20);assert.equal((await f.call(base+'/posts?offset=20')).body.items.length,5);
+ assert.equal((await f.call(base+'/posts/'+parent,'DELETE')).status,200);
+ assert.equal((await f.call(base+'/posts?kind=news')).body.items[0].deleted,1);
+});
+test('legacy lounge deletions are excluded before pin ordering, home previews and pagination',async t=>{
+ const f=await fixture(t),path=base+'/posts';
+ const insert=f.sql.prepare("INSERT INTO artist_fan_posts(id,artist_id,user_id,kind,body,request_id,created,deleted,pinned) VALUES(?,'artist','other','lounge','page',?,?,?,?)");
+ for(let i=0;i<45;i++)insert.run('page'+i,'page'+i,i,Number(i%2===0),Number(i===1||i===44));
+ const expected=['page1',...Array.from({length:21},(_,i)=>'page'+(43-2*i))];
+ const first=(await f.call(path)).body,last=(await f.call(path+'?offset='+first.next)).body;
+ assert.equal(first.next,20);assert.equal(first.items.length,20);assert.equal(last.next,null);
+ assert.deepEqual([...first.items,...last.items].map(p=>p.id),expected);
+ assert.deepEqual(first.items.slice(0,3).map(p=>p.id),['page1','page43','page41']);
+ assert.equal((await f.call(path+'/page44/pin','PUT',{pinned:true})).status,400);
 });
 test('server validates banner dimensions, not just MIME or filename',()=>{
  const png=new Uint8Array(45),v=new DataView(png.buffer);v.setUint32(16,1200);v.setUint32(20,800);assert.doesNotThrow(()=>validateArtistBanner(png,'image/png'));

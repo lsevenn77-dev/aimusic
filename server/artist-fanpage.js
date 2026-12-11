@@ -28,17 +28,24 @@ export async function fanpageData(env,aid){
  const fullIntro=artistIntroduction(bio,intro);
  return {showcase:readShowcase(media?.settings_json),settings:{...settings,full_introduction:fullIntro},producer:owner?{id:owner.id,name:owner.name}:null,operators:[]};
 }
+// News keeps its placeholders. A lounge reply is public only while its thread is public.
+const publicFanPosts=`(SELECT p.* FROM artist_fan_posts p JOIN users author ON author.id=p.user_id
+ WHERE p.kind='news' OR (p.deleted=0 AND author.provider!='deleted' AND (p.parent_id IS NULL OR EXISTS (
+  SELECT 1 FROM artist_fan_posts thread JOIN users owner ON owner.id=thread.user_id
+  WHERE thread.id=p.parent_id AND thread.artist_id=p.artist_id AND thread.deleted=0 AND owner.provider!='deleted'
+ ))))`;
 async function posts(env,aid,user,kind,parent,offset,focus=null){
+ const source=kind==='lounge'?publicFanPosts:'artist_fan_posts';
  const blocked=env.AIFECT_BLOCKED||[],visible=blocked.length?' AND f.user_id NOT IN ('+blocked.map(()=>'?').join(',')+')':'';
  const items=await rows(env,`SELECT f.id,f.user_id,u.provider='deleted' withdrawn,f.kind,f.title,f.body,f.parent_id,f.reply_to_id,f.pinned,f.created,f.edited,f.deleted,(f.deleted=0 AND (f.user_id=? OR root.user_id=?)) can_delete,
  ${publicNameSQL()} author,p.id producer_id,p.id profile_id,p.image_version image_version,(u.id=auser.user_id) official,0 operator,
  (SELECT count(*) FROM artist_fan_likes l WHERE l.post_id=f.id) likes,
  EXISTS(SELECT 1 FROM artist_fan_likes l WHERE l.post_id=f.id AND l.user_id=?) liked,
- (SELECT count(*) FROM artist_fan_posts r WHERE r.parent_id=f.id AND r.deleted=0 AND ${reportVisibleSQL('fan_post','r.id')}) replies
- FROM artist_fan_posts f LEFT JOIN artist_fan_posts root ON root.id=f.parent_id AND root.artist_id=f.artist_id JOIN users u ON u.id=f.user_id LEFT JOIN producers p ON p.user_id=u.id
+ (SELECT count(*) FROM ${source} r WHERE r.artist_id=f.artist_id AND r.kind=f.kind AND r.parent_id=f.id AND r.deleted=0 AND ${reportVisibleSQL('fan_post','r.id')}) replies
+ FROM ${source} f LEFT JOIN artist_fan_posts root ON root.id=f.parent_id AND root.artist_id=f.artist_id JOIN users u ON u.id=f.user_id LEFT JOIN producers p ON p.user_id=u.id
  JOIN artists a ON a.id=f.artist_id JOIN producers auser ON auser.id=a.producer_id
- WHERE (f.parent_id IS NULL OR f.deleted=0) AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')} AND f.artist_id=? AND f.kind=? ${focus?'AND (f.id=? OR f.id=(SELECT parent_id FROM artist_fan_posts WHERE id=? AND artist_id=f.artist_id))':'AND f.parent_id IS ?'}${visible} ORDER BY f.pinned DESC,f.created DESC,f.id DESC LIMIT 21 OFFSET ?`,user?.id||'',user?.id||'',user?.id||'',aid,kind,...(focus?[focus,focus]:[parent]),...blocked,offset);
- return {items:items.slice(0,20).map(p=>p.withdrawn?{...p,user_id:null,author:'탈퇴한 회원',producer_id:null,profile_id:null,image_version:'',title:'',body:'',official:0,operator:0,deleted:1,can_delete:0}:p),next:items.length>20?offset+20:null,...(parent?{parent_replies:(await one(env,`SELECT count(*) n FROM artist_fan_posts f WHERE parent_id=? AND artist_id=? AND deleted=0 AND ${reportVisibleSQL('fan_post','f.id')}`,parent,aid)).n}:{})};
+ WHERE (f.parent_id IS NULL OR f.deleted=0) AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')} AND f.artist_id=? AND f.kind=? ${focus?`AND (f.id=? OR f.id=(SELECT parent_id FROM ${source} WHERE id=? AND artist_id=f.artist_id))`:'AND f.parent_id IS ?'}${visible} ORDER BY f.pinned DESC,f.created DESC,f.id DESC LIMIT 21 OFFSET ?`,user?.id||'',user?.id||'',user?.id||'',aid,kind,...(focus?[focus,focus]:[parent]),...blocked,offset);
+ return {items:items.slice(0,20).map(p=>p.withdrawn?{...p,user_id:null,author:'탈퇴한 회원',producer_id:null,profile_id:null,image_version:'',title:'',body:'',official:0,operator:0,deleted:1,can_delete:0}:p),next:items.length>20?offset+20:null,...(parent?{parent_replies:(await one(env,`SELECT count(*) n FROM ${source} f WHERE artist_id=? AND kind=? AND parent_id=? AND deleted=0 AND ${reportVisibleSQL('fan_post','f.id')}`,aid,kind,parent)).n}:{})};
 }
 export async function artistFanpageRoute(req,env,path,user){
  const m=path.match(/^\/api\/artists\/([\w-]+)\/fanpage(?:\/(banner|photos|posts|youtube)(?:\/([\w-]+)(?:\/(like|report|replies|pin))?)?)?$/),media=path.match(/^\/media\/artist-banner\/([\w-]+)$/);
@@ -61,7 +68,7 @@ export async function artistFanpageRoute(req,env,path,user){
   if(!video)fail(422,'YouTube에서 영상 정보를 확인할 수 없습니다. 공개 상태와 주소를 확인해 주세요.');
   return json({video});
  }
- const post=pid?await one(env,`SELECT f.*,u.provider='deleted' withdrawn FROM artist_fan_posts f JOIN users u ON u.id=f.user_id WHERE f.id=? AND f.artist_id=? AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')}`,pid,aid):null;
+ const post=pid?await one(env,`SELECT f.*,u.provider='deleted' withdrawn FROM ${req.method==='GET'?publicFanPosts:'artist_fan_posts'} f JOIN users u ON u.id=f.user_id WHERE f.id=? AND f.artist_id=? AND ${reportVisibleSQL('fan_post','f.id')} AND ${reportVisibleSQL('fan_post','f.parent_id')}`,pid,aid):null;
  if(pid&&!post)fail(404,'게시물을 찾을 수 없습니다.');if(post)assertUnblocked(env,post.user_id);
  if(req.method==='GET'){
   if(!part)return json({...await fanpageData(env,aid),can_manage:manage,is_owner:owner});
