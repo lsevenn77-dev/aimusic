@@ -1,0 +1,25 @@
+name: iOS crew welcome verification
+on:
+  push:
+    branches: [codex/qa-crew-welcome-ios-20261211]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run the native crew welcome and history tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild test -project app/ios/AIFECT.xcodeproj -scheme AIFECT -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' -parallel-testing-enabled NO \
+            -only-testing:AIFECTTests/OctoberParityTests/testCrewWelcomeSendsOnceAndKeepsDraft \
+            -only-testing:AIFECTTests/OctoberParityTests/testHistoryCannotResurrectClearedOrPreMembershipMessages \
+            -only-testing:AIFECTTests/OctoberParityTests/testFailedMessageRetryKeepsRequestAndComposedKorean \
+            > "$RUNNER_TEMP/crew-welcome.log" 2>&1 || { tail -n 130 "$RUNNER_TEMP/crew-welcome.log"; exit 1; }
+          grep -E 'Test Case|Executed [0-9]+ tests' "$RUNNER_TEMP/crew-welcome.log"
