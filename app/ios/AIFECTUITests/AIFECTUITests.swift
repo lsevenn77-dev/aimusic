@@ -379,10 +379,16 @@ final class AIFECTUITests: XCTestCase {
         email.typeText("nickname@example.test")
         let password = app.secureTextFields["비밀번호"]
         password.tap()
-        password.typeText("fixture-password")
-        app.buttons["가입하기"].tap()
+        password.typeText("FixturePassword123")
+        XCTAssertEqual(email.value as? String, "nickname@example.test")
+        let submit = app.buttons["가입하기"]
+        XCTAssertTrue(submit.isEnabled, "Signup requires email, password, and a valid nickname")
+        app.swipeUp()
+        XCTAssertTrue(submit.isHittable)
+        submit.tap()
+        XCTAssertTrue(submit.waitForNonExistence(timeout: 20), app.debugDescription)
         let stored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Star12345678"), object: app.staticTexts["my-profile-name"])
-        XCTAssertEqual(XCTWaiter.wait(for: [stored], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [stored], timeout: 20), .completed)
     }
 
     @MainActor func testMyProfileShortcutWalletAndCrewGrowth() throws {

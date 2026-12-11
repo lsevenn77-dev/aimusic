@@ -105,6 +105,7 @@ struct LoginView: View {
                 if model.authBusy { ProgressView("로그인 중") }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
             }.navigationTitle(register ? "회원가입" : "로그인").navigationBarTitleDisplayMode(.inline)
+                .scrollDismissesKeyboard(.immediately)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { dismiss() } } }
                 #if DEBUG
                 .onDisappear { model.cancelMacBrowserLogin() }
