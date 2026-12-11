@@ -169,25 +169,30 @@ test('leaving home cancels its requests and late completions cannot change the n
  assert.doesNotMatch(c.section('home-recommended').innerHTML,/STALE HOME/);
 });
 
-test('the open event renders before music reads and remains visible after a discovery failure',{timeout:3000},async()=>{
+test('the first web banner renders before music reads and remains visible after a discovery failure',{timeout:3000},async()=>{
  const discovery=deferred(),calls=[];
  const c=homeRenderer(async path=>{calls.push(path);return path===homeDiscoveryPath?discovery.promise:response({tracks:[],playlists:[]});});
  const opening=c.navigate('home');
  try{
   const banner=c.section('home-release'),html=banner.innerHTML;
-  assert.match(html,/data-home-banner="open-event"/);
-  assert.match(html,/<source media="\(min-width: 801px\)" srcset="[^"]+aifect_open_event_refined_pc_2400x460\.webp" width="2400" height="460"/);
-  assert.match(html,/<img class="home-promo-original" src="[^"]+aifect_open_event_refined_mobile_1170x672\.webp" width="1170" height="672"[^>]+loading="eager" fetchpriority="high"/);
-  const slide=html.match(/<div class="home-feature-slide home-event-banner"[\s\S]*?<\/picture><\/div>/)?.[0];
-  assert.ok(slide);assert.doesNotMatch(slide,/<a\b|<button\b|onclick=|tabindex=/i);
-  assert.match(slide,/<picture class="home-promo-picture">/);
-  assert.doesNotMatch(slide,/--event-(?:mobile|desktop)-art|border-image|home-promo-scenery/);
+  assert.match(html,/data-home-banner="studio"[^>]*href="#studio"/);
   assert.doesNotMatch(html,/HOME_LOADING|음악을 불러오는 중/);
   discovery.resolve(response({error:'offline'},503));await opening;await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(c.section('home-release').innerHTML,html,'music network failures must not overwrite the event');
+  assert.equal(c.section('home-release').innerHTML,html,'music network failures must not overwrite the first banner');
   assert.match(c.section('home-recommended').innerHTML,/다시 시도/);
   assert.ok(!calls.includes('/api/catalog?section=tracks&limit=12'),'the replaced featured-song banner must not start an unused catalog read');
  }finally{discovery.resolve(response({tracks:[]}));await opening;}
+});
+
+test('the final web banner retains the open event artwork and has no interactive target',()=>{
+ const c=homeRenderer(async()=>response({tracks:[],playlists:[]}));
+ const slide=c.run('homeBannerHTML(homeBanners.at(-1))');
+ assert.match(slide,/data-home-banner="open-event"/);
+ assert.match(slide,/<source media="\(min-width: 801px\)" srcset="[^"]+aifect_open_event_refined_pc_2400x460\.webp" width="2400" height="460"/);
+ assert.match(slide,/<img class="home-promo-original" src="[^"]+aifect_open_event_refined_mobile_1170x672\.webp" width="1170" height="672"[^>]+loading="eager" fetchpriority="high"/);
+ assert.doesNotMatch(slide,/<a\b|<button\b|onclick=|tabindex=/i);
+ assert.match(slide,/<picture class="home-promo-picture">/);
+ assert.doesNotMatch(slide,/--event-(?:mobile|desktop)-art|border-image|home-promo-scenery/);
 });
 
 test('the first home paint at midnight KST omits the open event and its preloads',async()=>{
@@ -195,7 +200,7 @@ test('the first home paint at midnight KST omits the open event and its preloads
  c.advance(Date.parse('2027-01-01T00:00:00+09:00')-c.run('Date.now()'));
  await c.navigate('home');
  const html=c.section('home-release').innerHTML;
- assert.match(html,/data-home-banner="app-download"/);
+ assert.match(html,/data-home-banner="studio"/);
  assert.doesNotMatch(html,/open-event|오픈 이벤트/);
 });
 

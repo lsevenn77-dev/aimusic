@@ -110,13 +110,12 @@ function homeAppDownloadBannerHTML(b){
  return `<div class="home-feature-slide home-promo-link" data-home-banner="app-download" data-wide-banner><picture class="home-promo-picture"><source media="(min-width: 801px)" srcset="${homeBannerDesktopSources(b.id)}" sizes="${homeBannerDesktopSizes}" width="1420" height="473"><img class="home-promo-original" src="${homeBannerImage(b.id,1536)}" srcset="${homeBannerImage(b.id,768)} 768w, ${homeBannerImage(b.id,1536)} 1536w" sizes="(max-width: 800px) 100vw, ${homeBannerDesktopSizes}" width="1536" height="768" alt="" loading="eager" decoding="async" fetchpriority="high" draggable="false"></picture>${target}<div class="home-promo-desktop home-app-content"><div class="home-feature-copy home-promo-copy"><span class="home-app-eyebrow" lang="en">AIFECT APP</span><span class="home-promo-headline"><span>아이팩트 앱</span><span><em>지금 다운로드하세요</em></span></span><span class="home-promo-subtitle">${esc(b.subtitle)}</span>${homeAppStoreLinks()}</div></div></div>`;
 }
 const homeEventEnd=Date.parse('2027-01-01T00:00:00+09:00');
-function homeEventMobileApp(){return (typeof inApp!=='undefined'&&inApp)||/AIFECT-Mobile\//i.test(window.navigator?.userAgent||'');}
-const homeBanners=[
- {id:'open-event',title:'오픈 이벤트',alt:'AIFECT 오픈 이벤트. 기존·신규 회원 모두 2026년 12월 31일까지 별도 결제 없이 프리미엄을 무료로 체험할 수 있습니다.',artwork:{
+function homeEventMobileApp(){return (typeof inApp!=='undefined'&&inApp)||/AIFECT-Mobile\//i.test(globalThis.navigator?.userAgent||'');}
+const homeOpenEventBanner={id:'open-event',title:'오픈 이벤트',alt:'AIFECT 오픈 이벤트. 기존·신규 회원 모두 2026년 12월 31일까지 별도 결제 없이 프리미엄을 무료로 체험할 수 있습니다.',artwork:{
   desktop:'/assets/home-banners/open-event-refined-20261125/aifect_open_event_refined_pc_2400x460.webp',
   mobile:'/assets/home-banners/open-event-refined-20261125/aifect_open_event_refined_mobile_1170x672.webp'
- }},
- {id:'app-download',title:'앱 다운로드',headline:'아이팩트 앱 지금 다운로드하세요',subtitle:'AI 음악 · 커버 · 더빙을 더 가까이.',cta:'앱 다운로드'},
+}};
+const homeServiceBanners=[
  {id:'studio',title:'스튜디오',headline:'스튜디오에서 내 제작곡을 올려 보세요',subtitle:'완성한 음악을 직접 공개합니다.',cta:'무료로 제작곡 올리기',href:'#studio'},
  {id:'play',title:'플레이',headline:'플레이에서 마음에드는 노래를 불러 보세요',subtitle:'내 목소리로 커버곡을 남깁니다.',cta:'노래하러 가기',href:'#karaoke'},
  {id:'participate',title:'듀엣·더빙',headline:'듀엣·더빙으로 함께 작품을 완성해 보세요',subtitle:'원하는 파트에 목소리를 더합니다.',cta:'참여하기',href:'#karaoke/dubbing?tab=discover'},
@@ -125,7 +124,12 @@ const homeBanners=[
  {id:'talking',title:'토킹룸',headline:'토킹룸에서 편하게 이야기해 보세요',subtitle:'취향을 나누고 친구를 만나 보세요.',cta:'토킹룸 가기',href:'#voice?mode=talk'},
  {id:'crew',title:'크루',headline:'크루에 가입하고 함께 즐겨 보세요',subtitle:'음악을 나누고 게임도 함께합니다.',cta:'크루 탐색',href:'#community/crews?browse=1'},
  {id:'premium',title:'프리미엄',headline:'프리미엄으로 제작곡을 더 많이 올려 보세요',subtitle:'고음질로 음악을 더 깊이 즐겨 보세요.',cta:'프리미엄 혜택 보기',href:'#membership'}
-].filter(b=>(b.id!=='premium'||typeof AifectSite==='undefined'||AifectSite.PREMIUM.catalogVisible!==false)&&(b.id!=='app-download'||typeof inApp==='undefined'||!inApp));
+].filter(b=>b.id!=='premium'||typeof AifectSite==='undefined'||AifectSite.PREMIUM.catalogVisible!==false);
+const homeAppDownloadBanner={id:'app-download',title:'앱 다운로드',headline:'아이팩트 앱 지금 다운로드하세요',subtitle:'AI 음악 · 커버 · 더빙을 더 가까이.',cta:'앱 다운로드'};
+const homeBanners=(homeEventMobileApp()
+ ?[homeOpenEventBanner,homeAppDownloadBanner,...homeServiceBanners]
+ :[...homeServiceBanners,homeAppDownloadBanner,homeOpenEventBanner]
+).filter(b=>b.id!=='app-download'||typeof inApp==='undefined'||!inApp);
 const homeRoomsArtwork='rooms-20261117';
 function homeBannerImage(id,width){
  if(id==='app-download')return '/assets/home-banners/app-download-20261124/app-download-mobile-'+width+'.webp';

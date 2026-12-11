@@ -65,11 +65,13 @@ test('whole-banner destinations identify iOS, desktop-mode iPadOS and Android wi
  assert.equal(context(devices.android).homeAppStoreURL(),stores.android);
 });
 
-test('public home adds one app-download campaign and native app home preserves its existing campaigns',()=>{
+test('web home puts downloads and the open event last while native home keeps its order',()=>{
  const web=context(),native=context(devices.iphone,true);
  const webIds=Array.from(vm.runInContext('homeBanners',web),b=>b.id),nativeIds=Array.from(vm.runInContext('homeBanners',native),b=>b.id);
- assert.deepEqual(webIds,['open-event','app-download','studio','play','participate','artists','karaoke','talking','crew','premium']);
- assert.deepEqual(nativeIds,webIds.filter(id=>id!=='app-download'));
+ assert.deepEqual(webIds,['studio','play','participate','artists','karaoke','talking','crew','premium','app-download','open-event']);
+ assert.deepEqual(nativeIds,['open-event','studio','play','participate','artists','karaoke','talking','crew','premium']);
+ const nativeUserAgent=context({userAgent:devices.iphone.userAgent+' AIFECT-Mobile/1.0'});
+ assert.deepEqual(Array.from(vm.runInContext('homeBanners',nativeUserAgent),b=>b.id),['open-event','app-download',...nativeIds.slice(1)]);
  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('homeAppStores',web))),stores);
  const b=campaign(web);
  assert.equal(b.title,'앱 다운로드');assert.equal(b.headline,'아이팩트 앱 지금 다운로드하세요');

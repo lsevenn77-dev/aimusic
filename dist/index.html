@@ -3,15 +3,24 @@
 <head><meta charset="UTF-8"><!--INITIAL_RENDER_HEAD--><script src="/canonical-origin.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <script>
-    if (Date.now() < Date.parse('2027-01-01T00:00:00+09:00') && location.pathname === '/' && (!location.hash || location.hash === '#home')) {
-      const preload = document.createElement('link');
-      preload.rel = 'preload';
-      preload.as = 'image';
-      preload.fetchPriority = 'high';
-      preload.href = '/assets/home-banners/open-event-refined-20261125/' + (!(window.Capacitor?.isNativePlatform?.() || /AIFECT-Mobile\//i.test(navigator.userAgent)) && matchMedia('(min-width: 801px)').matches
-        ? 'aifect_open_event_refined_pc_2400x460.webp'
-        : 'aifect_open_event_refined_mobile_1170x672.webp');
-      document.head.append(preload);
+    if (location.pathname === '/' && (!location.hash || location.hash === '#home')) {
+      const nativeApp = window.Capacitor?.isNativePlatform?.() || /AIFECT-Mobile\//i.test(navigator.userAgent);
+      if (!nativeApp || Date.now() < Date.parse('2027-01-01T00:00:00+09:00')) {
+        const preload = document.createElement('link');
+        preload.rel = 'preload';
+        preload.as = 'image';
+        preload.fetchPriority = 'high';
+        if (nativeApp) {
+          preload.href = '/assets/home-banners/open-event-refined-20261125/aifect_open_event_refined_mobile_1170x672.webp';
+        } else if (matchMedia('(min-width: 801px)').matches) {
+          preload.imageSrcset = '/assets/home-banners/slim-20261116/studio-1420.webp 1420w, /assets/home-banners/slim-20261116/studio-2840.webp 2840w';
+          preload.imageSizes = '(max-width: 1150px) calc(100vw - 275px), min(1420px, calc(100vw - 305px))';
+        } else {
+          preload.imageSrcset = '/assets/home-banners/mobile-20261109/studio-768.webp 768w, /assets/home-banners/mobile-20261109/studio-1536.webp 1536w';
+          preload.imageSizes = '100vw';
+        }
+        document.head.append(preload);
+      }
     }
   </script>
   <title>AIFECT -아이팩트- AI음악소셜 플랫폼</title>
