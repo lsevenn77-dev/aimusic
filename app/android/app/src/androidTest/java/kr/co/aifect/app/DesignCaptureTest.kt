@@ -1447,21 +1447,21 @@ class DesignCaptureTest {
   val historyPath="/api/crews/design-crew/messages";val historyGate=CountDownLatch(1)
   heldResponses[historyPath]=historyGate;heldRequests[historyPath]=CountDownLatch(1)
   try{
-   act{it.openCrewMessages("design-crew")};ready("crew-chat-input")
+   screen.onActivity{model.openCrewMessages("design-crew")}
    ui.waitUntil(5000){heldRequests.getValue(historyPath).count==0L}
-   ready("crew-home-summary")
+   ready("crew-chat-input");ready("crew-home-summary")
    ui.onNodeWithTag("crew-chat-input").assertIsNotEnabled()
    ui.onNodeWithTag("dm-message-sample-crew-1").assertDoesNotExist()
    historyGate.countDown();heldResponses.clear();ready("dm-message-sample-crew-1")
    ui.onNodeWithTag("crew-chat-input").assertIsEnabled()
   }finally{historyGate.countDown();heldResponses.clear();heldRequests.clear()}
-  act{it.messageCrew=null;it.selectTab(0)}
+  act{it.dismissMessages()}
   val detailPath="/api/crews/design-crew";val detailGate=CountDownLatch(1)
   responses[detailPath]=JSONObject(responses.getValue(detailPath).toString()).put("membership",JSONObject.NULL)
   responses[historyPath]=payload("membership" to null,"messages" to JSONArray())
   heldResponses[detailPath]=detailGate;heldRequests[detailPath]=CountDownLatch(1)
   try{
-   act{it.communityCrewMode=true;it.communityCrewTarget="design-crew";it.selectTab(3)}
+   screen.onActivity{model.openCrewMessages("design-crew")}
    ui.waitUntil(5000){heldRequests.getValue(detailPath).count==0L};ready("crew-home-summary")
    ui.onNodeWithTag("crew-about-visual").assertDoesNotExist();ui.onNodeWithTag("crew-join").assertDoesNotExist()
    detailGate.countDown();heldResponses.clear();ready("crew-about-visual")
