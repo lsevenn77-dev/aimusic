@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.SentimentSatisfiedAlt
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -100,6 +101,9 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
  var historyLoading by remember(accountId,selected){mutableStateOf(false)}
  var detailLoading by remember(accountId,selected){mutableStateOf(false)}
  var messages by remember(accountId,selected){mutableStateOf<List<JSONObject>>(emptyList())}
+ var welcomeActions by remember(accountId,selected){mutableStateOf<Map<String,Long>>(emptyMap())}
+ var pendingWelcomes by remember(accountId,selected){mutableStateOf<Set<String>>(emptySet())}
+ var completedWelcomes by remember(accountId,selected){mutableStateOf<Set<String>>(emptySet())}
  var latestSequence by remember(accountId,selected){mutableLongStateOf(0L)}
  var joinedBoundary by remember(accountId,selected){mutableStateOf<Long?>(null)}
  var chatGeneration by remember(accountId){mutableIntStateOf(0)}
@@ -118,7 +122,10 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
  val crewFocus=LocalFocusManager.current
  val keyboardController=LocalSoftwareKeyboardController.current
  val lifecycle=LocalLifecycleOwner.current.lifecycle
- fun clearCrewHistory(){messages=emptyList();latestSequence=0L;earlier=false;body="";sending=false;chatGeneration++}
+ fun clearCrewHistory(){
+  messages=emptyList();welcomeActions=emptyMap();pendingWelcomes=emptySet();completedWelcomes=emptySet()
+  latestSequence=0L;earlier=false;body="";sending=false;chatGeneration++
+ }
  fun current(cid:String?,generation:Int)=m.user?.optString("id")==accountId&&selected==cid&&chatGeneration==generation
  fun denyMembership(cid:String){
   verifiedMembership=null;historyReady=false;membershipDenied=true;joinedBoundary=null;managing=null;editing=false;leaving=false
@@ -151,6 +158,9 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
     load(refresh=false);return
    }
    joinedBoundary=boundary;verifiedMembership=member;historyReady=true;myCrew=cid;m.lastKnownCrewId=cid
+   welcomeActions=history.optJSONArray("welcome_actions").objects()
+    .associate{it.optString("join_id") to it.optLong("expires_at")}
+    .filter{(id,expiry)->id.isNotBlank()&&id !in completedWelcomes&&expiry>System.currentTimeMillis()/1000}
    val incoming=history.optJSONArray("messages").objects().filter{it.optLong("sequence")>=boundary}
    if(older||latestSequence==0L)earlier=history.optBoolean("has_more")
    val roles=history.optJSONArray("member_roles").objects().associate{it.optString("profile_id") to it.optString("role")}
@@ -188,6 +198,36 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
    if(current(cid,generation))sent.optJSONObject("message")?.let{messages=mergeChat(messages,listOf(it))}
   }catch(e:Exception){if(e is CancellationException)throw e;if(current(cid,generation)){if(e is ApiException&&e.status in listOf(401,403))denyMembership(cid)else if(messages.any{it.optString("id")==pending.optString("id")})messages=messages.map{if(it.optString("id")==pending.optString("id"))JSONObject(it.toString()).put("delivery","failed")else it};error=e.message}
   }finally{if(generation==chatGeneration)sending=false}}
+ }
+ fun sendWelcome(joinId:String){
+  val cid=selected?:return
+  if(verifiedMembership==null||!historyReady||membershipDenied||joinId in pendingWelcomes||
+   (welcomeActions[joinId]?:0L)<=System.currentTimeMillis()/1000)return
+  val generation=chatGeneration
+  pendingWelcomes=pendingWelcomes+joinId
+  screenScope.launch{
+   try{
+    val sent=m.api.call("/api/crews/$cid/messages","POST",payload("welcome_join_id" to joinId))
+    if(!current(cid,generation))return@launch
+    completedWelcomes=completedWelcomes+joinId;welcomeActions=welcomeActions-joinId
+    sent.optJSONObject("message")?.let{messages=mergeChat(messages,listOf(it))}
+    m.invalidateCrewPreviews()
+    load(refresh=false)
+   }catch(e:Exception){
+    if(e is CancellationException)throw e
+    if(!current(cid,generation))return@launch
+    when((e as? ApiException)?.status){
+     401,403,404->denyMembership(cid)
+     409->{completedWelcomes=completedWelcomes+joinId;welcomeActions=welcomeActions-joinId;load(refresh=false)}
+     else->error=e.message
+    }
+   }finally{if(current(cid,generation))pendingWelcomes=pendingWelcomes-joinId}
+  }
+ }
+ LaunchedEffect(welcomeActions){
+  val next=welcomeActions.values.minOrNull()?:return@LaunchedEffect
+  delay((next*1000-System.currentTimeMillis()).coerceAtLeast(0))
+  welcomeActions=welcomeActions.filterValues{it>System.currentTimeMillis()/1000}
  }
  LaunchedEffect(selected,query,m.user?.optString("id")){
   detail=selected?.let{m.peekCrewDetail(it)};detailVerified=false;verifiedMembership=null;membershipDenied=false;historyReady=false;joinedBoundary=null;clearCrewHistory();error=null
@@ -245,7 +285,12 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
   Column(Modifier.fillMaxSize().imePadding().padding(horizontal=18.dp,vertical=8.dp).testTag("crew-scroll"),verticalArrangement=Arrangement.spacedBy(if(keyboardVisible)4.dp else 8.dp)){
    crewSummary()
    if(!initialChat)Box(Modifier.fillMaxWidth().testTag("crew-chat-title")){crewNavigation()}
-   key(cid,joinedBoundary){ChatHistory(m,if(joined)messages else emptyList(),joined&&earlier,historyLoading,{if(joined)screenScope.launch{try{load(older=true,refresh=false)}catch(e:Exception){if(e is CancellationException)throw e;error=e.message}}},m.user?.optString("id"),true,retry={if(joined)send(it)},modifier=Modifier.weight(1f),fill=true,emptyLabel=if(joined)null else if(membershipDenied)"크루 가입 상태를 확인한 뒤 대화할 수 있어요." else "가입 이후의 대화를 확인하고 있어요.",loadError=error,reload={screenScope.launch{try{load();error=null}catch(e:Exception){if(e is CancellationException)throw e;error=e.message}}},reloadEnabled=!detailLoading&&!historyLoading,author={msg->
+   key(cid,joinedBoundary){ChatHistory(m,if(joined)messages else emptyList(),joined&&earlier,historyLoading,{if(joined)screenScope.launch{try{load(older=true,refresh=false)}catch(e:Exception){if(e is CancellationException)throw e;error=e.message}}},m.user?.optString("id"),true,retry={if(joined)send(it)},modifier=Modifier.weight(1f),fill=true,emptyLabel=if(joined)null else if(membershipDenied)"크루 가입 상태를 확인한 뒤 대화할 수 있어요." else "가입 이후의 대화를 확인하고 있어요.",loadError=error,reload={screenScope.launch{try{load();error=null}catch(e:Exception){if(e is CancellationException)throw e;error=e.message}}},reloadEnabled=!detailLoading&&!historyLoading,welcome={msg->
+    val joinId=msg.optString("id")
+    if(joined&&msg.optString("user_id")!=accountId&&welcomeActions.containsKey(joinId)){
+     CrewWelcomeButton(joinId,joinId !in pendingWelcomes){sendWelcome(joinId)}
+    }
+   },author={msg->
     val generation=chatGeneration
     screenScope.launch{try{val latest=m.api.call("/api/crews/$cid",fresh=true);if(!current(cid,generation))return@launch;detail=latest;detailVerified=true;m.rememberCrewDetail(latest);val member=latest.optJSONObject("membership");if(member==null){denyMembership(cid);return@launch};if(member.optLong("joined_sequence")!=joinedBoundary){clearCrewHistory();joinedBoundary=null;verifiedMembership=null;historyReady=false;load(refresh=false);return@launch};val p=latest.optJSONArray("members").objects().find{it.optString("id")==msg.optString("profile_id")};if(p!=null&&member.optString("role")=="owner"&&p.optString("role")!="owner")managing=p}catch(e:Exception){if(e is CancellationException)throw e;if(current(cid,generation))error=e.message}}
    })}
@@ -520,7 +565,16 @@ private fun chatCursor(messages:List<JSONObject>,older:Boolean):String {
 // leaves the latest unchanged, so it never pulls the reader down.
 internal fun chatJumpsToLatest(initialized:Boolean,newerLatest:Boolean,composing:Boolean,firstVisibleIndex:Int):Boolean=
  !initialized||newerLatest||composing||firstVisibleIndex<2
-@Composable private fun ChatHistory(m:MusicModel,messages:List<JSONObject>,earlier:Boolean,busy:Boolean,loadEarlier:()->Unit,userId:String?,crew:Boolean,peer:String="",retry:((JSONObject)->Unit)?=null,modifier:Modifier=Modifier,fill:Boolean=false,peerPerson:JSONObject?=null,openPeer:(()->Unit)?=null,emptyLabel:String?=null,loadError:String?=null,reload:(()->Unit)?=null,reloadEnabled:Boolean=true,author:((JSONObject)->Unit)?=null){
+@Composable private fun CrewWelcomeButton(joinId:String,enabled:Boolean,send:()->Unit){
+ val mint=Color(0xFF8EDDD2)
+ val shape=RoundedCornerShape(50)
+ Box(Modifier.heightIn(min=44.dp).clickable(enabled=enabled,role=Role.Button,onClick=send).testTag("crew-welcome-"+joinId),
+  contentAlignment=Alignment.Center){
+  Text("👋 환영 인사 보내기",color=mint.copy(alpha=if(enabled)1f else .6f),fontSize=13.sp,fontWeight=FontWeight.SemiBold,
+   modifier=Modifier.border(1.dp,mint.copy(alpha=.36f),shape).padding(horizontal=10.dp,vertical=4.dp))
+ }
+}
+@Composable private fun ChatHistory(m:MusicModel,messages:List<JSONObject>,earlier:Boolean,busy:Boolean,loadEarlier:()->Unit,userId:String?,crew:Boolean,peer:String="",retry:((JSONObject)->Unit)?=null,modifier:Modifier=Modifier,fill:Boolean=false,peerPerson:JSONObject?=null,openPeer:(()->Unit)?=null,emptyLabel:String?=null,loadError:String?=null,reload:(()->Unit)?=null,reloadEnabled:Boolean=true,welcome:(@Composable (JSONObject)->Unit)?=null,author:((JSONObject)->Unit)?=null){
  DisposableEffect(m){m.visibleChatCount++;onDispose{m.visibleChatCount=(m.visibleChatCount-1).coerceAtLeast(0)}}
  val peerKey=peerPerson?.optString("id")
  val state=remember(peerKey,crew){LazyListState()}
@@ -542,7 +596,13 @@ internal fun chatJumpsToLatest(initialized:Boolean,newerLatest:Boolean,composing
    if(messages.isEmpty())item{Text(emptyLabel?:if(crew)"첫 이야기를 남겨보세요." else "메시지를 보내 대화를 시작해보세요.",color=Muted,fontSize=14.sp,modifier=Modifier.padding(12.dp))}
    items(messages.asReversed(),key={it.optString("id")}){msg->
     val mine=(if(crew)msg.optString("user_id")else msg.optString("sender_id"))==userId
-    if(msg.optString("kind")=="system")Text(msg.optString("body"),modifier=Modifier.fillMaxWidth().padding(vertical=6.dp),color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
+    if(msg.optString("kind")=="system"){
+     Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
+      val notice=if(msg.isNull("display_body"))msg.optString("body")else msg.optString("display_body")
+      Text(notice,modifier=Modifier.padding(vertical=6.dp),color=Muted,fontSize=13.sp,textAlign=TextAlign.Center)
+      welcome?.invoke(msg)
+     }
+    }
     else{
      Row(Modifier.fillMaxWidth().testTag("dm-message-"+msg.optString("id")),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start,verticalAlignment=Alignment.Top){
       if(!mine){

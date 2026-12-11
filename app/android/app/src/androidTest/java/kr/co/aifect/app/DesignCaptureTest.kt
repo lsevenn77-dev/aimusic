@@ -1417,6 +1417,32 @@ class DesignCaptureTest {
    }finally{detailGate.countDown();historyGate.countDown();heldResponses.clear();heldRequests.clear()}
   }
  }
+ @Test fun crewWelcomeSendsImmediatelyAndStaysHiddenAfterReopening(){
+  val historyPath="/api/crews/design-crew/messages"
+  val join=payload("id" to "welcome-join","user_id" to "design-other","kind" to "system",
+   "sequence" to 4,"created" to now,"body" to "하루님이 크루에 참여하였습니다.")
+  val ownJoin=payload("id" to "my-join","user_id" to "design-user","kind" to "system",
+   "sequence" to 3,"created" to now,"body" to "소리님이 크루에 참여하였습니다.")
+  val page=JSONObject(responses.getValue(historyPath).toString()).put("messages",arr(ownJoin,join))
+  responses[historyPath]=JSONObject(page.toString()).put("welcome_actions",arr(
+   payload("join_id" to "welcome-join","expires_at" to now+60),
+   payload("join_id" to "my-join","expires_at" to now+60)))
+  act{it.openCrewMessages("design-crew")}
+  ready("crew-welcome-welcome-join");ui.onNodeWithTag("crew-welcome-my-join").assertDoesNotExist()
+  ui.onNodeWithTag("crew-chat-input").performTextInput("작성 중인 대화")
+  val greeting=payload("id" to "welcome-message","user_id" to "design-user","kind" to "message",
+   "sequence" to 5,"created" to now,"body" to "하루님, 크루 가입을 환영합니다! 🎉")
+  responses[historyPath]=page.put("message",greeting).put("messages",arr(ownJoin,join,greeting)).put("welcome_actions",arr())
+  ui.onNodeWithTag("crew-welcome-welcome-join").performClick()
+  ready("dm-message-welcome-message")
+  assertEquals("welcome-join",JSONObject(requestBodies.getValue(historyPath)).getString("welcome_join_id"))
+  ui.onNodeWithTag("crew-welcome-welcome-join").assertDoesNotExist()
+  ui.onNodeWithTag("crew-chat-input").assertTextContains("작성 중인 대화")
+  act{it.dismissMessages()}
+  act{it.openCrewMessages("design-crew")}
+  ready("dm-message-welcome-message")
+  ui.onNodeWithTag("crew-welcome-welcome-join").assertDoesNotExist()
+ }
  @Test fun crewVisitorIntroductionWaitsForConfirmationAndChatStillRequiresFreshHistory(){
   val historyPath="/api/crews/design-crew/messages";val historyGate=CountDownLatch(1)
   heldResponses[historyPath]=historyGate;heldRequests[historyPath]=CountDownLatch(1)
