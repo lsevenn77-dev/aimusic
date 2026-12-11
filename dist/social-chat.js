@@ -1,16 +1,6 @@
 const crewRoleLabels={owner:'크루장',deputy:'부크루장',manager:'매니저',member:'크루원'};
 const crewDisplayName=p=>p.name+(p.role&&p.role!=='member'?'('+(crewRoleLabels[p.role]||'크루원')+')':'');
 function crewPeopleHTML(d){return d.members.map(p=>{const content=portrait(p,'producer')+'<span class="crew-person-copy"><strong>'+userNickname(p.name,{profileId:p.id,userId:p.user_id})+'</strong><small>'+esc(crewRoleLabels[p.role]||'크루원')+'</small></span>';return ['owner','deputy'].includes(d.membership?.role)&&p.role!=='owner'?`<button class="crew-person" data-crew-member="${esc(p.id)}" data-crew="${esc(d.crew.id)}">${content}</button>`:`<a href="#producer/${esc(p.id)}">${content}</a>`;}).join('');}
-const crewHellos={
- intro:['안녕하세요! 오늘부터 함께하게 됐어요.','반갑습니다. 여러분의 음악을 듣고 싶어요.','새로 가입했어요. 잘 부탁드려요!','안녕하세요, 함께 노래하게 되어 기뻐요.','첫인사 드립니다. 어떤 곡부터 들어볼까요?','반가워요! 앞으로 자주 이야기 나눠요.'],
- welcome:['어서 오세요! 함께하게 되어 반가워요.','환영합니다. 좋아하는 음악을 들려주세요!','반가워요. 편하게 이야기 나눠요.','크루에 오신 걸 환영해요!','안녕하세요! 함께 만들 음악이 기대돼요.','잘 오셨어요. 요즘 어떤 곡을 듣고 계세요?']
-};
-const recentCrewHellos=new Map();
-function suggestCrewHello(crew,intro){
- const group=intro?'intro':'welcome',key=JSON.stringify([me?.id,crew,group]),recent=recentCrewHellos.get(key)||[];
- const options=crewHellos[group].filter(s=>!recent.includes(s)),text=options[Math.floor(Math.random()*options.length)];
- recentCrewHellos.set(key,[...recent.slice(-2),text]);return text;
-}
 function bindChatEnter(input,submit){
  let composing=false,pendingEnter=false;
  input.addEventListener('compositionstart',()=>{composing=true;pendingEnter=false;});
@@ -81,10 +71,15 @@ function chatTextHTML(body){
  });
 }
 function chatBodyHTML(body){return body?.includes('[aifect:')?AifectStickers.render(body,chatTextHTML):chatTextHTML(body);}
-function chatHTML(messages,peer=null,crew=null){
+function chatHTML(messages,peer=null,crew=null,welcomeActions=null,pendingWelcome=null){
  let day='',previous=null;return messages.map(m=>{
   const currentDay=new Date(m.created*1000).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'}),separator=currentDay!==day?'<div class="chat-day">'+currentDay+'</div>':'';day=currentDay;
-  if(m.kind==='system'){previous=null;return separator+'<div class="chat-system">'+esc(m.display_body??m.body)+(crew&&m.body.endsWith('님이 크루에 참여했습니다. 인사를 나눠 보세요.')?' <button type="button" class="text-link" data-crew-hello="'+esc(m.id)+'" data-intro="'+(m.user_id===me?.id)+'">인사하기</button>':'')+'</div>';}
+  if(m.kind==='system'){
+   previous=null;
+   const welcome=crew&&m.user_id!==me?.id&&welcomeActions?.has(m.id);
+   const button=welcome?'<button type="button" class="crew-welcome-button" data-crew-welcome="'+esc(m.id)+'"'+(pendingWelcome?.has(m.id)?' disabled':'')+'><span>👋 환영 인사 보내기</span></button>':'';
+   return separator+'<div class="chat-system'+(welcome?' has-crew-welcome':'')+'" data-message="'+esc(m.id)+'">'+esc(m.display_body??m.body)+button+'</div>';
+  }
   const mine=m.sender_id===me?.id||m.user_id===me?.id,name=m.chat_nickname||m.name||(mine?'나':chatNickname(peer||{}))||'리스너',label=crew?crewDisplayName({...m,name}):name;
   const failed=mine&&m.delivery==='failed'&&String(m.id).startsWith('pending:');
   const delivery=m.delivery==='sending'?'<small class="chat-delivery">전송 중…</small>':'';
@@ -417,6 +412,9 @@ function bindChatThread(view,workspace=null){
  const current=()=>!closed&&ticket===renderId&&uid===me?.id&&(!workspace||workspace.current());
  const {path,peer,crew,initial}=view.chat,form=$('#chat-compose'),log=$('#chat-log'),earlier=$('#chat-earlier'),input=form.querySelector('textarea')||form.querySelector('[data-dm-editor]'),sendButton=form.querySelector('[data-chat-send]');
  const unsent=chatUnsent(uid,path),messages=new Map((initial?.messages||[]).map(m=>[m.id,m]));
+ let welcomeActions=new Map((initial?.welcome_actions||[]).map(a=>[a.join_id,a.expires_at]));
+ const pendingWelcome=new Set(),completedWelcome=new Set();
+ let welcomeTimer;
  const editor=input.dataset?.dmEditor!==undefined?AifectStickers.editor(input,toast):null;
  const draft=()=>editor?editor.get():input.value;
  const setDraft=value=>{if(editor)editor.set(value);else input.value=value;};
@@ -455,7 +453,21 @@ function bindChatThread(view,workspace=null){
  const merge=incoming=>incoming.forEach(m=>{if(m.request_id&&(m.user_id===uid||m.sender_id===uid)){const id='pending:'+m.request_id;messages.delete(id);unsent.pending.delete(id);removeChatPending(uid,path,id);}messages.set(m.id,m);});
  merge(initial?.messages||[]);
  const mobileChat=()=>window.AifectMobileInput?.isMobile()??innerWidth<=800;
- const paint=(older=false,forceBottom=false)=>{const nearBottom=forceBottom||log.scrollHeight-log.scrollTop-log.clientHeight<90,top=log.scrollTop,height=log.scrollHeight;const html=chatHTML(sorted(),peer,crew);if(html===lastHTML){if(forceBottom)log.scrollTop=log.scrollHeight;return;}lastHTML=html;patchChatLog(log,html);if(older)log.scrollTop=top+log.scrollHeight-height;else if(nearBottom)log.scrollTop=log.scrollHeight;};
+ const paint=(older=false,forceBottom=false)=>{
+  if(crew){
+   if(welcomeTimer!==undefined)clearTimeout(welcomeTimer);
+   const now=Date.now();let next=Infinity;
+   for(const [id,expiry] of welcomeActions){
+    if(expiry*1000<=now||completedWelcome.has(id))welcomeActions.delete(id);
+    else next=Math.min(next,expiry*1000);
+   }
+   if(Number.isFinite(next))welcomeTimer=setTimeout(()=>{if(current()&&!denied)paint();},next-now);
+  }
+  const nearBottom=forceBottom||log.scrollHeight-log.scrollTop-log.clientHeight<90,top=log.scrollTop,height=log.scrollHeight;
+  const html=chatHTML(sorted(),peer,crew,welcomeActions,pendingWelcome);
+  if(html===lastHTML){if(forceBottom)log.scrollTop=log.scrollHeight;return;}lastHTML=html;
+  patchChatLog(log,html);if(older)log.scrollTop=top+log.scrollHeight-height;else if(nearBottom)log.scrollTop=log.scrollHeight;
+ };
  const deny=()=>{if(!current())return;denied=true;stopBinding(false);if(crew){chatGeneration++;unsent.pending.clear();clearChatPending(uid,path);setDraft('');saveDraft();messages.clear();latestSequence=0;lastHTML=null;paint(false,true);}if(editor)editor.disable();else input.disabled=true;sendButton.disabled=true;$('#chat-connection').textContent='연결 종료';$('#chat-error').textContent='로그인 또는 크루 가입 상태를 다시 확인해 주세요.';};
  if(initial||unsent.pending.size)paint(false,true);
  else log.innerHTML=workspace?dmLoadingSpinnerHTML:'<p class="quiet" role="status">대화를 불러오는 중…</p>';
@@ -467,6 +479,7 @@ function bindChatThread(view,workspace=null){
     const revised=crewRevision!==null&&d.membership?.crew_revision!==crewRevision;crewRevision=d.membership?.crew_revision??null;
     if(revised||(joinedSequence!==null&&joinedSequence!==boundary)){chatGeneration++;messages.clear();latestSequence=0;initialized=false;lastHTML=null;joinedSequence=boundary;paint(false,true);if(cursor){again=true;older=false;continue;}}
     joinedSequence=boundary;
+    welcomeActions=new Map((d.welcome_actions||[]).map(a=>[a.join_id,a.expires_at]));
    }
    if(d.peer?.withdrawn&&!peer?.withdrawn){if(dmSession)void dmSession.select(location.hash.slice(1));else void render();return;}
    if(peer){const cutoff=Number(d.settings?.cleared_sequence)||0;messages.forEach((m,id)=>{if(m.sequence&&m.sequence<=cutoff)messages.delete(id);});}
@@ -485,10 +498,26 @@ function bindChatThread(view,workspace=null){
  const stickers=editor?bindDmEmoji(form,input,editor):null;
  const isComposing=bindChatEnter(input,()=>{if(input.isConnected&&current()&&draft().trim()&&!sendButton.disabled)form.requestSubmit();});
 
- log.addEventListener('click',e=>{const b=e.target.closest('[data-crew-hello]');if(!b||denied||!crew)return;
-  setDraft(suggestCrewHello(crew.id,b.dataset.intro==='true'));
-  b.textContent='다른 인사';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
- });
+ const sendWelcome=async id=>{
+  if(!id||!crew||denied||!current()||pendingWelcome.has(id)||!(welcomeActions.get(id)*1000>Date.now()))return;
+  const generation=chatGeneration;
+  pendingWelcome.add(id);paint();
+  try{
+   const result=await api(path,'POST',{welcome_join_id:id});
+   if(!current()||generation!==chatGeneration)return;
+   completedWelcome.add(id);
+   if(result.message)merge([result.message]);
+   paint(false,true);void load();
+  }catch(e){
+   if(!current()||generation!==chatGeneration)return;
+   if(e.status===409){completedWelcome.add(id);void load();}
+   else if([401,403].includes(e.status))deny();
+   else $('#chat-error').textContent=e.message;
+  }finally{
+   pendingWelcome.delete(id);
+   if(current()&&!denied)paint();
+  }
+ };
  const send=async pending=>{
   const generation=chatGeneration;
   if(peer?.withdrawn||sending||unsent.sending||denied||!current())return;sending=true;unsent.sending=true;sendButton.disabled=true;pending.delivery='sending';unsent.pending.set(pending.id,pending);messages.set(pending.id,pending);paint(false,true);$('#chat-error').textContent='';
@@ -505,6 +534,8 @@ function bindChatThread(view,workspace=null){
   void send({id:'pending:'+rid,request_id:rid,body,created:Math.floor(Date.now()/1000),user_id:uid,sender_id:uid,name:me.name,profile_id:me.profile_id,role:crew?.owner?'owner':'member'});
  };
  log.addEventListener('click',event=>{
+  const welcome=event.target.closest('[data-crew-welcome]')?.dataset?.crewWelcome;
+  if(welcome){void sendWelcome(welcome);return;}
   const button=event.target.closest('[data-chat-retry],[data-chat-discard]');if(!button||!current()||!uid)return;
   const id=button.dataset.chatDiscard??button.dataset.chatRetry,pending=unsent.pending.get(id);
   if(typeof id!=='string'||!id.startsWith('pending:')||!pending||pending.delivery!=='failed'||messages.get(id)!==pending||(pending.sender_id!==uid&&pending.user_id!==uid))return;
@@ -543,7 +574,7 @@ function bindChatThread(view,workspace=null){
  const readyFrame=requestAnimationFrame(viewport);
  window.addEventListener('aifect:input-viewport',viewport);
  window.addEventListener('aifect:topbar-layout',viewport);
- function stopBinding(dispose=true){if(dispose)closed=true;saveDraft();stickers?.destroy();editor?.destroy();input.removeEventListener('input',resizeInput);document.body.classList.remove('chat-keyboard','chat-active');stopStream();resize.disconnect();layoutResize.disconnect();cancelAnimationFrame(frame);cancelAnimationFrame(readyFrame);log.removeEventListener('scroll',onScroll);log.removeEventListener('load',anchor,true);input.removeEventListener('focus',viewport);input.removeEventListener('blur',viewport);window.visualViewport?.removeEventListener('resize',viewport);window.visualViewport?.removeEventListener('scroll',viewport);window.removeEventListener('resize',viewport);window.removeEventListener('aifect:input-viewport',viewport);window.removeEventListener('aifect:topbar-layout',viewport);}
+ function stopBinding(dispose=true){if(dispose)closed=true;if(welcomeTimer!==undefined)clearTimeout(welcomeTimer);welcomeActions.clear();saveDraft();stickers?.destroy();editor?.destroy();input.removeEventListener('input',resizeInput);document.body.classList.remove('chat-keyboard','chat-active');stopStream();resize.disconnect();layoutResize.disconnect();cancelAnimationFrame(frame);cancelAnimationFrame(readyFrame);log.removeEventListener('scroll',onScroll);log.removeEventListener('load',anchor,true);input.removeEventListener('focus',viewport);input.removeEventListener('blur',viewport);window.visualViewport?.removeEventListener('resize',viewport);window.visualViewport?.removeEventListener('scroll',viewport);window.removeEventListener('resize',viewport);window.removeEventListener('aifect:input-viewport',viewport);window.removeEventListener('aifect:topbar-layout',viewport);}
  const status=text=>{if(current())$('#chat-connection').textContent=text;};
  if(crew){stopBinding.crewChanged=load;stopBinding.crewDenied=deny;stopBinding.crewStatus=status;}
  else{stopBinding.directChanged=load;stopBinding.directStatus=status;}

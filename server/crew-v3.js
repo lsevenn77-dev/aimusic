@@ -4,6 +4,7 @@ import {crewCapacitySQL} from './crew-growth.js';
 import {one,rows,query,run,now,id,json,fail,str} from './db.js';
 import {requireUser,isAdmin} from './auth.js';
 import {playerProgress} from '../shared/player.js';
+import {CREW_JOIN_SUFFIX,LEGACY_CREW_JOIN_SUFFIX} from './crew-welcome.js';
 export const CREW_ROLE_LIMITS=Object.freeze({deputy:2,manager:3});
 export const CREW_ROLE_ALIAS=Object.freeze({owner:'leader',deputy:'deputy',operator:'manager',manager:'manager',member:'member'});
 export const auditCrew=(env,cid,uid,action,detail='')=>query(env,'INSERT INTO crew_audit(id,crew_id,actor_id,action,detail,created) VALUES(?,?,?,?,?,?)',id(),cid,uid,action,detail,now());
@@ -28,7 +29,7 @@ export async function crewV3Route(req,env,path,user){
    // Direct joins and voluntary departures are already stored as server-authored chat notices.
    // Approved applications have their own audit event and a separate join: greeting.
    const events=await rows(env,`WITH notice_types(suffix,action) AS (VALUES
-    ('님이 크루에서 나갔습니다.','member_left'),('님이 크루에 참여했습니다. 인사를 나눠 보세요.','member_joined')
+    ('님이 크루에서 나갔습니다.','member_left'),('${LEGACY_CREW_JOIN_SUFFIX}','member_joined'),('${CREW_JOIN_SUFFIX}','member_joined')
    ), membership_events AS (
     SELECT id,action,actor_id,detail,created FROM crew_audit
     WHERE crew_id=? AND action IN ('application_approved','application_rejected','role_changed','member_removed','leadership_transferred')
@@ -55,7 +56,7 @@ export async function crewV3Route(req,env,path,user){
  await assertCrewLevel(env,c,target);
  try{await env.DB.batch([
  query(env,`INSERT INTO crew_members(crew_id,user_id,role,joined,joined_sequence) SELECT c.id,?,'member',?,COALESCE((SELECT max(rowid) FROM crew_messages WHERE crew_id=c.id),0)+1 FROM crews c WHERE c.id=? AND c.recruiting=1 AND NOT EXISTS(SELECT 1 FROM crew_bans WHERE crew_id=c.id AND user_id=?) AND (SELECT count(*) FROM crew_members WHERE crew_id=c.id)<(${crewCapacitySQL()}) AND EXISTS(SELECT 1 FROM crew_applications WHERE crew_id=c.id AND user_id=? AND state='pending')`,target,now(),cid,target,target),
- query(env,`INSERT INTO crew_messages(id,crew_id,user_id,body,request_id,created,kind) SELECT ?,?,?,COALESCE((SELECT ${producerNameSQL()} FROM producers p WHERE p.user_id=?),'크루원')||'님이 크루에 참여했습니다. 인사를 나눠 보세요.',?,?,'system' WHERE changes()=1`,id(),cid,target,target,'join:'+id(),now()),
+ query(env,`INSERT INTO crew_messages(id,crew_id,user_id,body,request_id,created,kind) SELECT ?,?,?,COALESCE((SELECT ${producerNameSQL()} FROM producers p WHERE p.user_id=?),'크루원')||?, ?,?,'system' WHERE changes()=1`,id(),cid,target,target,CREW_JOIN_SUFFIX,'join:'+id(),now()),
  query(env,"UPDATE crew_applications SET state='approved' WHERE crew_id=? AND user_id=? AND EXISTS(SELECT 1 FROM crew_members WHERE crew_id=? AND user_id=?)",cid,target,cid,target),
  query(env,"INSERT INTO crew_audit(id,crew_id,actor_id,action,detail,created) SELECT ?,?,?,'application_approved',?,? WHERE EXISTS(SELECT 1 FROM crew_members WHERE crew_id=? AND user_id=?)",id(),cid,user.id,target,now(),cid,target)
  ]);}catch(e){if(/UNIQUE/.test(e.message))fail(409,'이미 다른 크루에 가입했습니다.');throw e;}

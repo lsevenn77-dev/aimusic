@@ -1,4 +1,5 @@
 import {CREW_ROLES} from '../shared/crews.js';
+import {crewJoinDisplaySQL} from './crew-welcome.js';
 
 // Some older system notices stored the qualified name inside their text. Ordinary
 // chat, invitations and user-entered parentheses must be returned verbatim.
@@ -9,7 +10,7 @@ export function legacyCrewNoticeDisplaySQL(m) {
  const body=m+'.body', uid=m+'.user_id';
  // For moderation notices the sender is the operator, not the named member.
  // Verify the subject ID and the full stored name before removing any characters.
- return `CASE WHEN ${m}.kind='system' AND (${body} LIKE '%)님이 크루에서 %' OR ${body} LIKE '%)님의 직책이 %') THEN (
+ return `COALESCE(${crewJoinDisplaySQL(m)}, CASE WHEN ${m}.kind='system' AND (${body} LIKE '%)님이 크루에서 %' OR ${body} LIKE '%)님의 직책이 %') THEN (
    SELECT p.name || substr(${body},length(p.name)+length(c.name)+3)
    FROM crews c JOIN producers p
    WHERE c.id=${m}.crew_id AND p.user_id IN (
@@ -20,5 +21,5 @@ export function legacyCrewNoticeDisplaySQL(m) {
          OR (a.action='role_changed' AND ${body} LIKE '%)님의 직책이 %')))
    AND substr(${body},1,length(p.name)+length(c.name)+2)=p.name||'('||c.name||')'
    AND substr(${body},length(p.name)+length(c.name)+3) IN (${tails})
-   LIMIT 1) END`;
+   LIMIT 1) END)`;
 }

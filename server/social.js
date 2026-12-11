@@ -3,6 +3,7 @@ import * as AifectMessages from '../shared/system-messages.js';
 import {storedCrewTags, includesCrewTags, crewTagsForWrite, findCrews} from './crew-directory.js';
 import {dubbingPosterSQL} from './dubbing-poster.js';
 import {legacyCrewNoticeDisplaySQL} from './crew-notice-display.js';
+import {CREW_JOIN_SUFFIX,crewWelcomeActions,crewWelcomeMessage} from './crew-welcome.js';
 import {noticeConversations} from './welcome-notices.js';
 import {officialNoticeChannel} from './official-notices.js';
 import {crewGameCatalog} from './crew-game-catalog.js';
@@ -90,11 +91,15 @@ async function crewHistory(env,cid,url,membership){
  const before=url.searchParams.get('before'),after=url.searchParams.get('after');
  if((before&&after)||[before,after].some(v=>v!==null&&!/^[1-9]\d{0,14}$/.test(v)))fail(400,'대화 위치를 확인해 주세요.');
  const direction=after?'ASC':'DESC',cursor=before||after;
- const [messages,member_roles]=await Promise.all([
+ const [messages,member_roles,welcome_actions]=await Promise.all([
  rows(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,${legacyCrewNoticeDisplaySQL('m')} display_body,m.created,m.user_id,u.provider='deleted' withdrawn,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname,COALESCE(cm.role,m.author_role) role FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id LEFT JOIN crew_members cm ON cm.crew_id=m.crew_id AND cm.user_id=m.user_id WHERE m.crew_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=viewer.user_id AND b.blocked_id=m.user_id) OR (b.blocked_id=viewer.user_id AND b.user_id=m.user_id))${cursor?` AND m.rowid${before?'<':'>'}?`:''} ORDER BY m.rowid ${direction} LIMIT 101`,membership.user_id,cid,...(cursor?[Number(cursor)]:[])),
- rows(env,'SELECT p.id profile_id,m.role FROM crew_members m JOIN producers p ON p.user_id=m.user_id WHERE m.crew_id=?',cid)]);
+ rows(env,'SELECT p.id profile_id,m.role FROM crew_members m JOIN producers p ON p.user_id=m.user_id WHERE m.crew_id=?',cid),
+ crewWelcomeActions(env,cid,membership.user_id).all().then(r=>r.results)]);
  const has_more=messages.length>100;messages.length=Math.min(messages.length,100);if(!after)messages.reverse();
- return json({messages:messages.map(m=>m.withdrawn?{id:m.id,sequence:m.sequence,withdrawn:true,created:m.created,kind:'message',name:'탈퇴한 회원',chat_nickname:'탈퇴한 회원',image_version:'',body:'삭제된 메시지입니다.'}:m),has_more,membership,member_roles,roles:CREW_ROLES,crew:{id:cid,name:membership.crew_name,image_version:membership.crew_image_version}});
+ return json({messages:messages.map(m=>m.withdrawn?{id:m.id,sequence:m.sequence,withdrawn:true,created:m.created,kind:'message',name:'탈퇴한 회원',chat_nickname:'탈퇴한 회원',image_version:'',body:'삭제된 메시지입니다.'}:m),has_more,membership,member_roles,welcome_actions,roles:CREW_ROLES,crew:{id:cid,name:membership.crew_name,image_version:membership.crew_image_version}});
+}
+function crewSentMessageQuery(env,cid,userId,rid){
+ return query(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,m.created,m.user_id,u.provider='deleted' withdrawn,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,m.author_role role,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id WHERE m.crew_id=? AND m.user_id=? AND m.request_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence`,userId,cid,userId,rid);
 }
 function crewDubbingQuery(env,cid,uid,webWorks){
  const activeCasting=`EXISTS(SELECT 1 FROM dubbing_combinations combo
@@ -244,7 +249,7 @@ export async function socialRoute(req,env,path,user){
    try{await env.DB.batch([
     // Capture the next sequence atomically: timestamps alone leak earlier messages in the same second.
     query(env,`INSERT INTO crew_members(crew_id,user_id,role,joined,joined_sequence) SELECT c.id,?,'member',?,COALESCE((SELECT max(rowid) FROM crew_messages WHERE crew_id=c.id),0)+1 FROM crews c WHERE c.id=? AND c.recruiting=1 AND NOT EXISTS(SELECT 1 FROM crew_bans WHERE crew_id=c.id AND user_id=?) AND (SELECT count(*) FROM crew_members WHERE crew_id=c.id)<(${capacity})`,user.id,now(),cid,user.id),
-    query(env,"INSERT INTO crew_messages(id,crew_id,user_id,body,request_id,created,kind) SELECT ?,?,?,?,?,?,'system' WHERE changes()>0",id(),cid,user.id,joiningName+'님이 크루에 참여했습니다. 인사를 나눠 보세요.','system:'+id(),now())
+    query(env,"INSERT INTO crew_messages(id,crew_id,user_id,body,request_id,created,kind) SELECT ?,?,?,?,?,?,'system' WHERE changes()>0",id(),cid,user.id,joiningName+CREW_JOIN_SUFFIX,'system:'+id(),now())
    ]);}catch(e){if(/UNIQUE/i.test(e.message)){if(await one(env,'SELECT 1 FROM crew_members WHERE crew_id=? AND user_id=?',cid,user.id))return json(await crewDetail(env,cid,user));fail(409,'한 번에 하나의 크루에 가입할 수 있습니다.');}throw e;}
    if(!await one(env,'SELECT 1 FROM crew_members WHERE crew_id=? AND user_id=?',cid,user.id))fail(409,'모집이 닫혔거나 정원이 가득 찼습니다.');
    return json(await crewDetail(env,cid,user));
@@ -281,7 +286,15 @@ export async function socialRoute(req,env,path,user){
   if(action==='messages'){
    if(method==='GET')return crewHistory(env,cid,url,membership);
    if(method==='POST'){
-    const b=await req.json(),rid=requestId(b),imageId=b.image_id||null,body=imageId?'사진':str(b.body,2000);
+    const b=await req.json();
+    if(b.welcome_join_id!==undefined){
+     const insert=crewWelcomeMessage(env,cid,user.id,b.welcome_join_id);
+     await rate(env,'chat:'+user.id,60,60);
+     const [written,saved]=await env.DB.batch([insert,crewSentMessageQuery(env,cid,user.id,'welcome:'+b.welcome_join_id)]);
+     if(!written.results.length)fail(409,'이미 환영 인사를 보냈거나 인사를 보낼 수 없는 가입입니다.');
+     return json({ok:true,message:saved.results[0]},201);
+    }
+    const rid=requestId(b),imageId=b.image_id||null,body=imageId?'사진':str(b.body,2000);
     if(imageId&&(typeof imageId!=='string'||!/^[-\w]{1,80}$/.test(imageId)))fail(400,'이미지 정보를 확인해 주세요.');
     if(imageId&&!await one(env,'SELECT id FROM crew_chat_images WHERE id=? AND crew_id=? AND sender_id=? AND deleted=0 AND expires>? AND created>=?',imageId,cid,user.id,now(),membership.joined))fail(400,'다시 이미지를 선택해 주세요.');
     const [limit,prior]=await env.DB.batch([rateQuery(env,'chat:'+user.id,60),query(env,'SELECT rowid sequence,crew_id,body,image_id FROM crew_messages WHERE user_id=? AND request_id=?',user.id,rid)]);
@@ -292,7 +305,7 @@ export async function socialRoute(req,env,path,user){
     const sent=await env.DB.batch([
      query(env,'INSERT OR IGNORE INTO crew_messages(id,crew_id,user_id,body,request_id,created,author_role,image_id) SELECT ?,?,?,?,?,?,role,? FROM crew_members WHERE crew_id=? AND user_id=?',id(),cid,user.id,body,rid,now(),imageId,cid,user.id),
      query(env,'SELECT 1'),
-     query(env,`SELECT m.rowid sequence,m.id,m.request_id,m.body,m.created,m.user_id,u.provider='deleted' withdrawn,m.kind,m.image_id,(SELECT expires FROM crew_chat_images WHERE id=m.image_id) image_expires,m.author_role role,p.id profile_id,p.image_version,${playerColumnsSQL('u.id')},${publicNameSQL()} name,${publicNameSQL()} chat_nickname FROM crew_messages m JOIN users u ON u.id=m.user_id JOIN crew_members viewer ON viewer.crew_id=m.crew_id AND viewer.user_id=? LEFT JOIN producers p ON p.user_id=m.user_id WHERE m.user_id=? AND m.request_id=? AND ${reportVisibleSQL('crew_message','m.id')} AND m.rowid>=viewer.joined_sequence`,user.id,user.id,rid)
+     crewSentMessageQuery(env,cid,user.id,rid)
     ]);
     const message=sent[2].results[0];
     if(!message)fail(403,'크루에 가입한 멤버만 전송할 수 있습니다.');

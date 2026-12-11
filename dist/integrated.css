@@ -216,7 +216,7 @@ dialog.crew-action-dialog,
  .work-legend span { font-size: var(--crew-meta); font-weight: 400; line-height: 1.5; }
  .player-level-badge { font-size: 12px; font-weight: 600; line-height: 1.5; }
  :is(.work-recruit, .crew-pin) { font-size: var(--crew-body); font-weight: 600; line-height: 1.5; }
- :is(.primary-button, .small-button, [data-notice-delete], [data-leave-crew], .work-join, [data-crew-hello],
+ :is(.primary-button, .small-button, [data-notice-delete], [data-leave-crew], .work-join,
      #crew-discovery-filters > button, .crew-discovery-invite a):not([hidden], [data-crew-layout]) {
   --ui-space-scale: 1;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -286,3 +286,27 @@ dialog.crew-action-dialog,
  .crew-detail-top {display:grid; grid-template-columns:minmax(0,1fr); row-gap:8px}
  .crew-weekly-games {width:min(90%,310px); justify-self:end}
 }
+.crew-chat-panel .chat-system.has-crew-welcome { padding-bottom: 0; }
+.crew-chat-panel .crew-welcome-button {
+ display: flex;
+ align-items: center;
+ min-height: 44px;
+ margin: 0 auto;
+ padding: 0;
+ background: none;
+ border: 0;
+ border-radius: 999px;
+ color: #8EDDD2;
+ font: inherit;
+ font-weight: 600;
+ box-shadow: none;
+ transition: none;
+}
+.crew-chat-panel .crew-welcome-button span {
+ display: block;
+ padding: 4px 10px;
+ border: 1px solid #8EDDD25C;
+ border-radius: inherit;
+}
+.crew-chat-panel .crew-welcome-button:focus-visible { outline: 2px solid #8EDDD2; }
+.crew-chat-panel .crew-welcome-button:disabled { opacity: .6; }
