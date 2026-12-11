@@ -19,11 +19,20 @@ jobs:
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
           sudo chmod 666 /dev/kvm
-          sdkmanager --install emulator 'system-images;android-30;google_apis;x86_64' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.122.97006' 'cmake;3.22.1'
-          echo no | avdmanager create avd -n AIFECTReactions -k 'system-images;android-30;google_apis;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator 'system-images;android-30;google_apis;x86_64' 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.122.97006' 'cmake;3.22.1'
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n AIFECTReactions -k 'system-images;android-30;google_apis;x86_64'
           "$ANDROID_HOME/emulator/emulator" -avd AIFECTReactions -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           cd app/android
-          bash gradlew --console=plain --max-workers=3 -PaifectTest :app:assembleDebug :app:assembleDebugAndroidTest
+          cat > "$RUNNER_TEMP/maven-mirror.init.gradle" <<'GRADLE'
+          allprojects {
+              [buildscript.repositories, repositories].each { repos ->
+                  repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach {
+                      if (url.host == 'repo.maven.apache.org') url = uri('https://maven-central.storage-download.googleapis.com/maven2')
+                  }
+              }
+          }
+          GRADLE
+          bash gradlew -I "$RUNNER_TEMP/maven-mirror.init.gradle" --console=plain --max-workers=3 -PaifectTest :app:assembleDebug :app:assembleDebugAndroidTest
           timeout 180 adb wait-for-device
           timeout 180 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           adb install app/build/outputs/apk/debug/app-debug.apk
