@@ -33,8 +33,8 @@ jobs:
           cat > "$RUNNER_TEMP/maven-mirror.init.gradle" <<'GRADLE'
           allprojects {
               [buildscript.repositories, repositories].each { repos ->
-                  repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach {
-                      if (url.host == 'repo.maven.apache.org') url = uri('https://maven-central.storage-download.googleapis.com/maven2')
+                  repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repository ->
+                      if (repository.url?.host == 'repo.maven.apache.org') repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2')
                   }
               }
           }
