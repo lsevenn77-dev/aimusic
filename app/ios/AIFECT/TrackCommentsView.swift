@@ -23,7 +23,7 @@ final class TrackEngagement {
 
     fileprivate func remove(_ id: String, token: UUID) {
         observers[id]?[token] = nil
-        if observers[id]?.isEmpty == true { observers[id] = nil; counts[id] = nil }
+        if observers[id]?.isEmpty == true { observers[id] = nil }
         sync()
     }
 
@@ -52,6 +52,7 @@ final class TrackEngagement {
             counts[id] = value
             for observer in observers[id, default: [:]].values { observer.yield(value) }
         }
+        while counts.count > 160, let id = counts.keys.first(where: { !subscribed.contains($0) }) { counts[id] = nil }
     }
 
     private func connect(pollFirst: Bool = false) {

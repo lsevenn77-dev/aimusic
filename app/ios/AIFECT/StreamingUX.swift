@@ -924,7 +924,7 @@ struct PopularChartView: View {
                             ForEach(tracks) { song in CatalogSongTile(song: song, queue: tracks, showLike: true).accessibilityIdentifier("newcomer-card-" + song.id) }
                         }
                     } else {
-                        VStack(spacing: 0) {
+                        LazyVStack(spacing: 0) {
                             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, song in
                                 ChartSongRow(song: song, queue: tracks, rank: category == "인기 차트" ? song.chartRank ?? index + 1 : category == "급상승" ? index + 1 : nil, movement: category == "인기 차트")
                                 if index < tracks.count - 1 { Divider() }
