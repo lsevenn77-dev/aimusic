@@ -412,7 +412,7 @@ const myPageProbeJS=String.raw`(()=>{
   const record=async(name,run)=>{suite.current=name;send();try{suite.cases.push({name,passed:true,...await run()});}catch(error){suite.cases.push({name,passed:false,error:error.message,hash:location.hash,scrollY});}send();};
   try{
    await qaControl({rules:[],reset:true});await waitFor(ready,'initial MyPage');await ensureMusic();window.scrollTo({top:120,left:0,behavior:'instant'});await delay(100);ensure(scrollY>=100,'MyPage fixture did not provide height for scroll check');suite.startScroll=scrollY;suite.audioStartedAt=playerAudio().currentTime;reset();const initialReads=await apiStats();
-   for(const [name,tab] of [['내 작품에서 내 보관함','library'],['내 보관함에서 내 활동','activity'],['내 활동에서 내 작품 복귀','works']])await record(name,async()=>{const before=await navigate(tab),after=await apiStats();ensure(dashboardReads(after)===dashboardReads(initialReads),'Tab switch re-requested profile dashboard');if(tab==='library')ensure(document.querySelector('#music-library .ml-song'),'Library fixture did not render liked songs');if(tab==='activity')ensure(document.querySelector('.mp-activity-grid'),'Activity content did not render');return assertShell(tab,before);});
+   for(const [name,tab] of [['내 작품에서 내 보관함','library'],['내 보관함에서 인벤토리','activity'],['인벤토리에서 내 작품 복귀','works']])await record(name,async()=>{const before=await navigate(tab),after=await apiStats();ensure(dashboardReads(after)===dashboardReads(initialReads),'Tab switch re-requested profile dashboard');if(tab==='library')ensure(document.querySelector('#music-library .ml-song'),'Library fixture did not render liked songs');if(tab==='activity')ensure(document.querySelector('.mp-activity-grid'),'Activity content did not render');return assertShell(tab,before);});
    await record('보관함 좋아요·최근 감상·플레이리스트',async()=>{await navigate('library');const common={root:document.querySelector('#music-library'),tabs:document.querySelector('#music-library .ml-tabs')},results=[];for(const section of ['history','playlists','likes']){const before=await category(section);ensure(document.querySelector('#ml-items')?.children.length,'Nested library content is empty');results.push(assertLibrary(section,common,before));}return {results};});
    await record('짧은 보관함 왕복 캐시와 활동 최신 조회',async()=>{
     await navigate('library');const before=await apiStats();await navigate('works');await navigate('library');await category('history');await category('likes');const after=await apiStats();ensure(libraryReads(after,'likes')===libraryReads(before,'likes'),'Fresh liked-song data was requested again');ensure(dashboardReads(after)===dashboardReads(before),'Short tab return re-requested profile dashboard');
@@ -421,7 +421,7 @@ const myPageProbeJS=String.raw`(()=>{
    });
    await record('브라우저 뒤로가기·앞으로가기',async()=>{await navigate('works');const worksHash=location.hash;await navigate('activity');const activityHash=location.hash,before=scrollY;history.back();await waitFor(()=>location.hash===worksHash&&ready(),'history.back');await delay(80);const backward=assertShell('works',before);history.forward();await waitFor(()=>location.hash===activityHash&&ready(),'history.forward');await delay(80);const forward=assertShell('activity',before);await navigate('library');const likesHash=location.hash;await category('history');const historyHash=location.hash;history.back();await waitFor(()=>location.hash===likesHash&&ready(),'library history.back');await delay(80);ensure(document.querySelector('.ml-tabs [aria-selected="true"]')?.dataset.libraryTab==='likes','Back navigation selected the wrong library category');history.forward();await waitFor(()=>location.hash===historyHash&&ready(),'library history.forward');await delay(80);ensure(document.querySelector('.ml-tabs [aria-selected="true"]')?.dataset.libraryTab==='history','Forward navigation selected the wrong library category');return {backward,forward,nested:assertShell('library',before)};});
    await record('이미 선택한 탭 재클릭',async()=>{await navigate('works');const before=await apiStats(),position=scrollY;tabButton('works').click();await delay(160);ensure(ready(),'Selected tab stopped being ready');const after=await apiStats();ensure(dashboardReads(after)===dashboardReads(before),'Selected tab re-requested profile');return assertShell('works',position);});
-   await record('지연된 보관함 요청 중 내 활동 이동',async()=>{
+   await record('지연된 보관함 요청 중 인벤토리 이동',async()=>{
     await navigate('works');await invalidateThroughRealLike();await qaControl({rules:[{match:'/api/me/music-library?',delayMs:1200}]});const before=await apiStats(),position=scrollY;tabButton('library').click();await waitFor(async()=>libraryReads(await apiStats())>libraryReads(before),'delayed library request');await delay(60);const loading=assertLocalLoading('#mp-content[aria-busy="true"]');await navigate('activity');await delay(1350);ensure(document.querySelector('.mp-activity-grid')&&!document.querySelector('#music-library'),'Late library result overwrote activity');await qaControl({rules:[]});return {...assertShell('activity',position),loading};
    });
    await record('보관함 콘텐츠 오류와 재시도',async()=>{
@@ -571,7 +571,7 @@ const show=()=>{
 };`;
 const myPageHTML=qaHTML
  .replaceAll('AIFECT 플레이 탭','AIFECT 마이페이지 탭')
- .replace('실제 앱과 메모리 샘플 데이터로 검사해. 회귀 테스트는 실제 탭 링크를 클릭하며, 스크롤 120px에서 시작해.','실제 내 작품·내 보관함·내 활동 버튼과 보관함 하위 카테고리를 검사해. 스크롤 120px, 프로필·배너·탭·플레이어 유지, URL 기록, 로컬 오류·지연을 확인해.')
+ .replace('실제 앱과 메모리 샘플 데이터로 검사해. 회귀 테스트는 실제 탭 링크를 클릭하며, 스크롤 120px에서 시작해.','실제 내 작품·내 보관함·인벤토리 버튼과 보관함 하위 카테고리를 검사해. 스크롤 120px, 프로필·배너·탭·플레이어 유지, URL 기록, 로컬 오류·지연을 확인해.')
  .replaceAll('aifect-play-qa','aifect-mypage-qa')
  .replaceAll('/#karaoke','/#profile')
  .replace('<iframe id="app"','<iframe name="aifect-mypage-qa" id="app"')
@@ -584,7 +584,7 @@ const myPageHTML=qaHTML
  .replace(' if(client.suite){',' if(!client.suite){document.getElementById(\'suite\').disabled=!client.ready;suiteState.textContent=client.ready?\'테스트 준비 완료\':\'앱 준비 중…\';}\n if(client.suite){');
 const chartHTML=myPageHTML
  .replaceAll('AIFECT 마이페이지 탭','AIFECT 차트 탭')
- .replace('실제 내 작품·내 보관함·내 활동 버튼과 보관함 하위 카테고리를 검사해. 스크롤 120px, 프로필·배너·탭·플레이어 유지, URL 기록, 로컬 오류·지연을 확인해.','실제 인기·커버·신곡 차트 링크와 주간·월간·전체 기간을 검사해. 스크롤 120px, 탭·공통 화면·플레이어 유지, URL 기록, 캐시와 로컬 오류·지연을 확인해.')
+ .replace('실제 내 작품·내 보관함·인벤토리 버튼과 보관함 하위 카테고리를 검사해. 스크롤 120px, 프로필·배너·탭·플레이어 유지, URL 기록, 로컬 오류·지연을 확인해.','실제 인기·커버·신곡 차트 링크와 주간·월간·전체 기간을 검사해. 스크롤 120px, 탭·공통 화면·플레이어 유지, URL 기록, 캐시와 로컬 오류·지연을 확인해.')
  .replaceAll('aifect-mypage-qa','aifect-chart-qa')
  .replaceAll('/#profile','/#charts')
  .replace("{match:'/api/me/music-library',delayMs:1500},{match:'/api/me/profile?section=activity',delayMs:1500}","{match:'/api/catalog?section=tracks&full=1&chart=',delayMs:1500}")
