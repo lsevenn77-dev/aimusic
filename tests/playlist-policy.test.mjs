@@ -66,8 +66,8 @@ test('retired original-only cleanup reports historical records without modifying
  for(let i=0;i<2;i++){const status=await playlistCleanupStatus({DB:f.DB});assert.equal(status.retired,true);assert.equal(status.removed,7);assert.equal(status.remaining,0);}
  assert.deepEqual((await f.call('/api/playlists/'+pid)).body.tracks.map(t=>t.id),['one','solo']);
 });
-test('shared renderers support saving originals and covers and preserve playback',()=>{
- const c=nicknameContext({AifectUnifiedPlaylists:true,AifectPlaylist:policy,esc:String,icon:()=>'',me:null,liked:()=>false,number:String,giftButton:()=>'',cover:()=>'',musicLayout:()=>'',trackMap:new Map(),dialog(html){c.html=html;},paintInteractions(){}});
+test('shared renderers support saving originals and covers and preserve playback',async()=>{
+ const c=nicknameContext({AifectUnifiedPlaylists:true,AifectPlaylist:policy,esc:String,icon:()=>'',me:null,inApp:false,hasArtist:()=>false,liked:()=>false,number:String,giftButton:()=>'',cover:()=>'',musicLayout:()=>'',trackMap:new Map(),dialog(html){c.html=html;},paintInteractions(){}});
  vm.runInContext(readFileSync(new URL('../dist/music-ui.js',import.meta.url),'utf8'),c);
  const explorer=readFileSync(new URL('../dist/explorer.js',import.meta.url),'utf8');
  c.location={hash:'#song/test'};
@@ -75,7 +75,7 @@ test('shared renderers support saving originals and covers and preserve playback
  for(const kind of ['original','cover','duet','dubbing','completed','recruiting',undefined]){
   const track={id:'test',kind,title:'제작곡',status:'published'};c.trackMap.set('test',track);
   assert.equal(c.playlistSaveButton(track).includes('data-add='),['original','cover'].includes(kind));
-  c.trackMenu('test');assert.equal(c.html.includes('data-add='),['original','cover'].includes(kind));assert.ok(c.html.includes('data-play='));
+  await c.trackMenu('test');assert.equal(c.html.includes('data-add='),['original','cover'].includes(kind));assert.ok(c.html.includes('data-play='));
  }
  assert.match(c.playlistSaveButton({id:'solo',title:'제작곡',kind:'cover'}),/data-add=/);
 });

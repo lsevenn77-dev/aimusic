@@ -221,11 +221,20 @@
         <button type="button" class="small-button" data-player-action="repeat" aria-label="반복 모드: 반복 끔"><i data-icon="repeat"></i> <span>반복 끔</span></button>
         <button type="button" class="text-link" data-clear-queue disabled>대기곡 비우기</button>
       </div>
-      <div class="queue-list-heading"><strong>지금 듣는 순서</strong><span>곡을 누르면 재생 · ↑↓ 순서 변경</span></div>
+      <div class="queue-list-heading"><strong>지금 듣는 순서</strong><span class="queue-web-order-help">핸들을 끌어 순서 변경</span><span class="queue-native-order-help">곡을 누르면 재생 · ↑↓ 순서 변경</span></div>
       <div class="queue-list-scroll">
         <div id="editable-queue"></div>
         <p class="queue-footnote">여기서 곡을 빼거나 순서를 바꿔도, 보관함에 저장한 플레이리스트는 그대로입니다.</p>
       </div>
+      <p class="sr-only" id="queue-order-help">위아래 방향키로 대기곡 순서를 변경하거나, 버튼을 눌러 위치를 입력합니다.</p>
+      <p class="sr-only" id="queue-order-status" role="status"></p>
+      <footer class="queue-settings">
+        <button type="button" id="queue-autoplay" role="switch" aria-checked="true" aria-labelledby="queue-autoplay-label" aria-describedby="queue-autoplay-help">
+          <i data-icon="infinity" aria-hidden="true"></i>
+          <span><strong id="queue-autoplay-label">자동 이어듣기</strong><small id="queue-autoplay-help">재생할 곡이 없으면 비슷한 음악을 이어서 재생해요.</small></span>
+          <span class="queue-switch" aria-hidden="true"></span>
+        </button>
+      </footer>
     </aside>
   </div>
   <div class="toast" id="toast" role="status"></div>

@@ -8,7 +8,7 @@ const source=name=>readFileSync(new URL('../dist/'+name,import.meta.url),'utf8')
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function menu(user='owner',liked=false){
- const listeners={},c=nicknameContext({me:user?{id:user}:null,trackMap:new Map([['one',{id:'one',user_id:'owner',title:'<Song "title">',kind:'original'}]]),esc,icon:n=>`<svg data-icon="${n}"></svg>`,liked:()=>liked,dialog:html=>{c.html=html;},paintInteractions:()=>{},$:()=>({addEventListener:(name,fn)=>listeners[name]=fn})});
+ const listeners={},c=nicknameContext({me:user?{id:user}:null,inApp:false,hasArtist:()=>true,trackMap:new Map([['one',{id:'one',artist_id:'artist',user_id:'owner',title:'<Song "title">',kind:'original'}]]),esc,icon:n=>`<svg data-icon="${n}"></svg>`,liked:()=>liked,dialog:html=>{c.html=html;},paintInteractions:()=>{},$:()=>({addEventListener:(name,fn)=>listeners[name]=fn})});
  vm.runInContext(source('gifts.js').split('\n').slice(0,2).join('\n'),c);
  c.location={hash:'#song/one'};
  const text=source('explorer.js');vm.runInContext(text.slice(text.indexOf('let trackMenuRequest='),text.indexOf('function initQueuePanel(')),c);
@@ -20,9 +20,10 @@ test('shared menu keeps action contracts, order, ownership and escaped confirmat
  assert.match(own,/data-delete-track="one" data-track-title="&lt;Song &quot;title&quot;&gt;"/);
  assert.doesNotMatch(other,/data-delete-track/);assert.doesNotMatch(guest,/data-delete-track/);
  assert.match(other,/aria-pressed="true"/);assert.match(other,/좋아요 해제/);assert.match(own,/좋아요<\/span>/);
- const attrs=['data-play=','data-queue-insert=','data-placement="last"','data-add=','data-like=','data-gift=','href="#song/one"'];
+ const attrs=['data-play=','data-queue-insert=','data-placement="last"','track-option-separator','data-add=','href="#artist/artist"','data-share=','data-like=','data-gift=','href="#song/one"'];
  let previous=-1;for(const attr of attrs){const position=other.indexOf(attr);assert.ok(position>previous,attr);previous=position;}
  assert.ok(own.indexOf('data-delete-track')>own.indexOf('href="#song/one"'));
+ assert.equal(other.match(/data-share=/g).length,1);
  // Existing self-gift policy stays intact.
  assert.doesNotMatch(own,/data-gift/);assert.match(guest,/data-gift/);
 });

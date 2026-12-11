@@ -14,7 +14,7 @@ const create=async(f,name,extra={},user='owner')=>{const r=await f.call('/api/pl
 
 test('playlist playback rechecks source permission, reads current order and ignores a departed page',async()=>{
  const source=readFileSync(new URL('../dist/actions.js',import.meta.url),'utf8'),plays=[],messages=[],requests=[];let click;
- const c=vm.createContext({document:{addEventListener(type,fn){click=fn;}},location:{hash:'#playlist/source'},renderId:1,routeTracks:[{id:'old'}],accountReady:Promise.resolve(),me:{id:'other'},remember(){},toast:m=>messages.push(m),play:async(id,tracks)=>plays.push([id,tracks.map(t=>t.id)]),$:()=>({open:false}),api:async()=>{throw Error('플레이리스트를 찾을 수 없습니다.');}});
+ const c=vm.createContext({document:{addEventListener(type,fn){click=fn;}},location:{hash:'#playlist/source'},renderId:1,routeTracks:[{id:'old'}],accountReady:Promise.resolve(),me:{id:'other'},interruptSimilarPlayback(){},remember(){},toast:m=>messages.push(m),play:async(id,tracks)=>plays.push([id,tracks.map(t=>t.id)]),$:()=>({open:false}),api:async()=>{throw Error('플레이리스트를 찾을 수 없습니다.');}});
  vm.runInContext(source.slice(source.indexOf("document.addEventListener('click',async ev=>{"),source.indexOf("audio.addEventListener('playing'")),c);
  const el={dataset:{},hasAttribute:n=>n==='data-play-all',matches:()=>true,setAttribute(){},removeAttribute(){},closest:()=>null},event={target:{closest:()=>el}};
  await click(event);assert.equal(plays.length,0);assert.match(messages[0],/찾을 수 없습니다/);

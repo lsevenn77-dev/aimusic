@@ -217,19 +217,40 @@ let typedPlaylistPlayback=null,typedPlaybackRequest=0;
 function clearTypedPlaylist(){
  typedPlaylistPlayback=null;++typedPlaybackRequest;
 }
+function editTypedPlaylistQueue(action,id,target){
+ const session=typedPlaylistPlayback;
+ if(inApp||!session)return;
+ const items=(session.order||session.items).slice();
+ const musicIndex=tid=>items.findIndex(item=>item.kind!=='dubbing'&&item.content_id===tid);
+ const index=musicIndex(id);
+ if(action==='move'){
+  const destination=musicIndex(target);
+  if(index<0||destination<0)return;
+  items.splice(destination,0,items.splice(index,1)[0]);
+ }else if(action==='clear'){
+  session.order=items.filter(item=>item.kind==='dubbing'||itemKey(item)===itemKey(session.ref));
+  return;
+ }else{
+  const item=index<0?{kind:trackMap.get(id)?.kind||'original',content_id:id,queued:true}:items.splice(index,1)[0];
+  if(action==='next')items.splice(items.findIndex(value=>itemKey(value)===itemKey(session.ref))+1,0,item);
+  if(action==='last')items.push(item);
+ }
+ session.order=items;
+}
 async function playTypedItem(session,item,tracks){
  const ref=itemRef(item);session.ref=ref;
  if(item.kind==='dubbing')await playDubbingEdition(item.content_id,null,session);
  else await play(item.content_id,tracks,0,session);
 }
 async function startTypedPlaylist(pid,ref){
+ interruptSimilarPlayback();
  const request=++typedPlaybackRequest,account=me?.id;
  const d=await api('/api/playlists/'+encodeURIComponent(pid),'GET',undefined,{fresh:true});
  if(request!==typedPlaybackRequest||account!==me?.id)return;
  const playable=d.items.filter(i=>i.available);
  const item=ref?playable.find(i=>itemKey(i)===itemKey(ref)):playable[0];
  if(!item)throw Error('현재 재생할 수 있는 콘텐츠가 없습니다.');
- const session=typedPlaylistPlayback={pid,account,ref:null};
+ const session=typedPlaylistPlayback={pid,account,ref:null,items:playable};
  await playTypedItem(session,item,d.tracks);
  if(me&&typedPlaylistPlayback===session)void api('/api/playlists/'+encodeURIComponent(pid)+'/played','POST').catch(()=>{});
 }
@@ -241,7 +262,9 @@ async function advanceTypedPlaylist(delta,automatic){
  try{d=await api('/api/playlists/'+encodeURIComponent(session.pid),'GET',undefined,{fresh:true});}
  catch(error){if(request===typedPlaybackRequest)clearTypedPlaylist();throw error;}
  if(request!==typedPlaybackRequest||session!==typedPlaylistPlayback||session.account!==me?.id)return;
- const items=d.items.filter(i=>i.available);
+ session.items=d.items.filter(i=>i.available);
+ const available=new Set(session.items.map(itemKey));
+ const items=session.order?session.order.filter(item=>item.queued||available.has(itemKey(item))):session.items;
  const index=items.findIndex(i=>itemKey(i)===itemKey(session.ref));
  if(!items.length||index<0){clearTypedPlaylist();return;}
  let next=index+delta;
@@ -249,7 +272,8 @@ async function advanceTypedPlaylist(delta,automatic){
  else if(shuffle&&items.length>1)next=(index+1+Math.floor(Math.random()*(items.length-1)))%items.length;
  else if(automatic&&next>=items.length&&!repeatMode){clearTypedPlaylist();setPlayerVisible(false);return;}
  next=(next+items.length)%items.length;
- await playTypedItem(session,items[next],d.tracks);
+ const tracks=session.order?items.filter(item=>item.kind!=='dubbing').map(item=>({id:item.content_id})):d.tracks;
+ await playTypedItem(session,items[next],tracks);
 }
 document.addEventListener('click',event=>{
  const add=event.target.closest('[data-unified-add]');

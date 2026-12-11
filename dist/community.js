@@ -169,13 +169,13 @@ function bindCommunity(view){
 
 // Share the main player; returning to the feed never creates another playback session.
 let communityPlaybackCards=[],communityPlaybackBound=false;
-async function playCommunityTrack(id){
+async function playCommunityTrack(id,individual=false){
  if(window.AifectAudioAds?.active){toast('광고가 끝나면 음악을 재생할 수 있습니다.');return;}
  if(current?.id===id&&audio.getAttribute('src')&&!audio.ended){
   if(audio.paused)await audio.play();else audio.pause();
   return;
  }
- await play(id,routeTracks.some(t=>t.id===id)?routeTracks:null);
+ await play(id,!individual&&routeTracks.some(t=>t.id===id)?routeTracks:null,0,null,{keepWaiting:individual,continueSimilar:individual});
 }
 function syncCommunityPlayback(){
  communityPlaybackCards=communityPlaybackCards.filter(c=>c.card.isConnected);

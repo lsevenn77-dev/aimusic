@@ -16,7 +16,7 @@ export function publicContentRequest(req,url){
   if(/^\/api\/(tracks|producers)\/[\w-]+\/gifts$/.test(path))return true;
   if(/^\/media\/[\w-]+\/(cover|preview|stream|premium)$/.test(path))return true;
  }
- return req.method==='POST'&&/^\/api\/playback\/[\w-]+$/.test(path);
+ return req.method==='POST'&&/^\/api\/playback\/[\w-]+$/.test(path)&&url.searchParams.get('autoplay')!=='1';
 }
 // All identifiers below are internal aliases, never request-supplied SQL.
 export function artistBlockScope(env,artist='a.id',owner='p.user_id'){

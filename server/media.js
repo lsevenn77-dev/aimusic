@@ -9,9 +9,10 @@ import {nickname,nicknameBatch} from './nicknames.js';
 import {chooseArtist,namedArtistSQL,artistSelectionGuard} from './artist-identity.js';
 import {isPremium} from './membership.js';
 import {uploadQuotaQuery,uploadQuotaResult,requireUploadQuota,completeUpload} from './upload-limits.js';
-import {parseList,validGenre,validClassificationLabel} from '../shared/genres.js';
+import {parseList,validGenre,validClassificationLabel,canonicalMood,moodName,trackClassification} from '../shared/genres.js';
 import {one,rows,run,query,now,id,fail,str,json,rate} from './db.js';
 import {requireUser,hash} from './auth.js';
+import {trackBlockScope} from './block-policy.js';
 import {published,GENRES,VISIBLE} from './catalog.js';
 import {storeImage} from './images.js';
 import {replaceStoredPNG} from './image-maintenance.js';
@@ -39,6 +40,48 @@ import {playbackTransport,playbackTransportViewer} from './playback-transport.js
 const AI_ONLY_UPLOAD_TERMS_VERSION = '2026-11-02.1';
 export {parseRange};
 export async function listener(req,user){return user?.id||await hash((req.headers.get('cf-connecting-ip')||'local')+'|'+(req.headers.get('user-agent')||'')+'|'+new Date().toISOString().slice(0,10));}
+const similarPlayable=()=>`t.kind='original' AND ${VISIBLE()} AND t.duration>0
+ AND EXISTS(SELECT 1 FROM users u WHERE u.id=t.user_id AND u.provider!='deleted')`;
+const playbackSource=(tid,high,user)=>`/media/${tid}/${high?'premium':user?'stream':'preview'}`;
+const similarKey=value=>value.normalize('NFKC').trim().toLowerCase();
+function similarIds(value,max){return [...new Set((value||'').split(',').filter(id=>/^[\w-]{1,80}$/.test(id)))].slice(0,max);}
+async function relatedPlayback(req,env,tid,user){
+ const source=await published(env,tid),url=new URL(req.url);
+ const {genres,moods}=trackClassification(source);
+ const tags=[...new Set(source.tags.split(',').map(similarKey).filter(Boolean))];
+ const knownMoods=new Set([...moods,...tags.map(canonicalMood).filter(mood=>moodName(mood)!==mood)].map(canonicalMood).filter(Boolean));
+ const moodTerms=[...knownMoods].map(id=>({id:similarKey(id),label:similarKey(moodName(id))}));
+ const moodTags=new Set(moodTerms.flatMap(({id,label})=>[id,label]));
+ const recent=similarIds(url.searchParams.get('recent'),20),passed=similarIds(url.searchParams.get('exclude'),200);
+ const block=trackBlockScope(env);
+ const candidates=await rows(env,`WITH scored AS (
+  SELECT t.id, t.created,
+   (t.id IN (SELECT value FROM json_each(?))) recent,
+   COALESCE((SELECT avg(CASE WHEN term.value=lower(trim(t.genre)) OR EXISTS(
+    SELECT 1 FROM json_each(t.genres_json) g WHERE lower(trim(g.value))=term.value) THEN 1.0 ELSE 0 END)
+     FROM json_each(?) term),0)*45 +
+   COALESCE((SELECT avg(CASE WHEN EXISTS(SELECT 1 FROM json_each(t.moods_json) m
+    WHERE lower(trim(m.value)) IN (term.value->>'id',term.value->>'label')) OR EXISTS(
+    SELECT 1 FROM json_each('['||replace(json_quote(t.tags),',','","')||']') tag
+    WHERE lower(trim(tag.value)) IN (term.value->>'id',term.value->>'label')) THEN 1.0 ELSE 0 END)
+     FROM json_each(?) term),0)*35 +
+   COALESCE((SELECT avg(CASE WHEN EXISTS(SELECT 1 FROM json_each('['||replace(json_quote(t.tags),',','","')||']') tag
+    WHERE lower(trim(tag.value))=term.value) THEN 1.0 ELSE 0 END) FROM json_each(?) term),0)*20 score
+  FROM tracks t WHERE ${similarPlayable()} AND t.id!=? AND t.id NOT IN (SELECT value FROM json_each(?))${block.sql}
+ ), tiers AS (
+  SELECT *,recent*2+(score=0) tier FROM scored
+ ), ranked AS (
+  SELECT id,tier,ROW_NUMBER() OVER(PARTITION BY tier ORDER BY score DESC,created DESC,id) position FROM tiers
+ ) SELECT id FROM ranked WHERE position<=20 ORDER BY tier,random()`,
+ JSON.stringify(recent),JSON.stringify([...new Set(genres.map(similarKey).filter(Boolean))]),JSON.stringify(moodTerms),
+ JSON.stringify(tags.filter(tag=>!moodTags.has(tag))),tid,JSON.stringify(passed),...block.args);
+ for(const candidate of candidates){
+  const high=await premiumAudio(env,candidate,user);
+  if(high||await env.BUCKET.head(`${user?'stream':'preview'}/${candidate.id}.m4a`))
+   return json({next:{id:candidate.id,src:playbackSource(candidate.id,high,user)}});
+ }
+ return json({next:null});
+}
 const studioStateFields=`j.state alignment_state,k.state mr_job_state,k.mr_ready,
  COALESCE((SELECT group_concat(v.issue) FROM studio_processing_issues v WHERE v.track_id=t.id AND v.waiting=0
   AND (v.issue IN ('registration','lyrics') OR k.track_id IS NOT NULL)),'') processing_issues`;
@@ -225,13 +268,22 @@ export async function mediaRoute(req,env,path,user){
   if(!isPublic&&p.user_id!==user?.id)fail(404,'프로필 이미지를 찾을 수 없습니다.');
   return objectResponse(req,env,`images/${kind}/${p.id}/${version}`,kind==='banner'?p.banner_type:p.image_type,isPublic,{imageVersion:version});
  }
+ const related=path.match(/^\/api\/playback\/([\w-]+)\/related$/);
+ if(related&&method==='GET')return relatedPlayback(req,env,related[1],user);
  m=path.match(/^\/api\/playback\/([\w-]+)(\/transport)?$/);
  if(m&&method==='POST'){
   if(m[2])return playbackTransport(req,env,await published(env,m[1]),user);
-  const t=await published(env,m[1]),lid=id(),who=await listener(req,user);await rate(env,'play:'+who,150,3600);
-  await run(env,'INSERT INTO listens(id,track_id,listener,user_id,started,day) VALUES(?,?,?,?,?,?)',lid,t.id,who,user?.id||null,now(),new Date().toISOString().slice(0,10));
+  const t=await published(env,m[1]),lid=id(),who=await listener(req,user);
+  const automatic=new URL(req.url).searchParams.get('autoplay')==='1';
+  if(automatic){
+   const block=trackBlockScope(env);
+   if(!await one(env,`SELECT t.id FROM tracks t WHERE t.id=? AND ${similarPlayable()}${block.sql}`,t.id,...block.args))fail(404,'재생할 수 있는 곡이 아닙니다.');
+  }
   const high=await premiumAudio(env,t,user);
-  return json({id:lid,src:`/media/${t.id}/${high?'premium':user?'stream':'preview'}`,preview:!user,duration:t.duration,bitrate_kbps:high?256:128,high_quality_pending:isPremium(user)&&!high});
+  if(automatic&&!high&&!await env.BUCKET.head(`${user?'stream':'preview'}/${t.id}.m4a`))fail(404,'음원을 찾을 수 없습니다.');
+  await rate(env,'play:'+who,150,3600);
+  await run(env,'INSERT INTO listens(id,track_id,listener,user_id,started,day) VALUES(?,?,?,?,?,?)',lid,t.id,who,user?.id||null,now(),new Date().toISOString().slice(0,10));
+  return json({id:lid,src:playbackSource(t.id,high,user),preview:!user,duration:t.duration,bitrate_kbps:high?256:128,high_quality_pending:isPremium(user)&&!high});
  }
  m=path.match(/^\/api\/listens\/([\w-]+)$/);
  if(m&&method==='PATCH'){
