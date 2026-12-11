@@ -288,6 +288,7 @@ internal class WorkAppearance(template:String,description:String) {
    if(song.originalId!=null)TextButton({m.openOriginal(song)}){Text("원곡 듣기")}
   }
   if(song.description.isNotBlank())Text(song.description,color=SoftText)
+  CompactSongStats(song,m)
   val canJoin=if(song.raw.has("duet_joinable"))song.raw.optBoolean("duet_joinable") else song.openDuetFor(m.user?.optString("id"))
   if(canJoin)Button(join,Modifier.fillMaxWidth().heightIn(min=44.dp),colors=ButtonDefaults.buttonColors(containerColor=Color(0xff5b438d),contentColor=Color.White)){
    Text("참여하기")

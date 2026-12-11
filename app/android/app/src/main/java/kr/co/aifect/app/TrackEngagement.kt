@@ -29,7 +29,7 @@ internal class TrackEngagement(private val api: NativeApi, private val scope: Co
   sync()
   return {
    val remaining = (watchers[id] ?: 1) - 1
-   if (remaining == 0) { watchers.remove(id); counts.remove(id) } else watchers[id] = remaining
+   if (remaining == 0) watchers.remove(id) else watchers[id] = remaining
    sync()
   }
  }
@@ -52,6 +52,7 @@ internal class TrackEngagement(private val api: NativeApi, private val scope: Co
    val id = row.getString("id")
    if (id in subscribed) counts[id] = EngagementCounts(row.getInt("likes"), row.getInt("comments"))
   }
+  while (counts.size > 160) counts.remove(counts.keys.first { it !in subscribed })
  }
 
  private fun connect(ids: List<String>, pollFirst: Boolean = false) {
