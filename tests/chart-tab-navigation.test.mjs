@@ -5,6 +5,8 @@ import {readFileSync} from 'node:fs';
 import * as AifectCoverPick from '../shared/cover-pick-ui.js';
 
 const source=readFileSync(new URL('../dist/browse.js',import.meta.url),'utf8');
+const app=readFileSync(new URL('../dist/app.js',import.meta.url),'utf8');
+const compactCounters=app.slice(app.indexOf('function chartCompactEngagementHTML('),app.indexOf('function identityCards('));
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const escape=value=>String(value??'').replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -18,6 +20,7 @@ function helpers(extra={}){
   AifectGenres:{GENRES:['Rock','Pop']},AifectCoverPick,
   AifectPlaylist:{isPlaylistEligibleTrack:track=>track.kind==='original'},...extra});
  vm.runInContext(source,c);
+ vm.runInContext(compactCounters,c);
  return c;
 }
 
