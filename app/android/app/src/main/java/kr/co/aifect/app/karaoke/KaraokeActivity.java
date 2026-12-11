@@ -135,11 +135,11 @@ public class KaraokeActivity extends AppCompatActivity {
         String owner=draftOwner(origin,account==null?NativeSession.cookie(this):"user:"+account);
         scenePicker=registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(),uris->{
             if(uris.isEmpty()||checkingListeningPhoto||state==State.UPLOADING)return;
-            int replace=replaceScene;checkingListeningPhoto=true;
+            int replace=replaceScene;checkingListeningPhoto=true;refreshListeningArtwork();
             files.execute(()->{try{
                 ScenePhotoFiles.Selection result=ScenePhotoFiles.pick(this,directory,scenePhotos,uris,replace);
-                ui.post(()->{if(destroyed)return;checkingListeningPhoto=false;scenePhotos=result.photos;selectedScene=result.selectedIndex;
-                    refreshListeningArtwork();saveSession();if(!result.errors.isEmpty())message(android.text.TextUtils.join("\n",result.errors));});
+                ui.post(()->{if(destroyed)return;checkingListeningPhoto=false;sceneEditor.confirmSelection(result,replace);
+                    refreshListeningArtwork();if(!result.errors.isEmpty())message(android.text.TextUtils.join("\n",result.errors));});
             }catch(Exception error){ui.post(()->{if(!destroyed){checkingListeningPhoto=false;message(friendly(error));}});}});
         });
         listeningPhotoPicker=registerForActivityResult(new ActivityResultContracts.OpenDocument(),uri->{
@@ -593,6 +593,7 @@ public class KaraokeActivity extends AppCompatActivity {
                 public void pick(int index){replaceScene=index;scenePicker.launch(new String[]{"image/jpeg","image/png","image/webp"});}
                 public void change(JSONArray photos,int index){scenePhotos=photos;selectedScene=index;refreshListeningArtwork();saveSession();}
                 public void preview(int index){selectedScene=index;refreshListeningArtwork();}
+                public void cropping(boolean busy){if(busy && state==State.PLAYING)previewPause.performClick();checkingListeningPhoto=busy;refreshListeningArtwork();}
             });
         }else listeningArtwork.show(listeningTemplate,listeningPhoto);
         if(listeningPhoto==null)listeningThumb.setImageResource(R.drawable.listening_cover);else listeningThumb.setImageBitmap(listeningPhoto);
