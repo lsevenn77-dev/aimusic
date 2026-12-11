@@ -19,7 +19,14 @@ jobs:
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
           sudo chmod 666 /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator 'system-images;android-30;google_apis;x86_64' 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.122.97006' 'cmake;3.22.1'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator 'system-images;android-30;google_apis;x86_64' 'platforms;android-36' 'build-tools;35.0.0' 'cmake;3.22.1'
+          if [[ ! -f "$ANDROID_HOME/ndk/27.1.12297006/source.properties" ]]; then
+            curl -fLS --retry 2 https://dl.google.com/android/repository/android-ndk-r27b-linux.zip -o "$RUNNER_TEMP/ndk.zip"
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+            grep -F 27.1.12297006 "$RUNNER_TEMP/android-ndk-r27b/source.properties"
+            mkdir -p "$ANDROID_HOME/ndk"
+            mv "$RUNNER_TEMP/android-ndk-r27b" "$ANDROID_HOME/ndk/27.1.12297006"
+          fi
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n AIFECTReactions -k 'system-images;android-30;google_apis;x86_64'
           "$ANDROID_HOME/emulator/emulator" -avd AIFECTReactions -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           cd app/android
