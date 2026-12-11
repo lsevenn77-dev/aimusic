@@ -80,6 +80,7 @@ import {promoConsentRoute} from './promo-consent.js';
 import {json,fail,rate,query,now,one,rows} from './db.js';
 import {viewer,authRoute,hash,isAdmin,viewerServiceRestricted} from './auth.js';
 import {catalogRoute} from './catalog.js';
+import {trackEngagementRoute} from './track-engagement.js';
 import {homeTracks,homePlaylists} from './home-shelves.js';
 import {musicLibraryRoute} from './music-library.js';
 import {mediaRoute,internalRoute} from './media.js';
@@ -255,6 +256,7 @@ async function fetchRequest(req,env,ctx){
   const user=(path.startsWith('/api/admin/')?await consoleViewer(req,env):null)||await viewer(req,env);
   if(user&&viewerServiceRestricted(user)&&!serviceRestrictionAllowed(path,req.method))
    fail(403,'서비스 이용이 제한된 상태입니다. 알림에서 사유와 기간을 확인해 주세요.');
+  const engagement=trackEngagementRoute(req,env,path);if(engagement)return await engagement;
   const promo=await promoConsentRoute(req,env,path,user);if(promo)return promo;
   const inquiry=await inquiryRoute(req,env,path,user);
   if(inquiry){

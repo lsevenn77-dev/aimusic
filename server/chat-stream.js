@@ -10,7 +10,7 @@ const noticeRevision=`(SELECT json_array(COALESCE(MAX(r.rowid),0),COUNT(*),COALE
 
 // Cross-instance, database-backed notifications: one indexed check/client/sec.
 // A bounded stream stays below the free D1 per-invocation query limit.
-export function chatEventStream(req,readState,{intervalMs=1000,durationMs=20000}={}){
+export function chatEventStream(req,readState,{intervalMs=1000,durationMs=20000,projectChange}={}){
  const encoder=new TextEncoder();let stopped=false,timer,wake,controller;
  const stop=()=>{if(stopped)return;stopped=true;clearTimeout(timer);wake?.();req.signal.removeEventListener('abort',stop);try{controller?.close();}catch{}};
  const send=(event,data)=>{if(!stopped)try{controller.enqueue(encoder.encode('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n'));}catch{stop();}};
@@ -20,15 +20,17 @@ export function chatEventStream(req,readState,{intervalMs=1000,durationMs=20000}
    try{while(!stopped&&Date.now()-started<durationMs){
     const state=await readState();if(stopped)break;
     if(!state){send('revoked',{error:'로그인 또는 크루 가입 상태를 다시 확인해 주세요.'});return;}
-    const revision=JSON.stringify(state);
-    if(revision!==previous){send('change',{});previous=revision;}else send('heartbeat',{});
+    const revision=projectChange?state:JSON.stringify(state);
+    const change=projectChange?projectChange(state,previous):revision!==previous?{}:null;
+    previous=revision;
+    if(change)send('change',change);else send('heartbeat',{});
     await new Promise(resolve=>{wake=resolve;timer=setTimeout(resolve,intervalMs);});wake=null;
    }
    if(!stopped)send('rotate',{});
    }catch{if(!stopped)send('retry',{});}finally{stop();}
   })().catch(stop);
  },cancel(){stop();}});
- return new Response(body,{headers:{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-store, no-transform','x-content-type-options':'nosniff'}});
+ return new Response(body,{headers:{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-store, no-transform','x-content-type-options':'nosniff','x-accel-buffering':'no'}});
 }
 
 export async function chatStreamRoute(req,env,path,user){

@@ -52,7 +52,7 @@ function bindForms(base,param){
  if($('#logout'))$('#logout').onclick=logoutAccount;
  if(base==='song')syncSongListen();
  if($('#comment-form')){
-  const form=$('#comment-form');form.onsubmit=busyForm(form,async fd=>{if(!me){askLogin();return;}const ts=fd.has('with_time')&&current?.id===param?Math.floor(audio.currentTime):null;await api(`/api/tracks/${param}/comments`,'POST',{body:fd.get('body'),timestamp:ts});form.reset();await reloadComments(param,true);toast('댓글을 등록했습니다.');});
+  const form=$('#comment-form');form.onsubmit=busyForm(form,async fd=>{if(!me){askLogin();return;}const ts=fd.has('with_time')&&current?.id===param?Math.floor(audio.currentTime):null;await api(`/api/tracks/${param}/comments`,'POST',{body:fd.get('body'),timestamp:ts});form.reset();globalThis.AifectTrackEngagement?.refresh(param);await reloadComments(param);toast('댓글을 등록했습니다.');});
  }
  if($('#new-playlist'))$('#new-playlist').onclick=()=>playlistDialog().catch(e=>toast(e.message));
  if($('#upload-form'))bindUploadForm($('#upload-form'),upload);
@@ -80,19 +80,15 @@ async function prepareGoogle(){
  google.accounts.id.initialize({client_id:authConfig.googleClientId,nonce,auto_select:false,callback:async result=>{try{saveResume();const d=await api('/api/auth/google/token','POST',{credential:result.credential});me=d.user;await refreshAuthState();await refreshLibrary();updateAccount();await resumeAfterLogin();location.hash=returnRoute;await render();toast('Google 계정으로 로그인했습니다.');}catch(e){toast(e.message);stopButton();if(host.isConnected){host.replaceChildren();await prepareGoogle();}}}});
  const stopButton=observeGoogleButton(host);
 }
-async function reloadComments(tid,refreshCount=false){
+async function reloadComments(tid){
  const list=$('#comments');
  if(!list||list.dataset.track!==tid)return;
  const request=String(Number(list.dataset.request||0)+1);list.dataset.request=request;
  const replyRevision=list.dataset.replyRevision;
  const editRevision=commentEditRevision;
- if(refreshCount&&!songDetailIsWeb)list.dataset.countPending='true';
- const [{comments},detail]=await Promise.all([
-  api('/api/tracks/'+tid+'/comments'),
-  list.dataset.countPending?api('/api/tracks/'+tid):null
- ]);
+ const {comments}=await api('/api/tracks/'+tid+'/comments');
  if(!list.isConnected||list.dataset.request!==request)return;
- if(list.dataset.replyRevision!==replyRevision||editRevision!==commentEditRevision)return reloadComments(tid,refreshCount);
+ if(list.dataset.replyRevision!==replyRevision||editRevision!==commentEditRevision)return reloadComments(tid);
  const track=trackMap.get(tid);
  const form=list.querySelector('.song-reply-form'),focus=form?.contains(document.activeElement)?document.activeElement:null;
  replaceCommentRows(list,commentsHTML(comments,track));
@@ -100,19 +96,6 @@ async function reloadComments(tid,refreshCount=false){
   const card=list.querySelector('[data-comment-id="'+CSS.escape(form.dataset.replyTo)+'"]');
   if(card){placeSongReply(form,card);focus?.focus({preventScroll:true});}
  }
- if(songDetailIsWeb)updateSongCommentCount(track,list.querySelectorAll('[data-comment-card]').length);
- else if(detail){
-  delete list.dataset.countPending;
-  updateSongCommentCount(track,detail.track.comments);
- }
-}
-function updateSongCommentCount(track,count){
- if(!songDetailIsWeb)track.comments=count;
- const metric=document.querySelector('[data-song-comment-count]');
- if(!metric)return;
- const value=number(count);metric.setAttribute('aria-label','댓글 '+value+'개');
- if(songDetailIsWeb)metric.querySelector('[data-song-comment-value]').textContent=value;
- else metric.innerHTML=icon('ui-comment')+value;
 }
 const songReplyDrafts=new WeakMap();
 function placeSongReply(form,card){
@@ -156,7 +139,7 @@ function toggleSongReply(button){
   const text=String(data.get('body')||'').trim();
   if(!text||!list.isConnected||uid!==me?.id)return;
   if(draft.submitted!==text){draft.submitted=text;draft.requestId=crypto.randomUUID();drafts.set(target,draft);}
-  const {reply,comment_count}=await api('/api/tracks/'+encodeURIComponent(tid)+'/comments','POST',{body:text,parent_id:parent,request_id:draft.requestId});
+  const {reply}=await api('/api/tracks/'+encodeURIComponent(tid)+'/comments','POST',{body:text,parent_id:parent,request_id:draft.requestId});
   if(!list.isConnected||uid!==me?.id)return;
   drafts.delete(target);
   const scroll=window.scrollY;
@@ -165,7 +148,7 @@ function toggleSongReply(button){
   list.dataset.replyRevision=String(Number(list.dataset.replyRevision||0)+1);
   const track=trackMap.get(tid);
   if(reply)insertSongReply(list,reply,track);
-  updateSongCommentCount(track,songDetailIsWeb?list.querySelectorAll('[data-comment-card]').length:comment_count);
+  globalThis.AifectTrackEngagement?.refresh(tid);
   window.scrollTo({top:scroll,behavior:'instant'});
   toast('답글을 등록했습니다.');
  });
@@ -550,10 +533,10 @@ document.addEventListener('click',async ev=>{
   else if(el.dataset.editPlaylist){if(globalThis.AifectUnifiedPlaylists)await unifiedPlaylistEditor({id:el.dataset.editPlaylist});else{const d=await api('/api/playlists/'+el.dataset.editPlaylist);await playlistDialog(d.playlist);}}
   else if(el.dataset.deletePlaylist){if(confirm('이 플레이리스트를 삭제할까요?')){await api('/api/playlists/'+el.dataset.deletePlaylist,'DELETE');if($('#dialog').open)$('#dialog').close();const target='#profile?view=library&section=playlists';if(location.hash===target)await render();else location.hash=target;}}
   else if(el.dataset.commentLike){if(!me)return askLogin();await api(`/api/comments/${el.dataset.commentLike}/like`,el.dataset.liked==='true'?'DELETE':'PUT');await reloadComments(location.hash.split('/')[1]?.split('?')[0]);}
-  else if(el.dataset.deleteComment){if(confirm('댓글을 삭제할까요?')){await api('/api/comments/'+el.dataset.deleteComment,'DELETE');await reloadComments(el.closest('[data-track]')?.dataset.track,true);}}
+  else if(el.dataset.deleteComment){if(confirm('댓글을 삭제할까요?')){await api('/api/comments/'+el.dataset.deleteComment,'DELETE');const tid=el.closest('[data-track]')?.dataset.track;globalThis.AifectTrackEngagement?.refresh(tid);await reloadComments(tid);}}
   else if(el.dataset.editComment){if(!me)return askLogin();openCommentEditor(el,text=>api('/api/comments/'+el.dataset.editComment,'PATCH',{body:text}));}
   else if(el.dataset.reply&&!inApp)toggleSongReply(el);
-  else if(el.dataset.reply){if(!me)return askLogin();dialog('<h2>답글 남기기</h2><form id="reply-form">'+commentComposeRowHTML('답글','등록',{cancel:true})+'<p class="form-error" role="alert"></p></form>');const form=$('#reply-form');form.querySelector('[data-comment-cancel]').onclick=()=>$('#dialog').close();sizeCommentInput(form.elements.body);form.onsubmit=busyForm(form,async fd=>{await api(`/api/tracks/${el.dataset.track}/comments`,'POST',{body:fd.get('body'),parent_id:el.dataset.reply||null});$('#dialog').close();await reloadComments(el.dataset.track,true);});}
+  else if(el.dataset.reply){if(!me)return askLogin();dialog('<h2>답글 남기기</h2><form id="reply-form">'+commentComposeRowHTML('답글','등록',{cancel:true})+'<p class="form-error" role="alert"></p></form>');const form=$('#reply-form');form.querySelector('[data-comment-cancel]').onclick=()=>$('#dialog').close();sizeCommentInput(form.elements.body);form.onsubmit=busyForm(form,async fd=>{await api(`/api/tracks/${el.dataset.track}/comments`,'POST',{body:fd.get('body'),parent_id:el.dataset.reply||null});$('#dialog').close();globalThis.AifectTrackEngagement?.refresh(el.dataset.track);await reloadComments(el.dataset.track);});}
   else if(el.hasAttribute('data-seek')){if(window.AifectAudioAds?.active){toast('광고가 끝나면 곡의 재생 위치를 바꿀 수 있습니다.');return;}if(current?.id!==el.dataset.track)await play(el.dataset.track);if(el.hasAttribute('data-lyric-index')&&!hasFullLyrics(current)){refreshLyricsPanel();toast('전체 싱크 가사는 Premium에서 이용할 수 있습니다.');return;}const seconds=Number(el.dataset.seek);if(preview&&seconds>=60){askLogin();return;}audio.currentTime=seconds;await playTrackAudio();}
   else if(el.matches('.detail-photo-change')){const input=el.nextElementSibling;if(!pendingCoverPhotos.has(input.dataset.coverPhoto))input.click();}
   else if(el.dataset.deleteTrack)deleteTrackDialog(el.dataset.deleteTrack,el.dataset.trackTitle,el.dataset.trackKind);

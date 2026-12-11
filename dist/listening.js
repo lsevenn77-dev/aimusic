@@ -543,7 +543,7 @@ function collaborationCast(collaboration){
  return '<div class="listening-credit collaboration-cast">'+cast+'</div>'+
   (participants.some(p=>p.recruiter)?'':'<div class="listening-credit">모집자 '+collaborationProfile(recruiter)+'</div>');
 }
-function coverListeningHTML(t,comments,gifts){
+function coverListeningHTML(t,comments,gifts,count=t.comments){
  const id=esc(t.id),on=liked(t.id);
  const type=t.cover_mode==='duet'?'듀엣':'커버';
  const action=listeningActionHTML;
@@ -563,7 +563,7 @@ function coverListeningHTML(t,comments,gifts){
   (t.duet_joinable?'<div class="listening-participation"><button type="button" class="small-button" data-listening-join>참여하기</button></div>':'')+
   '<div class="listening-actions">'+buttons.join('')+'</div>'+(globalThis.AifectSupport?.reportButton('track',t.id,t.user_id)||'')+'</div></section>'+
   '<div class="listening-detail"><div class="song-main-column">'+songDetailLyricsHTML()+
-  '<section class="surface comments-panel"><div class="section-heading"><h2>댓글</h2></div>'+songCommentComposerHTML()+
+  '<section class="surface comments-panel"><div class="section-heading"><h2 data-engagement-track="'+id+'">댓글 <span data-engagement-comments>'+number(count||0)+'</span></h2></div>'+songCommentComposerHTML()+
   '<div id="comments" data-track="'+id+'">'+commentsHTML(comments,t)+'</div></section></div>'+
   '<aside class="song-sidebar">'+giftsPanelHTML(gifts,'응원 순위',{track:t})+'</aside></div></article>';
 }

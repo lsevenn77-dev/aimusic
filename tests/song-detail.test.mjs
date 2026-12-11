@@ -65,9 +65,9 @@ test('the web song introduction follows the report and precedes the two action r
  const duration=metrics.match(/<span\b[^>]*class="metric-inline song-duration"[^>]*>[\s\S]*?<\/span>/)?.[0];
  assert.ok(duration);assert.match(duration,/aria-label="곡 길이 2:00"/);assert.match(duration,/>2:00<\/span>/);
  assert.ok(duration.includes(vm.runInContext("icon('clock')",c)));
- assert.match(c.songDetailHeaderHTML(track,3),/data-song-comment-value>3<\/span>/);
+ assert.match(c.songDetailHeaderHTML(track,3),/data-song-comment-value data-engagement-comments>3<\/span>/);
  assert.doesNotMatch(html,/song-track-options|song-header-divider/);
- assert.doesNotMatch(c.songDetailMetricsHTML({...track,ai_comments:12}),/공식|AI|응원/);
+ assert.match(c.songDetailMetricsHTML({...track,comments:12,ai_comments:10}),/data-engagement-comments>12<\/span>/);
  for(const c of [header(null),header('other')]){const plain=c.songDetailHeaderHTML(track);assert.doesNotMatch(plain,/song-engagement|data-report-track/);assert.match(plain,/song-metrics/);}
 });
 test('song actions retain delegates and place the five web actions in order',()=>{

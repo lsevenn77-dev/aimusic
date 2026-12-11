@@ -306,20 +306,20 @@ async function renderRoute(showCachedRoute,hashNavigation=false){
    const coverTab=songCoverTabFromRoute(raw);
    const core=readApi('/api/tracks/'+param).then(({track})=>{
     if(ticket===renderId&&readRevision===apiRevision&&account===(me?.id||'guest')){
-     const markup=track.kind==='cover'&&typeof coverListeningHTML==='function'?listeningBackHTML('#play'):songDetailHeaderHTML(track,songDetailIsWeb?null:undefined);
+     const markup=track.kind==='cover'&&typeof coverListeningHTML==='function'?listeningBackHTML('#play'):songDetailHeaderHTML(track);
      routeTracks=remember([track]);main.innerHTML=markup+'<div class="route-loading" role="status"><span>이야기와 참여 작품을 불러오는 중…</span><div></div><div></div></div>';icons();paintInteractions();if(typeof bindSongDescription==='function')bindSongDescription();
     }
     return track;
    });
-   const [t,{comments},allCovers,giftData]=await Promise.all([core,readApi('/api/tracks/'+param+'/comments'),core.then(track=>track.kind==='original'?readApi('/api/tracks/'+param+'/covers?view='+coverTab):null),readApi('/api/tracks/'+param+'/gifts')]);
+   const [t,{comments,comment_count},allCovers,giftData]=await Promise.all([core,readApi('/api/tracks/'+param+'/comments'),core.then(track=>track.kind==='original'?readApi('/api/tracks/'+param+'/covers?view='+coverTab):null),readApi('/api/tracks/'+param+'/gifts')]);
    remember([t]);nextTracks=[t];const coverData=t.kind==='original'?allCovers:null;if(coverData)remember(coverData.covers);
    if(t.kind==='cover'&&typeof coverListeningHTML==='function'){
     explorer={listeningWork:t};
-    html=coverListeningHTML(t,comments,giftData);
+    html=coverListeningHTML(t,comments,giftData,comment_count??t.comments);
    }else{
-   const headerHTML=songDetailHeaderHTML(t,songDetailIsWeb?songVisibleCommentCount(comments):undefined);
+   const headerHTML=songDetailHeaderHTML(t,comment_count??t.comments);
    explorer={songCovers:songDetailIsWeb?coverData:null};
-   html=`${headerHTML}<div class="song-page-layout"><div class="song-main-column">${songDetailLyricsHTML()}${songCoversPanelHTML(t,coverData,coverTab,songDetailIsWeb?raw:'')}<section class="surface comments-panel"><div class="section-heading"><h2>함께 듣는 이야기</h2></div>${songCommentComposerHTML()}<div id="comments" data-track="${esc(t.id)}">${commentsHTML(comments,t)}</div></section></div><aside class="song-sidebar">${giftsPanelHTML(giftData,'응원 순위',{track:t})}${songCreditCardHTML(t)}</aside></div>`;
+   html=`${headerHTML}<div class="song-page-layout"><div class="song-main-column">${songDetailLyricsHTML()}${songCoversPanelHTML(t,coverData,coverTab,songDetailIsWeb?raw:'')}<section class="surface comments-panel"><div class="section-heading"><h2 data-engagement-track="${esc(t.id)}">함께 듣는 이야기 <span data-engagement-comments>${number(comment_count??t.comments??0)}</span></h2></div>${songCommentComposerHTML()}<div id="comments" data-track="${esc(t.id)}">${commentsHTML(comments,t)}</div></section></div><aside class="song-sidebar">${giftsPanelHTML(giftData,'응원 순위',{track:t})}${songCreditCardHTML(t)}</aside></div>`;
    }
   }else if(base==='artist'||base==='producer'){
    const d=await readApi(`/api/${base==='artist'?'artists':'producers'}/${param}`,'GET',undefined,{fresh:base==='artist'});nextTracks=remember(d.tracks);
@@ -439,9 +439,6 @@ function songCommentThreads(comments){
   replies.get(c.parent_id).push(c);
  }
  return roots.map(comment=>({comment,replies:replies.get(comment.id)||[]}));
-}
-function songVisibleCommentCount(comments){
- return songCommentThreads(comments).reduce((count,thread)=>count+1+thread.replies.length,0);
 }
 function compareCommentChronology(a,b){
  return a.created-b.created||a.id.localeCompare(b.id);

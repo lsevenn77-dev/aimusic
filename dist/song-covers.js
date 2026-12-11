@@ -28,7 +28,7 @@ function songCoverRowHTML(t,{ranked=false,child=false,invitation=false,profile=f
   ${story?join+`<div class="list-actions song-story-cover-actions">${musicRowActionsHTML(t,t.plays,'ui-plays',true)}</div>`:`
   ${songPage||(!profile&&!invitation&&!child)?`<button class="list-action song-cover-like" data-like="${id}" title="${primary} 좋아요" aria-label="${primary} 좋아요" aria-pressed="${liked(t.id)}">${icon('ui-heart')}<span data-like-count>${number(t.likes||0)}</span></button>`:''}
   ${!profile&&!invitation&&!child?`<span class="song-cover-plays" aria-label="재생 ${number(t.plays||0)}회">${icon('ui-plays')}${number(t.plays||0)}</span>`:''}
-  ${entry&&!invitation?`<a class="list-action song-cover-comments" href="#song/${id}?comments=1" aria-label="댓글 ${number(t.comments||0)}개">${icon('ui-comment')}<span>${number(t.comments||0)}</span></a>`:''}
+  ${entry&&!invitation?`<a class="list-action song-cover-comments" data-engagement-track="${id}" href="#song/${id}?comments=1" aria-label="댓글 ${number(t.comments||0)}개">${icon('ui-comment')}<span data-engagement-comments>${number(t.comments||0)}</span></a>`:''}
   <div class="list-actions">${join}
   ${songCoverPlayButton(t.id,entry&&invitation?'상대가 녹음한 파트 듣기':t.title,playChild)}
   <button type="button" class="list-action song-cover-more" data-track-menu="${id}" title="${title} 더보기" aria-label="${title} 더보기">${icon('ui-menu-action')}</button></div>`}

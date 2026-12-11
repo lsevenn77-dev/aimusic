@@ -27,6 +27,7 @@ import {assertUnblocked} from './account-safety.js';
 import {namedArtistSQL,publicArtistSQL} from './artist-identity.js';
 import {publicNameSQL,producerNameSQL} from './identity.js';
 import {removeComment} from './comment-moderation.js';
+import {readTrackEngagement,trackCommentCountSQL,trackLikeCountSQL,visibleCommentSQL} from './track-engagement.js';
 import {rows,one,run,query,now,id,fail,str,json,rate} from './db.js';
 import {requireUser,hash} from './auth.js';
 import {discoveryRoute,playlistSummaries} from './discovery.js';
@@ -71,13 +72,12 @@ import {hasKaraokeLyricsSQL} from './karaoke-eligibility.js';
 // Lyrics are required for karaoke; word timing and replacement jobs can remain
 // pending while an existing MR and the creator's current lyric text are usable.
 export const SINGABLE=(t='t')=>`(${t}.kind='original' AND ${t}.karaoke_at>0 AND ${t}.rights_accepted>0 AND ${hasKaraokeLyricsSQL(t)} AND EXISTS(SELECT 1 FROM karaoke_jobs k WHERE k.track_id=${t}.id AND ${readyMediaSQL('k',t)}))`;
-const trackCommentCountSQL="(SELECT count(*) FROM comments c JOIN users cu ON cu.id=c.user_id WHERE c.track_id=t.id AND c.deleted_at=0 AND cu.account_type='human')";
 // Covers keep the original's AI artist in artist_id; their performer is the uploader's profile.
 const SELECT=`SELECT t.id,t.title,t.genre,t.genres_json,t.moods_json,t.classification_source,t.classification_updated,t.tags,t.description,CASE WHEN t.kind='cover' THEN o.lyrics_mode ELSE t.lyrics_mode END lyrics_mode,t.ai_tool,t.participation,t.duration,t.created,t.release_date,${trackArtworkSQL()},CASE WHEN ${namedArtistSQL()} THEN a.id ELSE NULL END artist_id,(t.kind='original' AND ${namedArtistSQL()}) has_ai_artist,t.producer_id,p.image_version producer_image_version,${playerColumnsSQL('p.user_id')},(SELECT state FROM lyric_jobs WHERE track_id=t.id AND state!='cancelled') alignment_state,
  CASE WHEN t.cover_mode='duet' AND t.duet_parent_id IS NOT NULL THEN (${producerNameSQL('fp')})||' & '||(${producerNameSQL()})||' · 듀엣' WHEN t.kind='cover' THEN (${producerNameSQL()})||CASE WHEN t.cover_mode='duet' THEN ' · 듀엣' ELSE ' · 커버' END WHEN ${namedArtistSQL()} THEN a.name ELSE ${producerNameSQL()} END artist,${producerNameSQL()} producer,t.user_id,t.kind,t.original_id,CASE WHEN t.kind='cover' THEN o.performance_mode ELSE t.performance_mode END performance_mode,t.cover_mode,t.duet_parent_id,t.duet_part,t.duet_open,dt.producer_id duet_partner_id,${producerNameSQL("fp")} duet_partner,(t.kind='original' AND t.karaoke_at>0) accepts_covers,
  o.title original_title,o.has_cover original_has_cover,o.cover_version original_cover_version,CASE WHEN ${namedArtistSQL()} THEN a.name ELSE ${producerNameSQL('op')} END original_artist,o.producer_id original_producer_id,${producerNameSQL('op')} original_producer,
  (t.kind='cover' AND t.status='published' AND COALESCE(sp.cover_id=t.id,0)) is_composer_pick,COALESCE(sp.revision,0) cover_pick_revision,
- (SELECT count(*) FROM likes l WHERE l.track_id=t.id) likes,
+ ${trackLikeCountSQL} likes,
  ${trackCommentCountSQL} comments,
  (SELECT count(*) FROM tracks cv WHERE cv.original_id=t.id AND ${VISIBLE('cv')}) covers,
  (SELECT count(DISTINCT listener||day) FROM listens l WHERE l.track_id=t.id AND l.qualified=1) plays,
@@ -105,7 +105,7 @@ async function trackComments(env,track,user,order='c.created DESC',commentId=nul
  const uid=user?.id||'',tid=track.id;
  const list=await rows(env,`SELECT u.account_type,u.provider='deleted' withdrawn,c.id,c.track_id,c.user_id,CASE WHEN EXISTS(SELECT 1 FROM comments parent WHERE parent.id=c.parent_id) THEN c.parent_id END parent_id,CASE WHEN u.provider='deleted' THEN '삭제된 댓글입니다.' ELSE c.body END body,c.timestamp,c.created,c.edited,c.deleted_at,CASE WHEN u.provider!='deleted' THEN p.id END profile_id,CASE WHEN u.provider!='deleted' THEN p.image_version ELSE '' END image_version,${publicNameSQL()} name,(c.user_id=t.user_id) creator,
  ${appearanceDeadlineSQL('u')} premium_style_until,
- (SELECT count(*) FROM comment_likes l WHERE l.comment_id=c.id) likes,(SELECT count(*) FROM comment_likes l WHERE l.comment_id=c.id AND l.user_id=?) liked,EXISTS(SELECT 1 FROM comment_reports r WHERE r.comment_id=c.id AND r.user_id=?) reported FROM comments c JOIN users u ON u.id=c.user_id JOIN tracks t ON t.id=c.track_id LEFT JOIN producers p ON p.user_id=c.user_id WHERE c.track_id=? AND ((c.deleted_at=0 AND u.provider!='deleted') OR (u.provider='deleted' AND EXISTS(SELECT 1 FROM comments child JOIN users cu ON cu.id=child.user_id WHERE child.parent_id=c.id AND child.deleted_at=0 AND cu.provider!='deleted'))) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=c.user_id) OR (b.blocked_id=? AND b.user_id=c.user_id)) ${commentId?'AND c.id=?':''} ORDER BY ${order} LIMIT 500`,uid,uid,tid,uid,uid,...(commentId?[commentId]:[]));
+ (SELECT count(*) FROM comment_likes l WHERE l.comment_id=c.id) likes,(SELECT count(*) FROM comment_likes l WHERE l.comment_id=c.id AND l.user_id=?) liked,EXISTS(SELECT 1 FROM comment_reports r WHERE r.comment_id=c.id AND r.user_id=?) reported FROM comments c JOIN users u ON u.id=c.user_id JOIN tracks t ON t.id=c.track_id LEFT JOIN producers p ON p.user_id=c.user_id WHERE c.track_id=? AND ((${visibleCommentSQL()}) OR (u.provider='deleted' AND EXISTS(SELECT 1 FROM comments child JOIN users cu ON cu.id=child.user_id WHERE child.parent_id=c.id AND ${visibleCommentSQL('child','cu')}))) AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=c.user_id) OR (b.blocked_id=? AND b.user_id=c.user_id)) ${commentId?'AND c.id=?':''} ORDER BY ${order} LIMIT 500`,uid,uid,tid,uid,uid,...(commentId?[commentId]:[]));
  return list.map(c=>({...c,user_id:c.withdrawn?null:c.user_id,can_delete:!c.withdrawn&&!!user&&(c.user_id===uid||track.user_id===uid),can_report:!c.withdrawn&&!!user&&c.user_id!==uid&&!c.reported}));
 }
 export const COVER_SORTS={popular:'likes DESC,plays DESC,t.created DESC',gifts:'(gift_gold+gift_stars) DESC,likes DESC,t.created DESC',plays:'plays DESC,likes DESC,t.created DESC',recent:'t.created DESC'};
@@ -192,10 +192,9 @@ export async function catalogRoute(req,env,path,user){
  if(m){
   const tid=m[1],detail=await published(env,tid);if(method!=='GET'&&detail.kind==='original')await assertArtistInteraction(env,detail.artist_id,user?.id);
   if(!m[2]&&method==='GET'){
-   const [tracks,karaoke,ai,editorial,canManageCoverPick]=await Promise.all([
+   const [tracks,karaoke,editorial,canManageCoverPick]=await Promise.all([
     trackList(env,`t.id=? AND ${VISIBLE()}`,[tid],'t.created DESC',1),
     one(env,`SELECT 1 FROM tracks t WHERE t.id=? AND ${SINGABLE()}`,tid),
-    one(env,"SELECT count(*) n FROM comments c JOIN users u ON u.id=c.user_id WHERE c.track_id=? AND c.deleted_at=0 AND u.account_type='ai_bot'",tid),
     one(env,`SELECT json_extract(target,'$.before') original_description,json_extract(target,'$.after') generated_description
       FROM admin_audit WHERE id=? AND action='track_description_editorial' AND json_valid(target)`,'public-copy-0078:'+tid),
     detail.kind==='cover'&&(detail.cover_mode==='solo'||detail.cover_mode==='duet'&&detail.duet_parent_id&&!detail.duet_open)
@@ -214,7 +213,7 @@ export async function catalogRoute(req,env,path,user){
     ...sceneFields('cover',detail),
     duet_joinable:detail.cover_mode==='duet'&&detail.duet_open===1&&!detail.duet_parent_id&&detail.user_id!==user?.id&&!!await one(env,`SELECT 1 FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND ${SINGABLE()}`,detail.original_id),
    }:{};
-   return json({track:{...track,...coverListening,...(canManageCoverPick?{can_manage_cover_pick:true}:{}),creator_description:creatorDescription,allow_commercial_use:detail.kind==='original'&&detail.allow_commercial_use===1,gift_block_reason:await giftBlockReason(env,user?.id,detail),ai_comments:ai.n,...listenerLyrics(lyricSource,user),karaoke_ready:!!karaoke}});
+   return json({track:{...track,...coverListening,...(canManageCoverPick?{can_manage_cover_pick:true}:{}),creator_description:creatorDescription,allow_commercial_use:detail.kind==='original'&&detail.allow_commercial_use===1,gift_block_reason:await giftBlockReason(env,user?.id,detail),...listenerLyrics(lyricSource,user),karaoke_ready:!!karaoke}});
   }
   if(m[2]==='covers'){
    if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);
@@ -237,12 +236,13 @@ export async function catalogRoute(req,env,path,user){
    requireUser(user);
    if(method==='PUT')await run(env,'INSERT OR IGNORE INTO likes(user_id,track_id,created) VALUES(?,?,?)',user.id,tid,now());
    else if(method==='DELETE')await run(env,'DELETE FROM likes WHERE user_id=? AND track_id=?',user.id,tid);else fail(405,AifectMessages.unsupportedRequest);
-   return json({ok:true});
+   return json({ok:true,engagement:await readTrackEngagement(env,tid)});
   }
   if(m[2]==='comments'){
    if(method==='GET'){
     const sort=url.searchParams.get('sort'),order=sort==='popular'?'likes DESC,c.created DESC':sort==='timeline'?'c.timestamp IS NULL,c.timestamp ASC':'c.created DESC';
-    return json({comments:await trackComments(env,detail,user,order)});
+    const [comments,engagement]=await Promise.all([trackComments(env,detail,user,order),readTrackEngagement(env,tid)]);
+    return json({comments,comment_count:engagement.comments});
    }
    if(method==='POST'){
     requireUser(user);
@@ -264,9 +264,10 @@ export async function catalogRoute(req,env,path,user){
       ON CONFLICT(id) DO NOTHING RETURNING id`,cid,tid,user.id,parentId,text,timestamp,now(),parentId,parentId,tid);
      if(!inserted&&!(requestId&&await one(env,'SELECT id FROM comments WHERE id=?',cid)))fail(400,'답글 대상을 찾을 수 없습니다.');
     }
-    if(!requestId)return json({id:cid},201);
-    const [[reply],count]=await Promise.all([trackComments(env,detail,user,undefined,cid),one(env,`SELECT ${trackCommentCountSQL} n FROM tracks t WHERE t.id=?`,tid)]);
-    return json({id:cid,reply:reply||null,comment_count:count.n},201);
+    const [replies,engagement]=await Promise.all([
+     requestId?trackComments(env,detail,user,undefined,cid):[],readTrackEngagement(env,tid)
+    ]);
+    return json({id:cid,...(requestId?{reply:replies[0]||null}:{}),comment_count:engagement.comments,engagement},201);
    }
   }
  }
@@ -279,7 +280,11 @@ export async function catalogRoute(req,env,path,user){
   }else{
    if(c.user_id!==user.id&&!(method==='DELETE'&&track.user_id===user.id))fail(403,'내 댓글 또는 내 작품의 댓글만 삭제할 수 있습니다.');
    if(method==='PATCH'){const b=await req.json();await run(env,'UPDATE comments SET body=?,edited=? WHERE id=? AND deleted_at=0',str(b.body,2000),now(),c.id);}
-   else if(method==='DELETE')await removeComment(env,c.id,user.id);
+   else if(method==='DELETE'){
+    await removeComment(env,c.id,user.id);
+    const engagement=await readTrackEngagement(env,c.track_id);
+    return json({ok:true,comment_count:engagement.comments,engagement});
+   }
    else fail(405,AifectMessages.unsupportedRequest);
   }return json({ok:true});
  }

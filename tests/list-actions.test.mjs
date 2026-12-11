@@ -34,7 +34,7 @@ test('song story cover rows use chart metrics and actions in the same slots for 
   const html=c.songCoverItemHTML({...item,plays:2310,comments:17},view);
   const order=['data-icon="ui-plays"','data-like="work"','href="#song/work?comments=1"','data-row-playback','data-track-menu="work"'].map(part=>html.indexOf(part));
   assert.ok(order.every((position,index)=>position>=0&&(!index||position>order[index-1])));
-  assert.match(html,/data-icon="ui-comment"[^>]*><\/svg><span>17<\/span>/);
+  assert.match(html,/data-icon="ui-comment"[^>]*><\/svg><span data-engagement-comments>17<\/span>/);
   assert.doesNotMatch(html,/chart-movement/);
  }
  assert.doesNotMatch(c.songCoverItemHTML(item,'all',1,true),/song-story-cover-actions/);

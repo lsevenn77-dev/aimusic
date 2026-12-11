@@ -409,7 +409,7 @@
  #main .artist-fanpage .artist-music-credits{display:flex;align-items:center;gap:calc(4px);min-width:0}
  #main .artist-fanpage .artist-music-credits .artist-music-separator{display:block;flex:none}
  #main .artist-fanpage .artist-music-actions .list-action{width:44px;flex:0 0 44px}
- #main .artist-fanpage .artist-music-like-count{display:none}
+ #main .artist-fanpage .artist-music-like-count{display:inline;font-size:11px}
 }
 @container artist-music (max-width:380px){
  #main .artist-fanpage .artist-music-row{grid-template-columns:calc(16px) calc(44px) minmax(0,1fr);row-gap:calc(4px)}

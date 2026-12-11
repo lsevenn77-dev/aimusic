@@ -1,5 +1,7 @@
 import * as AifectMessages from '../shared/system-messages.js';
 import {VISIBLE} from './catalog.js';
+import {publicEngagementHTML} from './public-music.js';
+import {trackCommentCountSQL,trackLikeCountSQL} from './track-engagement.js';
 import {trackBlockScope} from './block-policy.js';
 import {producerNameSQL} from './identity.js';
 import {namedArtistSQL} from './artist-identity.js';
@@ -54,6 +56,7 @@ export async function discoverTracks(env,filters) {
  const order=(sort==='popular'?popular:'')+'t.created DESC,t.id';
  // Keep the shared artwork resolution, including inheritance from the original.
  const tracks=await rows(env,`SELECT t.id,t.title,t.kind,t.cover_mode,t.duration,t.genre,t.producer_id,t.original_id,
+  ${trackLikeCountSQL} likes,${trackCommentCountSQL} comments,
   (t.kind='cover' AND EXISTS(SELECT 1 FROM song_cover_picks sp WHERE sp.original_id=t.original_id AND sp.cover_id=t.id)) is_composer_pick,
   ${trackArtworkSQL()},${performer} producer,${partner} partner,fp.id partner_id,
   CASE WHEN t.kind='original' AND ${namedArtistSQL()} THEN a.name ELSE ${performer} END artist,
@@ -66,7 +69,7 @@ export async function discoverTracks(env,filters) {
   WHERE ${conditions.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`,...args,size+1,(page-1)*size);
  // The public renderer needs the resolved artwork, never a work's underlying version.
  const publicFields=['id','title','kind','cover_mode','duration','genre','producer_id','producer','partner','partner_id',
-  'artist','artist_id','has_ai_artist','completed_duet','artwork_id','has_cover','cover_version','original_id','is_composer_pick'];
+  'artist','artist_id','has_ai_artist','completed_duet','likes','comments','artwork_id','has_cover','cover_version','original_id','is_composer_pick'];
  return tracks.map(track=>Object.fromEntries(publicFields.map(key=>[key,track[key]])));
 }
 const selected=(a,b)=>a===b?' selected':'';
@@ -91,7 +94,7 @@ function trackCard(t){
  const seconds=duration(t.duration);
  return `<article class="discover-track"><a class="track-link" href="${href}" aria-label="${esc(t.title)} 상세 보기"><div class="public-track-art"><img src="${esc(artworkURL(t))}" alt="${esc(t.title)} 커버" width="352" height="352" loading="lazy" decoding="async"></div>
  <div class="track-meta"><span data-type="${category}">${type}</span>${seconds?`<span aria-label="재생시간 ${seconds}">${seconds}</span>`:''}</div><h2>${coverPickTitleHTML(t)}</h2></a>
- <div class="track-credits">${t.partner_id?credit(t.partner,t.partner_id)+'<span aria-hidden="true"> · </span>':''}${credit(name,profile)}</div></article>`;
+ <div class="track-credits">${t.partner_id?credit(t.partner,t.partner_id)+'<span aria-hidden="true"> · </span>':''}${credit(name,profile)}</div>${publicEngagementHTML(t)}</article>`;
 }
 export function catalogResult(tracks,f,error=false){
  const filtered=!!(f.q||f.kind||f.genre||f.sort), list=tracks.slice(0,size);

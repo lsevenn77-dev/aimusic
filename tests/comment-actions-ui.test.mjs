@@ -115,12 +115,9 @@ test('guest does not receive delete, edit or report controls',()=>{
  const html=render([comment('foreign',{can_delete:false,can_report:false})],null);
  assert.doesNotMatch(html,/data-(?:delete|edit|report)-comment/);
 });
-test('the song header counts only rows rendered in the comment list',()=>{
+test('the visible thread keeps bot replies and suppresses removed rows',()=>{
  const comments=[comment('root'),comment('bot',{account_type:'ai_bot'}),comment('reply',{parent_id:'root'}),comment('hidden',{deleted_at:1}),comment('orphan',{parent_id:'hidden'})];
- const ctx=nicknameContext({comments});
- vm.runInContext(renderer,ctx);
  const displayed=render(comments,'viewer');
- assert.equal(vm.runInContext('songVisibleCommentCount(comments)',ctx),3);
  assert.equal((displayed.match(/data-comment-card/g)||[]).length,3);
 });
 
@@ -143,7 +140,7 @@ test('inline reply retries return the same row and count and preserve parent and
  assert.equal(f.sql.prepare("SELECT count(*) n FROM push_outbox WHERE kind='comment' AND recipient='owner'").get().n,1);
  assert.equal((await send({...reply,parent_id:first.body.id})).status,400);
  const legacy=await f.call('/api/tracks/two/comments','POST',{parent_id:'elsewhere',body:'이전 클라이언트'},'other');
- assert.equal(legacy.status,201);assert.deepEqual(Object.keys(legacy.body),['id']);
+ assert.equal(legacy.status,201);assert.ok(legacy.body.id);assert.equal(legacy.body.comment_count,2);
 });
 
 test('moving a touch cancels the timer even if the browser later fires contextmenu',()=>{

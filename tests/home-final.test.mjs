@@ -27,6 +27,7 @@ test('home chart renders seven ranks while the full chart keeps all rows and act
  const html=c.homeChartHTML(tracks);
  assert.equal((html.match(/data-song-row=/g)||[]).length,7);
  for(const metric of ['좋아요','댓글','변동','듣기'])assert.ok(html.includes(metric));
+ assert.match(c.homeChartHTML([{...tracks[0],likes:8,comments:13}]),/data-engagement-likes>8<\/span>.*data-engagement-comments>13<\/span>/);
  assert.doesNotMatch(html,/재생수|song-table-plays|aria-label="재생 [\d,]+회"/);
  assert.ok(html.includes('▲</span><span>2'));assert.match(html,/home-chart-feature/);assert.match(html,/data-play="song-0"/);assert.match(html,/data-track-menu="song-6"/);
  assert.doesNotMatch(html,/이전 순위|song-table-previous|data-song-row="song-7"/);
