@@ -86,6 +86,7 @@ internal val StreamBorder=Stroke
    Column(Modifier.weight(1f).padding(horizontal=12.dp)){
     CoverPickTitle(song,m,fontSize=15.sp,lineHeight=21.sp,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis,modifier=Modifier.testTag("music-title-${song.id}"))
     Text(song.credit,fontSize=13.sp,lineHeight=18.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.padding(top=4.dp))
+    CompactSongStats(song,m)
    }
   }
   BrandPlayButton("${song.title} 재생",{m.play(song,queue)},Modifier.testTag("stream-play-${song.id}"))

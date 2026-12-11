@@ -300,7 +300,8 @@ private enum class HomeSection(val label:String, val icon:ImageVector) {
     Row(Modifier.fillMaxWidth().testTag("home-song-meta-${song.id}"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
      Text(song.credit,fontSize=13.sp,lineHeight=18.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).testTag("home-song-artist-${song.id}"))
      Row(Modifier.testTag("home-song-stats-${song.id}"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-      listOf(Triple(Icons.Rounded.PlayArrow,"재생",song.plays),Triple(Icons.Rounded.FavoriteBorder,"좋아요",song.likes),Triple(Icons.Rounded.ChatBubbleOutline,"댓글",verifiedSongCommentCount(song,m))).forEach{(icon,label,count)->
+      val engagement=liveTrackEngagement(song,m)
+      listOf(Triple(Icons.Rounded.PlayArrow,"재생",song.plays),Triple(Icons.Rounded.FavoriteBorder,"좋아요",engagement.likes),Triple(Icons.Rounded.ChatBubbleOutline,"댓글",engagement.comments)).forEach{(icon,label,count)->
        Row(Modifier.clearAndSetSemantics{contentDescription="$label $count"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
         Icon(icon,null,tint=Muted,modifier=Modifier.size(12.dp));Text(homeCount(count),fontSize=11.sp,lineHeight=16.sp,color=Muted,maxLines=1)
        }
@@ -335,8 +336,9 @@ private enum class HomeSection(val label:String, val icon:ImageVector) {
  }
 }
 @Composable internal fun CompactSongStats(song:Song,m:MusicModel){
+ val engagement=liveTrackEngagement(song,m)
  Row(Modifier.padding(top=3.dp).testTag("home-song-stats-${song.id}"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
-  listOf(Triple(Icons.Rounded.PlayArrow,"재생",song.plays),Triple(Icons.Rounded.FavoriteBorder,"좋아요",song.likes),Triple(Icons.Rounded.ChatBubbleOutline,"댓글",verifiedSongCommentCount(song,m))).forEach{(icon,label,count)->
+  listOf(Triple(Icons.Rounded.PlayArrow,"재생",song.plays),Triple(Icons.Rounded.FavoriteBorder,"좋아요",engagement.likes),Triple(Icons.Rounded.ChatBubbleOutline,"댓글",engagement.comments)).forEach{(icon,label,count)->
    Row(Modifier.clearAndSetSemantics{contentDescription="$label $count"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
     Icon(icon,null,tint=SoftText,modifier=Modifier.size(11.dp));Text(homeCount(count),fontSize=10.sp,lineHeight=14.sp,color=SoftText,maxLines=1)
    }

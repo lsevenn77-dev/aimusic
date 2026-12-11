@@ -82,8 +82,8 @@ private val RankColors=listOf(Pink,Aqua,Violet,Color(0xFFE8CFA0))
      }
      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
       TextButton(onClick={m.openProfile(song.producerId,showCovers=true)}){Text("가수 보기",fontSize=12.sp)}
-      TextButton(onClick={m.openSong(song)}){Icon(Icons.Rounded.ChatBubbleOutline,null,Modifier.size(14.dp));Text(" ${verifiedSongCommentCount(song,m)}",fontSize=12.sp)}
-      TextButton(onClick={m.like(song)},enabled=!m.busy){Icon(if(m.likes.any{it.id==song.id})Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,"커버 좋아요",Modifier.size(15.dp));Text(" ${song.likes}",fontSize=12.sp)}
+      TextButton(onClick={m.openSong(song)}){Icon(Icons.Rounded.ChatBubbleOutline,null,Modifier.size(14.dp));Text(" ${liveTrackEngagement(song,m).comments}",fontSize=12.sp)}
+      TextButton(onClick={m.like(song)},enabled=!m.busy){Icon(if(m.likes.any{it.id==song.id})Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,"커버 좋아요",Modifier.size(15.dp));Text(" ${liveTrackEngagement(song,m).likes}",fontSize=12.sp)}
      }
      HorizontalDivider(color=Stroke.copy(alpha=.55f))
     }
@@ -99,7 +99,8 @@ private val RankColors=listOf(Pink,Aqua,Violet,Color(0xFFE8CFA0))
 
 /** A ranked cover is three lines; profile and reactions stay inline. */
 @Composable internal fun KaraokeChartRow(song:Song,m:MusicModel,selected:String,periodKey:String=m.rankPeriod,queue:List<Song> = m.rankTracks){
- val verifiedComments=verifiedSongCommentCount(song,m)
+ val engagement=liveTrackEngagement(song,m)
+ val verifiedComments=engagement.comments
  val measure=rememberTextMeasurer()
  val titleHeight=measure.measure("가",style=LocalTextStyle.current.copy(fontSize=16.sp,lineHeight=22.sp,fontWeight=FontWeight.SemiBold),maxLines=1).size.height
  val creditHeight=measure.measure("가",style=LocalTextStyle.current.copy(fontSize=13.sp,lineHeight=18.sp),maxLines=1).size.height
@@ -123,9 +124,9 @@ private val RankColors=listOf(Pink,Aqua,Violet,Color(0xFFE8CFA0))
     }
     Row(Modifier.fillMaxWidth().testTag("karaoke-stats-${song.id}"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
      Text("$period ${rankingCount(periodLikes)}",fontSize=11.sp,lineHeight=16.sp,color=SoftText,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).semantics{contentDescription="$selected 좋아요 $periodLikes"})
-     Box(Modifier.widthIn(min=44.dp).height(24.dp).clickable(enabled=!m.busy,role=Role.Button){m.like(song)}.semantics{contentDescription="${song.title} 전체 좋아요 ${song.likes}, ${if(liked)"좋아요 취소" else "좋아요"}"}.testTag("karaoke-like-${song.id}"),contentAlignment=Alignment.Center){
+     Box(Modifier.widthIn(min=44.dp).height(24.dp).clickable(enabled=!m.busy,role=Role.Button){m.like(song)}.semantics{contentDescription="${song.title} 전체 좋아요 ${engagement.likes}, ${if(liked)"좋아요 취소" else "좋아요"}"}.testTag("karaoke-like-${song.id}"),contentAlignment=Alignment.Center){
       Row(Modifier.padding(horizontal=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
-       Icon(if(liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,null,tint=if(liked)Pink else Muted,modifier=Modifier.size(13.dp));Text(rankingCount(song.likes),fontSize=11.sp,lineHeight=16.sp,color=Muted,maxLines=1)
+       Icon(if(liked)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,null,tint=if(liked)Pink else Muted,modifier=Modifier.size(13.dp));Text(rankingCount(engagement.likes),fontSize=11.sp,lineHeight=16.sp,color=Muted,maxLines=1)
       }
      }
      Box(Modifier.widthIn(min=44.dp).height(24.dp).clickable(role=Role.Button){m.openSong(song)}.semantics{contentDescription="${song.title} 댓글 ${verifiedComments}개 보기"}.testTag("karaoke-comments-${song.id}"),contentAlignment=Alignment.Center){

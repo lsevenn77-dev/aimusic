@@ -3,6 +3,9 @@ package kr.co.aifect.app
 import android.app.Application
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -26,6 +29,57 @@ import java.util.concurrent.atomic.AtomicLong
 
 class ChatConnectionTest {
  @get:Rule val ui=createComposeRule()
+ @Test fun trackMetricsFallBackThenApplyOnlyTheStreamedSong() {
+  val context=InstrumentationRegistry.getInstrumentation().targetContext
+  val server=ServerSocket(0,10,InetAddress.getByName("127.0.0.1"))
+  val workers=Executors.newCachedThreadPool()
+  val streamAttempts=AtomicInteger()
+  Endpoint.configureTest("http://127.0.0.1:"+server.localPort)
+  workers.execute {
+   while(!server.isClosed)try{
+    val socket=server.accept()
+    workers.execute {
+     try{socket.use { c->
+      val reader=c.getInputStream().bufferedReader()
+      val request=reader.readLine()
+      while(reader.readLine()?.isNotEmpty()==true){}
+      val isStream=request.contains("/api/track-engagement/events?")
+      val out=c.getOutputStream()
+      when {
+       isStream&&streamAttempts.incrementAndGet()==1 -> out.write("HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+       isStream -> {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"+
+         "event: change\ndata: {\"tracks\":[{\"id\":\"one\",\"likes\":1,\"comments\":13}],\"removed\":[]}\n\n").toByteArray())
+       }
+       else -> out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"+
+        "{\"tracks\":[{\"id\":\"one\",\"likes\":2,\"comments\":12},{\"id\":\"two\",\"likes\":5,\"comments\":6}]}").toByteArray())
+      }
+      out.flush()
+     }}catch(_:Exception){}
+    }
+   }catch(_:Exception){}
+  }
+  val store=ViewModelStore()
+  lateinit var model:MusicModel
+  val first=Song(payload("id" to "one","likes" to 8,"comments" to 9))
+  val second=Song(payload("id" to "two","likes" to 3,"comments" to 4))
+  try {
+   InstrumentationRegistry.getInstrumentation().runOnMainSync {
+    model=ViewModelProvider(store,ViewModelProvider.AndroidViewModelFactory.getInstance(context.applicationContext as Application))[MusicModel::class.java]
+   }
+   ui.setContent {
+    val one=liveTrackEngagement(first,model)
+    val two=liveTrackEngagement(second,model)
+    Text("${one.likes}:${one.comments} / ${two.likes}:${two.comments}",Modifier.testTag("track-metrics"))
+   }
+   ui.waitUntil(6000){ui.onAllNodesWithText("2:12 / 5:6").fetchSemanticsNodes().isNotEmpty()}
+   ui.waitUntil(15000){ui.onAllNodesWithText("1:13 / 5:6").fetchSemanticsNodes().isNotEmpty()}
+   ui.onNodeWithTag("track-metrics").assertIsDisplayed()
+  } finally {
+   InstrumentationRegistry.getInstrumentation().runOnMainSync{store.clear()}
+   server.close();workers.shutdownNow()
+  }
+ }
  @Test fun sseReconnectsAndCancellationClosesTheSocket()=runBlocking {
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   assertTrue(context.packageName.endsWith(".test"))

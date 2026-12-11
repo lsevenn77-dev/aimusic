@@ -22,6 +22,7 @@ import android.util.Base64
 
 class MusicModel(app:Application):AndroidViewModel(app) {
  val api=NativeApi(app)
+ internal val engagement=TrackEngagement(api,viewModelScope)
  internal val coverPickUpdates=mutableStateMapOf<String,CoverPickState>()
  private val savingCoverPicks=mutableStateMapOf<String,ReadScope>()
  internal fun isCoverPicked(song:Song):Boolean{
@@ -971,20 +972,14 @@ class MusicModel(app:Application):AndroidViewModel(app) {
    if(sameAccount(scope))likes=previous
    throw e
   }
-  if(!sameAccount(scope))return@action
-  val fresh=Song(api.call("/api/tracks/${song.id}",fresh=true).getJSONObject("track"))
-  if(!sameAccount(scope))return@action
-  feed=feed.map {if(it.id==song.id)fresh else it};home=home.map {if(it.id==song.id)fresh else it}
-  latest=latest.map{if(it.id==song.id)fresh else it};recentCovers=recentCovers.map{if(it.id==song.id)fresh else it}
-  collection=collection?.let{it.copy(tracks=it.tracks.map{t->if(t.id==song.id)fresh else t})}
-  if(detail?.id==song.id)detail=fresh
-  if(song.cover){if(rankOpen)loadRankings();loadRankHighlights()}
+  if(sameAccount(scope))engagement.refresh(song.id)
  }}
  fun comment(body:String,parentId:String?=null,includePosition:Boolean=false,onSuccess:()->Unit={}) {if(!authenticated()||body.isBlank())return;val song=detail?:return;action {
   val bodyJson=payload("body" to body.trim(),"parent_id" to parentId)
   if(includePosition)bodyJson.put("timestamp",if(current?.id==song.id)position/1000 else 0)
   api.call("/api/tracks/${song.id}/comments","POST",bodyJson)
-  if(detail?.id==song.id){comments=api.call("/api/tracks/${song.id}/comments",fresh=true).optJSONArray("comments").objects();detail=Song(api.call("/api/tracks/${song.id}",fresh=true).getJSONObject("track"))}
+  engagement.refresh(song.id)
+  if(detail?.id==song.id)comments=api.call("/api/tracks/${song.id}/comments",fresh=true).optJSONArray("comments").objects()
   onSuccess();notice="댓글을 남겼어요."
  }}
  fun commentLike(comment:JSONObject){if(!authenticated())return;action {
@@ -993,8 +988,9 @@ class MusicModel(app:Application):AndroidViewModel(app) {
  }}
  fun deleteComment(comment:JSONObject){val song=detail?:return;action {
   api.call("/api/comments/${comment.getString("id")}","DELETE")
+  engagement.refresh(song.id)
   val updated=api.call("/api/tracks/${song.id}/comments",fresh=true).optJSONArray("comments").objects()
-  if(detail?.id==song.id){comments=updated;detail=Song(api.call("/api/tracks/${song.id}",fresh=true).getJSONObject("track"))}
+  if(detail?.id==song.id)comments=updated
  }}
  fun createList(name:String,public:Boolean,initialSong:Song?=null,onDone:()->Unit) {if(!authenticated())return;action {
   val r=api.call("/api/playlists","POST",payload("name" to name.trim(),"is_public" to public).apply{initialSong?.let{put("track_ids",JSONArray(listOf(it.id)))}});loadLibrary(fresh=true)
