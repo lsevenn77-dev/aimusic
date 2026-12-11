@@ -1,5 +1,122 @@
 import SwiftUI
 
+fileprivate struct EngagementCounts: Equatable {
+    let likes: Int
+    let comments: Int
+}
+
+@MainActor
+final class TrackEngagement {
+    static let shared = TrackEngagement()
+    private var observers: [String: [UUID: AsyncStream<EngagementCounts?>.Continuation]] = [:]
+    private var counts: [String: EngagementCounts] = [:]
+    private var subscribed: [String] = []
+    private var connection: Task<Void, Never>?
+
+    fileprivate func observe(_ id: String, token: UUID) -> AsyncStream<EngagementCounts?> {
+        let (stream, continuation) = AsyncStream<EngagementCounts?>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        observers[id, default: [:]][token] = continuation
+        continuation.yield(counts[id])
+        sync()
+        return stream
+    }
+
+    fileprivate func remove(_ id: String, token: UUID) {
+        observers[id]?[token] = nil
+        if observers[id]?.isEmpty == true { observers[id] = nil; counts[id] = nil }
+        sync()
+    }
+
+    func refresh(_ id: String) {
+        if subscribed.contains(id) { connect(pollFirst: true) }
+    }
+
+    private func sync() {
+        let ids = Array(observers.keys.sorted().prefix(48))
+        guard ids != subscribed else { return }
+        subscribed = ids
+        connect()
+    }
+
+    private func apply(_ result: [String: Any]) {
+        guard !Task.isCancelled else { return }
+        for id in result["removed"] as? [String] ?? [] {
+            counts[id] = nil
+            for observer in observers[id, default: [:]].values { observer.yield(nil) }
+        }
+        for row in result.objects("tracks") {
+            let id = row.string("id")
+            guard subscribed.contains(id) else { continue }
+            let value = EngagementCounts(likes: row.int("likes"), comments: row.int("comments"))
+            guard counts[id] != value else { continue }
+            counts[id] = value
+            for observer in observers[id, default: [:]].values { observer.yield(value) }
+        }
+    }
+
+    private func connect(pollFirst: Bool = false) {
+        connection?.cancel()
+        guard !subscribed.isEmpty else { connection = nil; return }
+        let query = "?ids=" + subscribed.map(Endpoint.pathID).joined(separator: ",")
+        connection = Task {
+            if pollFirst { await poll(query) }
+            else { try? await Task.sleep(for: .milliseconds(100)) }
+            while !Task.isCancelled {
+                do {
+                    try await API.shared.serverEvents(path: "/api/track-engagement/events" + query) { data in
+                        if let result = try? JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any] {
+                            self.apply(result)
+                        }
+                    }
+                    try await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    if Task.isCancelled { return }
+                    await poll(query)
+                    try? await Task.sleep(for: .seconds(8))
+                }
+            }
+        }
+    }
+
+    private func poll(_ query: String) async {
+        if let result = try? await API.shared.call("/api/track-engagement" + query, fresh: true) { apply(result) }
+    }
+}
+
+struct TrackEngagementView<Content: View>: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var counts: EngagementCounts?
+    let song: Song
+    @ViewBuilder var content: (Int, Int) -> Content
+
+    var body: some View {
+        content(counts?.likes ?? song.likes, counts?.comments ?? song.comments)
+            .task(id: song.id + String(phase == .active)) {
+                guard phase == .active else { return }
+                let id = song.id, token = UUID()
+                let service = TrackEngagement.shared
+                let updates = service.observe(id, token: token)
+                defer { service.remove(id, token: token) }
+                for await value in updates {
+                    guard !Task.isCancelled else { break }
+                    counts = value
+                }
+            }
+    }
+}
+
+struct TrackReactionCounts: View {
+    let song: Song
+    var body: some View {
+        TrackEngagementView(song: song) { likes, comments in
+            HStack(spacing: 8) {
+                Label("\(likes)", systemImage: "heart").accessibilityLabel("좋아요 \(likes)개")
+                Label("\(comments)", systemImage: "bubble").accessibilityLabel("댓글 \(comments)개")
+            }
+        }
+    }
+}
+
 struct TrackCommentsView: View {
     @EnvironmentObject var model: AppModel
     let song: Song
@@ -19,7 +136,9 @@ struct TrackCommentsView: View {
     @FocusState private var composing: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("이 음악에 남긴 이야기").font(.headline)
+            TrackEngagementView(song: song) { _, count in
+                Text("이 음악에 남긴 이야기 \(count)").font(.headline)
+            }
             Picker("댓글 정렬", selection: $sort) { Text("최신순").tag("latest"); Text("인기순").tag("popular"); Text("시간순").tag("timeline") }.pickerStyle(.segmented)
             if let error { Text(error).foregroundStyle(.red) }
             if composerAbove { composer }
@@ -90,7 +209,11 @@ struct TrackCommentsView: View {
     }
     private func mutate(_ path: String, method: String, body: [String: Any] = [:]) async {
         guard !busy else { return }; busy = true; defer { busy = false }
-        do { _ = try await API.shared.call(path, method: method, body: body); await load() } catch { self.error = error.localizedDescription }
+        do {
+            _ = try await API.shared.call(path, method: method, body: body)
+            if method == "DELETE", !path.hasSuffix("/like") { TrackEngagement.shared.refresh(song.id) }
+            await load()
+        } catch { self.error = error.localizedDescription }
     }
     private func submit() async {
         guard !busy else { return }; busy = true; defer { busy = false }
@@ -103,6 +226,7 @@ struct TrackCommentsView: View {
             }
             let path = editing.map { "/api/comments/\(Endpoint.pathID($0))" } ?? "/api/tracks/\(Endpoint.pathID(song.id))/comments"
             _ = try await API.shared.call(path, method: editing == nil ? "POST" : "PATCH", body: body)
+            if editing == nil { TrackEngagement.shared.refresh(song.id) }
             text = ""; reply = nil; editing = nil; atCurrentTime = false; await load()
         } catch { self.error = error.localizedDescription }
     }

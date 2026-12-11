@@ -573,6 +573,7 @@ struct SongRow: View {
                     CoverPickTitle(song: song).font(.system(size: 15, weight: .semibold)).foregroundStyle(AifectDesign.text).lineLimit(1)
                     Text(song.credit).font(.system(size: 13)).lineLimit(1)
                     Text(song.isCover ? "\(song.coverMode == "duet" ? "듀엣" : "솔로 커버") · \(song.plays ?? 0)회 재생" : "\(song.genreLabel) · \(timeLabel(song.duration))").font(.system(size: 12)).lineLimit(1)
+                    TrackReactionCounts(song: song).font(.system(size: 10))
                 }.foregroundStyle(AifectDesign.muted).frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(.plain).accessibilityLabel("\(song.title) 상세")
             Button { model.player.play(song, queue: queue) } label: { Image(systemName: "play.fill").frame(width: 32, height: 44) }.foregroundStyle(AifectDesign.secondaryText).accessibilityLabel("\(song.title) 재생")

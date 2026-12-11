@@ -238,8 +238,7 @@ private struct HomeTrackRow: View {
                     Text(song.credit).font(.system(size: 12)).foregroundStyle(AifectDesign.muted)
                     HStack(spacing: 9) {
                         Label("\(song.plays ?? 0)", systemImage: "play")
-                        Label("\(song.likes)", systemImage: "heart")
-                        Label("\(song.comments)", systemImage: "bubble")
+                        TrackReactionCounts(song: song)
                     }.font(.system(size: 10)).foregroundStyle(AifectDesign.secondaryText)
                 }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.accessibilityLabel("\(song.title) 상세")

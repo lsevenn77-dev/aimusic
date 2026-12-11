@@ -175,8 +175,11 @@ final class API {
         return (data, response)
     }
     func chatEvents(query: String, onChange: @MainActor () async -> Void) async throws {
+        try await serverEvents(path: "/api/chat/events" + query) { _ in await onChange() }
+    }
+    func serverEvents(path: String, onChange: @MainActor (String) async -> Void) async throws {
         let scope = generation
-        var request = URLRequest(url: try Endpoint.url("/api/chat/events" + query))
+        var request = URLRequest(url: try Endpoint.url(path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
         request.setValue(Endpoint.origin.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
@@ -184,9 +187,14 @@ final class API {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else { throw APIError(status: http.statusCode, message: "대화 접근 권한을 확인해주세요.") }
         guard http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("text/event-stream") == true else { throw URLError(.badServerResponse) }
+        var changed = false
         for try await line in bytes.lines {
             try Task.checkCancellation(); guard scope == generation else { throw CancellationError() }
-            if line == "event: change" { await onChange() }
+            if line == "event: change" { changed = true }
+            if changed && line.hasPrefix("data: ") {
+                changed = false
+                await onChange(String(line.dropFirst(6)))
+            }
             if line == "event: revoked" { throw APIError(status: 403, message: "대화 접근 권한을 확인해주세요.") }
             if line == "event: retry" { throw URLError(.networkConnectionLost) }
         }

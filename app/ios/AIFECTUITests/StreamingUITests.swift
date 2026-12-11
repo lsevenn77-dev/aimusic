@@ -437,6 +437,15 @@ final class StreamingUITests: XCTestCase {
         XCTAssertTrue(web.buttons["다시 연습"].firstMatch.waitForExistence(timeout: 30))
         capture(app, "device-live-jump-practice-result")
     }
+    @MainActor func testChartReadsEngagementWhenTheStreamIsUnavailable() {
+        let app = launch(["-track-engagement"])
+        app.buttons["인기 차트"].firstMatch.tap()
+        let title = app.buttons["검증용 밤의 산책 상세"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        let count = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "댓글 17개")).firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 12), app.debugDescription)
+    }
     @MainActor func testChartSwipesAndRetainsPositionAcrossTabs() {
         let app = launch(["-home-density", "-chart-swipe"])
         let chartTab = app.buttons["home-section-인기 차트"]

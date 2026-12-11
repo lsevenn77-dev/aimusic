@@ -243,6 +243,7 @@ final class AppModel: NSObject, ObservableObject, ASWebAuthenticationPresentatio
         defer { likeRequests.remove(key); likeRevision += 1 }
         do {
             _ = try await API.shared.call("/api/tracks/\(Endpoint.pathID(song.id))/like", method: wasLiked ? "DELETE" : "PUT", body: [:])
+            TrackEngagement.shared.refresh(song.id)
         } catch {
             guard version == accountRevision else { return }
             if wasLiked { if !likes.contains(where: { $0.id == song.id }) { likes.insert(song, at: 0) } }

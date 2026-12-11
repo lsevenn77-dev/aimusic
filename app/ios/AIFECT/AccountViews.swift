@@ -468,11 +468,7 @@ struct TrackDetailView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let song: Song
-    @State private var comments: [[String: Any]] = []
-    @State private var comment = ""
     @State private var busy = false
-    @State private var error: String?
-    @State private var loading = true
     @State private var sharingWork = false
     var body: some View {
         Group {
@@ -499,8 +495,10 @@ struct TrackDetailView: View {
                         }
                     }.buttonStyle(.plain).accessibilityElement(children: .contain).accessibilityIdentifier("song-quick-actions")
                     Divider()
-                    Text("\(song.plays ?? 0)회 감상 · 댓글 \(song.comments)")
-                        .font(.system(size: 11)).foregroundStyle(AifectDesign.secondaryText).frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        Text("\(song.plays ?? 0)회 감상")
+                        TrackReactionCounts(song: song)
+                    }.font(.system(size: 11)).foregroundStyle(AifectDesign.secondaryText).frame(maxWidth: .infinity)
                     Text("곡 이야기").font(.headline).padding(.top, 8)
                     if let id = song.producerID { NavigationLink("창작자 프로필") { ProfilePage(id: id) } }
                     if let id = song.artistID { NavigationLink("아티스트 프로필") { ProfilePage(id: id, kind: "artist") } }
@@ -510,13 +508,9 @@ struct TrackDetailView: View {
             }.background(Brand.background).navigationTitle("곡 상세").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("완료") { dismiss() } }
                 .sheet(isPresented: $sharingWork) { WorkMessageShareView(id: song.id, title: song.title, kind: "original") }
-                .task { await loadComments(); await model.loadLibrary() }
+                .task { await model.loadLibrary() }
             }
         }
-    }
-    private func loadComments() async {
-        error = nil; loading = true; defer { loading = false }
-        do { comments = try await API.shared.call("/api/tracks/\(Endpoint.pathID(song.id))/comments").objects("comments") } catch { self.error = error.localizedDescription }
     }
 }
 
@@ -579,6 +573,7 @@ private struct CoverWorkPage: View {
                     }.buttonStyle(.plain).environment(\.workListeningActions, true)
                     if let error { Text(error).font(.caption).foregroundStyle(.red) }
                     Divider()
+                    TrackReactionCounts(song: work).font(.caption).foregroundStyle(AifectDesign.secondaryText)
                     TrackCommentsView(song: work, composerVisible: composing, composerAbove: true).id("cover-comments")
                     Divider()
                     Text("응원 순위").font(.headline)

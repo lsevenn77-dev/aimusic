@@ -79,6 +79,11 @@ enum StreamingUIFixture {
             guard !body.string("request_id").isEmpty, shopStoredFrame else { return (400, "application/json", Data()) }
             shopFrameUsed = true; result = ["ok": true]
         case "/api/me": result = ["user": args.contains("-streaming-guest") ? NSNull() : ["id": "fixture-user", "name": "검증 계정"], "providers": ["google", "apple", "kakao"]]
+        case "/api/track-engagement/events" where args.contains("-track-engagement"):
+            return (503, "application/json", Data())
+        case "/api/track-engagement" where args.contains("-track-engagement"):
+            let ids = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "ids" }?.value ?? ""
+            result = ["tracks": ids.split(separator: ",").map { ["id": String($0), "likes": 23, "comments": 17] }]
         case "/api/catalog", "/api/search":
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
             if args.contains("-chart-swipe"), query.contains(where: { $0.name == "period" && $0.value == "week" }) {

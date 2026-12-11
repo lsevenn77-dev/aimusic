@@ -307,8 +307,8 @@ struct CommunityMusicCard: View {
     }
     private var reactions: some View {
         HStack(spacing: 0) {
-            Button { Task { await model.toggleLike(song) } } label: { Label("\(song.likes)", systemImage: model.likes.contains { $0.id == song.id } ? "heart.fill" : "heart").font(.subheadline).frame(minWidth: 52, minHeight: 44) }.foregroundStyle(model.likes.contains { $0.id == song.id } ? Brand.pink : AifectDesign.secondaryText).accessibilityLabel("\(song.title) 좋아요")
-            Button { showDetail() } label: { Label("\(song.comments)", systemImage: "text.bubble").font(.subheadline).frame(minWidth: 52, minHeight: 44) }.accessibilityLabel("\(song.title) 댓글")
+            Button { Task { await model.toggleLike(song) } } label: { TrackEngagementView(song: song) { likes, _ in Label("\(likes)", systemImage: model.likes.contains { $0.id == song.id } ? "heart.fill" : "heart") }.font(.subheadline).frame(minWidth: 52, minHeight: 44) }.foregroundStyle(model.likes.contains { $0.id == song.id } ? Brand.pink : AifectDesign.secondaryText).accessibilityLabel("\(song.title) 좋아요")
+            Button { showDetail() } label: { TrackEngagementView(song: song) { _, comments in Label("\(comments)", systemImage: "text.bubble") }.font(.subheadline).frame(minWidth: 52, minHeight: 44) }.accessibilityLabel("\(song.title) 댓글")
             ShareLink(item: song.shareURL) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }.accessibilityLabel("음악 공유")
         }.buttonStyle(.plain)
     }

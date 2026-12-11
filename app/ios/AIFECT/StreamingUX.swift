@@ -114,6 +114,7 @@ struct StreamingSongRow: View {
                     VStack(alignment: .leading, spacing: 4) {
                         CoverPickTitle(song: song).font(.system(size: 13, weight: .semibold)).foregroundStyle(AifectDesign.text).lineLimit(2)
                         Text(song.credit).font(.system(size: 11)).foregroundStyle(AifectDesign.muted).lineLimit(1)
+                        TrackReactionCounts(song: song).font(.system(size: 10)).foregroundStyle(AifectDesign.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("\(song.title) 상세")
@@ -967,6 +968,7 @@ private struct ChartSongRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     CoverPickTitle(song: song).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     Text(song.credit).font(.system(size: 12)).foregroundStyle(AifectDesign.muted).lineLimit(1)
+                    TrackReactionCounts(song: song).font(.system(size: 10)).foregroundStyle(AifectDesign.muted)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10).padding(.trailing, 4).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(song.title + " 상세")
             Button { Task { await model.toggleLike(song) } } label: {
