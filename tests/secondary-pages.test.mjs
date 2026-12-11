@@ -62,7 +62,7 @@ test('shuffle uses the reference horizontal crossing arrows in playback, queue a
  const svg=vm.runInContext("icon('shuffle')",c);
  assert.match(svg,/M3 7h3c5 0 7 10 12 10h3/);assert.match(svg,/M14\.1 9\.4/);assert.doesNotMatch(svg,/M6 3h12a3|M3 5h3c5/);
  assert.match(read('index.html'),/id="shuffle"[^>]*aria-pressed="false"><i data-icon="shuffle"/);
- assert.match(read('browse.js'),/icon\('shuffle'\)/);assert.match(read('explorer.js'),/icon\('shuffle'\)/);
+ assert.match(read('browse.js'),/icon\('shuffle'\)/);assert.match(read('index.html'),/class="small-button" data-player-action="shuffle"[^>]*><i data-icon="shuffle"/);
  assert.match(read('actions.js'),/button\.setAttribute\('aria-pressed',String\(shuffle\)\)/);
  assert.doesNotMatch(read('secondary-pages.css'),/#shuffle\s+svg\s*\{/);
  assert.match(read('style.css'),/\.player-buttons svg\{width:15px;height:15px\}/);

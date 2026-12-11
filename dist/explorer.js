@@ -154,7 +154,11 @@ async function trackPicker(pid){const ticket=renderId;
  const form=$('#picker-add');form.onsubmit=busyForm(form,async()=>{if(!chosen.size)throw Error('담을 곡을 선택해 주세요.');for(const tid of chosen.keys()){await api(`/api/playlists/${pid}/tracks/${tid}`,'PUT');members.add(tid);chosen.delete(tid);}$('#dialog').close();await render();toast('선택한 곡을 플레이리스트에 담았습니다.');});
 }
 
-function updateQueueButton(){const button=$('#queue-toggle'),count=$('#queue-count');if(button)button.setAttribute('aria-label',`재생목록 열기 · ${queue.length}곡`);if(count){count.textContent=number(queue.length);count.hidden=!queue.length;}}
+let queuePanelUI;
+function updateQueueButton(){
+ const count=$('#queue-count');if(count){count.textContent=number(queue.length);count.hidden=!queue.length;}
+ queuePanelUI?.refresh();
+}
 function saveQueue(){updateQueueButton();try{const value=JSON.stringify({ids:queue,tracks:queue.map(id=>({id,title:trackMap.get(id)?.title,artist:trackMap.get(id)?.artist}))});sessionStorage.setItem('aifect-queue',value);localStorage.setItem('aifect-queue',value);}catch{}}
 let trackMenuRequest=0;
 async function trackMenu(tid,anchor=null,duetJoin=null){
@@ -212,9 +216,102 @@ $('#dialog').addEventListener('click',event=>{
  const rect=modal.getBoundingClientRect();
  if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)modal.close();
 });
-function queueDialog(){
- const waiting=queue.filter(id=>id!==current?.id).length;
- dialog(`<section class="queue-panel"><header class="queue-panel-head"><span class="queue-panel-icon">${icon('list')}</span><div><h2>재생목록</h2><p>총 ${number(queue.length)}곡 · 대기 ${number(waiting)}곡</p></div></header><div class="queue-toolbar"><button class="small-button ${shuffle?'is-active':''}" data-player-action="shuffle" aria-pressed="${shuffle}">${icon('shuffle')} ${shuffle?'셔플 켜짐':'셔플 끔'}</button><button class="small-button ${repeatMode?'is-active':''}" data-player-action="repeat" aria-label="반복 모드: ${['반복 끔','전체 반복','한 곡 반복'][repeatMode]}">${icon('repeat')} ${['반복 끔','전체 반복','한 곡 반복'][repeatMode]}</button><button class="text-link" data-clear-queue ${waiting?'':'disabled'}>대기곡 비우기</button></div><div class="queue-list-heading"><strong>지금 듣는 순서</strong><span>곡을 누르면 재생 · ↑↓ 순서 변경</span></div><div id="editable-queue">${queue.length?queue.map((tid,i)=>{const t=trackMap.get(tid)||{id:tid,title:'음악'},active=tid===current?.id;return `<div data-list-row class="queue-edit-row ${active?'is-current':''}" ${active?'aria-current="true"':''}><span class="queue-position">${i+1}</span><button class="queue-title" data-queue-play="${esc(tid)}" aria-label="${esc(t.title)} 재생"><span class="queue-art">${cover(t,'mini-cover')}<span class="queue-play-hint">${icon('ui-play-action')}</span></span><span class="queue-row-copy"><strong>${esc(t.title)}</strong><small>${esc(t.kind==='cover'?t.producer:t.artist&&t.artist!=='없음'?t.artist:t.producer||'')}</small>${active?`<span class="queue-playing-label">${audio.paused?'일시정지':'지금 재생 중'}</span>`:''}</span></button><div class="queue-row-tools"><button data-move-queue="${i}" data-dir="-1" aria-label="${esc(t.title)} 위로 이동" title="위로 이동" ${i===0?'disabled':''}>↑</button><button data-move-queue="${i}" data-dir="1" aria-label="${esc(t.title)} 아래로 이동" title="아래로 이동" ${i===queue.length-1?'disabled':''}>↓</button>${active?`<span class="queue-current-mark" aria-label="현재 선택한 곡">${icon('volume')}</span>`:`<button data-remove-queue="${esc(tid)}" aria-label="${esc(t.title)} 대기곡 제거" title="목록에서 제거">${icon('ui-minus-action')}</button>`}</div></div>`;}).join(''):'<div class="queue-empty"><strong>아직 담긴 곡이 없습니다.</strong><p>곡의 더보기에서 ‘다음에 재생’을 선택해 보세요.</p><a class="text-link" href="#discover" data-close-dialog>음악 둘러보기</a></div>'}</div><p class="queue-footnote">여기서 곡을 빼거나 순서를 바꿔도, 보관함에 저장한 플레이리스트는 그대로입니다.</p></section>`);
+function initQueuePanel(){
+ const queuePanel=$('#queue-panel'),queueDrawer=$('#queue-drawer'),queueList=$('#editable-queue');
+ const queueScroll=queuePanel.querySelector('.queue-list-scroll'),queueClose=queuePanel.querySelector('.queue-close');
+ const queuePlayer=$('.player'),queueTimeline=queuePlayer.querySelector('.timeline'),queueExtension=$('#player-extension');
+ const queueShuffle=queuePanel.querySelector('[data-player-action="shuffle"]'),queueRepeat=queuePanel.querySelector('[data-player-action="repeat"]');
+ const queueClear=queuePanel.querySelector('[data-clear-queue]');
+ const refresh=()=>{if(!queuePanel.inert)renderQueuePanel();};
+
+ function fitQueuePanel(){
+  if(queuePanel.inert)return;
+  if(!queuePlayer.getClientRects().length){setQueuePanelOpen(false);return;}
+  // Reserve the seek control and any expanded player controls above the bar.
+  const playerTop=queuePlayer.getBoundingClientRect().top;
+  const timelineTop=queueTimeline.getClientRects().length?queueTimeline.getBoundingClientRect().top:playerTop;
+  queueDrawer.style.height=Math.max(0,Math.min(timelineTop,playerTop-queueExtension.offsetHeight))+'px';
+ }
+ function setQueuePanelOpen(open,restoreFocus=false){
+  if(open===!queuePanel.inert)return;
+  const toggle=$('#queue-toggle');
+  if(!open&&restoreFocus){
+   (toggle.getClientRects().length?toggle:$('#player-more')).focus({preventScroll:true});
+  }
+  queuePanel.inert=!open;
+  toggle.setAttribute('aria-expanded',String(open));
+  if(open){
+   fitQueuePanel();renderQueuePanel();paintQueueModes();queueClose.focus({preventScroll:true});
+  }
+ }
+ function paintQueueModes(){
+  const repeatLabel=['반복 끔','전체 반복','한 곡 반복'][repeatMode];
+  queueShuffle.setAttribute('aria-pressed',String(shuffle));
+  queueShuffle.classList.toggle('is-active',shuffle);
+  queueShuffle.querySelector('span').textContent=shuffle?'셔플 켜짐':'셔플 끔';
+  queueRepeat.setAttribute('aria-label','반복 모드: '+repeatLabel);
+  queueRepeat.classList.toggle('is-active',!!repeatMode);
+  queueRepeat.querySelector('span').textContent=repeatLabel;
+ }
+ function renderQueuePanel(){
+  const waiting=queue.filter(id=>id!==current?.id).length,focused=document.activeElement;
+  const focusedRow=queueList.contains(focused)?focused.closest('.queue-edit-row'):null;
+  const focusedId=focusedRow?.querySelector('[data-queue-play]').dataset.queuePlay;
+  const scrollTop=queueScroll.scrollTop;
+  $('#queue-summary').textContent='총 '+number(queue.length)+'곡 · 대기 '+number(waiting)+'곡';
+  queueClear.disabled=!waiting;
+  queueList.innerHTML=queue.length?queue.map((tid,i)=>{
+   const t=trackMap.get(tid)||{id:tid,title:'음악'},active=tid===current?.id;
+   const title=esc(t.title),artist=esc(t.kind==='cover'?t.producer:t.artist&&t.artist!=='없음'?t.artist:t.producer||'');
+   return `<div data-list-row class="queue-edit-row ${active?'is-current':''}" ${active?'aria-current="true"':''}>
+    <span class="queue-position">${i+1}</span>
+    <button type="button" class="queue-title" data-queue-play="${esc(tid)}" aria-label="${title} 재생">
+     <span class="queue-art">${cover(t,'mini-cover')}<span class="queue-play-hint">${icon('ui-play-action')}</span></span>
+     <span class="queue-row-copy"><strong title="${title}">${title}</strong><small title="${artist}">${artist}</small>${active?'<span class="queue-playing-label"></span>':''}</span>
+    </button>
+    <div class="queue-row-tools">
+     <button type="button" data-move-queue="${i}" data-dir="-1" aria-label="${title} 위로 이동" title="위로 이동" ${i===0?'disabled':''}>${icon('ui-up',16)}</button>
+     <button type="button" data-move-queue="${i}" data-dir="1" aria-label="${title} 아래로 이동" title="아래로 이동" ${i===queue.length-1?'disabled':''}>${icon('ui-down',16)}</button>
+     ${active?`<span class="queue-current-mark" aria-label="현재 선택한 곡">${icon('volume')}</span>`:`<button type="button" data-remove-queue="${esc(tid)}" aria-label="${title} 대기곡 제거" title="목록에서 제거">${icon('ui-minus',16)}</button>`}
+    </div>
+   </div>`;
+  }).join(''):'<div class="queue-empty"><strong>아직 담긴 곡이 없습니다.</strong><p>곡의 더보기에서 ‘다음에 재생’을 선택해 보세요.</p><a class="text-link" href="#discover">음악 둘러보기</a></div>';
+  paintQueuePlayingLabel();
+  queueScroll.scrollTop=scrollTop;
+  if(focusedRow){
+   const row=queueList.children[queue.indexOf(focusedId)];
+   const move=focused.dataset.dir&&row?.querySelector('[data-dir="'+focused.dataset.dir+'"]:not(:disabled)');
+   (move||row?.querySelector('.queue-title')||queueClose).focus({preventScroll:true});
+  }else if(focused===queueClear&&queueClear.disabled)queueClose.focus({preventScroll:true});
+ }
+ function paintQueuePlayingLabel(){
+  const status=queueList.querySelector('.queue-playing-label');
+  if(status)status.textContent=audio.paused?'일시정지':'지금 재생 중';
+ }
+
+ $('#queue-toggle').onclick=()=>setQueuePanelOpen(queuePanel.inert,true);
+ queueClose.onclick=()=>setQueuePanelOpen(false,true);
+ queueClear.onclick=()=>{queue=AifectQueue.clearWaiting(current?.id);saveQueue();};
+ const queueResize=new ResizeObserver(fitQueuePanel);
+ for(const node of [queuePlayer,queueTimeline,queueExtension])queueResize.observe(node);
+ window.addEventListener('resize',fitQueuePanel);
+ window.addEventListener('hashchange',()=>setQueuePanelOpen(false,queuePanel.contains(document.activeElement)));
+ for(const event of ['play','pause'])audio.addEventListener(event,paintQueuePlayingLabel);
+ audio.addEventListener('loadstart',refresh);
+ document.addEventListener('click',e=>{
+  if(queuePanel.inert)return;
+  const path=e.composedPath();
+  if(path.includes($('#shuffle'))||path.includes($('#repeat')))paintQueueModes();
+  if(!path.includes(queueDrawer)&&!path.includes(queuePlayer)){
+   setQueuePanelOpen(false,queuePanel.contains(document.activeElement));
+  }
+ });
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!queuePanel.inert&&!$('#dialog').open){
+   e.preventDefault();setQueuePanelOpen(false,true);
+  }
+ });
+ return {refresh,close:()=>setQueuePanelOpen(false,true)};
 }
 function moodFieldHTML(tags=''){return `<fieldset class="mood-fields"><legend>이 음악은 언제 들으면 좋을까요?</legend><p class="field-help">선택한 분위기는 발견 화면에서 음악을 찾는 데 사용됩니다.</p><div class="mood-checks">${moodOptions.map(([id,label])=>`<label><input type="checkbox" data-mood-tag="${label}" ${tags.split(',').map(t=>t.trim()).includes(label)?'checked':''}><span>${label}</span></label>`).join('')}</div></fieldset>`;}
 function bindMoodFields(){if(document.querySelector('.music-classification'))return;const input=document.querySelector('input[name="tags"]');if(!input)return;const field=document.createElement('div');field.innerHTML=moodFieldHTML(input.value);input.closest('label').after(field);field.onchange=()=>{const labels=moodOptions.map(x=>x[1]),other=input.value.split(',').map(t=>t.trim()).filter(t=>t&&!labels.includes(t)),chosen=[...field.querySelectorAll('input:checked')].map(x=>x.dataset.moodTag);input.value=[...other,...chosen].join(', ');};input.addEventListener('input',()=>field.querySelectorAll('input').forEach(c=>c.checked=input.value.split(',').map(t=>t.trim()).includes(c.dataset.moodTag)));}
@@ -222,11 +319,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,a')
  if(b.dataset.recommendedPlaylist){const ticket=renderId,account=me?.id;b.disabled=true;const d=await api('/api/playlists/'+encodeURIComponent(b.dataset.recommendedPlaylist));if(ticket!==renderId||account!==me?.id||!b.isConnected)return;if(d.tracks?.length){remember(d.tracks);await play(d.tracks[0].id,d.tracks);if(me)api('/api/playlists/'+encodeURIComponent(b.dataset.recommendedPlaylist)+'/played','POST').catch(()=>{});}else toast('재생할 수 있는 공개곡이 없습니다.');}
  else if(b.hasAttribute('data-order-collections'))await orderCollections();
  else if(b.dataset.trackMenu)trackMenu(b.dataset.trackMenu,b.closest('.charts-final')?b:null,b.closest('.song-covers-panel .song-cover-row')?.querySelector('.song-cover-join'));
- else if(b.dataset.queuePlay){$('#dialog').close();await play(b.dataset.queuePlay);}
+ else if(b.dataset.queuePlay){queuePanelUI.close();await play(b.dataset.queuePlay);}
  else if(b.dataset.queueInsert){if(b.dataset.queueInsert===current?.id)return toast('지금 재생 중인 곡입니다.');if(queue.length>=500)return toast('현재 재생목록에는 최대 500곡까지 담을 수 있습니다.');queue=AifectQueue.insertTrack(queue,b.dataset.queueInsert,current?.id,b.dataset.placement);saveQueue();$('#dialog').close();toast(b.dataset.placement==='next'?'다음에 재생할 곡으로 담았습니다.':'재생목록 맨 뒤에 담았습니다.');}
- else if(b.hasAttribute('data-move-queue')){queue=AifectQueue.moveTrack(queue,Number(b.dataset.moveQueue),Number(b.dataset.dir));saveQueue();queueDialog();}
- else if(b.dataset.removeQueue){queue=AifectQueue.removeTrack(queue,b.dataset.removeQueue,current?.id);saveQueue();queueDialog();}
- else if(b.hasAttribute('data-clear-queue')){queue=AifectQueue.clearWaiting(current?.id);saveQueue();queueDialog();}
+ else if(b.hasAttribute('data-move-queue')){queue=AifectQueue.moveTrack(queue,Number(b.dataset.moveQueue),Number(b.dataset.dir));saveQueue();}
+ else if(b.dataset.removeQueue){queue=AifectQueue.removeTrack(queue,b.dataset.removeQueue,current?.id);saveQueue();}
  else if(b.hasAttribute('data-close-dialog'))$('#dialog').close();
  }catch(err){toast(err.message);}finally{b.disabled=false;}});
 

@@ -558,9 +558,10 @@ document.addEventListener('click',async ev=>{
   else if(el.hasAttribute('data-share')){await navigator.clipboard.writeText(el.dataset.share?new URL('/music/'+encodeURIComponent(el.dataset.share),location.origin).href:location.href);toast('공개 링크를 복사했습니다.');}
   else if(el.dataset.playerAction&&['shuffle','repeat','previous'].includes(el.dataset.playerAction)){
    $('#'+el.dataset.playerAction).click();
-   if(el.dataset.playerAction==='shuffle')el.textContent=shuffle?'셔플 켜짐':'셔플 끔';
-   if(el.dataset.playerAction==='repeat')el.textContent=['반복 끔','전체 반복','한 곡 반복'][repeatMode];
-   if(el.closest('.queue-panel'))queueDialog();
+   if(!el.closest('#queue-panel')){
+    if(el.dataset.playerAction==='shuffle')el.textContent=shuffle?'셔플 켜짐':'셔플 끔';
+    if(el.dataset.playerAction==='repeat')el.textContent=['반복 끔','전체 반복','한 곡 반복'][repeatMode];
+   }
   }
   else if(el.hasAttribute('data-oauth')){
    try{if(location.hash==='#account/delete')sessionStorage.setItem('aifect-delete-return','1');else sessionStorage.removeItem('aifect-delete-return');}catch{}
@@ -587,7 +588,7 @@ $('#next').onclick=()=>nextTrack(1).catch(e=>toast(e.message));$('#previous').on
 $('#shuffle').onclick=()=>{shuffle=!shuffle;const button=$('#shuffle'),label=shuffle?'섞어 듣기 켜짐':'섞어 듣기 꺼짐';button.classList.toggle('is-active',shuffle);button.setAttribute('aria-pressed',String(shuffle));button.setAttribute('aria-label',label);button.title=label;window.AifectPlayerShell?.paintModes();saveResume();};
 $('#repeat').onclick=()=>{repeatMode=(repeatMode+1)%3;$('#repeat').classList.toggle('is-active',!!repeatMode);$('#repeat').setAttribute('aria-pressed',String(!!repeatMode));const label=['반복 끔','전체 반복','한 곡 반복'][repeatMode];$('#repeat').setAttribute('aria-label',label);window.AifectPlayerShell?.paintModes();saveResume();};
 $('#seek').oninput=e=>{if(current&&!window.AifectAudioAds?.active){restoredPosition=Number(e.target.value);audio.currentTime=restoredPosition;}};
-$('#queue-toggle').onclick=queueDialog;
+queuePanelUI=initQueuePanel();
 $('#player-close').onclick=closePlayer;
 $('#dialog-close').onclick=()=>$('#dialog').close();
 const mobileMenuQuery=window.matchMedia('(max-width:800px)');

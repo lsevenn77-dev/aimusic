@@ -11,7 +11,7 @@ function menu(user='owner',liked=false){
  const listeners={},c=nicknameContext({me:user?{id:user}:null,trackMap:new Map([['one',{id:'one',user_id:'owner',title:'<Song "title">',kind:'original'}]]),esc,icon:n=>`<svg data-icon="${n}"></svg>`,liked:()=>liked,dialog:html=>{c.html=html;},paintInteractions:()=>{},$:()=>({addEventListener:(name,fn)=>listeners[name]=fn})});
  vm.runInContext(source('gifts.js').split('\n').slice(0,2).join('\n'),c);
  c.location={hash:'#song/one'};
- const text=source('explorer.js');vm.runInContext(text.slice(text.indexOf('let trackMenuRequest='),text.indexOf('function queueDialog(')),c);
+ const text=source('explorer.js');vm.runInContext(text.slice(text.indexOf('let trackMenuRequest='),text.indexOf('function initQueuePanel(')),c);
  c.trackMenu('one');return {c,listeners};
 }
 test('shared menu keeps action contracts, order, ownership and escaped confirmation metadata',()=>{
