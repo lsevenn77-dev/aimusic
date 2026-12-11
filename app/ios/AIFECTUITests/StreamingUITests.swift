@@ -439,10 +439,12 @@ final class StreamingUITests: XCTestCase {
     }
     @MainActor func testChartReadsEngagementWhenTheStreamIsUnavailable() {
         let app = launch(["-track-engagement"])
-        app.buttons["인기 차트"].firstMatch.tap()
-        let title = app.buttons["검증용 밤의 산책 상세"]
+        app.buttons["home-section-인기 차트"].tap()
+        let chart = app.scrollViews["home-chart-pages"]
+        let title = chart.buttons.matching(NSPredicate(format: "label == %@", "검증용 밤의 산책 상세")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         title.tap()
+        XCTAssertTrue(app.navigationBars["곡 상세"].waitForExistence(timeout: 10))
         let count = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "댓글 17개")).firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 12), app.debugDescription)
     }
