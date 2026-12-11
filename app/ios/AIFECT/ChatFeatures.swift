@@ -54,6 +54,8 @@ enum ChatHistory {
     let crew: Bool
     let api: API
     @Published private(set) var messages: [[String: Any]] = []
+    @Published private(set) var welcomeActions: [String: Date] = [:]
+    @Published private(set) var pendingWelcomes: Set<String> = []
     @Published private(set) var peer: [String: Any] = [:]
     @Published var text = ""
     @Published private(set) var pending: PendingChatMessage?
@@ -62,6 +64,8 @@ enum ChatHistory {
     @Published private(set) var muted = false
     @Published var error: String?
     private var boundary: Int?
+    private var crewHistoryCursor = 0
+    private var completedWelcomes: Set<String> = []
     private var revision = 0
     private var active = false
     private var loading = false
@@ -75,6 +79,7 @@ enum ChatHistory {
     func start() { active = true; unavailable = false }
     func stop(retainComposition: Bool = false) {
         active = false; revision += 1; messages = []
+        crewHistoryCursor = 0; welcomeActions = [:]; pendingWelcomes = []; completedWelcomes = []
         // Navigating to gifts must not discard an ambiguous send's request ID.
         if !retainComposition { text = ""; pending = nil }
     }
@@ -83,7 +88,8 @@ enum ChatHistory {
         guard active, !loading, !busy else { return }
         loading = true; defer { loading = false }
         let version = revision
-        let cursor = earlier ? messages.first?.int("sequence") : messages.last?.int("sequence")
+        let cursor = earlier ? messages.first?.int("sequence") :
+            (crew ? (crewHistoryCursor > 0 ? crewHistoryCursor : nil) : messages.last?.int("sequence"))
         let suffix = cursor.map { "?\(earlier ? "before" : "after")=\($0)" } ?? ""
         do {
             let data = try await api.call(path + suffix)
@@ -92,17 +98,28 @@ enum ChatHistory {
             let nextBoundary = crew ? settings.int("joined_sequence") : settings.int("cleared_sequence") + 1
             if crew, let boundary, boundary != nextBoundary {
                 messages = []; self.boundary = nextBoundary
+                crewHistoryCursor = 0; welcomeActions = [:]; pendingWelcomes = []; completedWelcomes = []
+                revision += 1
                 ChatCache.remove(owner: owner, path: path)
                 return // next poll starts without the previous membership's cursor
             }
             boundary = nextBoundary; loaded = true; muted = settings.flag("muted")
             if !crew { peer = data.object("peer") }
-            messages = ChatHistory.merge(messages, incoming: data.objects("messages"), minimum: nextBoundary)
+            let page = data.objects("messages")
+            messages = ChatHistory.merge(messages, incoming: page, minimum: nextBoundary)
+            if crew {
+                if !earlier { crewHistoryCursor = max(crewHistoryCursor, page.map { $0.int("sequence") }.max() ?? 0) }
+                welcomeActions = [:]
+                for action in data.objects("welcome_actions") {
+                    let joinID = action.string("join_id"), expiry = Date(timeIntervalSince1970: action.number("expires_at"))
+                    if !joinID.isEmpty && expiry > .now && !completedWelcomes.contains(joinID) { welcomeActions[joinID] = expiry }
+                }
+            }
             if earlier || cursor == nil { more = data.flag("has_more") }
             // Private history is restored only by authenticated server reads, never
             // optimistically from disk before block/delete/membership validation.
             ChatCache.write(owner: owner, path: path, messages: messages, boundary: boundary)
-            let latest = messages.last?.int("sequence") ?? 0
+            let latest = crew ? crewHistoryCursor : messages.last?.int("sequence") ?? 0
             if latest > readSequence {
                 if crew { _ = try await api.call(basePath + "/read", method: "POST", body: ["sequence": latest]) }
                 else { _ = try await api.call(path, method: "PATCH", body: [:]) }
@@ -112,9 +129,35 @@ enum ChatHistory {
         } catch {
             guard valid(version) else { return }
             if let status = (error as? APIError)?.status, [401, 403, 404].contains(status) {
-                unavailable = true; messages = []; pending = nil; text = ""; ChatCache.remove(owner: owner, path: path)
+                stop(); unavailable = true; ChatCache.remove(owner: owner, path: path)
             }
             self.error = error.localizedDescription
+        }
+    }
+    func sendWelcome(_ joinID: String) async {
+        guard active, crew, let expiry = welcomeActions[joinID], expiry > .now,
+              pendingWelcomes.insert(joinID).inserted else { return }
+        let version = revision
+        defer { if revision == version { pendingWelcomes.remove(joinID) } }
+        do {
+            let result = try await api.call(path, method: "POST", body: ["welcome_join_id": joinID])
+            guard valid(version) else { return }
+            completedWelcomes.insert(joinID); welcomeActions.removeValue(forKey: joinID)
+            let sent = result.object("message")
+            if !sent.string("id").isEmpty { messages = ChatHistory.merge(messages, incoming: [sent], minimum: boundary ?? 0) }
+            error = nil
+            await load()
+        } catch {
+            guard valid(version) else { return }
+            switch (error as? APIError)?.status {
+            case 409:
+                completedWelcomes.insert(joinID); welcomeActions.removeValue(forKey: joinID)
+                await load()
+            case 401, 403, 404:
+                stop(); unavailable = true; ChatCache.remove(owner: owner, path: path)
+                self.error = error.localizedDescription
+            default: self.error = error.localizedDescription
+            }
         }
     }
     func watch() async {
@@ -413,7 +456,26 @@ private struct ChatRoomView: View {
     @ViewBuilder private func messageRow(_ item: [String: Any], showName: Bool) -> some View {
         let mine = sender(item) == room.owner
         if item.string("kind") == "system" {
-            Text(item.string("body")).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 8)
+            let joinID = item.string("id")
+            VStack(spacing: 0) {
+                Text(item.string("display_body").isEmpty ? item.string("body") : item.string("display_body"))
+                    .font(.caption2).foregroundStyle(.secondary).padding(.vertical, 8)
+                if room.crew && !mine, let expiry = room.welcomeActions[joinID], expiry > .now {
+                    TimelineView(.explicit([.now, expiry])) { context in
+                        if context.date < expiry {
+                            let mint = Color(aifectHex: 0x8EDDD2)
+                            Button { Task { await room.sendWelcome(joinID); await model.refreshInbox() } } label: {
+                                Text("👋 환영 인사 보내기").font(.footnote.weight(.semibold)).foregroundStyle(mint)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .overlay(Capsule().strokeBorder(mint.opacity(0.36)))
+                                    .frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).disabled(room.pendingWelcomes.contains(joinID))
+                            .accessibilityIdentifier("crew-welcome-" + joinID)
+                        }
+                    }
+                }
+            }.frame(maxWidth: .infinity)
         } else {
             HStack(alignment: .bottom, spacing: 6) {
                 if mine { Spacer(minLength: 12); messageTime(item) }

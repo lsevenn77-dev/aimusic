@@ -94,6 +94,40 @@ final class OctoberParityTests: XCTestCase {
         XCTAssertEqual(merged[0].string("body"), "updated")
         XCTAssertEqual(ChatHistory.merge(merged, incoming: [], minimum: 12).count, 0)
     }
+    @MainActor func testCrewWelcomeSendsOnceAndKeepsDraft() async throws {
+        let owner = UUID().uuidString
+        let room = ChatRoom(owner: owner, path: "/api/crews/c/messages", crew: true, api: api())
+        let notice: [String: Any] = ["id": "join", "sequence": 5, "kind": "system", "user_id": "new", "body": "달님이 크루에 참여하였습니다."]
+        let greeting: [String: Any] = ["id": "greeting", "sequence": 7, "kind": "message", "body": "달님, 크루 가입을 환영합니다! 🎉"]
+        var posts: [[String: Any]] = [], historyQueries: [String] = []
+        MockURLProtocol.handler = { request in
+            if request.url?.path.hasSuffix("/read") == true { return (200, Data("{}".utf8)) }
+            if request.httpMethod == "POST" {
+                posts.append(try Self.body(request))
+                return (201, try self.json(["message": greeting]))
+            }
+            historyQueries.append(request.url?.query ?? "")
+            let between: [String: Any] = ["id": "between", "sequence": 6, "body": "실시간 대화"]
+            return (200, try self.json([
+                "membership": ["joined_sequence": 5],
+                "messages": posts.isEmpty ? [notice] : [notice, between, greeting],
+                "welcome_actions": posts.isEmpty ? [["join_id": "join", "expires_at": Date().timeIntervalSince1970 + 60]] : []
+            ]))
+        }
+        room.start(); defer { room.stop(); ChatCache.removeAll(owner: owner) }
+        await room.load()
+        XCTAssertNotNil(room.welcomeActions["join"])
+        room.text = "작성 중인 메시지"
+        await room.sendWelcome("join")
+        await room.sendWelcome("join")
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(posts.first?.string("welcome_join_id"), "join")
+        XCTAssertEqual(historyQueries, ["", "after=5"])
+        XCTAssertEqual(room.messages.map { $0.string("id") }, ["join", "between", "greeting"])
+        XCTAssertEqual(room.text, "작성 중인 메시지")
+        XCTAssertNil(room.welcomeActions["join"])
+        XCTAssertTrue(room.pendingWelcomes.isEmpty)
+    }
     func testPrivatePhotoExpiresAtBoundary() {
         let photo: [String: Any] = ["image_id": "private", "image_expires": 2000]
         XCTAssertTrue(ChatHistory.imageAvailable(photo, now: Date(timeIntervalSince1970: 1999)))
