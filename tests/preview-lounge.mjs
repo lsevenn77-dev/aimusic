@@ -739,7 +739,7 @@ try{
  await page.waitForFunction(()=>current?.id==='two'&&audio.currentSrc.includes('/two/')&&!audio.paused&&audio.currentTime>.15);
  const card=detailBody.locator('[data-lounge-video]');
  await page.route('https://www.youtube.com/iframe_api',route=>route.fulfill({contentType:'application/javascript',
-  body:"window.YT={PlayerState:{PLAYING:1},Player:class{constructor(_,options){window.youtubeFixture={player:this,events:options.events,pauses:0};queueMicrotask(()=>options.events.onReady());}pauseVideo(){window.youtubeFixture.pauses++;}destroy(){}}};window.onYouTubeIframeAPIReady();"}));
+  body:"window.YT={PlayerState:{PLAYING:1},Player:class{constructor(_,options){window.youtubeFixture={player:this,events:options.events,pauses:0};queueMicrotask(()=>options.events.onReady({target:this}));}pauseVideo(){window.youtubeFixture.pauses++;}destroy(){}}};window.onYouTubeIframeAPIReady();"}));
  await page.route('https://www.youtube.com/embed/**',route=>route.fulfill({status:200,contentType:'text/html',body:'<title>Video fixture</title>'}));
  assert.equal(await card.locator('iframe').count(),0);
  await card.getByRole('button',{name:'유튜브 영상 재생'}).click();
@@ -765,6 +765,21 @@ try{
  const mainComposer=page.locator('.lounge-comments>.lounge-comment-form');
  const mainInput=mainComposer.locator('textarea'),commit=mainComposer.getByRole('button',{name:'등록',exact:true});
  const startHeight=(await mainInput.boundingBox()).height;
+ const border=()=>mainInput.evaluate(el=>getComputedStyle(el).border);
+ const outline=()=>mainInput.evaluate(el=>getComputedStyle(el).outlineStyle);
+ const idleBorder=await border();
+ await mainInput.click();
+ await page.keyboard.type('a');
+ assert.equal(await border(),idleBorder);
+ assert.equal(await outline(),'none');
+ assert.ok(await mainComposer.evaluate(form=>{
+  const input=form.elements.body.getBoundingClientRect(),button=form.querySelector('[type=submit]').getBoundingClientRect();
+  return input.height===button.height&&input.top===button.top&&input.right<button.left;
+ }));
+ await page.keyboard.press('Tab');
+ await page.keyboard.press('Shift+Tab');
+ assert.equal(await mainInput.evaluate(el=>el===document.activeElement),true);
+ assert.notEqual(await outline(),'none');
  await mainInput.fill('    ');
  assert.ok(await commit.isDisabled());
  const commentText='브라우저에서 등록한 댓글\n댓글 두 번째 줄\n댓글 세 번째 줄';
@@ -1280,6 +1295,7 @@ try{
   const mobileThread=devicePage.locator('[data-lounge-thread]').filter({hasText:name+' 모바일 댓글'});
   await mobileThread.locator(':scope > article [data-lounge-reply]').click();
   const mobileReply=mobileThread.locator('.lounge-reply-compose form');
+  assert.ok(await mobileReply.evaluate(form=>form.querySelector('[type=submit]').getBoundingClientRect().top>form.elements.body.getBoundingClientRect().bottom));
   const replyBody=name+' 모바일 답글';
   await mobileReply.locator('textarea').fill(replyBody);
   await mobileReply.getByRole('button',{name:'등록',exact:true}).click();

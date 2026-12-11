@@ -411,9 +411,8 @@ function accountHTML(data){
 }
 function playlistsHTML(items){return `<div class="playlist-grid">${items.map(p=>`<a class="playlist-card surface" href="#playlist/${p.id}"><div class="playlist-art cover-lime">${icon('list')}</div><h2>${esc(p.name)}</h2><p>${playlistOwnerNickname(p)} · ${p.tracks}곡 · ${p.is_public?'공개':'비공개'}</p></a>`).join('')}</div>`;}
 function songCommentComposerHTML(){
- return '<form id="comment-form"><div class="song-comment-compose-row"><textarea data-comment-input name="body" rows="1" maxlength="2000" required placeholder="'+
-  (me?'이 곡의 어떤 순간이 좋았나요?':'로그인 후 감상을 남겨 보세요.')+
-  '" aria-label="댓글"></textarea><button class="primary-button song-comment-submit" type="submit">댓글 등록</button></div><div class="comment-compose-bottom"><label><input name="with_time" type="checkbox" checked> 현재 재생 시간 포함</label></div><p class="form-error" role="alert"></p></form>';
+ const row=commentComposeRowHTML('댓글','댓글 등록',{placeholder:me?'이 곡의 어떤 순간이 좋았나요?':'로그인 후 감상을 남겨 보세요.'});
+ return '<form id="comment-form">'+row+'<div class="comment-compose-bottom"><label><input name="with_time" type="checkbox" checked> 현재 재생 시간 포함</label></div><p class="form-error" role="alert"></p></form>';
 }
 function songCommentRowHTML(c,t){
  const inline=typeof inApp==='undefined'||!inApp;

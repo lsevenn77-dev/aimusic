@@ -237,16 +237,10 @@
 .lounge-comments .live-comment.lounge-deleted p{color:var(--ds-muted)}
 .lounge-comments .song-comment-thread [data-lounge-more],.lounge-reply-compose{margin-inline-start:var(--song-reply-indent)}
 .lounge-reply-compose:not(:empty){padding-block:4px 8px}
-.lounge-comments .lounge-comment-form{grid-template-columns:minmax(0,1fr);gap:0;margin:0}
+.lounge-comments .lounge-comment-form{display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:0}
 .lounge-comments .lounge-comment-form:has(>.comment-avatar){grid-template-columns:auto minmax(0,1fr);column-gap:10px}
 .lounge-comment-form .comment-avatar{align-self:start;margin-top:6px}
 .lounge-comment-form .form-error{grid-column:1/-1}
-.lounge-compose-field{display:flex;align-items:flex-end;min-width:0;border:1px solid var(--ds-border);border-radius:var(--ds-radius-input);background:var(--ds-panel)}
-.lounge-compose-field:focus-within{border-color:var(--ds-lavender)}
-#main .lounge-compose-field textarea[data-comment-input]{flex:1 1 0;border:0;background:transparent;border-radius:inherit;outline-offset:-2px}
-.lounge-compose-actions{display:flex;gap:4px;align-items:center;padding:4px;flex:none}
-#main .lounge-comments .lounge-compose-actions .song-comment-submit{padding-inline:12px;min-width:0;min-height:36px;height:36px}
-.lounge-compose-actions .text-link{display:grid;place-items:center;width:32px;padding:0;color:var(--ds-muted);border:0;background:transparent}
 .lounge-comment-form:focus-within{scroll-margin-block:12px}
 .lounge-comment-copy>.lounge-comment-form{margin:6px 0}
 .lounge-form{display:grid;gap:10px;margin:12px 0}
@@ -300,9 +294,6 @@
  #main .lounge-comments{padding:12px}
  .lounge-comments .live-comment .song-comment-meta{padding-inline-end:44px}
  #main .lounge-comments .song-comment-thread{--song-reply-indent:24px}
- .lounge-compose-actions{padding:0 3px}
- #main .lounge-comments .lounge-compose-actions .song-comment-submit{min-height:44px;height:44px}
- .lounge-compose-actions .text-link{width:36px}
  .lounge-music{flex-wrap:wrap}
 }
 

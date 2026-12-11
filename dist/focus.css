@@ -89,6 +89,9 @@
 
   /* The browser can mark an autofocused dialog control visible after a pointer opens it. */
   @media (forced-colors: none) and (prefers-contrast: no-preference) {
+    :root[data-aifect-input=pointer] textarea[data-comment-input]:focus {
+      outline-style: none !important;
+    }
     :where(:root[data-aifect-input=pointer] :is(dialog,[role=dialog],[role=alertdialog]))
       :where(button,a,summary,select,input:is([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=range]),
         [role=button],[role=tab],[role=option],[role=menuitem]):focus-visible {

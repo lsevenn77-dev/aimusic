@@ -144,11 +144,11 @@ function toggleSongReply(button){
  if(!songReplyDrafts.has(list))songReplyDrafts.set(list,new Map());
  const drafts=songReplyDrafts.get(list),draft=drafts.get(target)||{text:'',submitted:'',requestId:null};
  const form=document.createElement('form');
- form.className='song-reply-form song-comment-compose-row';form.id='song-reply-'+target;form.dataset.replyTo=target;
- form.innerHTML='<textarea data-comment-input name="body" rows="1" maxlength="2000" required aria-describedby="'+esc(form.id)+'-error"></textarea><div class="song-reply-actions"><button type="button" class="small-button">취소</button><button type="submit" class="primary-button song-comment-submit">답글 등록</button></div><p id="'+esc(form.id)+'-error" class="form-error" role="alert"></p>';
- const input=form.elements.body,cancel=form.querySelector('[type=button]'),submit=form.querySelector('[type=submit]');
+ form.className='song-reply-form';form.id='song-reply-'+target;form.dataset.replyTo=target;
  const label=button.dataset.replyAuthor+'님에게 답글 남기기',tid=list.dataset.track,parent=button.dataset.reply,uid=me.id;
- input.placeholder=label;input.setAttribute('aria-label',label);input.value=draft.text;
+ form.innerHTML=commentComposeRowHTML(label,'답글 등록',{placeholder:label,cancel:true,describedBy:form.id+'-error'})+'<p id="'+esc(form.id)+'-error" class="form-error" role="alert"></p>';
+ const input=form.elements.body,cancel=form.querySelector('[data-comment-cancel]'),submit=form.querySelector('[type=submit]');
+ input.value=draft.text;
  submit.disabled=!draft.text.trim();
  input.oninput=()=>{draft.text=input.value;drafts.set(target,draft);submit.disabled=!draft.text.trim()||!!form._busy;};
  cancel.onclick=()=>{drafts.delete(target);closeSongReply(form,true);};
@@ -411,9 +411,7 @@ function openCommentEditor(trigger,save){
  const form=document.createElement('form');
  form.className='comment-edit-form';
  const errorId='comment-edit-error-'+card.dataset.commentId;
- form.innerHTML=`<textarea name="body" data-comment-input rows="1" maxlength="2000" required aria-label="댓글 수정" aria-describedby="${esc(errorId)}"></textarea>
-  <p class="form-error" role="alert" id="${esc(errorId)}"></p>
-  <div class="comment-edit-actions"><button type="button" class="small-button">취소</button><button type="submit" class="primary-button">저장</button></div>`;
+ form.innerHTML=commentComposeRowHTML('댓글 수정','저장',{cancel:true,describedBy:errorId})+`<p class="form-error" role="alert" id="${esc(errorId)}"></p>`;
  const input=form.elements.body,cancel=form.querySelector('[type=button]'),submit=form.querySelector('[type=submit]');
  const editor={form,id:card.dataset.commentId};
  commentEditors.set(form,editor);
@@ -548,7 +546,7 @@ document.addEventListener('click',async ev=>{
   else if(el.dataset.deleteComment){if(confirm('댓글을 삭제할까요?')){await api('/api/comments/'+el.dataset.deleteComment,'DELETE');await reloadComments(el.closest('[data-track]')?.dataset.track,true);}}
   else if(el.dataset.editComment){if(!me)return askLogin();openCommentEditor(el,text=>api('/api/comments/'+el.dataset.editComment,'PATCH',{body:text}));}
   else if(el.dataset.reply&&!inApp)toggleSongReply(el);
-  else if(el.dataset.reply){if(!me)return askLogin();dialog('<h2>답글 남기기</h2><form id="reply-form"><textarea data-comment-input rows="1" name="body" required maxlength="2000" aria-label="답글"></textarea><button class="primary-button">등록</button><p class="form-error" role="alert"></p></form>');const form=$('#reply-form');sizeCommentInput(form.elements.body);form.onsubmit=busyForm(form,async fd=>{await api(`/api/tracks/${el.dataset.track}/comments`,'POST',{body:fd.get('body'),parent_id:el.dataset.reply||null});$('#dialog').close();await reloadComments(el.dataset.track,true);});}
+  else if(el.dataset.reply){if(!me)return askLogin();dialog('<h2>답글 남기기</h2><form id="reply-form">'+commentComposeRowHTML('답글','등록',{cancel:true})+'<p class="form-error" role="alert"></p></form>');const form=$('#reply-form');form.querySelector('[data-comment-cancel]').onclick=()=>$('#dialog').close();sizeCommentInput(form.elements.body);form.onsubmit=busyForm(form,async fd=>{await api(`/api/tracks/${el.dataset.track}/comments`,'POST',{body:fd.get('body'),parent_id:el.dataset.reply||null});$('#dialog').close();await reloadComments(el.dataset.track,true);});}
   else if(el.hasAttribute('data-seek')){if(window.AifectAudioAds?.active){toast('광고가 끝나면 곡의 재생 위치를 바꿀 수 있습니다.');return;}if(current?.id!==el.dataset.track)await play(el.dataset.track);if(el.hasAttribute('data-lyric-index')&&!hasFullLyrics(current)){refreshLyricsPanel();toast('전체 싱크 가사는 Premium에서 이용할 수 있습니다.');return;}const seconds=Number(el.dataset.seek);if(preview&&seconds>=60){askLogin();return;}audio.currentTime=seconds;await playTrackAudio();}
   else if(el.matches('.detail-photo-change')){const input=el.nextElementSibling;if(!pendingCoverPhotos.has(input.dataset.coverPhoto))input.click();}
   else if(el.dataset.deleteTrack)deleteTrackDialog(el.dataset.deleteTrack,el.dataset.trackTitle,el.dataset.trackKind);

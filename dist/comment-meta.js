@@ -1,3 +1,15 @@
+function commentComposeRowHTML(label, submitLabel, {
+ placeholder = '', cancel = false, maxLength = 2000, id = '', describedBy = '', readOnly = false, disabled = false
+} = {}) {
+ return `<div class="song-comment-compose-row">
+  <textarea data-comment-input name="body" rows="1" maxlength="${maxLength}" required aria-label="${esc(label)}"
+   ${id ? `id="${esc(id)}"` : ''} ${describedBy ? `aria-describedby="${esc(describedBy)}"` : ''}
+   placeholder="${esc(placeholder)}"${readOnly ? ' readonly' : ''}></textarea>
+  <div class="song-reply-actions">${cancel ? '<button type="button" class="small-button" data-comment-cancel>취소</button>' : ''}
+   <button class="primary-button song-comment-submit" type="${readOnly ? 'button' : 'submit'}"${disabled ? ' disabled' : ''}>${esc(submitLabel)}</button>
+  </div></div>`;
+}
+
 const commentSeoulDate = new Intl.DateTimeFormat('en', {
  timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit'
 });

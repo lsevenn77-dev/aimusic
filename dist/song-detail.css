@@ -323,10 +323,18 @@
 /* The song conversation keeps its composer and actions compact at every width. */
 :is(.song-main-column,.lounge-discussion) .comments-panel>.section-heading{display:block;margin:0 0 12px}
 :is(.song-main-column,.lounge-discussion) .comments-panel>.section-heading h2{margin:0;line-height:1.5}
-.song-comment-compose-row{--ui-control-height:44px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px}
-:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-compose-row textarea{background:var(--ds-panel);border-radius:var(--ds-radius-input)}
-:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-compose-row textarea::placeholder{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-:is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-submit{display:inline-flex;align-items:center;justify-content:center;min-width:124px;min-height:44px;height:44px;margin:0;padding:0 16px;white-space:nowrap;font-size:.95rem;line-height:1.5}
+.song-comment-compose-row{
+ --ui-control-height:44px;display:flex;align-items:flex-start;justify-content:flex-end;gap:12px;min-width:0;
+}
+.song-comment-compose-row:has([data-comment-cancel]){flex-wrap:wrap}
+@media(min-width:801px){.song-comment-compose-row{--ui-space-scale:1.125}}
+:is(#main,#dialog) .song-comment-compose-row textarea::placeholder{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.song-reply-actions{display:flex;align-items:center;gap:calc(8px)}
+:is(#main,#dialog) .song-comment-compose-row .song-reply-actions>button{
+ display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:auto;min-width:44px;
+ height:var(--ui-control-height);min-height:var(--ui-control-height);margin:0;padding:0 16px;white-space:nowrap;line-height:1.5;
+}
+:is(#main,#dialog) .song-comment-compose-row .song-reply-actions>.song-comment-submit{min-width:124px}
 .song-main-column .comments-panel .comment-compose-bottom{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;margin:8px 0 0;gap:0}
 .song-main-column .comments-panel .comment-compose-bottom label{position:relative;min-height:32px;margin:0;gap:6px;line-height:1.5}
 .song-main-column .comments-panel .comment-compose-bottom label::after{content:'';position:absolute;inset-inline:0;top:50%;height:44px;transform:translateY(-50%)}
@@ -348,26 +356,24 @@
 .song-main-column .comments-panel [data-comment-like][aria-pressed=true] svg{fill:currentColor}
 @media(max-width:767px){
  .song-comment-compose-row{gap:8px}
- :is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-submit{min-width:88px;padding:0 10px;font-size:14px}
+ .song-reply-actions:has([data-comment-cancel]){flex-basis:100%;justify-content:flex-end}
+ :is(#main,#dialog) .song-comment-compose-row .song-reply-actions>button{padding:0 10px;font-size:14px}
+ :is(#main,#dialog) .song-comment-compose-row .song-reply-actions>.song-comment-submit{min-width:88px}
  :is(.song-main-column,.lounge-discussion) .comments-panel .live-comment{gap:10px;padding-block:8px}
  :is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-actions{justify-content:flex-end;gap:4px}
  :is(.song-main-column,.lounge-discussion) .comments-panel .song-comment-actions>.text-link{min-height:44px;min-width:44px}
 }
 
 /* Only user-authored comments and replies opt in, including those inside dialogs. */
-:is(#main,#dialog) textarea[data-comment-input]{
- box-sizing:border-box;width:100%;min-width:0;margin:0;height:44px;min-height:44px;max-height:188px;
- border:1px solid var(--ds-border);padding:9px 12px;font-size:16px;line-height:24px;
+:is(#main,#dialog) .song-comment-compose-row textarea[data-comment-input]{
+ --comment-pad-y:calc(9px * var(--ui-space-scale,1));
+ box-sizing:border-box;flex:1 1 8rem;width:100%;min-width:0;margin:0;height:44px;min-height:44px;max-height:188px;
+ background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:var(--ds-radius-input);color:var(--ds-text);
+ padding:var(--comment-pad-y) calc(12px * var(--ui-space-scale,1));font-size:var(--pc-font-control,max(16px,1.0208125rem))!important;
+ line-height:calc(var(--ui-control-height) - 2px - 2 * var(--comment-pad-y));
  resize:none;overflow-y:hidden;scroll-margin-block:12px;caret-color:#be9bf4;
 }
-:is(#reply-form,#dubbing-comment-form,.fan-reply-form):has(textarea[data-comment-input]){
- display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:6px 8px;
-}
-:is(#reply-form,#dubbing-comment-form,.fan-reply-form)>:is(.form-error,.dubbing-feedback){grid-column:1/-1}
-:is(#reply-form,#dubbing-comment-form,.fan-reply-form)>label{min-width:0}
-#reply-form>button,#dubbing-comment-form>button,.fan-reply-form .fan-reply-controls{align-self:end;margin:0}
-.fan-reply-form .fan-reply-controls{flex-wrap:wrap;gap:4px}
-@media(max-width:767px){:is(#main,#dialog) textarea[data-comment-input]{max-height:140px}}
+@media(max-width:767px){:is(#main,#dialog) .song-comment-compose-row textarea[data-comment-input]{max-height:140px}}
 
 #main .comments-panel .song-comment-thread{--song-reply-indent:24px}
 #main .comments-panel .song-comment-thread+.song-comment-thread>.live-comment{border-top:1px solid var(--ds-border)}
@@ -378,12 +384,8 @@
 .song-comment-thread .song-reply-icon{position:absolute;inset-inline-start:0;top:14px;display:flex;color:var(--ds-muted)}
 #main .comments-panel .song-reply-icon>svg{width:14px;height:14px;stroke-width:1.5}
 #main .comments-panel .song-reply-form{
- grid-template-columns:minmax(0,1fr);gap:calc(8px);margin:0 0 10px;
- margin-inline-start:var(--song-reply-indent);
+ margin:0 0 10px;margin-inline-start:var(--song-reply-indent);
 }
-#main .comments-panel .song-reply-form textarea{color:var(--ds-text)}
-.song-reply-actions{display:flex;justify-content:flex-end;align-items:center;gap:calc(8px)}
-#main .comments-panel .song-reply-actions .small-button{--ui-control-height:44px;min-height:44px;margin:0}
 #main .comments-panel .song-reply-form .form-error{margin:0}
 @media(max-width:767px){
  #main .comments-panel .song-comment-thread{--song-reply-indent:18px}

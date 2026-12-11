@@ -230,12 +230,11 @@
  }
  function commentForm(mode='root'){
   const label=mode==='edit'?'댓글 수정':mode==='reply'?'답글을 남겨 주세요.':'댓글을 남겨 주세요.';
-  return `<form class="lounge-comment-form song-comment-compose-row" data-lounge-comment-form data-comment-reveal>
+  return `<form class="lounge-comment-form" data-lounge-comment-form data-comment-reveal>
    ${mode==='edit'?'':`<span class="comment-avatar profile-avatar">${avatarImage(me||{},'producer',false)}</span>`}
-   <div class="lounge-compose-field"><textarea data-comment-input name="body" rows="1" maxlength="${limits.comment}" required
-    aria-label="${label}" placeholder="${label}"${me?'':' readonly'}></textarea>
-    <div class="lounge-compose-actions">${mode==='root'?'':`<button class="text-link" type="button" data-lounge-cancel aria-label="취소">${icon('x',16)}</button>`}
-     <button class="primary-button song-comment-submit" ${me?'type="submit" disabled':'type="button" data-lounge-login'}>${me?(mode==='edit'?'저장':'등록'):'로그인'}</button></div></div>
+   ${commentComposeRowHTML(label,me?(mode==='edit'?'저장':'등록'):'로그인',{
+    placeholder:label,cancel:mode!=='root',maxLength:limits.comment,readOnly:!me,disabled:!!me
+   })}
    <p role="alert" class="form-error"></p></form>`;
  }
  const moreComments=label=>`<button type="button" class="text-link lounge-comments-more" data-lounge-more hidden>${label}</button>`;
@@ -489,7 +488,7 @@
   function setupForm(form,mode,row=null,trigger=null){
    const thread=row&&threadOf(row),id=mode==='edit'?row.dataset.loungeComment:thread?.dataset.loungeThread;
    const uid=me.id,key=draftPrefix+uid+':comment:'+post.id+':'+mode+':'+(id||'');
-   const input=form.elements.body,submit=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-lounge-cancel]');
+   const input=form.elements.body,submit=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-comment-cancel]');
    const body=mode==='edit'?row.querySelector('[data-lounge-comment-body]'):null;
    let draft=readDraft(key)||{};
    input.value=draft.text??body?.textContent??'';
@@ -607,7 +606,7 @@
   root.onclick=async e=>{
    const button=e.target.closest('button');if(!button||button.disabled)return;
    if(button.hasAttribute('data-lounge-video-play')){await showVideo(button);return;}
-   if(button.hasAttribute('data-lounge-login')){askLogin();return;}
+   if(button.hasAttribute('data-lounge-login')||(!me&&button.matches('.lounge-comment-form .song-comment-submit'))){askLogin();return;}
    if(button.classList.contains('lounge-zoom')){const img=button.querySelector('img');photoLightbox(img.src,img.alt);return;}
    if(button.hasAttribute('data-lounge-copy')){await clipboard(button.parentElement.querySelector('code').textContent,'텍스트를 복사했습니다.');return;}
    if(!button.hasAttribute('data-lounge-like')&&!button.dataset.loungePlay)return;

@@ -1,6 +1,6 @@
 function dubbingCommunityHTML(p,{listening=false}={}){
  if(p.visibility!=='public')return '';
- const composer='<form id="dubbing-comment-form"><label>감상 남기기<textarea data-comment-input name="body" rows="1" maxlength="2000" placeholder="함께 연기한 목소리에 응원을 보내 주세요." required></textarea></label><button class="primary-button" type="submit">댓글 남기기</button><p class="dubbing-feedback" role="status"></p></form>';
+ const composer='<form id="dubbing-comment-form"><label for="dubbing-comment-body">감상 남기기</label>'+commentComposeRowHTML('감상 남기기','댓글 남기기',{id:'dubbing-comment-body',placeholder:'함께 연기한 목소리에 응원을 보내 주세요.'})+'<p class="dubbing-feedback" role="status"></p></form>';
  const discussion='<div>'+composer+'<div id="dubbing-comments" aria-live="polite"></div><button class="small-button" id="dubbing-comments-more" hidden>댓글 더 보기</button></div>';
  if(listening)return '<section class="surface comments-panel dubbing-community"><div class="section-heading"><h2>댓글</h2></div><div class="dubbing-comment-layout">'+discussion+'</div></section>';
  return '<section class="dubbing-panel dubbing-community"><div class="dubbing-section-heading"><div><span class="eyebrow">TOGETHER</span><h2>이 장면에 마음을 남겨 주세요.</h2></div>'+

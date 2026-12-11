@@ -6,6 +6,8 @@
   }, { capture: true, passive: true });
   window.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || ['Alt', 'Control', 'Meta', 'Shift'].includes(event.key)) return;
+    // Typing into a pointer-focused comment keeps its quiet border until focus navigates.
+    if (event.target.matches?.('textarea[data-comment-input]') && event.key !== 'Tab' && event.key !== 'Escape') return;
     root.dataset.aifectInput = 'keyboard';
   }, true);
 })();

@@ -359,8 +359,13 @@ function bindArtistTab(root,d,signal,pendingLikes,pageSignal){
  });
  function compose(kind,p=null,parent=null){
   if(!me){toast('로그인 후 작성해 주세요.');return;}
-  dialog('<h2>'+(p?'글 수정':kind==='news'?'공식 소식':'팬 응원글')+'</h2><form id="fan-post-form" class="upload-form">'+(kind==='news'?'<label class="form-field">제목<input name="title" maxlength="160" value="'+esc(p?.title||'')+'" required></label>':'')+'<label class="form-field">내용<textarea name="body" maxlength="2000" rows="5" required>'+esc(p?.body||'')+'</textarea></label><button class="primary-button">저장</button><p class="form-error" role="alert"></p></form>');
-  const form=$('#fan-post-form'),requestId=crypto.randomUUID();form.onsubmit=busyForm(form,async fd=>{
+  const fields=kind==='news'
+   ? '<label class="form-field">제목<input name="title" maxlength="160" value="'+esc(p?.title||'')+'" required></label><label class="form-field">내용<textarea name="body" maxlength="2000" rows="5" required>'+esc(p?.body||'')+'</textarea></label><button class="primary-button">저장</button>'
+   : '<label for="fan-post-body">내용</label>'+commentComposeRowHTML('내용','저장',{id:'fan-post-body',placeholder:'응원의 한마디를 남겨 보세요.'});
+  dialog('<h2>'+(p?'글 수정':kind==='news'?'공식 소식':'팬 응원글')+'</h2><form id="fan-post-form" class="upload-form">'+fields+'<p class="form-error" role="alert"></p></form>');
+  const form=$('#fan-post-form'),requestId=crypto.randomUUID();
+  if(kind==='lounge'&&p)form.elements.body.value=p.body;
+  form.onsubmit=busyForm(form,async fd=>{
    await read('/posts'+(p?'/'+p.id:''),p?'PUT':'POST',{kind,title:fd.get('title')||'',body:fd.get('body'),parent_id:parent,request_id:requestId});
    $('#dialog').close();
    const list=root.querySelector('[data-fan-feed="lounge"]');
@@ -395,9 +400,10 @@ function bindArtistTab(root,d,signal,pendingLikes,pageSignal){
    if(!list){list=document.createElement('div');list.dataset.replyList='';list.innerHTML='<p role="status">답글을 불러오는 중…</p>';target.append(list);}
    if(me&&!p.deleted){
     const form=document.createElement('form');form.className='fan-reply-form';
-    form.innerHTML='<label class="form-field">답글<textarea data-comment-input name="body" rows="1" maxlength="2000" placeholder="응원의 답글을 남겨 보세요." required></textarea></label><div class="fan-reply-controls"><button type="button" class="fan-text-button" data-reply-cancel>취소</button><button class="small-button" type="submit">등록</button></div><p class="form-error" role="alert"></p>';
+    const inputId='fan-reply-body-'+p.id;
+    form.innerHTML='<label for="'+esc(inputId)+'">답글</label>'+commentComposeRowHTML('답글','등록',{id:inputId,placeholder:'응원의 답글을 남겨 보세요.',cancel:true})+'<p class="form-error" role="alert"></p>';
     target.append(form);form.elements.body.focus({preventScroll:true});
-    const requestId=globalThis.crypto?.randomUUID?.()||('reply-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),cancel=form.querySelector('[data-reply-cancel]');
+    const requestId=globalThis.crypto?.randomUUID?.()||('reply-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)),cancel=form.querySelector('[data-comment-cancel]');
     cancel.onclick=()=>{form.remove();el.focus({preventScroll:true});};
     form.onsubmit=busyForm(form,async fd=>{
      cancel.disabled=true;
