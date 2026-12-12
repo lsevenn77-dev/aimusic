@@ -20,7 +20,7 @@ async function seed(t){
  };
  rock.slice(0,4).forEach(([key],i)=>add(i+1,key));
  add(5,[...BOT_PERSONALITIES].find(([key,p])=>!preferenceScore(p,['Rock']))[0]);
- f.sql.prepare('UPDATE ai_bot_settings SET json=? WHERE id=1').run(JSON.stringify({...BOT_DEFAULTS,enabled:true,comments:3,gifts:false,creatorDaily:10}));
+ f.sql.prepare('UPDATE ai_bot_settings SET json=? WHERE id=1').run(JSON.stringify({...BOT_DEFAULTS,enabled:true,comments:2,gifts:false,creatorDaily:10}));
  return f;
 }
 const response=body=>Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({body})}]}]});
@@ -36,13 +36,16 @@ test('all 335 imported identities retain unique source personality combinations;
  assert.equal(botPersonality({source_key:'unknown'}),null);
 });
 
-test('publication queues a stable two or three comments and never duplicates on republish',async t=>{
+test('publication queues four ordered comment windows and never duplicates on republish',async t=>{
  const f=await seed(t);
+ f.sql.exec("UPDATE ai_bot_settings SET json=json_set(json,'$.comments',4)");
  for(const tid of ['two','three']){
   f.sql.prepare("UPDATE tracks SET status='hidden' WHERE id=?").run(tid);
   f.sql.prepare("UPDATE tracks SET status='published' WHERE id=?").run(tid);
   const count=f.sql.prepare("SELECT count(*) n FROM ai_bot_jobs WHERE target_id=? AND action='comment'").get(tid).n;
-  assert.equal(count,2+(tid.codePointAt(tid.length-1)%2));
+  assert.equal(count,4);
+  const elapsed=f.sql.prepare("SELECT due-created seconds FROM ai_bot_jobs WHERE target_id=? AND action='comment' ORDER BY slot").all(tid);
+  for(const [i,[lo,hi]] of [[0,3600],[3600,10800],[10800,86400],[86400,172800]].entries())assert.ok(elapsed[i].seconds>=lo && elapsed[i].seconds<hi);
   f.sql.prepare("UPDATE tracks SET status='hidden' WHERE id=?").run(tid);f.sql.prepare("UPDATE tracks SET status='published' WHERE id=?").run(tid);
   assert.equal(f.sql.prepare('SELECT count(*) n FROM ai_bot_jobs WHERE target_id=?').get(tid).n,count);
  }
@@ -102,4 +105,13 @@ test('two or three distinct actors post only generated comments, provider failur
  f.sql.exec('UPDATE ai_bot_jobs SET due=0');
  t.mock.method(globalThis,'fetch',async()=>{f.sql.exec("UPDATE ai_bot_settings SET json=json_set(json,'$.enabled',json('false')),revision=revision+1 WHERE id=1");return response('록 음악을 좋아해서 반가워요.');});
  await runBotEngine(f.env,tick+603);assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='two'").get().n,0);
+});
+
+test('overdue automatic comments expire without creating public activity',async t=>{
+ const f=await seed(t);
+ f.sql.exec("UPDATE tracks SET status='published' WHERE id='hidden'");
+ await runBotEngine(f.env,now()+10801);
+ const jobs=f.sql.prepare("SELECT state FROM ai_bot_jobs WHERE target_id='hidden' AND action='comment'").all();
+ assert.deepEqual(jobs.map(j=>j.state),['skipped','skipped']);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='hidden'").get().n,0);
 });

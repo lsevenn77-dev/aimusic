@@ -92,7 +92,7 @@ test('import preview and execute create unique service profiles, reject duplicat
 test('publish queues delayed jobs, processes once under concurrent runs, keeps ledgers and charts human',async t=>{
  const f=await setup(t);await f.seed(3);await f.enabled({comments:2});f.publish();
  const jobs=f.sql.prepare('SELECT * FROM ai_bot_jobs').all();assert.equal(jobs.length,3);
- for(const j of jobs){const lo=j.action==='comment'?300:600,hi=j.action==='comment'?900:1800;assert.ok(j.due-j.created>=lo&&j.due-j.created<=hi);}
+ for(const j of jobs){const [lo,hi]=j.action==='comment'?[[0,3600],[3600,10800]][j.slot]:[600,1800];assert.ok(j.due-j.created>=lo&&j.due-j.created<=hi);}
  f.sql.exec("UPDATE tracks SET status='hidden' WHERE id='hidden'");f.publish();assert.equal(f.sql.prepare('SELECT count(*) n FROM ai_bot_jobs').get().n,3);
  const beforeChart=await popularScores(f.env,{from:0,until:at()+3600},'1=1',[],100);
  const tick=at();f.due();await Promise.all([runBotEngine(f.env,tick),runBotEngine(f.env,tick)]);
@@ -116,6 +116,7 @@ test('comment cooldown spans KST midnight, workers and different tracks without 
  f.sql.exec("UPDATE ai_bot_jobs SET due=5 WHERE target_id='two'");
  const future=new Date(Date.now()+86400_000).toISOString().slice(0,10);
  const beforeMidnight=Math.floor(Date.parse(future+'T23:59:00+09:00')/1000);
+ f.sql.prepare("UPDATE ai_bot_jobs SET created=?").run(beforeMidnight-60);
  const env={...f.env,AI_BOTS_BATCH_SIZE:15};
  await runBotEngine(env,beforeMidnight);
  assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,1);

@@ -226,6 +226,9 @@ async function processBotJob(env,j,s,token,at){
  if(!target||target.account_type!=='human'||target.owner_id!==j.owner_id)return skip('대상이 비공개·삭제되었거나 지원 대상이 아닙니다.');
  const kind=j.category.replace(/^first:/,''),first=j.category.startsWith('first:');
  if(!['comment','gift'].includes(j.action)||!c.kinds.includes(kind)||!refresh&&c.newOnly&&!first||j.action==='comment'&&j.slot>=c.comments||j.action==='gift'&&!c.gifts)return skip('현재 지원 설정에서 제외되었습니다.');
+ const scheduled=j.action==='comment' && j.id==='ai:'+j.target_type+':'+j.target_id+':comment:'+j.slot;
+ const deadline=scheduled ? j.created+[3600,10800,86400,172800][j.slot] : Infinity;
+ if(Math.max(at,now())>deadline)return skip('댓글 게시 가능 시간이 지났습니다.');
  const column=j.target_type==='track'?'track_id':'dubbing_id';
  const real=(await one(env,`SELECT count(DISTINCT member_id) n FROM (SELECT c.user_id member_id FROM comments c JOIN users u ON u.id=c.user_id WHERE c.${column}=? AND c.deleted_at=0 AND u.account_type='human' AND c.user_id!=? UNION SELECT l.user_id FROM likes l JOIN users u ON u.id=l.user_id WHERE l.${column}=? AND u.account_type='human' AND l.user_id!=?)`,j.target_id,j.owner_id,j.target_id,j.owner_id)).n;
  if(!refresh&&real>=c.humanThreshold)return skip('실제 회원 응원이 충분합니다.');
@@ -245,6 +248,7 @@ async function processBotJob(env,j,s,token,at){
  }else quantity=c.giftMin+Math.floor(Math.random()*(c.giftMax-c.giftMin+1));
  const aid='activity:'+j.id,comments=j.action==='comment',limit=comments?c.dailyComments:c.dailyGifts;
  const writtenAt=comments?Math.max(at,now()):at;
+ if(writtenAt>deadline)return skip('댓글 게시 가능 시간이 지났습니다.');
  const pacing=comments?" AND NOT EXISTS("+recentComments+" OR (action='comment' AND target_type=? AND target_id=? AND created>?))":"";
  const paceArgs=comments?[...commentWindow(writtenAt,commentGap),j.target_type,j.target_id,writtenAt-Math.max(commentGap,c.commentMin)]:[];
  const liveTarget=j.target_type==='track'?"EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND status='published' AND (kind='original' OR duet_open=0))":"EXISTS(SELECT 1 FROM dubbing_projects WHERE id=? AND owner_id=? AND state='complete' AND visibility='public' AND deleted_at=0)";
