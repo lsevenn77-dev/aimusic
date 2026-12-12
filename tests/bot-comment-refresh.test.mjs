@@ -46,7 +46,8 @@ test('failed generation preserves old comments; successful refresh preserves hum
  assert.equal(f.sql.prepare("SELECT deleted_at FROM comments WHERE id='old-bot'").get().deleted_at,0);
  f.sql.exec("UPDATE ai_bot_jobs SET due=0 WHERE state='pending'");
  let calls=0;t.mock.method(globalThis,'fetch',async()=>{calls++;return response();});
- await runBotEngine(f.env);
+ const tick=Math.floor(Date.now()/1000);
+ for(let i=0;i<9;i++)await runBotEngine(f.env,tick+301*i);
  const status=await commentRefreshStatus(f.env);assert.equal(status.done,9);assert.equal(status.old_comments_remaining,0);
  assert.equal(f.sql.prepare("SELECT body FROM comments WHERE id='member'").get().body,'회원 댓글 유지');
  assert.equal(f.sql.prepare("SELECT parent_id FROM comments WHERE id='reply'").get().parent_id,null);

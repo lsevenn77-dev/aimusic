@@ -181,6 +181,13 @@ export async function officialSupport(env,type,target,owner=false){
 
 // Reuse the existing authenticated transcoder poll even when Sites has no cron.
 // Throttle per DB binding/isolate; the durable engine lease still prevents races.
+// The existing random upload delay does not space work once several jobs
+// become overdue. Use the durable activity ledger to enforce actual spacing.
+const commentGap=300;
+const commentWindow = (t,seconds) => [giftDay(t),giftDay(t-seconds),t-seconds];
+const recentComments = "SELECT 1 FROM ai_bot_activities WHERE action='comment' AND day IN (?,?) AND created>?";
+const currentComment = (env,j,t,c) => one(env,recentComments+" OR (action='comment' AND target_type=? AND target_id=? AND created>?) LIMIT 1",...commentWindow(t,commentGap),j.target_type,j.target_id,t-Math.max(commentGap,c.commentMin));
+
 const heartbeatDue=new WeakMap();
 export function queueBotHeartbeat(env,ctx,at=now()){
  if(!env.DB||!ctx?.waitUntil||at<(heartbeatDue.get(env.DB)||0))return;
@@ -201,7 +208,9 @@ export async function runBotEngine(env,at=now()){
   await run(env,"UPDATE ai_bot_jobs SET state='pending' WHERE state='refresh_waiting' AND id LIKE 'refresh:20261104:%' AND EXISTS(SELECT 1 FROM ai_bot_audit WHERE id='comment-refresh:20261104' AND action='comment_refresh_requested')");
   const refreshing=await one(env,"SELECT 1 FROM ai_bot_jobs WHERE id LIKE 'refresh:20261104:%' AND state='pending' AND due<=? LIMIT 1",at);
   const batch=Math.max(1,Math.min(15,Math.floor(Number(env.AI_BOTS_BATCH_SIZE)||(refreshing?15:3))));
-  const jobs=await rows(env,`SELECT * FROM ai_bot_jobs WHERE state='pending' AND due<=? ORDER BY ${c.newPriority?`EXISTS(SELECT 1 FROM users newbie WHERE newbie.id=ai_bot_jobs.owner_id AND newbie.created>=${at-604800}) DESC,`:''}due,id LIMIT ?`,at,batch);
+  const globalQuiet=!!await one(env,recentComments+' LIMIT 1',...commentWindow(Math.max(at,now()),commentGap));
+  // A batch of deferred comments must not prevent gift jobs from being considered.
+  const jobs=await rows(env,`SELECT * FROM ai_bot_jobs WHERE state='pending' AND due<=? AND (?=0 OR action!='comment') ORDER BY ${c.newPriority?`EXISTS(SELECT 1 FROM users newbie WHERE newbie.id=ai_bot_jobs.owner_id AND newbie.created>=${at-604800}) DESC,`:''}due,id LIMIT ?`,at,globalQuiet?1:0,batch);
   for(const job of jobs){
    if(Date.now()-started>8000)break;
    try{await processBotJob(env,job,s,token,at);processed++;}
@@ -224,6 +233,8 @@ async function processBotJob(env,j,s,token,at){
  const ownerCount=(await one(env,'SELECT count(DISTINCT target_type||target_id) n FROM ai_bot_activities WHERE owner_id=? AND day=?',j.owner_id,day)).n;
  const already=await one(env,'SELECT 1 FROM ai_bot_activities WHERE target_type=? AND target_id=?',j.target_type,j.target_id);
  if(!refresh&&(c.creatorDaily===0||ownerCount>=c.creatorDaily&&!already))return skip('창작자 일일 지원 한도입니다.');
+ // Delay is not a failure or a skip. Leave the original due time for fairness.
+ if(j.action==='comment'&&await currentComment(env,j,Math.max(at,now()),c))return;
  const bot=await selectSupportBot(env,j,day,Math.random,target);
  if(!bot)throw new Error(j.action==='comment'?'성격·선호 장르가 맞는 활성 계정 또는 계정별 일일 여유가 없습니다.':'활성 계정 또는 계정별 일일 여유가 없습니다.');
  let body='',quantity=0;
@@ -233,17 +244,20 @@ async function processBotJob(env,j,s,token,at){
   body=await generateBotComment(env,{job:j,target,bot,personality:botPersonality(bot)});
  }else quantity=c.giftMin+Math.floor(Math.random()*(c.giftMax-c.giftMin+1));
  const aid='activity:'+j.id,comments=j.action==='comment',limit=comments?c.dailyComments:c.dailyGifts;
+ const writtenAt=comments?Math.max(at,now()):at;
+ const pacing=comments?" AND NOT EXISTS("+recentComments+" OR (action='comment' AND target_type=? AND target_id=? AND created>?))":"";
+ const paceArgs=comments?[...commentWindow(writtenAt,commentGap),j.target_type,j.target_id,writtenAt-Math.max(commentGap,c.commentMin)]:[];
  const liveTarget=j.target_type==='track'?"EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND status='published' AND (kind='original' OR duet_open=0))":"EXISTS(SELECT 1 FROM dubbing_projects WHERE id=? AND owner_id=? AND state='complete' AND visibility='public' AND deleted_at=0)";
- const guard=`EXISTS(SELECT 1 FROM ai_bot_settings WHERE id=1 AND revision=? AND lease_token=? AND lease_until>? AND json_extract(json,'$.enabled')=1) AND EXISTS(SELECT 1 FROM ai_bots b WHERE b.user_id=? AND b.active=1 AND b.daily_limit>(SELECT count(*) FROM ai_bot_activities a WHERE a.bot_id=b.user_id AND a.day='${day}')) AND (SELECT COALESCE(${comments?'count(*)':'sum(quantity)'},0) FROM ai_bot_activities WHERE day=? AND action=?) + ?<=? AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)) AND ${liveTarget}`;
+ const guard=`EXISTS(SELECT 1 FROM ai_bot_settings WHERE id=1 AND revision=? AND lease_token=? AND lease_until>? AND json_extract(json,'$.enabled')=1) AND EXISTS(SELECT 1 FROM ai_bots b WHERE b.user_id=? AND b.active=1 AND b.daily_limit>(SELECT count(*) FROM ai_bot_activities a WHERE a.bot_id=b.user_id AND a.day='${day}')) AND (SELECT COALESCE(${comments?'count(*)':'sum(quantity)'},0) FROM ai_bot_activities WHERE day=? AND action=?) + ?<=? AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)) AND ${liveTarget}${pacing}`;
  await env.DB.batch([
-  query(env,`INSERT OR IGNORE INTO ai_bot_activities(id,job_id,bot_id,owner_id,target_type,target_id,action,body,quantity,created,day) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${guard}`,aid,j.id,bot.user_id,j.owner_id,j.target_type,j.target_id,j.action,body,quantity,at,day,s.revision,token,Math.max(at,now()),bot.user_id,day,j.action,comments?1:quantity,limit,j.owner_id,bot.user_id,bot.user_id,j.owner_id,j.target_id,j.owner_id),
-  comments?query(env,`INSERT OR IGNORE INTO comments(id,track_id,dubbing_id,user_id,body,created) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?)`,refresh?'ai-comment-'+j.id:'ai-comment-'+j.target_type+'-'+j.target_id+'-'+j.slot,j.target_type==='track'?j.target_id:null,j.target_type==='dubbing'?j.target_id:null,bot.user_id,body,at,aid):query(env,`INSERT OR IGNORE INTO ai_support_gifts(id,job_id,sender_id,owner_id,target_type,target_id,quantity,created) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?)`,'gift:'+j.id,j.id,bot.user_id,j.owner_id,j.target_type,j.target_id,quantity,at,aid),
+  query(env,`INSERT OR IGNORE INTO ai_bot_activities(id,job_id,bot_id,owner_id,target_type,target_id,action,body,quantity,created,day) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${guard}`,aid,j.id,bot.user_id,j.owner_id,j.target_type,j.target_id,j.action,body,quantity,writtenAt,day,s.revision,token,Math.max(at,now()),bot.user_id,day,j.action,comments?1:quantity,limit,j.owner_id,bot.user_id,bot.user_id,j.owner_id,j.target_id,j.owner_id,...paceArgs),
+  comments?query(env,`INSERT OR IGNORE INTO comments(id,track_id,dubbing_id,user_id,body,created) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?)`,refresh?'ai-comment-'+j.id:'ai-comment-'+j.target_type+'-'+j.target_id+'-'+j.slot,j.target_type==='track'?j.target_id:null,j.target_type==='dubbing'?j.target_id:null,bot.user_id,body,writtenAt,aid):query(env,`INSERT OR IGNORE INTO ai_support_gifts(id,job_id,sender_id,owner_id,target_type,target_id,quantity,created) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?)`,'gift:'+j.id,j.id,bot.user_id,j.owner_id,j.target_type,j.target_id,quantity,at,aid),
   query(env,"UPDATE ai_bot_jobs SET state='done',updated=?,error='' WHERE id=? AND EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?)",at,j.id,aid),
   ...(refresh?replacePreviousBotComments(env,aid,at):[query(env,`INSERT OR IGNORE INTO ai_support_follows(bot_id,owner_id,activity_id,created) SELECT a.bot_id,a.owner_id,a.id,a.created FROM ai_bot_activities a JOIN ai_bot_jobs j ON j.id=a.job_id JOIN users u ON u.id=a.owner_id WHERE a.id=? AND j.state='done' AND u.account_type='human' AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=a.bot_id AND b.blocked_id=a.owner_id) OR (b.user_id=a.owner_id AND b.blocked_id=a.bot_id))`,aid)])
  ]);
  // Daily caps pause work until the next KST day; stopping leaves jobs untouched.
  if(!await one(env,'SELECT 1 FROM ai_bot_activities WHERE id=?',aid)){
-  const current=await botSettings(env);if(current.revision!==s.revision||!current.config.enabled)return;
+  const current=await botSettings(env);if(current.revision!==s.revision||!current.config.enabled||comments&&await currentComment(env,j,Math.max(writtenAt,now()),c))return;
   await run(env,'UPDATE ai_bot_jobs SET due=?,updated=? WHERE id=? AND state=\'pending\'',Math.floor(Date.parse(giftDay(at+86400)+'T00:00:00+09:00')/1000),at,j.id);
  }
 }

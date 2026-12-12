@@ -95,7 +95,12 @@ test('publish queues delayed jobs, processes once under concurrent runs, keeps l
  for(const j of jobs){const lo=j.action==='comment'?300:600,hi=j.action==='comment'?900:1800;assert.ok(j.due-j.created>=lo&&j.due-j.created<=hi);}
  f.sql.exec("UPDATE tracks SET status='hidden' WHERE id='hidden'");f.publish();assert.equal(f.sql.prepare('SELECT count(*) n FROM ai_bot_jobs').get().n,3);
  const beforeChart=await popularScores(f.env,{from:0,until:at()+3600},'1=1',[],100);
- f.due();await Promise.all([runBotEngine(f.env),runBotEngine(f.env)]);await runBotEngine(f.env);
+ const tick=at();f.due();await Promise.all([runBotEngine(f.env,tick),runBotEngine(f.env,tick)]);
+ await runBotEngine(f.env,tick+299);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,1);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_activities WHERE action='gift'").get().n,1);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_jobs WHERE action='comment' AND state='pending' AND attempts=0").get().n,1);
+ await runBotEngine(f.env,tick+301);
  assert.deepEqual(await popularScores(f.env,{from:0,until:at()+3600},'1=1',[],100),beforeChart);
  assert.equal(f.sql.prepare('SELECT count(*) n FROM ai_bot_activities').get().n,3);
  assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,2);
@@ -104,6 +109,21 @@ test('publish queues delayed jobs, processes once under concurrent runs, keeps l
  assert.equal(f.sql.prepare("SELECT count(*) n FROM player_xp WHERE user_id IN (SELECT user_id FROM ai_bots)").get().n,0);
  const g=(await f.call('/api/tracks/hidden/gifts')).body;assert.equal(g.total_gold,0);assert.equal(g.ranking.length,0);assert.ok(g.official_ai.quantity>=1);
  const dashboard=(await f.call('/api/admin/dashboard')).body;assert.equal(dashboard.summary.users,2);
+});
+test('comment cooldown spans KST midnight, workers and different tracks without pausing due gifts',async t=>{
+ const f=await setup(t);await f.seed(4);await f.enabled({comments:1,creatorDaily:10});f.publish();
+ f.sql.exec("UPDATE tracks SET status='hidden' WHERE id='two'; UPDATE tracks SET status='published' WHERE id='two'; UPDATE ai_bot_jobs SET due=0");
+ f.sql.exec("UPDATE ai_bot_jobs SET due=5 WHERE target_id='two'");
+ const future=new Date(Date.now()+86400_000).toISOString().slice(0,10);
+ const beforeMidnight=Math.floor(Date.parse(future+'T23:59:00+09:00')/1000);
+ const env={...f.env,AI_BOTS_BATCH_SIZE:15};
+ await runBotEngine(env,beforeMidnight);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,1);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM ai_support_gifts').get().n,2);
+ await Promise.all([runBotEngine(env,beforeMidnight+299),runBotEngine({...env},beforeMidnight+299)]);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,1);
+ await runBotEngine(env,beforeMidnight+300);
+ assert.deepEqual(f.sql.prepare('SELECT DISTINCT track_id FROM comments ORDER BY track_id').all().map(x=>x.track_id),['hidden','two']);
 });
 test('emergency stop, hidden works, real reactions and per-creator cap suppress automatic activity',async t=>{
  const f=await setup(t);await f.seed();await f.enabled();f.publish();f.due();await f.call(root+'/stop','POST',{});
