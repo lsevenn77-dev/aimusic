@@ -64,9 +64,14 @@ async function ranking(env,week,personal,viewer){
   const name=personal?publicNameSQL():'c.name';
   const join=personal?'JOIN users u ON u.id=r.participant LEFT JOIN producers p ON p.user_id=u.id':'JOIN crews c ON c.id=r.participant';
   const profile=personal?'u.id user_id,p.id AS profile_id,p.image_version':'r.participant AS crew_id,c.image_version';
-  const key=personal?'f.user_id':'f.crew_id';
-  return rows(env,`WITH scores AS (SELECT ${key} AS participant,SUM(${FISH_VALUE_SQL}) AS score FROM crew_fishing_casts f
-    WHERE week=? AND status='caught' GROUP BY ${key}), ranked AS (SELECT *,RANK() OVER(ORDER BY score DESC) AS place FROM scores)
+  const scores=personal?`SELECT user_id AS participant,SUM(${FISH_VALUE_SQL}) AS score FROM crew_fishing_casts
+    WHERE week=? AND status='caught' GROUP BY user_id`:
+    `SELECT crew_id AS participant,SUM(points) AS score FROM (
+       SELECT crew_id,user_id,SUM(${FISH_VALUE_SQL}) AS points,
+         ROW_NUMBER() OVER(PARTITION BY crew_id ORDER BY SUM(${FISH_VALUE_SQL}) DESC,user_id) AS position
+       FROM crew_fishing_casts WHERE week=? AND status='caught' GROUP BY crew_id,user_id
+     ) WHERE position<=10 GROUP BY crew_id`;
+  return rows(env,`WITH scores AS (${scores}), ranked AS (SELECT *,RANK() OVER(ORDER BY score DESC) AS place FROM scores)
     SELECT r.participant AS id,${name} AS name,r.score,r.place,${profile},(r.participant=?) AS mine FROM ranked r
     ${join} WHERE r.place<=100 OR r.participant=? ORDER BY r.place,name,r.participant`,week,viewer,viewer);
 }
@@ -103,13 +108,12 @@ export async function fishingRoute(req,env,path,user,ms=Date.now(),clock={receiv
   };
   const response=cast=>respond({cast:view(cast)});
   if(req.method==='GET' && action==='lobby'){
-    const [quota,mine,ours,individual,crews,current]=await Promise.all([
+    const [quota,mine,individual,crews,current]=await Promise.all([
       one(env,'SELECT COUNT(*) AS today FROM crew_fishing_casts WHERE user_id=? AND week=? AND day=?',uid,week,day),
       one(env,`SELECT COALESCE(SUM(${FISH_VALUE_SQL}),0) AS score FROM crew_fishing_casts WHERE week=? AND user_id=? AND status='caught'`,week,uid),
-      one(env,`SELECT COALESCE(SUM(${FISH_VALUE_SQL}),0) AS score FROM crew_fishing_casts WHERE week=? AND crew_id=? AND status='caught'`,week,crew),
       ranking(env,week,true,uid),ranking(env,week,false,crew),active(true)]);
     return respond({crew,name:m.name,week,day,open:true,...quotaLimits,weeklyLimit:null,weeklyRemaining:null,remaining:Math.max(0,quotaLimits.dailyLimit-quota.today),
-      mine:mine.score,ours:ours.score,individual,crews,cast:view(current)});
+      mine:mine.score,ours:crews.find(row=>row.id===crew)?.score??0,individual,crews,cast:view(current)});
   }
   if(req.method==='GET'&&action==='book'){
     const records=await rows(env,`WITH best AS (SELECT user_id,fish,length,grade,nickname,end_ms,COUNT(*) OVER(PARTITION BY fish) AS count,

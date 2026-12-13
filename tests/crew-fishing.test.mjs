@@ -315,3 +315,18 @@ test('collection attributes each species to its largest catcher, with earliest c
   const records=(await api('book')).records;
   assert.equal(records.length,1);assert.equal(records[0].nickname,'최고 기록자');assert.equal(records[0].length,240000);
 });
+test('crew total counts ten members including multiple catches per member and resolves cutoff ties',async t=>{
+ const {sql,api}=await setup(t);
+ const insert=sql.prepare("INSERT INTO crew_fishing_casts(id,user_id,crew_id,nickname,request_id,day,week,fish,grade,length,amount,start_ms,end_ms,cycle_ms,goal,target,width,status) VALUES(?,?,'crew','QA',?,'2026-11-02','2026-11-02','stripe-perch','B',1,100,0,1,1600,3,20,30,'caught')");
+ for(let i=0;i<11;i++){
+  const uid=i?'member'+i:'owner';
+  if(i)sql.prepare('INSERT INTO users(id,email,name,created) VALUES(?,?,?,0)').run(uid,uid+'@example.test',uid);
+  insert.run(uid,uid,uid);
+ }
+ insert.run('second','owner','second');
+ const lobby=await api('lobby'),value=fishValue('stripe-perch','B');
+ assert.equal(lobby.individual.length,11);
+ assert.equal(lobby.mine,2*value);
+ assert.equal(lobby.ours,11*value);
+ assert.equal(lobby.crews[0].score,lobby.ours);
+});

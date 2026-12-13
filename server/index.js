@@ -41,6 +41,7 @@ import {crewNoticeRoute} from './crew-notices.js';
 import {relationRoute} from './relations.js';
 import {decorationRoute} from './decorations.js';
 import {giftInventoryRoute} from './gift-inventory.js';
+import {crewGameCatalog} from './crew-game-catalog.js';
 import {fishingRoute} from './crew-fishing.js';
 import {rhythmRoute} from './crew-rhythm.js';
 import {racingRoute} from './crew-racing.js';
@@ -307,10 +308,17 @@ async function fetchRequest(req,env,ctx){
   }
   if(path==='/api/listening/photos')return await stageScenePhoto(req,env,user);
   const followPage=await followManagement(req,env,path,user);if(followPage)return followPage;
-  if(path.startsWith('/api/crew-fishing/'))return await fishingRoute(req,env,path,user,Date.now(),fishingClock);
-  if(path.startsWith('/api/crew-rhythm/'))return await rhythmRoute(req,env,path,user);
-  if(path.startsWith('/api/crew-racing/'))return await racingRoute(req,env,path,user);
-  if(path.includes('/jump')&&path.startsWith('/api/crews/')){const jump=await jumpRoute(req,env,path,user);if(jump)return jump;}
+  const gameTime=Date.now();
+  if(user && req.method==='POST'){
+    const game=path==='/api/crew-fishing/cast'?'fishing':path==='/api/crew-rhythm/start'?'rhythm':
+      path==='/api/crew-racing/start'?'racing':/^\/api\/crews\/[^/]+\/jump\/start$/.test(path)?'jump':null;
+    if(game && !(await crewGameCatalog(env,'',gameTime)).games.some(g=>g.id===game))
+      fail(409,'이번 주 공식 도전 종목이 아닙니다. 크루 챌린지에서 이번 주 게임을 확인해 주세요.');
+  }
+  if(path.startsWith('/api/crew-fishing/'))return await fishingRoute(req,env,path,user,gameTime,fishingClock);
+  if(path.startsWith('/api/crew-rhythm/'))return await rhythmRoute(req,env,path,user,gameTime);
+  if(path.startsWith('/api/crew-racing/'))return await racingRoute(req,env,path,user,gameTime);
+  if(path.includes('/jump')&&path.startsWith('/api/crews/')){const jump=await jumpRoute(req,env,path,user,gameTime);if(jump)return jump;}
   const play=await playRoute(req,env,path,user);if(play)return play;
   const voiceResponse=await voiceRoomsRoute(req,env,path,user,ctx);
   if(voiceResponse){

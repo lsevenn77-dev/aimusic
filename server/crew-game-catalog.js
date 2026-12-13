@@ -23,18 +23,17 @@ export async function crewGameCatalog(env={},crew,ms=Date.now()){
  const local=new Date(ms+KST),date=local.toISOString().slice(0,10);
  const monday=Date.parse(date)-(local.getUTCDay()+6)%7*DAY;
  const week=new Date(monday).toISOString().slice(0,10);
- const mode=env.CREW_GAME_MENU_MODE==='weekly'?'weekly':'test';
+ const mode=env.CREW_GAME_MENU_MODE==='test'?'test':'weekly';
  const rotation=env.CREW_GAME_ROTATION===undefined?games.map(g=>g.id):ids(env.CREW_GAME_ROTATION);
- const configured=env.CREW_GAME_ROTATION_ANCHOR||'2026-11-02';
+ const configured=env.CREW_GAME_ROTATION_ANCHOR||'2026-10-26';
  const anchor=/^\d{4}-\d{2}-\d{2}$/.test(configured)?Date.parse(configured):NaN;
  const validAnchor=Number.isFinite(anchor)&&new Date(anchor).toISOString().slice(0,10)===configured&&new Date(anchor).getUTCDay()===1;
  const index=validAnchor?Math.floor((monday-anchor)/WEEK):-1;
  const selected=env.CREW_GAME_VISIBLE_IDS!==undefined?ids(env.CREW_GAME_VISIBLE_IDS):mode==='test'?games.map(g=>g.id):index>=0&&rotation.length?[rotation[index%rotation.length]]:[];
  const encoded=encodeURIComponent(crew);
- const close=monday-KST+5*DAY;
- // The web banner keeps the same weekly pick after the active menu closes on Saturday.
+ const close=monday-KST+WEEK;
  const weeklyGameId=await weeklyPick(selected,week);
- return {title:'이번 주 크루 경쟁 게임',mode,week,week_start:week,ends_at:(monday-KST+WEEK)/1000,
+ return {title:'이번 주 크루 경쟁 게임',mode,week,week_start:week,ends_at:close/1000,
   weekly_game_id:weeklyGameId,banner_ends_at:close/1000,active_game_id:ms<close?weeklyGameId:null,server_now:ms/1000,
   games:selected.map(id=>({...games.find(g=>g.id===id),banner_title:weeklyGames[id][0],
    banner_art:`/assets/crew-weekly/crew_weekly_${weeklyGames[id][1]}.webp`,route:`game/${id}/${crew}`,

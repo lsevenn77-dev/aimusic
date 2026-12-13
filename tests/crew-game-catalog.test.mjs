@@ -9,12 +9,12 @@ import {DECORATIONS,frameDisplayAssets} from '../shared/decorations.js';
 import {PLAYER_ITEMS} from '../shared/player.js';
 const at=Date.parse('2026-11-05T09:00:00+09:00');
 test('test catalog has all four; an explicit operator selection replaces it, including empty',async()=>{
- assert.deepEqual((await crewGameCatalog({},'team',at)).games.map(g=>g.id),['rhythm','jump','racing','fishing']);
+ assert.deepEqual((await crewGameCatalog({CREW_GAME_MENU_MODE:'test'},'team',at)).games.map(g=>g.id),['rhythm','jump','racing','fishing']);
  assert.deepEqual((await crewGameCatalog({CREW_GAME_VISIBLE_IDS:'fishing,fishing,invalid'},'team',at)).games.map(g=>g.id),['fishing']);
  assert.equal((await crewGameCatalog({CREW_GAME_VISIBLE_IDS:''},'team',at)).games.length,0);
 });
 test('one game rotates at Monday midnight KST, with the end time supplied to clients',async()=>{
- const env={CREW_GAME_MENU_MODE:'weekly'};
+ const env={CREW_GAME_ROTATION_ANCHOR:'2026-11-02'};
  const before=await crewGameCatalog(env,'team',Date.parse('2026-11-08T23:59:59+09:00'));
  const after=await crewGameCatalog(env,'team',Date.parse('2026-11-09T00:00:00+09:00'));
  assert.equal(before.games[0].id,'rhythm');assert.equal(after.games[0].id,'jump');
@@ -38,16 +38,16 @@ test('crew detail, refresh endpoint and web render share the exact single select
  assert.match(html,/터보레이스/);assert.ok(html.includes(menu.games[0].href));
  assert.match(html,/crew_weekly_turbo_race\.webp/);assert.doesNotMatch(html,/비트콤보|점프러시|월척헌터/);
 });
-test('the web banner keeps the shared weekly pick through Sunday while the active menu closes Saturday KST',async()=>{
+test('the web banner keeps the shared weekly pick through Sunday and the active menu closes Monday KST',async()=>{
  const ctx=nicknameContext({esc:String});
  vm.runInContext(readFileSync(new URL('../dist/social-layouts.js',import.meta.url),'utf8'),ctx);
  const monday=Date.parse('2026-11-09T00:00:00+09:00'),saturday=monday+5*86400000,nextMonday=monday+7*86400000;
- for(const [when,expected] of [[monday,'racing'],[saturday-1,'racing'],[saturday,null],[nextMonday-1,null]]){
+ for(const [when,expected] of [[monday,'racing'],[saturday-1,'racing'],[saturday,'racing'],[nextMonday-1,'racing']]){
   for(const crew of ['a','b']){
    const menu=await crewGameCatalog({},crew,when);
    assert.equal(menu.active_game_id,expected);
    assert.equal(menu.weekly_game_id,'racing');
-   assert.equal(menu.banner_ends_at,saturday/1000);
+   assert.equal(menu.banner_ends_at,nextMonday/1000);
    const html=ctx.crewGameMenuHTML(menu,when);
    assert.match(html,/터보레이스/);assert.ok(html.includes('crew='+crew));
   }
@@ -82,4 +82,19 @@ test('all registered frames have equipment metadata; future normalized artwork r
   assert.deepEqual(PLAYER_ITEMS[p.sku].display,frameDisplayAssets(p.assetPaths.overlay,p.assetPaths.effect));
  }
  assert.deepEqual(frameDisplayAssets('/assets/new/next.png','/assets/new/next-fx.webp'),{overlay:'/assets/new/next.png',effect:'/assets/new/next-fx.webp',scale:1.5});
+});
+test('official rotation continues across the year boundary and rejects off-week starts',async t=>{
+ const now=Date.parse('2026-12-13T23:59:59.999+09:00');
+ t.mock.timers.enable({apis:['Date'],now});
+ for(const [i,id] of ['racing','fishing','rhythm','jump','racing'].entries()){
+  const menu=await crewGameCatalog({},'team',now+i*604800000);
+  assert.deepEqual(menu.games.map(g=>g.id),[id]);
+  assert.equal(menu.active_game_id,id);
+  assert.equal(menu.ends_at*1000,now+1+i*604800000);
+ }
+ const f=await fixture(t);
+ for(const path of ['crew-fishing/cast','crew-rhythm/start','crews/abc/jump/start'])
+  assert.equal((await f.call('/api/'+path,'POST',{})).status,409);
+ t.mock.timers.tick(1);
+ assert.equal((await f.call('/api/crew-racing/start','POST',{})).status,409);
 });

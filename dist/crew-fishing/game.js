@@ -75,7 +75,7 @@ async function refreshLobby(){
 async function openLobby(refresh=true){
   if(refresh)await refreshLobby();
   paint('lobby',fishingLobby(lobby,cast));
-  if(!lobby.practice)renderGameRankings(document.querySelector('#fishingRankings'),{crews:lobby.crews,players:lobby.individual,crewId:lobby.crew,crewDescription:'잡은 모든 물고기의 주간 평가액 합계',playerDescription:'개인별 주간 어획액 합계',unit:'원'});
+  if(!lobby.practice)renderGameRankings(document.querySelector('#fishingRankings'),{crews:lobby.crews,players:lobby.individual,crewId:lobby.crew,crewDescription:'크루원 상위 10명의 주간 누적 어획액 합계',playerDescription:'개인별 주간 어획액 합계',unit:'원'});
 }
 function loop(){
   cancelAnimationFrame(frame);
