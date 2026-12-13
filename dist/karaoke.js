@@ -10,7 +10,7 @@ function singRouteHref(s){const q=new URLSearchParams();if(s.parent)q.set('duet'
 function desktopTakeEditor(){
  return !!window.matchMedia?.('(min-width: 801px)').matches&&!window.Capacitor?.isNativePlatform?.();
 }
-async function loadSingRoute(trackId,q,readApi=api){const parent=q.get('duet'),d=await readApi(parent?'/api/duets/'+encodeURIComponent(parent):'/api/karaoke/'+encodeURIComponent(trackId));if(d.track?.id!==trackId||parent&&d.duet?.parent_id!==parent)throw new Error('참여할 듀엣을 확인하지 못했습니다. 듀엣 참여에서 다시 열어 주세요.');return {...d,chooseMode:!parent&&!['solo','duet'].includes(q.get('mode'))&&q.get('draft')!=='1',mode:parent||q.get('mode')==='duet'?'duet':'solo',part:d.duet?.part||(q.get('part')==='female'?'female':'male')};}
+async function loadSingRoute(trackId,q,readApi=api){const parent=q.get('duet'),d=await readApi(parent?'/api/duets/'+encodeURIComponent(parent):'/api/karaoke/'+encodeURIComponent(trackId));if(d.track?.id!==trackId||parent&&d.duet?.parent_id!==parent)throw new Error('참여할 듀엣을 확인하지 못했습니다. 듀엣 참여에서 다시 열어 주세요.');return {...d,resumeDraft:q.get('draft')==='1',chooseMode:!parent&&!['solo','duet'].includes(q.get('mode'))&&q.get('draft')!=='1',mode:parent||q.get('mode')==='duet'?'duet':'solo',part:d.duet?.part||(q.get('part')==='female'?'female':'male')};}
 function singRecordingModeHTML(d){
  if(d.duet?.parent_id||d.parent)return '';
  return '<div class="sing-mode-switch" role="group" aria-label="녹음 방식">'+['solo','duet'].map(mode=>'<button type="button" data-sing-record-mode="'+mode+'" aria-pressed="'+((d.mode||'solo')===mode)+'">'+(mode==='solo'?'솔로':'듀엣')+'</button>').join('')+'</div>';

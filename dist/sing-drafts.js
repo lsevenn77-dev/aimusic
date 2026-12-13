@@ -17,7 +17,9 @@ async function saveSingDraft(s=sing){
  const write=(s.draftWrite||Promise.resolve()).catch(()=>{}).then(()=>draftOp('put',data.key,data));s.draftWrite=write;s.writeRevision=revision;paintDraftStatus(s);try{await write;s.savedAt=data.updated;s.draftError=false;if((s.revision||0)===revision)s.dirty=false;}catch(e){s.draftError=true;throw e;}finally{if(s.draftWrite===write)s.draftWrite=null;paintDraftStatus(s);}
 }
 async function restoreSingDraft(s){
- try{const key=singDraftKey(s),d=await draftOp('get',key);if(sing!==s||!d||d.key!==key||d.owner!==s.owner||d.id!==s.id||!(d.samples instanceof Float32Array)||d.samples.length>600*d.rate)return;
+ try{
+  if(!s.data.resumeDraft)return;
+  const key=singDraftKey(s),d=await draftOp('get',key);if(sing!==s||!d||d.key!==key||d.owner!==s.owner||d.id!==s.id||!(d.samples instanceof Float32Array)||d.samples.length>600*d.rate)return;
   if(!s.parent&&d.samples.length){
    if(d.backingFile instanceof Blob)s.backingFile=d.backingFile;
    s.data.mr_version=d.mrVersion||'legacy';s.data.mr='/media/'+encodeURIComponent(s.id)+'/mr?version='+encodeURIComponent(s.data.mr_version);
@@ -46,7 +48,7 @@ async function restoreSingDraft(s){
  }catch(e){if(sing===s)setSingStatus('임시저장을 읽지 못했습니다. 브라우저 저장 공간을 확인해 주세요.');}
  finally{if(sing===s&&s.state==='loading'){s.state=s.voice?'review':'idle';updateTransport();}}
 }
-async function removeSingDraft(s){await s.draftWrite?.catch(()=>{});await draftOp('delete',singDraftKey(s));}
+async function removeSingDraft(s){await s.draftWrite?.catch(()=>{});if(!s.savedAt)return;await draftOp('delete',singDraftKey(s));}
 function queueSingDraft(s){s.revision=(s.revision||0)+1;s.dirty=true;s.draftError=false;paintDraftStatus(s);}
 function openSingDraftDelete(s=sing){
  const valid=()=>sing===s&&s?.owner===me?.id&&!!s?.owner&&!!s.voice&&!singLive(s)&&!singBusy(s),dlg=$('#dialog');
