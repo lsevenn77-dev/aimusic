@@ -78,6 +78,9 @@
 #main :is(.song-table.song-table-chart.chart-ui,.song-story-cover-actions) :is(.song-table-play,[data-track-menu]):hover>svg{color:#8EDDD2}
 #main .song-table.song-table-chart.chart-ui :is(.chart-cover-play,.chart-mobile-covers){display:none!important}
 #main .song-table.song-table-chart.chart-ui .chart-compact-engagement{display:none}
+@container(width > 700px){
+ #main #home-popular .chart-ui--compact .chart-compact-engagement{display:none}
+}
 #main .song-table.song-table-chart.chart-ui--compact .chart-movement{grid-column:4}
 #main .song-table.song-table-chart.chart-ui--compact .song-table-plays{grid-column:5}
 #main .song-table.song-table-chart.chart-ui--compact .song-table-like{grid-column:6}
