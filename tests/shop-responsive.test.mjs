@@ -10,14 +10,14 @@ test('responsive grid uses eight desktop and four mobile columns without shelf s
  assert.ok(!/overflow-x:auto|scroll-snap|shop-scrollbar/.test(css));assert.match(css,/\.shop-card\[hidden\]\{display:none\}/);
 });
 test('shop carousel preserves the approved desktop artwork and uses separate mobile copy',()=>{
- const banner=readFileSync('public/images/shop/aifect_shop_banner_final.webp');
+ const banner=readFileSync('public/images/shop/aifect-shop-wide.webp');
  assert.equal(banner.toString('ascii',8,12),'WEBP');assert.equal(banner.toString('ascii',12,16),'VP8 ');
- assert.equal(banner.readUInt16LE(26)&0x3fff,2172);assert.equal(banner.readUInt16LE(28)&0x3fff,469);
+ assert.equal(banner.readUInt16LE(26)&0x3fff,2172);assert.equal(banner.readUInt16LE(28)&0x3fff,432);
  const mobile=readFileSync('public/images/shop/aifect-store-banner-mobile.webp');
  assert.equal(mobile.toString('ascii',8,12),'WEBP');
  const js=readFileSync('dist/decorations.js','utf8');
  assert.match(js,/<section class="shop-banner home-content-refresh" id="shop-banner"/);
- assert.match(js,/<source media="\(min-width:801px\)" srcset="\/images\/shop\/aifect_shop_banner_final\.webp[^\"]*" width="2172" height="469">/);
+ assert.match(js,/<source media="\(min-width:801px\)" srcset="\/images\/shop\/aifect-shop-wide\.webp[^\"]*" width="2172" height="432">/);
  assert.ok(js.includes('src="/images/shop/aifect-store-banner-mobile.webp"'));
  assert.ok(js.includes('loading="eager" fetchpriority="high"'));
  assert.match(css,/\.shop-banner-intro-art img\{[^}]*object-fit:contain/);
@@ -27,8 +27,10 @@ test('shop carousel preserves the approved desktop artwork and uses separate mob
  for(const unit of ['g','s']){const svg=readFileSync('dist/assets/shop/coin-'+unit+'.svg','utf8');assert.ok(svg.includes('<svg'));assert.ok(svg.includes('<radialGradient'));}
 });
 
-test('shop uses the shared page frame and Play carousel heights with zoom-safe search',()=>{
+test('shop uses the shared page frame and responsive carousel heights with zoom-safe search',()=>{
  const shared=readFileSync('dist/home-content.css','utf8');
+ assert.ok(css.includes('--home-feature-height:calc(100cqi * 432 / 2172)'));
+ assert.ok(!css.includes('.shop-banner-intro-art::before'));
  assert.match(shared,/\.home-content-refresh \.home-feature\{--home-feature-height:272px;/);
  assert.match(shared,/@media\(max-width:800px\)[\s\S]*--home-feature-height:224px/);
  assert.doesNotMatch(css,/\.shop-banner \.home-feature\{[^}]*(?:^|;)height:/);

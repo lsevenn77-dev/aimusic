@@ -14,19 +14,9 @@
 .shop-page .shop-banner .shop-banner-link[data-shop-banner=gifts]{background:#17132b}
 .shop-page .shop-banner-intro-art{position:absolute;inset:0;display:block}
 .shop-page .shop-banner-intro-art img{display:block;width:100%;height:100%;object-fit:contain;border:0;border-radius:0}
-/* Extend the desktop artwork behind the controls without cropping the lettering. */
+/* Keep every desktop slide at the artwork ratio so rotation never shifts the shop. */
 @media(min-width:801px){
- .shop-page .shop-banner-intro-art{overflow:hidden}
- .shop-page .shop-banner-intro-art::before{
-  content:"";position:absolute;inset:-16px;pointer-events:none;
-  background:center / cover no-repeat url("/images/shop/aifect_shop_banner_final.webp?v=115d346082e4");
-  filter:blur(14px) brightness(.65)
- }
- .shop-page .shop-banner-intro-art img{
-  position:absolute;inset:0;margin:auto;width:min(100cqw,calc(100cqh * 2172 / 469));height:auto;aspect-ratio:2172/469;
-  mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent),linear-gradient(transparent,#000 5%,#000 95%,transparent);
-  mask-composite:intersect
- }
+ .shop-page .shop-banner .home-feature{--home-feature-height:calc(100cqi * 432 / 2172)}
 }
 .shop-page .shop-banner-copy{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;max-width:45cqi;min-width:0;word-break:keep-all;overflow-wrap:anywhere}
 .shop-page [data-shop-banner=gifts] .shop-banner-copy{display:none}
