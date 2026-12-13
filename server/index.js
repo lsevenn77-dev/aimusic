@@ -429,7 +429,7 @@ function recheckProductDeletions(env,ctx,item){
  ctx.waitUntil(task.catch(error=>console.error('Product deletion check delayed',error.message)));
 }
 export default {fetch:serve,async scheduled(event,env,ctx){
- ctx.waitUntil(pruneVisits(env));ctx.waitUntil(runLyricBatch(env));ctx.waitUntil(dispatchScheduledPush(env));ctx.waitUntil(runBotEngine(env));
+ ctx.waitUntil(pruneVisits(env));ctx.waitUntil(runLyricBatch(env));ctx.waitUntil(dispatchScheduledPush(env));ctx.waitUntil(runBotEngine(env,now(),{reconcile:true}));
  ctx.waitUntil(cleanScenePhotos(env));ctx.waitUntil(cleanKaraokeFiles(env));ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
  ctx.waitUntil(tossGoldTick(env));
  ctx.waitUntil(runNoticeJobs(env));ctx.waitUntil(retrySignupWelcomes(env));

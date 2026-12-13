@@ -126,17 +126,23 @@ test('comment cooldown spans KST midnight, workers and different tracks without 
  await runBotEngine(env,beforeMidnight+300);
  assert.deepEqual(f.sql.prepare('SELECT DISTINCT track_id FROM comments ORDER BY track_id').all().map(x=>x.track_id),['hidden','two']);
 });
-test('emergency stop, hidden works, real reactions and per-creator cap suppress automatic activity',async t=>{
+test('emergency stop, hidden works and real reactions suppress automatic activity',async t=>{
  const f=await setup(t);await f.seed();await f.enabled();f.publish();f.due();await f.call(root+'/stop','POST',{});
  await runBotEngine(f.env);assert.equal(f.sql.prepare('SELECT count(*) n FROM comments').get().n,0);
  await f.enabled({humanThreshold:1});f.sql.exec("INSERT INTO comments(id,track_id,user_id,body,created) VALUES('real','hidden','other','응원합니다',0)");await runBotEngine(f.env);
  assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_jobs WHERE state='skipped'").get().n,2);
  f.sql.exec("UPDATE tracks SET status='hidden' WHERE id='hidden'");assert.equal(f.sql.prepare('SELECT count(*) n FROM ai_support_gifts').get().n,0);
 });
-test('daily caps defer work, worker failures retry without partial gift, stale setting writes conflict',async t=>{
- const f=await setup(t);await f.seed();await f.enabled({dailyComments:0,dailyGifts:0});f.publish();f.due();await runBotEngine(f.env);
- assert.equal(f.sql.prepare('SELECT count(*) n FROM ai_bot_activities').get().n,0);
- const settings=await f.call(root+'/settings');await f.enabled({dailyComments:10,dailyGifts:10});
+test('only daily gifts defer to midnight, gift failures roll back and stale setting writes conflict',async t=>{
+ const f=await setup(t);await f.seed();await f.enabled({dailyGifts:0});
+ f.sql.exec("UPDATE ai_bot_settings SET json=json_set(json,'$.dailyComments',0,'$.creatorDaily','retired')");
+ f.publish();f.due();await runBotEngine(f.env);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_activities WHERE action='comment'").get().n,1);
+ const gift=f.sql.prepare("SELECT state,due FROM ai_bot_jobs WHERE action='gift'").get();
+ assert.equal(gift.state,'pending');assert.ok(gift.due>at());assert.equal(gift.due%86400,15*3600);
+ const settings=await f.call(root+'/settings');
+ assert.equal('dailyComments' in settings.body.config,false);assert.equal('creatorDaily' in settings.body.config,false);
+ assert.equal((await f.enabled({dailyGifts:10,dailyComments:-1,creatorDaily:null})).status,200);
  assert.equal((await f.call(root+'/settings','PUT',settings.body)).status,409);
  f.sql.exec("CREATE TRIGGER test_gift_failure BEFORE INSERT ON ai_support_gifts BEGIN SELECT RAISE(ABORT,'fixture R2/DB failure'); END");f.due();await runBotEngine(f.env);
  assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_activities WHERE action='gift'").get().n,0);
@@ -178,14 +184,59 @@ test('completed dubbing and closed duets receive support; open duet and recruiti
  const cm=await f.call('/api/dubbing/projects/'+pid+'/comments');assert.equal(cm.status,200);assert.equal(cm.body.comments[0].account_type,'ai_bot');
  assert.equal((await f.call('/api/producers/ai_000001/gifts','POST',{gift_type:'lollipop',quantity:1,request_id:crypto.randomUUID()})).status,400);
 });
-test('retired, blocked and quota-limited targets skip, and bot profiles cannot enter real finance APIs',async t=>{
- const f=await setup(t);await f.seed();await f.enabled({creatorDaily:0});f.publish();f.due();await runBotEngine(f.env);
+test('bot profiles cannot enter real finance APIs',async t=>{
+ const f=await setup(t);await f.seed();await f.enabled({gifts:false});f.publish();f.due();
  assert.equal(f.sql.prepare('SELECT count(*) n FROM ai_bot_activities').get().n,0);
- assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_jobs WHERE state='skipped'").get().n,2);
  const p=await f.call('/api/producers/ai_000001');assert.equal(p.body.profile.account_type,'ai_bot');assert.equal(p.body.profile.bio,'공식 AI 응원 계정');
  const stats=await f.call('/api/admin/dashboard');assert.equal(stats.body.summary.users,2);assert.equal(stats.body.summary.creators,1);
  await assert.rejects(payoutRoute(new Request('https://aifect.test/api/studio/payout-account'),f.env,'/api/studio/payout-account',{id:'ai_000001'}),e=>e.status===403);
  assert.throws(()=>f.sql.exec("INSERT INTO likes(user_id,track_id,created) VALUES('ai_000001','one',0)"),/service account/);
+});
+
+test('recovers missed comment slots and legacy limits without replacing a deleted comment or an excluded slot',async t=>{
+ const f=await setup(t);await f.seed(4);f.publish();await f.enabled({comments:2,gifts:false});
+ const tick=at(),old=tick-86400*4;
+ f.sql.prepare("UPDATE tracks SET first_published_at=? WHERE status='published'").run(old);
+ const insert=f.sql.prepare(`INSERT INTO ai_bot_jobs(id,target_type,target_id,owner_id,category,action,slot,due,state,created,updated,error)
+  VALUES(?,'track',?,'owner','original','comment',?,?,?, ?,?,?)`);
+ insert.run('legacy-owner','one',0,old,'skipped',old,old,'창작자 일일 지원 한도입니다.');
+ const midnight=Math.floor((tick+32400)/86400)*86400-32400+86400;
+ insert.run('legacy-midnight','two',1,midnight,'pending',old,tick,'');
+ insert.run('policy-exclusion','two',0,old,'skipped',old,old,'작성 확률에 따라 생략되었습니다.');
+ const comment=f.sql.prepare(`INSERT INTO comments(id,track_id,user_id,body,created,deleted_at,deleted_by)
+  VALUES(?,'three',?,'fixture',1,?,?)`);
+ comment.run('survivor','ai_000001',0,null);
+ comment.run('removed-by-creator','ai_000002',1,'owner');
+ const job=f.sql.prepare("SELECT state,due,error FROM ai_bot_jobs WHERE id=?");
+ await Promise.all([runBotEngine(f.env,tick,{reconcile:true}),runBotEngine(f.env,tick,{reconcile:true})]);
+ assert.notEqual(job.get('legacy-owner').state,'skipped');
+ assert.ok(job.get('legacy-midnight').due<midnight);
+ assert.equal(job.get('policy-exclusion').state,'skipped');
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_jobs WHERE target_id='three'").get().n,0);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_jobs WHERE id='coverage:track:one:1'").get().n,1);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM ai_bot_jobs WHERE target_id='hidden'").get().n,2);
+ for(const offset of [300,600,900,1200,1500])await runBotEngine(f.env,tick+offset,{reconcile:true});
+ assert.equal(job.get('legacy-owner').state,'done');
+ assert.equal(job.get('legacy-midnight').state,'done');
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='one' AND deleted_at=0").get().n,2);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='two' AND deleted_at=0").get().n,1);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='three' AND deleted_at=0").get().n,1);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='hidden' AND deleted_at=0").get().n,2);
+ assert.equal(f.sql.prepare("SELECT deleted_at FROM comments WHERE id='removed-by-creator'").get().deleted_at,1);
+});
+
+test('backs off failed jobs and resumes after matching active accounts return',async t=>{
+ const f=await setup(t);await f.seed();await f.enabled({gifts:false});f.publish();f.due();
+ f.sql.exec("UPDATE ai_bots SET active=0; UPDATE ai_bot_jobs SET attempts=4 WHERE target_id='hidden'");
+ const tick=at();await runBotEngine(f.env,tick);
+ const read=()=>f.sql.prepare("SELECT state,attempts,due FROM ai_bot_jobs WHERE target_id='hidden'").get();
+ const retry=read();
+ assert.equal(retry.state,'failed');assert.equal(retry.attempts,5);assert.ok(retry.due>tick);
+ f.sql.exec('UPDATE ai_bots SET active=1');
+ await runBotEngine(f.env,retry.due-1);assert.deepEqual(read(),retry);
+ await runBotEngine(f.env,retry.due);
+ assert.equal(read().state,'done');
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='hidden'").get().n,1);
 });
 test('gift bot selection starts at a random index, wraps, and skips inactive/capped/blocked profiles',async t=>{
  const f=await setup(t);await f.seed(5);

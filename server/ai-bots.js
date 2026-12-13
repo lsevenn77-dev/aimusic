@@ -6,7 +6,8 @@ import {BOT_DEFAULTS,BOT_CATEGORIES,BOT_STYLES,botConfig} from '../shared/ai-bot
 import {giftDay} from '../shared/gifts.js';
 import {botPersonality,musicGenres,preferenceScore} from './bot-personalities.js';
 import {generateBotComment} from './bot-comment-ai.js';
-import {isRequestedCommentRefresh,replacePreviousBotComments} from './bot-comment-refresh.js';
+import {COMMENT_REFRESH_ID,isRequestedCommentRefresh,replacePreviousBotComments} from './bot-comment-refresh.js';
+import {commentCredits,commentJobID,reconcileTrackComments,reopenLegacyCommentJobs,supportedTrack,supportPolicy} from './bot-comment-coverage.js';
 import {nickname,requireAvailableBotNickname,botNicknameWrite} from './nicknames.js';
 
 const base='/api/admin/ai-bots';
@@ -30,7 +31,7 @@ export async function aiBotsRoute(req,env,path,user){
   const b=await req.json();let config;try{config=botConfig(b.config);}catch(e){fail(400,e.message);}
   const at=now(),s=await botSettings(env);if(b.revision!==s.revision)fail(409,'설정이 변경되었습니다. 새로고침해 주세요.');
   const key=id();await env.DB.batch([
-   query(env,'UPDATE ai_bot_settings SET json=?,revision=revision+1,updated=? WHERE id=1 AND revision=?',JSON.stringify(config),at,b.revision),
+   query(env,"UPDATE ai_bot_settings SET json=json_patch(?,json_object('_commentCoverage',json_extract(json,'$._commentCoverage'))),revision=revision+1,updated=? WHERE id=1 AND revision=?",JSON.stringify(config),at,b.revision),
    query(env,'INSERT INTO ai_bot_audit SELECT ?,?,?,?,? WHERE changes()>0',key,user.id,'settings',JSON.stringify(config),at)
   ]);if(!await one(env,'SELECT 1 FROM ai_bot_audit WHERE id=?',key))fail(409,'설정이 변경되었습니다.');
   return json({config,revision:s.revision+1});
@@ -125,7 +126,7 @@ export async function aiBotsRoute(req,env,path,user){
  if(tail==='/retry'&&method==='POST'){
   const b=await req.json(),jid=str(b.id,200);await env.DB.batch([query(env,"UPDATE ai_bot_jobs SET state='pending',attempts=0,due=?,updated=? WHERE id=? AND state='failed'",now(),now(),jid),audit(env,user,'job_retry',{id:jid})]);return json({ok:true});
  }
- if(tail==='/run'&&method==='POST'){await audit(env,user,'engine_run',{}).run();return json(await runBotEngine(env));}
+ if(tail==='/run'&&method==='POST'){await audit(env,user,'engine_run',{}).run();return json(await runBotEngine(env,now(),{reconcile:true}));}
  if(tail==='/existing-targets'&&method==='GET')return json({targets:await rows(env,`SELECT 'track' target_type,t.id,t.title,t.user_id owner_id,u.name owner_name,CASE WHEN t.kind='original' THEN 'original' ELSE t.cover_mode END category FROM tracks t JOIN users u ON u.id=t.user_id WHERE t.status='published' AND u.account_type='human' AND (t.kind='original' OR t.duet_open=0) UNION ALL SELECT 'dubbing',p.id,p.title,p.owner_id,u.name,'dubbing' FROM dubbing_projects p JOIN users u ON u.id=p.owner_id WHERE p.state='complete' AND p.visibility='public' AND p.deleted_at=0 AND u.account_type='human' LIMIT 100`)});
  if(tail==='/test-existing'&&method==='POST'){
   const b=await req.json(),type=b.target_type,targetId=str(b.target_id,80),s=await botSettings(env);
@@ -192,17 +193,21 @@ const heartbeatDue=new WeakMap();
 export function queueBotHeartbeat(env,ctx,at=now()){
  if(!env.DB||!ctx?.waitUntil||at<(heartbeatDue.get(env.DB)||0))return;
  heartbeatDue.set(env.DB,at+60);
- ctx.waitUntil(runBotEngine(env,at).then(async()=>{
+ ctx.waitUntil(runBotEngine(env,at,{reconcile:true}).then(async()=>{
   const pending=await one(env,"SELECT min(due) due FROM ai_bot_jobs WHERE id LIKE 'refresh:20261104:%' AND state='pending'");
   if(pending?.due!=null)heartbeatDue.set(env.DB,Math.min(at+60,Math.max(now()+10,pending.due)));
  }).catch(()=>{console.error('AI support processing pending');}));
 }
 
-export async function runBotEngine(env,at=now()){
+export async function runBotEngine(env,at=now(),{reconcile=false}={}){
  const s=await botSettings(env),c=s.config;if(!c.enabled)return {stopped:true,processed:0};
  const token=id(),lease=await one(env,"UPDATE ai_bot_settings SET lease_token=?,lease_until=? WHERE id=1 AND lease_until<=? AND revision=? RETURNING id",token,at+120,at,s.revision);if(!lease)return {busy:true,processed:0};
  let processed=0,failed=0;const started=Date.now();
  try{
+  if(c.comments){
+   await reopenLegacyCommentJobs(env,at);
+   if(reconcile)await reconcileTrackComments(env,s,token,at);
+  }
   // Migrations precede Worker replacement. Older Workers must not consume this
   // refresh until code supporting its guarded replacement has been deployed.
   await run(env,"UPDATE ai_bot_jobs SET state='pending' WHERE state='refresh_waiting' AND id LIKE 'refresh:20261104:%' AND EXISTS(SELECT 1 FROM ai_bot_audit WHERE id='comment-refresh:20261104' AND action='comment_refresh_requested')");
@@ -210,59 +215,88 @@ export async function runBotEngine(env,at=now()){
   const batch=Math.max(1,Math.min(15,Math.floor(Number(env.AI_BOTS_BATCH_SIZE)||(refreshing?15:3))));
   const globalQuiet=!!await one(env,recentComments+' LIMIT 1',...commentWindow(Math.max(at,now()),commentGap));
   // A batch of deferred comments must not prevent gift jobs from being considered.
-  const jobs=await rows(env,`SELECT * FROM ai_bot_jobs WHERE state='pending' AND due<=? AND (?=0 OR action!='comment') ORDER BY ${c.newPriority?`EXISTS(SELECT 1 FROM users newbie WHERE newbie.id=ai_bot_jobs.owner_id AND newbie.created>=${at-604800}) DESC,`:''}due,id LIMIT ?`,at,globalQuiet?1:0,batch);
+  const jobs=await rows(env,`SELECT * FROM ai_bot_jobs WHERE state IN ('pending','failed') AND due<=?
+   AND (state='pending' OR action='comment') AND (?=0 OR action!='comment')
+   ORDER BY ${c.newPriority?`EXISTS(SELECT 1 FROM users newbie WHERE newbie.id=ai_bot_jobs.owner_id AND newbie.created>=${at-604800}) DESC,`:''}due,id LIMIT ?`,at,globalQuiet?1:0,batch);
   for(const job of jobs){
    if(Date.now()-started>8000)break;
    try{await processBotJob(env,job,s,token,at);processed++;}
-   catch(e){failed++;await run(env,"UPDATE ai_bot_jobs SET attempts=attempts+1,state=CASE WHEN attempts>=4 THEN 'failed' ELSE 'pending' END,due=?,updated=?,error=? WHERE id=? AND state='pending'",at+Math.min(3600,60*2**job.attempts),at,String(e.message).slice(0,300),job.id);}
+   catch(e){
+    failed++;
+    const delay=Math.min(3600,60*2**job.attempts);
+    await run(env,`UPDATE ai_bot_jobs SET attempts=attempts+1,state=CASE WHEN attempts>=4 THEN 'failed' ELSE 'pending' END,
+     due=?,updated=?,error=? WHERE id=? AND state IN ('pending','failed')
+     AND EXISTS(SELECT 1 FROM ai_bot_settings WHERE id=1 AND lease_token=?)`,at+delay,at,String(e.message).slice(0,300),job.id,token);
+   }
   }
  }finally{await run(env,"UPDATE ai_bot_settings SET lease_token='',lease_until=0 WHERE id=1 AND lease_token=?",token);}
  return {processed,failed};
 }
 async function processBotJob(env,j,s,token,at){
  const refresh=await isRequestedCommentRefresh(env,j);
- const c=s.config,day=giftDay(at),target=j.target_type==='track'?await one(env,"SELECT t.*,t.user_id owner_id,u.account_type FROM tracks t JOIN users u ON u.id=t.user_id WHERE t.id=? AND t.status='published' AND (t.kind='original' OR t.duet_open=0)",j.target_id):await one(env,"SELECT p.*,u.account_type FROM dubbing_projects p JOIN users u ON u.id=p.owner_id WHERE p.id=? AND p.state='complete' AND p.visibility='public' AND p.deleted_at=0 AND NOT EXISTS(SELECT 1 FROM track_reports r WHERE r.dubbing_id=p.id AND r.status IN ('removed','appealed','upheld'))",j.target_id);
- const skip=reason=>run(env,"UPDATE ai_bot_jobs SET state='skipped',error=?,updated=? WHERE id=? AND state='pending'",reason,at,j.id);
+ const c=s.config,comments=j.action==='comment',track=j.target_type==='track';
+ const target=track?await one(env,`SELECT t.*,t.user_id owner_id,u.account_type FROM tracks t JOIN users u ON u.id=t.user_id WHERE t.id=? AND u.provider!='deleted' AND ${supportedTrack('t')}`,j.target_id):await one(env,"SELECT p.*,u.account_type FROM dubbing_projects p JOIN users u ON u.id=p.owner_id WHERE p.id=? AND u.provider!='deleted' AND p.state='complete' AND p.visibility='public' AND p.deleted_at=0 AND NOT EXISTS(SELECT 1 FROM track_reports r WHERE r.dubbing_id=p.id AND r.status IN ('removed','appealed','upheld'))",j.target_id);
+ const skip=reason=>run(env,`UPDATE ai_bot_jobs SET state='skipped',error=?,updated=? WHERE id=? AND state IN ('pending','failed')
+  AND EXISTS(SELECT 1 FROM ai_bot_settings WHERE id=1 AND revision=? AND lease_token=?)`,reason,at,j.id,s.revision,token);
  if(!target||target.account_type!=='human'||target.owner_id!==j.owner_id)return skip('대상이 비공개·삭제되었거나 지원 대상이 아닙니다.');
  const kind=j.category.replace(/^first:/,''),first=j.category.startsWith('first:');
  if(!['comment','gift'].includes(j.action)||!c.kinds.includes(kind)||!refresh&&c.newOnly&&!first||j.action==='comment'&&j.slot>=c.comments||j.action==='gift'&&!c.gifts)return skip('현재 지원 설정에서 제외되었습니다.');
- const scheduled=j.action==='comment' && j.id==='ai:'+j.target_type+':'+j.target_id+':comment:'+j.slot;
- const deadline=scheduled ? j.created+[3600,10800,86400,172800][j.slot] : Infinity;
- if(Math.max(at,now())>deadline)return skip('댓글 게시 가능 시간이 지났습니다.');
- const column=j.target_type==='track'?'track_id':'dubbing_id';
- const real=(await one(env,`SELECT count(DISTINCT member_id) n FROM (SELECT c.user_id member_id FROM comments c JOIN users u ON u.id=c.user_id WHERE c.${column}=? AND c.deleted_at=0 AND u.account_type='human' AND c.user_id!=? UNION SELECT l.user_id FROM likes l JOIN users u ON u.id=l.user_id WHERE l.${column}=? AND u.account_type='human' AND l.user_id!=?)`,j.target_id,j.owner_id,j.target_id,j.owner_id)).n;
+ const column=track?'track_id':'dubbing_id';
+ const reactions=`SELECT count(DISTINCT member_id) n FROM (SELECT c.user_id member_id FROM comments c JOIN users u ON u.id=c.user_id WHERE c.${column}=? AND c.deleted_at=0 AND u.account_type='human' AND c.user_id!=? UNION SELECT l.user_id FROM likes l JOIN users u ON u.id=l.user_id WHERE l.${column}=? AND u.account_type='human' AND l.user_id!=?)`;
+ const reactionArgs=[j.target_id,j.owner_id,j.target_id,j.owner_id];
+ const real=(await one(env,reactions,...reactionArgs)).n;
  if(!refresh&&real>=c.humanThreshold)return skip('실제 회원 응원이 충분합니다.');
- if(!refresh&&j.action==='comment'&&Math.random()*100>=c.probability)return skip('작성 확률에 따라 생략되었습니다.');
- const ownerCount=(await one(env,'SELECT count(DISTINCT target_type||target_id) n FROM ai_bot_activities WHERE owner_id=? AND day=?',j.owner_id,day)).n;
- const already=await one(env,'SELECT 1 FROM ai_bot_activities WHERE target_type=? AND target_id=?',j.target_type,j.target_id);
- if(!refresh&&(c.creatorDaily===0||ownerCount>=c.creatorDaily&&!already))return skip('창작자 일일 지원 한도입니다.');
+ const aid='activity:'+j.id;
+ let commentId=comments?commentJobID(j):null;
+ const credits=comments?commentCredits(j.target_type,'?'):'';
+ if(comments){
+  const coverage=await one(env,`SELECT ${credits} n,(SELECT COALESCE(deleted_by,'') FROM comments WHERE id=?) used,
+   EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?) recorded`,j.target_id,j.target_id,commentId,aid);
+  if(coverage.n>=c.comments||coverage.recorded)return skip(supportPolicy.complete);
+  if(coverage.used===COMMENT_REFRESH_ID&&commentId!=='ai-comment-'+j.id){
+   // Old slot IDs can still belong to replacements completed in November.
+   commentId='ai-comment-'+j.id;
+   if(await one(env,'SELECT 1 FROM comments WHERE id=?',commentId))return skip(supportPolicy.complete);
+  }else if(coverage.used!=null)return skip(supportPolicy.complete);
+  if(track&&!musicGenres(target).length)throw new Error(supportPolicy.noGenre);
+ }
  // Delay is not a failure or a skip. Leave the original due time for fairness.
- if(j.action==='comment'&&await currentComment(env,j,Math.max(at,now()),c))return;
- const bot=await selectSupportBot(env,j,day,Math.random,target);
+ if(comments&&await currentComment(env,j,Math.max(at,now()),c))return;
+ if(!refresh&&comments&&Math.random()*100>=c.probability)return skip('작성 확률에 따라 생략되었습니다.');
+ const bot=await selectSupportBot(env,j,giftDay(comments?Math.max(at,now()):at),Math.random,target);
  if(!bot)throw new Error(j.action==='comment'?'성격·선호 장르가 맞는 활성 계정 또는 계정별 일일 여유가 없습니다.':'활성 계정 또는 계정별 일일 여유가 없습니다.');
  let body='',quantity=0;
- if(j.action==='comment'){
-  const count=await one(env,"SELECT count(*) n FROM ai_bot_activities WHERE day=? AND action='comment'",day);
-  if(count.n>=c.dailyComments){await run(env,"UPDATE ai_bot_jobs SET due=?,updated=? WHERE id=? AND state='pending'",Math.floor(Date.parse(giftDay(at+86400)+'T00:00:00+09:00')/1000),at,j.id);return;}
+ if(comments){
   body=await generateBotComment(env,{job:j,target,bot,personality:botPersonality(bot)});
  }else quantity=c.giftMin+Math.floor(Math.random()*(c.giftMax-c.giftMin+1));
- const aid='activity:'+j.id,comments=j.action==='comment',limit=comments?c.dailyComments:c.dailyGifts;
- const writtenAt=comments?Math.max(at,now()):at;
- if(writtenAt>deadline)return skip('댓글 게시 가능 시간이 지났습니다.');
+ const writtenAt=comments?Math.max(at,now()):at,day=giftDay(writtenAt);
  const pacing=comments?" AND NOT EXISTS("+recentComments+" OR (action='comment' AND target_type=? AND target_id=? AND created>?))":"";
  const paceArgs=comments?[...commentWindow(writtenAt,commentGap),j.target_type,j.target_id,writtenAt-Math.max(commentGap,c.commentMin)]:[];
- const liveTarget=j.target_type==='track'?"EXISTS(SELECT 1 FROM tracks WHERE id=? AND user_id=? AND status='published' AND (kind='original' OR duet_open=0))":"EXISTS(SELECT 1 FROM dubbing_projects WHERE id=? AND owner_id=? AND state='complete' AND visibility='public' AND deleted_at=0)";
- const guard=`EXISTS(SELECT 1 FROM ai_bot_settings WHERE id=1 AND revision=? AND lease_token=? AND lease_until>? AND json_extract(json,'$.enabled')=1) AND EXISTS(SELECT 1 FROM ai_bots b WHERE b.user_id=? AND b.active=1 AND b.daily_limit>(SELECT count(*) FROM ai_bot_activities a WHERE a.bot_id=b.user_id AND a.day='${day}')) AND (SELECT COALESCE(${comments?'count(*)':'sum(quantity)'},0) FROM ai_bot_activities WHERE day=? AND action=?) + ?<=? AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?)) AND ${liveTarget}${pacing}`;
- await env.DB.batch([
-  query(env,`INSERT OR IGNORE INTO ai_bot_activities(id,job_id,bot_id,owner_id,target_type,target_id,action,body,quantity,created,day) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${guard}`,aid,j.id,bot.user_id,j.owner_id,j.target_type,j.target_id,j.action,body,quantity,writtenAt,day,s.revision,token,Math.max(at,now()),bot.user_id,day,j.action,comments?1:quantity,limit,j.owner_id,bot.user_id,bot.user_id,j.owner_id,j.target_id,j.owner_id,...paceArgs),
-  comments?query(env,`INSERT OR IGNORE INTO comments(id,track_id,dubbing_id,user_id,body,created) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?)`,refresh?'ai-comment-'+j.id:'ai-comment-'+j.target_type+'-'+j.target_id+'-'+j.slot,j.target_type==='track'?j.target_id:null,j.target_type==='dubbing'?j.target_id:null,bot.user_id,body,writtenAt,aid):query(env,`INSERT OR IGNORE INTO ai_support_gifts(id,job_id,sender_id,owner_id,target_type,target_id,quantity,created) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?)`,'gift:'+j.id,j.id,bot.user_id,j.owner_id,j.target_type,j.target_id,quantity,at,aid),
-  query(env,"UPDATE ai_bot_jobs SET state='done',updated=?,error='' WHERE id=? AND EXISTS(SELECT 1 FROM ai_bot_activities WHERE id=?)",at,j.id,aid),
+ const liveTarget=track?`EXISTS(SELECT 1 FROM tracks t WHERE t.id=? AND t.user_id=? AND ${supportedTrack('t')})`:"EXISTS(SELECT 1 FROM dubbing_projects WHERE id=? AND owner_id=? AND state='complete' AND visibility='public' AND deleted_at=0)";
+ const guard=`EXISTS(SELECT 1 FROM ai_bot_settings WHERE id=1 AND revision=? AND lease_token=? AND lease_until>? AND json_extract(json,'$.enabled')=1)
+  AND EXISTS(SELECT 1 FROM ai_bot_jobs WHERE id=? AND state IN ('pending','failed'))
+  AND EXISTS(SELECT 1 FROM ai_bots b WHERE b.user_id=? AND b.active=1 AND b.daily_limit>
+   (SELECT count(*) FROM ai_bot_activities a WHERE a.bot_id=b.user_id AND a.day=?))
+  AND NOT EXISTS(SELECT 1 FROM user_blocks WHERE (user_id=? AND blocked_id=?) OR (user_id=? AND blocked_id=?))
+  AND ${liveTarget}`;
+ const giftQuota="(SELECT COALESCE(sum(quantity),0) FROM ai_bot_activities WHERE day=? AND action='gift') + ?<=?";
+ const quota=comments?`NOT EXISTS(SELECT 1 FROM comments WHERE id=?) AND ${credits}<?${pacing}`:giftQuota;
+ const quotaArgs=comments?[commentId,j.target_id,j.target_id,c.comments,...paceArgs]:[day,quantity,c.dailyGifts];
+ const reactionGuard=comments&&!refresh?` AND (${reactions})<?`:'';
+ const [activity]=await env.DB.batch([
+  query(env,`INSERT OR IGNORE INTO ai_bot_activities(id,job_id,bot_id,owner_id,target_type,target_id,action,body,quantity,created,day)
+   SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${guard} AND ${quota}${reactionGuard}`,aid,j.id,bot.user_id,j.owner_id,j.target_type,j.target_id,j.action,body,quantity,writtenAt,day,
+   s.revision,token,Math.max(at,now()),j.id,bot.user_id,day,j.owner_id,bot.user_id,bot.user_id,j.owner_id,j.target_id,j.owner_id,...quotaArgs,...(reactionGuard?[...reactionArgs,c.humanThreshold]:[])),
+  comments?query(env,'INSERT INTO comments(id,track_id,dubbing_id,user_id,body,created) SELECT ?,?,?,?,?,? WHERE changes()>0',
+   commentId,track?j.target_id:null,track?null:j.target_id,bot.user_id,body,writtenAt):query(env,`INSERT INTO ai_support_gifts(id,job_id,sender_id,owner_id,target_type,target_id,quantity,created) SELECT ?,?,?,?,?,?,?,? WHERE changes()>0`,'gift:'+j.id,j.id,bot.user_id,j.owner_id,j.target_type,j.target_id,quantity,at),
+  query(env,"UPDATE ai_bot_jobs SET state='done',updated=?,error='' WHERE id=? AND changes()>0",at,j.id),
   ...(refresh?replacePreviousBotComments(env,aid,at):[query(env,`INSERT OR IGNORE INTO ai_support_follows(bot_id,owner_id,activity_id,created) SELECT a.bot_id,a.owner_id,a.id,a.created FROM ai_bot_activities a JOIN ai_bot_jobs j ON j.id=a.job_id JOIN users u ON u.id=a.owner_id WHERE a.id=? AND j.state='done' AND u.account_type='human' AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=a.bot_id AND b.blocked_id=a.owner_id) OR (b.user_id=a.owner_id AND b.blocked_id=a.bot_id))`,aid)])
  ]);
- // Daily caps pause work until the next KST day; stopping leaves jobs untouched.
- if(!await one(env,'SELECT 1 FROM ai_bot_activities WHERE id=?',aid)){
-  const current=await botSettings(env);if(current.revision!==s.revision||!current.config.enabled||comments&&await currentComment(env,j,Math.max(writtenAt,now()),c))return;
-  await run(env,'UPDATE ai_bot_jobs SET due=?,updated=? WHERE id=? AND state=\'pending\'',Math.floor(Date.parse(giftDay(at+86400)+'T00:00:00+09:00')/1000),at,j.id);
+ // Only the retained gift quota waits for the next KST day.
+ if(!comments&&!activity.meta.changes&&!(await one(env,`SELECT ${giftQuota} available`,...quotaArgs)).available){
+  await run(env,`UPDATE ai_bot_jobs SET due=?,updated=? WHERE id=? AND state='pending'
+   AND EXISTS(SELECT 1 FROM ai_bot_settings WHERE id=1 AND revision=? AND lease_token=?)`,
+   Math.floor(Date.parse(giftDay(at+86400)+'T00:00:00+09:00')/1000),at,j.id,s.revision,token);
  }
 }
 

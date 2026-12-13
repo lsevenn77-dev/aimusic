@@ -107,11 +107,16 @@ test('two or three distinct actors post only generated comments, provider failur
  await runBotEngine(f.env,tick+603);assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='two'").get().n,0);
 });
 
-test('overdue automatic comments expire without creating public activity',async t=>{
+test('overdue automatic comments still execute, with the original interval between posts',async t=>{
  const f=await seed(t);
  f.sql.exec("UPDATE tracks SET status='published' WHERE id='hidden'");
- await runBotEngine(f.env,now()+10801);
- const jobs=f.sql.prepare("SELECT state FROM ai_bot_jobs WHERE target_id='hidden' AND action='comment'").all();
- assert.deepEqual(jobs.map(j=>j.state),['skipped','skipped']);
- assert.equal(f.sql.prepare("SELECT count(*) n FROM comments WHERE track_id='hidden'").get().n,0);
+ t.mock.method(globalThis,'fetch',async()=>response(crypto.randomUUID().replaceAll('-','')+' 반갑네요.'));
+ const tick=now()+10801;
+ await runBotEngine(f.env,tick);
+ const states=()=>f.sql.prepare("SELECT state FROM ai_bot_jobs WHERE target_id='hidden' AND action='comment' ORDER BY slot").all().map(j=>j.state);
+ assert.deepEqual(states(),['done','pending']);
+ await runBotEngine(f.env,tick+299);
+ assert.deepEqual(states(),['done','pending']);
+ await runBotEngine(f.env,tick+300);
+ assert.deepEqual(states(),['done','done']);
 });
