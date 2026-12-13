@@ -82,14 +82,20 @@ test('a revoked initial crew read disables the composer without retaining chat c
  assert.doesNotMatch(f.log.innerHTML,/불러오는 중|Ready immediately/);
 });
 
-test('crew conversations use DM bubbles, profile links, role actions and escaped names',()=>{
+test('crew and direct messages keep profile links and escaped text without inline menus',()=>{
  const f=fixture(()=>new Promise(()=>{}));
  const msg={id:'m',profile_id:'singer',user_id:'other',name:'<Singer>',body:'Hello <friend>',created:1};
  f.context.esc=value=>String(value??'').replaceAll('<','&lt;').replaceAll('>','&gt;');
+ f.context.AifectSupport={reportMenu:()=>'<details class="support-options">신고</details>'};
  const html=f.context.chatHTML([msg],null,{id:'crew',owner:false});
  assert.match(html,/class="dm-message /);assert.match(html,/class="dm-bubble"/);
  assert.match(html,/#producer\/singer/);assert.match(html,/&lt;friend&gt;/);assert.doesNotMatch(html,/<Singer>/);
- const owner=f.context.chatHTML([msg],null,{id:'crew',owner:true});assert.match(owner,/data-crew-member="singer"/);
+ const owner=f.context.chatHTML([msg],null,{id:'crew',owner:true});
+ const direct=f.context.chatHTML([msg],{id:'singer',name:msg.name});
+ for(const row of [html,owner,direct]){
+  assert.doesNotMatch(row,/data-crew-member|chat-author-menu|support-options/);
+  assert.match(row,/<div class="chat-message-meta"><time>/);
+ }
  const mine=f.context.chatHTML([{...msg,user_id:'user'}],null,{id:'crew'});assert.match(mine,/dm-message mine/);
 });
 
