@@ -79,13 +79,20 @@ function crewBannerGameId(catalog){return catalog?.weekly_game_id??catalog?.acti
 function crewGameMenuHTML(catalog,now=Date.now()){
  if(!catalog?.ends_at || now>=catalog.ends_at*1000 ||
     now<Date.parse(catalog.week_start+'T00:00:00+09:00'))return '';
- const game=catalog.games.find(game=>game.id===crewBannerGameId(catalog));
+ const closed=now>=catalog.banner_ends_at*1000;
+ const game=closed?catalog.next_game:catalog.games.find(game=>game.id===crewBannerGameId(catalog));
  if(!game)return '<span class="field-help">이번 주 크루 경쟁 게임을 준비 중입니다.</span>';
  const crop=crewBannerCrops[game.id];
  const clipId='crew-banner-'+game.id;
  const art=crop?`<svg viewBox="${crop.view}" aria-hidden="true" focusable="false"><defs><clipPath id="${clipId}"><path d="${crop.outline}"/></clipPath></defs>
    <image href="${esc(game.banner_art)}" width="1086" height="362" clip-path="url(#${clipId})"/></svg>`:`<img src="${esc(game.banner_art)}" alt="">`;
- return `<a class="crew-game-entry" href="${esc(game.href)}" aria-label="이번 주 크루 경쟁 게임: ${esc(game.banner_title)}. 플레이">${art}</a>`;
+ const award=catalog.award;
+ const result=award?'개인 '+Number(award.place)+'위 · '+Number(award.amount)+'S 지급 완료':catalog.settled?'이번 주 정산 완료 · 지급 대상 아님':'이번 주 도전 종료 · 일요일 정산 중';
+ const rewards='<details class="crew-prizes"><summary>개인 순위 실버 보상</summary><p>1위 100S · 2위 70S · 3~10위 50S · 11~100위 10S</p><p>월요일 0시부터 토요일 자정까지 도전할 수 있어요. 일요일에 자동 지급하며 동점자는 같은 보상을 받아요.</p></details>';
+ if(closed)return `<div class="crew-sunday"><strong>${result}</strong>
+  <p>다음 게임은 월요일 0시에 열려요.</p>
+  <div class="crew-game-entry" role="img" aria-label="다음 게임 ${esc(game.banner_title)}">${art}</div></div>${rewards}`;
+ return `<a class="crew-game-entry" href="${esc(game.href)}" aria-label="이번 주 크루 경쟁 게임: ${esc(game.banner_title)}. 플레이">${art}</a>${rewards}`;
 }
 function bindCrewGameMenu(initialCatalog){
  const root=document.querySelector('[data-crew-games]');
@@ -103,17 +110,17 @@ function bindCrewGameMenu(initialCatalog){
  }
  function schedule(){
   clearTimeout(boundary);
-  const remaining=(catalog?.ends_at||0)*1000-Date.now();
+  const remaining=(catalog?.active_game_id?catalog.banner_ends_at:catalog?.ends_at||0)*1000-Date.now();
   if(remaining>0)boundary=setTimeout(refresh,remaining);
  }
  async function loadRacingSummary(){
-  if(crewBannerGameId(catalog)!=='racing'||!root.querySelector('.crew-game-entry')||document.hidden||rankingPending)return;
+  if(!catalog?.active_game_id||crewBannerGameId(catalog)!=='racing'||!root.querySelector('.crew-game-entry')||document.hidden||rankingPending)return;
   const week=catalog.week;
   if(rankingWeek===week&&Date.now()-rankingCheck<120000)return;
   rankingPending=true;
   try{
    const data=await api('/api/crew-racing/lobby','GET',undefined,{fresh:true,signal:controller.signal});
-   if(!current()||catalog.week!==week||crewBannerGameId(catalog)!=='racing'||!root.querySelector('.crew-game-entry'))return;
+   if(!current()||!catalog.active_game_id||catalog.week!==week||crewBannerGameId(catalog)!=='racing'||!root.querySelector('.crew-game-entry'))return;
    rankingWeek=week;rankingCheck=Date.now();
    root.querySelector('.crew-game-summary')?.remove();
    const standing=data.week===week&&data.crew===crew&&data.ranking?.find(row=>row.crew_id===crew);

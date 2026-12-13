@@ -1,3 +1,4 @@
+import {latestGameSettlement} from './crew-game-awards.js';
 import {captureOwnerBackup} from './oneoff-support-backup.js';
 import {effectiveUntilSQL,eventUntilSQL} from './premium-event.js';
 import {libraryMigrationStatus} from './library-migration.js';
@@ -88,7 +89,7 @@ async function stats(env,a) {
   WHERE t.status!='deleted' AND r.status IN ('pending','appealed')) + ${openDubbingReportCountSQL} pending_content_reports,
  (SELECT COUNT(*) FROM admin_email_bugs) registered_email_bugs,
  (SELECT COALESCE(SUM(gold),0) FROM admin_test_gold_grants WHERE created>=?) test_gold_granted`,cutoff,now(),cutoff,cutoff);
- return {days,from:cutoff,as_of:now(),...counts,...await reviewCounts(env),welcome_notice:await welcomeNoticeStatus(env),premium_open_notice:await premiumOpenNoticeStatus(env),playlist_cleanup:await playlistCleanupStatus(env),library_v2:await libraryMigrationStatus(env),ranking_audit:await rankingAudit(env),lyric_analysis:await lyricAnalysisStatus(env),bot_comment_refresh:await commentRefreshStatus(env),bot_nicknames:await botNicknameStatus(env)};
+ return {days,from:cutoff,as_of:now(),...counts,...await reviewCounts(env),welcome_notice:await welcomeNoticeStatus(env),premium_open_notice:await premiumOpenNoticeStatus(env),playlist_cleanup:await playlistCleanupStatus(env),library_v2:await libraryMigrationStatus(env),crew_game_settlement:await latestGameSettlement(env),ranking_audit:await rankingAudit(env),lyric_analysis:await lyricAnalysisStatus(env),bot_comment_refresh:await commentRefreshStatus(env),bot_nicknames:await botNicknameStatus(env)};
 }
 async function reports(env,a) {
  const status=a.status??'pending',filter=status==='all'?'1=1':'r.status=?',args=status==='all'?[]:[status];

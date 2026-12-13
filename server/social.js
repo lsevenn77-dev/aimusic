@@ -7,6 +7,7 @@ import {CREW_JOIN_SUFFIX,crewWelcomeActions,crewWelcomeMessage} from './crew-wel
 import {noticeConversations} from './welcome-notices.js';
 import {officialNoticeChannel} from './official-notices.js';
 import {crewGameCatalog} from './crew-game-catalog.js';
+import {receiptQuery,withReceipt,memberGameMenu} from './crew-game-awards.js';
 import {profileCoverParticipation,dubRecruitingSQL,finished as dubFinishedSQL,dubAudioReadySQL,dubbingParticipantCountSQL,dubbingSubmittedCountSQL} from './profile-works.js';
 import {syncCrewGrowth,crewGrowthSnapshot,crewMissionQuery,crewCapacitySQL} from './crew-growth.js';
 import {CREW_ROLE_LIMITS,CREW_ROLE_ALIAS,crewSettings,assertCrewLevel,auditCrew} from './crew-v3.js';
@@ -131,6 +132,8 @@ function crewDubbingQuery(env,cid,uid,webWorks){
 }
 async function crewDetail(env,cid,user,webWorks=false){
  await syncCrewGrowth(env,cid);
+ const menu=await crewGameCatalog(env,cid);
+ const showReceipt=user&&menu.server_now>=menu.banner_ends_at;
  // One DB round trip after XP synchronization: read the entire live snapshot.
  // Do not cache membership, bans, or viewer-filtered music between requests.
  const result=await env.DB.batch([
@@ -141,7 +144,8 @@ async function crewDetail(env,cid,user,webWorks=false){
  query(env,'SELECT 1 FROM crew_bans WHERE crew_id=? AND user_id=?',cid,user?.id||''),
  crewDubbingQuery(env,cid,user?.id||'',webWorks),
  crewMissionQuery(env,cid),query(env,'SELECT 1 FROM crew_members WHERE user_id=? LIMIT 1',user?.id||''),
- ...(webWorks&&user?[query(env,"SELECT 1 FROM crew_applications WHERE crew_id=? AND user_id=? AND state='pending'",cid,user.id)]:[])]);
+ ...(webWorks&&user?[query(env,"SELECT 1 FROM crew_applications WHERE crew_id=? AND user_id=? AND state='pending'",cid,user.id)]:[]),
+ ...(showReceipt?[receiptQuery(env,user.id,menu)]:[])]);
  const c=result[0].results[0],membership=result[1].results[0]||null,members=result[2].results,tracks=result[3].results.map(trackClassification),ban=result[4].results[0];
  if(!c)fail(404,'크루를 찾을 수 없습니다.');if(c.join_policy==='invite_only'&&!membership)fail(403,'크루 회원만 볼 수 있습니다.');const banned=!!ban;
  const canRecord=webWorks&&env.DUBBING_ENABLED==='true'&&recordingEnabled(env);
@@ -155,14 +159,14 @@ async function crewDetail(env,cid,user,webWorks=false){
   ordered.forEach(({work},rank)=>{work.popular_rank=rank;});
  }
  const otherCrew=!membership&&user?result[7].results[0]:null;
- return {other_crew:!!otherCrew,...(webWorks?{application_pending:!membership&&!!result[8]?.results[0]}:{}),growth:crewGrowthSnapshot(c,result[6].results),dubbings,crew:present(c),membership:membership?{...membership,fishing_preview:true,game_catalog:await crewGameCatalog(env,cid),canonical_role:CREW_ROLE_ALIAS[membership.role]}:null,members:members.map(m=>({...m,canonical_role:CREW_ROLE_ALIAS[m.role]})),tracks,banned,rules:{levels:CREW_LEVELS,...CREW_REWARDS},roles:CREW_ROLES};
+ return {other_crew:!!otherCrew,...(webWorks?{application_pending:!membership&&!!result[8]?.results[0]}:{}),growth:crewGrowthSnapshot(c,result[6].results),dubbings,crew:present(c),membership:membership?{...membership,fishing_preview:true,game_catalog:withReceipt(menu,showReceipt?result.at(-1).results[0]:null),canonical_role:CREW_ROLE_ALIAS[membership.role]}:null,members:members.map(m=>({...m,canonical_role:CREW_ROLE_ALIAS[m.role]})),tracks,banned,rules:{levels:CREW_LEVELS,...CREW_REWARDS},roles:CREW_ROLES};
 }
 export async function socialRoute(req,env,path,user){
  const inquiry=path==='/api/dm/support/inquiry';
  if(!path.startsWith('/api/crews')&&!path.startsWith('/api/dm'))return null;
  const method=req.method,url=new URL(req.url);
  const gameMenu=path.match(/^\/api\/crews\/([\w-]+)\/games$/);
- if(gameMenu){if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);await member(env,gameMenu[1],user);return json(await crewGameCatalog(env,gameMenu[1]));}
+ if(gameMenu){if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);await member(env,gameMenu[1],user);return json(await memberGameMenu(env,gameMenu[1],user.id));}
  if(path==='/api/crews'){
   if(method==='GET'){
    const mine=user?await one(env,'SELECT m.crew_id,c.name FROM crew_members m JOIN crews c ON c.id=m.crew_id WHERE m.user_id=?',user.id):null;

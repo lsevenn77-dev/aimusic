@@ -14,7 +14,11 @@ export async function walletHistory(req,env,user){
  let earned,spent;
  if(currency==='silver'){
   [earned,spent]=await Promise.all([
-   rows(env,`SELECT 'claim:'||day||':'||kind id,kind,amount,created FROM free_gift_claims WHERE user_id=? ORDER BY created DESC,day DESC,kind LIMIT 20`,uid),
+   rows(env,`SELECT * FROM (
+    SELECT 'claim:'||day||':'||kind id,kind,amount,created,'' title FROM free_gift_claims WHERE user_id=?
+    UNION ALL SELECT 'crew_game:'||a.week,'crew_game',a.amount,s.created,'크루 챌린지 개인 '||a.place||'위'
+    FROM crew_game_awards a JOIN crew_game_settlements s ON s.week=a.week WHERE a.user_id=?
+   ) ORDER BY created DESC,id DESC LIMIT 20`,uid,uid),
    rows(env,`SELECT * FROM (
     SELECT f.id,'gift' kind,f.silver amount,f.created,f.gift_name title FROM free_gifts f WHERE f.sender_id=? AND f.silver>0 AND NOT EXISTS(SELECT 1 FROM gift_inventory i WHERE i.id=f.id)
     UNION ALL SELECT 'inventory:'||request_id,'inventory',SUM(value),created,gift_name||' 구매' FROM gift_inventory WHERE user_id=? AND currency='silver' AND source='purchase' GROUP BY request_id

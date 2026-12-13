@@ -755,3 +755,11 @@ export const collaborationVoiceConsents=sqliteTable('collaboration_voice_consent
 },t=>[primaryKey({columns:[t.kind,t.workId,t.recordingId,t.userId,t.version]}),
  check('collaboration_consent_kind',sql`kind IN ('duet','dubbing')`),
  check('collaboration_consent_scope',sql`scope IN ('submitted','work')`)]);
+
+export const crewGameSettlements=sqliteTable('crew_game_settlements',{
+ week:text('week').primaryKey(),game:text('game').notNull(),batchId:text('batch_id').notNull(),created:integer('created').notNull()
+});
+export const crewGameAwards=sqliteTable('crew_game_awards',{
+ week:text('week').notNull().references(()=>crewGameSettlements.week),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),
+ place:integer('place').notNull(),points:integer('points').notNull(),amount:integer('amount').notNull()
+},t=>[primaryKey({columns:[t.week,t.userId]}),index('crew_game_awards_user').on(t.userId,t.week)]);

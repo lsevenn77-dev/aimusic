@@ -41,6 +41,7 @@ import {crewNoticeRoute} from './crew-notices.js';
 import {relationRoute} from './relations.js';
 import {decorationRoute} from './decorations.js';
 import {giftInventoryRoute} from './gift-inventory.js';
+import {settleCrewGames} from './crew-game-awards.js';
 import {crewGameCatalog} from './crew-game-catalog.js';
 import {fishingRoute} from './crew-fishing.js';
 import {rhythmRoute} from './crew-rhythm.js';
@@ -127,6 +128,7 @@ async function fetchRequest(req,env,ctx){
  try{
   if(path==='/api/integrations/workboard/stats')return await workboardStats(req,env,url.searchParams);
   queueWelcomeCampaign(req,env,ctx);
+  if(path==='/'&&req.method==='GET'&&new Date(Date.now()+9*3600000).getUTCDay()===0)queueCrewSettlement(env,ctx);
   queuePremiumOpenNotice(req,env,ctx);
   if(url.hostname==='www.aifect.co.kr'){
    url.protocol='https:';url.host='aifect.co.kr';
@@ -170,6 +172,7 @@ async function fetchRequest(req,env,ctx){
    const result=await internalRoute(req,env,path);
    if(result?.ok&&ctx?.waitUntil){
     if(path==='/internal/jobs/claim'&&req.method==='POST'){
+     queueCrewSettlement(env,ctx);
      queueConfiguredBoxRetirement(env,ctx);queueBotHeartbeat(env,ctx);retryPush(env,ctx);queueLyricAnalysis(env,ctx);
      continueNoticeJob(env,ctx);
      ctx.waitUntil(expireLoungeOriginals(env).catch(()=>console.error('Lounge retention cleanup pending')));
@@ -308,12 +311,18 @@ async function fetchRequest(req,env,ctx){
   }
   if(path==='/api/listening/photos')return await stageScenePhoto(req,env,user);
   const followPage=await followManagement(req,env,path,user);if(followPage)return followPage;
+  if(user&&path.startsWith('/api/crews/')&&req.method==='GET')queueCrewSettlement(env,ctx);
   const gameTime=Date.now();
   if(user && req.method==='POST'){
+    const submission=['/api/crew-fishing/pull','/api/crew-rhythm/finish','/api/crew-racing/finish'].includes(path)||/^\/api\/crews\/[^/]+\/jump\/finish$/.test(path);
+    if(submission&&new Date(gameTime+9*3600000).getUTCDay()===0)fail(409,'이번 주 공식 도전이 마감되었습니다.');
     const game=path==='/api/crew-fishing/cast'?'fishing':path==='/api/crew-rhythm/start'?'rhythm':
       path==='/api/crew-racing/start'?'racing':/^\/api\/crews\/[^/]+\/jump\/start$/.test(path)?'jump':null;
-    if(game && !(await crewGameCatalog(env,'',gameTime)).games.some(g=>g.id===game))
-      fail(409,'이번 주 공식 도전 종목이 아닙니다. 크루 챌린지에서 이번 주 게임을 확인해 주세요.');
+    if(game){
+      const menu=await crewGameCatalog(env,'',gameTime);
+      if(gameTime>=menu.banner_ends_at*1000)fail(409,'일요일은 정산일입니다. 월요일 0시에 다음 게임이 열려요.');
+      if(!menu.games.some(g=>g.id===game))fail(409,'이번 주 공식 도전 종목이 아닙니다. 크루 챌린지에서 이번 주 게임을 확인해 주세요.');
+    }
   }
   if(path.startsWith('/api/crew-fishing/'))return await fishingRoute(req,env,path,user,gameTime,fishingClock);
   if(path.startsWith('/api/crew-rhythm/'))return await rhythmRoute(req,env,path,user,gameTime);
@@ -436,7 +445,15 @@ function recheckProductDeletions(env,ctx,item){
   checkPendingDeletions(env,{limit:8,age:5});
  ctx.waitUntil(task.catch(error=>console.error('Product deletion check delayed',error.message)));
 }
+const crewChecks=new WeakMap();
+function queueCrewSettlement(env,ctx){
+ const ms=Date.now();
+ if(!ctx?.waitUntil||!env.DB||(crewChecks.get(env.DB)||0)>ms)return;
+ crewChecks.set(env.DB,ms+60000);
+ ctx.waitUntil(settleCrewGames(env,ms).catch(()=>console.error('Crew settlement pending')));
+}
 export default {fetch:serve,async scheduled(event,env,ctx){
+ ctx.waitUntil(settleCrewGames(env));
  ctx.waitUntil(pruneVisits(env));ctx.waitUntil(runLyricBatch(env));ctx.waitUntil(dispatchScheduledPush(env));ctx.waitUntil(runBotEngine(env,now(),{reconcile:true}));
  ctx.waitUntil(cleanScenePhotos(env));ctx.waitUntil(cleanKaraokeFiles(env));ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
  ctx.waitUntil(tossGoldTick(env));

@@ -19,6 +19,7 @@ test('each paid tier gains two actual km/h on the straight and retains the same 
 });
 
 test('official replay uses the equipped car at start despite a later equip, and preserves in-flight legacy runs',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-12T13:00:00+09:00')});
   const f=await decorationsFixture(t);
   f.sql.exec("INSERT INTO crews(id,owner_id,name,created) VALUES('racecrew','owner','레이싱',0); INSERT INTO crew_members(crew_id,user_id,role,joined) VALUES('racecrew','owner','leader',0)");
   const post=(action,payload)=>f.call('/api/crew-racing/'+action,'POST',payload);
@@ -62,6 +63,7 @@ test('racing garage defaults to the sunset coupe and charges each owned car once
 });
 
 test('racing leaderboard uses one verified weekly best per crew member',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-12T13:00:00+09:00')});
   const f=await decorationsFixture(t);
   f.sql.exec("INSERT INTO crews(id,owner_id,name,created) VALUES('racecrew','owner','레이싱',0); INSERT INTO crew_members(crew_id,user_id,role,joined) VALUES('racecrew','owner','leader',0)");
   const lobby=async()=>(await f.call('/api/crew-racing/lobby')).body;

@@ -38,18 +38,19 @@ test('crew detail, refresh endpoint and web render share the exact single select
  assert.match(html,/터보레이스/);assert.ok(html.includes(menu.games[0].href));
  assert.match(html,/crew_weekly_turbo_race\.webp/);assert.doesNotMatch(html,/비트콤보|점프러시|월척헌터/);
 });
-test('the web banner keeps the shared weekly pick through Sunday and the active menu closes Monday KST',async()=>{
+test('Saturday closes at midnight KST and Sunday previews next week without a play link',async()=>{
  const ctx=nicknameContext({esc:String});
  vm.runInContext(readFileSync(new URL('../dist/social-layouts.js',import.meta.url),'utf8'),ctx);
  const monday=Date.parse('2026-11-09T00:00:00+09:00'),saturday=monday+5*86400000,nextMonday=monday+7*86400000;
- for(const [when,expected] of [[monday,'racing'],[saturday-1,'racing'],[saturday,'racing'],[nextMonday-1,'racing']]){
+ for(const [when,expected] of [[monday,'racing'],[saturday-1,'racing'],[saturday,'racing'],[saturday+86400000-1,'racing'],[saturday+86400000,null],[nextMonday-1,null]]){
   for(const crew of ['a','b']){
    const menu=await crewGameCatalog({},crew,when);
    assert.equal(menu.active_game_id,expected);
    assert.equal(menu.weekly_game_id,'racing');
-   assert.equal(menu.banner_ends_at,nextMonday/1000);
+   assert.equal(menu.banner_ends_at,nextMonday/1000-86400);
    const html=ctx.crewGameMenuHTML(menu,when);
-   assert.match(html,/터보레이스/);assert.ok(html.includes('crew='+crew));
+   if(expected){assert.match(html,/터보레이스/);assert.ok(html.includes('crew='+crew));}
+   else {assert.match(html,/월척헌터/);assert.doesNotMatch(html,/<a |플레이/);}
   }
  }
  const friday=await crewGameCatalog({},'a',saturday-1);
@@ -84,13 +85,13 @@ test('all registered frames have equipment metadata; future normalized artwork r
  assert.deepEqual(frameDisplayAssets('/assets/new/next.png','/assets/new/next-fx.webp'),{overlay:'/assets/new/next.png',effect:'/assets/new/next-fx.webp',scale:1.5});
 });
 test('official rotation continues across the year boundary and rejects off-week starts',async t=>{
- const now=Date.parse('2026-12-13T23:59:59.999+09:00');
+ const now=Date.parse('2026-12-12T23:59:59.999+09:00');
  t.mock.timers.enable({apis:['Date'],now});
  for(const [i,id] of ['racing','fishing','rhythm','jump','racing'].entries()){
   const menu=await crewGameCatalog({},'team',now+i*604800000);
   assert.deepEqual(menu.games.map(g=>g.id),[id]);
   assert.equal(menu.active_game_id,id);
-  assert.equal(menu.ends_at*1000,now+1+i*604800000);
+  assert.equal(menu.banner_ends_at*1000,now+1+i*604800000);
  }
  const f=await fixture(t);
  for(const path of ['crew-fishing/cast','crew-rhythm/start','crews/abc/jump/start'])

@@ -321,3 +321,8 @@
  }
  #main #crew-panel-music .work-feed-filters button { padding-inline: 2px; }
 }
+#main [data-crew-detail] .crew-prizes,
+#main [data-crew-detail] .crew-sunday {font-size:14px;line-height:1.55;color:#d4d9e8}
+#main [data-crew-detail] .crew-prizes summary {cursor:pointer;padding:6px 0;color:#c8bcff}
+#main [data-crew-detail] .crew-sunday strong {color:#8eddd2}
+#main [data-crew-detail] :is(.crew-sunday,.crew-prizes) p {margin:2px 0 8px;overflow-wrap:anywhere}
