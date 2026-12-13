@@ -63,8 +63,7 @@ function myProfileStats(d,own){
   return `<div class="mp-stats">
    <a href="#follow?tab=followers">팔로워 <b>${number(followers)}</b></a>
    <a href="#follow?tab=following">팔로잉 <b>${number(d.following_count??0)}</b></a>
-   <span title="공개된 원곡·커버·듀엣·완성 더빙">작품 <b data-mp-work-total="profile_work_count">${number(d.profile_work_count??0)}</b></span>
-   <span title="내가 등록한 원곡 · 삭제 제외">제작곡 <b data-mp-work-total="produced_track_count">${number(d.produced_track_count??(d.tracks||[]).length)}</b></span></div>`;
+   <span title="공개된 원곡·커버·듀엣">공개곡 <b data-mp-work-total="public_track_count">${number(d.public_track_count??0)}</b></span></div>`;
  }
  const publicSongs=d.public_track_count??[...(d.tracks||[]),...(d.covers||[])].filter(t=>!t.status||t.status==='published').length;
  return `<div class="mp-stats">

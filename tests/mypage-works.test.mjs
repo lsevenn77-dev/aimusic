@@ -54,10 +54,12 @@ test('authenticated work feed pages across types and ties, with scoped item refr
  assert.deepEqual([digest.tracks,digest.covers,digest.dubbings],[[],[],[]]);
  const before=await list('?item=track%3Ainvite&item=track%3Ajoiner');
  assert.deepEqual(before.items.map(work=>[work.id,work.owned]),[['invite',true],['joiner',false]]);
+ assert.equal(before.summary.public_track_count,digest.public_track_count);
  assert.equal(before.summary.profile_work_count,digest.profile_work_count);
  assert.equal((await f.call('/api/uploads/invite/unpublish','POST')).status,200);
  const after=await list('?item=track%3Ainvite&item=track%3Ajoiner');
  assert.deepEqual(after.items.map(work=>[work.id,work.work_public]),[['invite',0]]);
+ assert.equal(after.summary.public_track_count,before.summary.public_track_count-2);
  assert.equal(after.summary.profile_work_count,before.summary.profile_work_count-2);
 });
 

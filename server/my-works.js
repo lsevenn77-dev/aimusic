@@ -62,5 +62,5 @@ export async function myWorksPage(env,user,params){
  const last=page.at(-1),next_cursor=!keys.length&&items.length>pageSize?last.feed_date+':'+last.key:null;
  if(!totals)return {items:page,next_cursor};
  const counts=totals[0].results[0],dubbingCount=totals[1].results[0]?.total||0;
- return {items:page,next_cursor,summary:{produced_track_count:counts.produced_track_count,profile_work_count:counts.public_track_count+dubbingCount}};
+ return {items:page,next_cursor,summary:{public_track_count:counts.public_track_count,produced_track_count:counts.produced_track_count,profile_work_count:counts.public_track_count+dubbingCount}};
 }
