@@ -99,3 +99,23 @@ test('official rotation continues across the year boundary and rejects off-week 
  t.mock.timers.tick(1);
  assert.equal((await f.call('/api/crew-racing/start','POST',{})).status,409);
 });
+test('Sunday shows the crew result and a non-interactive next game preview with no play artwork',async()=>{
+ const ctx=nicknameContext({esc:String});
+ vm.runInContext(readFileSync(new URL('../dist/social-layouts.js',import.meta.url),'utf8'),ctx);
+ const ms=Date.parse('2026-12-13T10:00:00+09:00');
+ const menu=await crewGameCatalog({},'c',ms);
+ const html=ctx.crewGameMenuHTML({...menu,settled:true,crew_place:1,award:{amount:100}},ms);
+ assert.doesNotMatch(html,/우리 크루|실버 보상/);
+ assert.match(html,/월척헌터/);assert.match(html,/월요일 0시/);
+ assert.doesNotMatch(html,/개인|플레이|crew_weekly_|<a /);
+ assert.doesNotMatch(ctx.crewGameMenuHTML({...menu,settled:true,crew_place:1},ms),/우리 크루/);
+});
+test('result dialog escapes crew names, shows contribution and actual credits, distinguishes fishing amounts',()=>{
+ const c=nicknameContext({esc:v=>String(v).replaceAll('<','&lt;')});
+ vm.runInContext(readFileSync('dist/social-layouts.js','utf8'),c);
+ const row={place:1,name:'<크루>',mine:true,points:1200};
+ const html=c.crewResultHTML({week:'2026-12-14',end:'2026-12-19',game:'fishing',title:'월척헌터',settled:true,standing:row,teams:[row],contributors:[row],paid:100,reward_info:'기준'});
+ assert.match(html,/우리 크루 1위/);assert.match(html,/100S 지급 완료/);
+ assert.match(html,/1,200원/);assert.doesNotMatch(html,/<크루>/);
+ assert.match(html,/기여도 상위 1명/);
+});

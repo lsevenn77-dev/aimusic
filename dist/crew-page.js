@@ -31,7 +31,7 @@ function crewChallengeHTML(crew,membership){
  const find='<a class="crew-find-link" href="'+crewFindHref+'">크루 탐색 '+icon('chevron',16)+'</a>';
  if(!membership)return find;
  return `<section class="crew-challenge" aria-labelledby="crew-challenge-heading">
-  <div class="crew-challenge-heading"><h2 id="crew-challenge-heading">크루 챌린지</h2>${find}</div>
+  <div class="crew-challenge-heading"><h2 id="crew-challenge-heading">크루 챌린지</h2><button type="button" data-crew-results aria-haspopup="dialog">${crewResultLabel(membership.game_catalog)}</button>${find}</div>
   <div class="crew-weekly-games" data-crew-games="${esc(crew.id)}">${crewGameMenuHTML(membership.game_catalog)}</div>
  </section>`;
 }

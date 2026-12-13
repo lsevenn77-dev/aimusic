@@ -82,17 +82,36 @@ function crewGameMenuHTML(catalog,now=Date.now()){
  const closed=now>=catalog.banner_ends_at*1000;
  const game=closed?catalog.next_game:catalog.games.find(game=>game.id===crewBannerGameId(catalog));
  if(!game)return '<span class="field-help">이번 주 크루 경쟁 게임을 준비 중입니다.</span>';
+ if(closed){
+  return `<div class="crew-sunday">
+    <div class="crew-next"><img alt="" src="${esc(game.art)}"><div><small>다음 주 크루 챌린지</small><b>${esc(game.banner_title)}</b></div><span>월요일 0시 시작</span></div></div>`;
+ }
  const crop=crewBannerCrops[game.id];
  const clipId='crew-banner-'+game.id;
  const art=crop?`<svg viewBox="${crop.view}" aria-hidden="true" focusable="false"><defs><clipPath id="${clipId}"><path d="${crop.outline}"/></clipPath></defs>
    <image href="${esc(game.banner_art)}" width="1086" height="362" clip-path="url(#${clipId})"/></svg>`:`<img src="${esc(game.banner_art)}" alt="">`;
- const award=catalog.award;
- const result=award?'개인 '+Number(award.place)+'위 · '+Number(award.amount)+'S 지급 완료':catalog.settled?'이번 주 정산 완료 · 지급 대상 아님':'이번 주 도전 종료 · 일요일 정산 중';
- const rewards='<details class="crew-prizes"><summary>개인 순위 실버 보상</summary><p>1위 100S · 2위 70S · 3~10위 50S · 11~100위 10S</p><p>월요일 0시부터 토요일 자정까지 도전할 수 있어요. 일요일에 자동 지급하며 동점자는 같은 보상을 받아요.</p></details>';
- if(closed)return `<div class="crew-sunday"><strong>${result}</strong>
-  <p>다음 게임은 월요일 0시에 열려요.</p>
-  <div class="crew-game-entry" role="img" aria-label="다음 게임 ${esc(game.banner_title)}">${art}</div></div>${rewards}`;
- return `<a class="crew-game-entry" href="${esc(game.href)}" aria-label="이번 주 크루 경쟁 게임: ${esc(game.banner_title)}. 플레이">${art}</a>${rewards}`;
+ return `<a class="crew-game-entry" href="${esc(game.href)}" aria-label="이번 주 크루 경쟁 게임: ${esc(game.banner_title)}. 플레이">${art}</a>`;
+}
+function crewResultLabel(menu){
+ return menu?.banner_ends_at&&Date.now()>=menu.banner_ends_at*1000?'순위 결과보기':'지난주 결과보기';
+}
+function crewResultHTML(d){
+ const score=n=>Number(n).toLocaleString('ko-KR')+(d.game==='fishing'?'원':'점');
+ const date=value=>value.slice(5).replace('-','.');
+ const title=`<p class="cr-period">${esc(d.title)} · ${date(d.week)} ~ ${date(d.end)}</p>`;
+ if(!d.settled)return title+'<p>아직 확정된 순위가 없어요. 일요일 정산 후 확인해 주세요.</p>';
+ const mine=d.standing;
+ const prize=rank=>rank===1?100:rank===2?70:rank<=10?50:10;
+ const list=d.teams.map(row=>`<tr class="${row.mine?'cr-mine':''}"><td>${Number(row.place)}</td><td>${esc(row.name)}</td><td>${score(row.points)}</td>${d.legacy?'':'<td>'+prize(row.place)+'S</td>'}</tr>`).join('');
+ const members=d.contributors.map(row=>`<li><span>${esc(row.name)}</span><b>${score(row.points)}</b></li>`).join('');
+ return title+`<section class="cr-summary"><strong>우리 크루 ${mine?Number(mine.place)+'위':'기록 없음'}</strong>
+ ${mine?'<span>'+score(mine.points)+'</span>':''}
+ <small>${d.paid?'내 실버 · '+Number(d.paid)+'S 지급 완료':'내 실버 · 지급 내역 없음'}</small></section>
+ <div class="cr-scroll">
+ ${members?'<details><summary>우리 크루 기여도 상위 '+d.contributors.length+'명</summary><ol>'+members+'</ol></details>':''}
+ ${list?'<table aria-label="주간 크루 순위 100위까지"><thead><tr><th>순위</th><th>크루명</th><th>점수</th>'+(d.legacy?'':'<th>보상</th>')+'</tr></thead><tbody>'+list+'</tbody></table>':'<p>공식 기록이 있는 크루가 없어요.</p>'}
+ <details><summary>실버 보상 기준</summary><p>${d.legacy?'이 주의 실버는 기존 참가자별 기록을 기준으로 지급됐어요. 1위 100S · 2위 70S · 3~10위 50S · 11~100위 10S':esc(d.reward_info)}</p>
+ <p>크루원 상위 10명의 기록을 합산해요. 동점 크루는 같은 순위예요.</p></details></div>`;
 }
 function bindCrewGameMenu(initialCatalog){
  const root=document.querySelector('[data-crew-games]');
@@ -113,24 +132,46 @@ function bindCrewGameMenu(initialCatalog){
   const remaining=(catalog?.active_game_id?catalog.banner_ends_at:catalog?.ends_at||0)*1000-Date.now();
   if(remaining>0)boundary=setTimeout(refresh,remaining);
  }
- async function loadRacingSummary(){
-  if(!catalog?.active_game_id||crewBannerGameId(catalog)!=='racing'||!root.querySelector('.crew-game-entry')||document.hidden||rankingPending)return;
+ const trigger=root.closest('.crew-challenge')?.querySelector('[data-crew-results]');
+ let dialog;
+ function openResults(){
+  if(!current()||dialog?.open)return;
+  const modal=document.createElement('dialog');
+  dialog=modal;modal.className='crew-results-modal';
+  modal.setAttribute('aria-labelledby','crew-results-title');
+  modal.innerHTML='<header><h2 id="crew-results-title">크루 챌린지 결과</h2><button type="button" aria-label="닫기">×</button></header><div class="cr-body" aria-live="polite"></div>';
+  const body=modal.querySelector('.cr-body');
+  const load=async()=>{
+   body.textContent='순위를 불러오는 중…';
+   try{
+    const data=await api('/api/crews/'+encodeURIComponent(crew)+'/games/results','GET',undefined,{fresh:true,signal:controller.signal});
+    if(current()&&modal.open)body.innerHTML=crewResultHTML(data);
+   }catch{
+    if(!modal.open)return;
+    body.innerHTML='<p>결과를 불러오지 못했어요.</p><button type="button">다시 시도</button>';
+    body.querySelector('button').onclick=load;
+   }
+  };
+  modal.querySelector('header button').onclick=()=>modal.close();
+  modal.addEventListener('close',()=>modal.remove(),{once:true});
+  modal.onclick=e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close();}};
+  document.body.append(modal);modal.showModal();void load();
+ }
+ trigger?.addEventListener('click',openResults,{signal:controller.signal});
+ async function loadSummary(){
+  if(!catalog?.active_game_id||!root.querySelector('.crew-game-entry')||document.hidden||rankingPending)return;
   const week=catalog.week;
   if(rankingWeek===week&&Date.now()-rankingCheck<120000)return;
   rankingPending=true;
   try{
-   const data=await api('/api/crew-racing/lobby','GET',undefined,{fresh:true,signal:controller.signal});
-   if(!current()||!catalog.active_game_id||catalog.week!==week||crewBannerGameId(catalog)!=='racing'||!root.querySelector('.crew-game-entry'))return;
+   const data=await api('/api/crews/'+encodeURIComponent(crew)+'/games/standing','GET',undefined,{fresh:true,signal:controller.signal});
+   if(!current()||!catalog.active_game_id||catalog.week!==week||data.week!==week||!root.querySelector('.crew-game-entry'))return;
    rankingWeek=week;rankingCheck=Date.now();
    root.querySelector('.crew-game-summary')?.remove();
-   const standing=data.week===week&&data.crew===crew&&data.ranking?.find(row=>row.crew_id===crew);
-   if(standing&&[standing.place,standing.members,standing.points].every(Number.isFinite)&&standing.members>0){
-    root.insertAdjacentHTML('beforeend',`<p class="crew-game-summary" title="이번 주 멤버별 최고 점수 상위 10명 집계">
-    <span>주간 ${number(standing.place)}위</span><span>참여 ${number(standing.members)}명</span><span>누적 ${number(standing.points)}점</span></p>`);
-   }
-  }catch(error){
-   if(current()&&[401,403].includes(error.status))root.querySelector('.crew-game-summary')?.remove();
-  }finally{rankingPending=false;}
+   const row=data.standing;
+   if(row)root.insertAdjacentHTML('beforeend',`<p class="crew-game-summary"><span>우리 크루 ${number(row.place)}위</span><span>참여 ${number(row.participants)}명</span><span>누적 ${number(row.points)}${data.game==='fishing'?'원':'점'}</span></p>`);
+  }catch{if(current())root.querySelector('.crew-game-summary')?.remove();}
+  finally{rankingPending=false;}
  }
  async function refresh(){
   if(!alive)return;
@@ -141,15 +182,16 @@ function bindCrewGameMenu(initialCatalog){
    const data=await api('/api/crews/'+encodeURIComponent(crew)+'/games','GET',undefined,{fresh:true,signal:controller.signal});
    if(!current())return;
    catalog=data;
+   if(trigger)trigger.textContent=crewResultLabel(data);
    const markup=crewGameMenuHTML(data);
    if(markup!==lastMarkup){root.innerHTML=markup;lastMarkup=markup;rankingWeek=null;}
-   void loadRacingSummary();
+   void loadSummary();
   }catch(e){
    if(alive&&[401,403].includes(e.status)){root.replaceChildren();lastMarkup='';}
   }finally{busy=false;if(alive)schedule();}
  }
  const timer=setInterval(refresh,30000);
  document.addEventListener('visibilitychange',refresh);
- registerRouteCleanup(()=>{alive=false;controller.abort();clearInterval(timer);clearTimeout(boundary);document.removeEventListener('visibilitychange',refresh);});
- schedule();void loadRacingSummary();
+ registerRouteCleanup(()=>{alive=false;dialog?.close();controller.abort();clearInterval(timer);clearTimeout(boundary);document.removeEventListener('visibilitychange',refresh);});
+ schedule();void loadSummary();
 }

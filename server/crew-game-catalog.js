@@ -33,8 +33,7 @@ export async function crewGameCatalog(env={},crew,ms=Date.now()){
  const encoded=encodeURIComponent(crew);
  const end=monday-KST+WEEK,close=end-DAY;
  const nextId=index+1>=0&&rotation.length?rotation[(index+1)%rotation.length]:null;
- const nextGame=nextId?{id:nextId,banner_title:weeklyGames[nextId][0],
-  banner_art:`/assets/crew-weekly/crew_weekly_${weeklyGames[nextId][1]}.webp`}:null;
+ const nextGame=nextId?{id:nextId,banner_title:weeklyGames[nextId][0],art:games.find(g=>g.id===nextId).art}:null;
  const weeklyGameId=await weeklyPick(selected,week);
  return {title:'이번 주 크루 경쟁 게임',mode,week,week_start:week,ends_at:end/1000,next_game:nextGame,
   weekly_game_id:weeklyGameId,banner_ends_at:close/1000,active_game_id:ms<close?weeklyGameId:null,server_now:ms/1000,

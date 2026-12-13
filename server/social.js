@@ -7,7 +7,7 @@ import {CREW_JOIN_SUFFIX,crewWelcomeActions,crewWelcomeMessage} from './crew-wel
 import {noticeConversations} from './welcome-notices.js';
 import {officialNoticeChannel} from './official-notices.js';
 import {crewGameCatalog} from './crew-game-catalog.js';
-import {receiptQuery,withReceipt,memberGameMenu} from './crew-game-awards.js';
+import {crewGameResults,receiptQuery,withReceipt,memberGameMenu} from './crew-game-awards.js';
 import {profileCoverParticipation,dubRecruitingSQL,finished as dubFinishedSQL,dubAudioReadySQL,dubbingParticipantCountSQL,dubbingSubmittedCountSQL} from './profile-works.js';
 import {syncCrewGrowth,crewGrowthSnapshot,crewMissionQuery,crewCapacitySQL} from './crew-growth.js';
 import {CREW_ROLE_LIMITS,CREW_ROLE_ALIAS,crewSettings,assertCrewLevel,auditCrew} from './crew-v3.js';
@@ -145,7 +145,7 @@ async function crewDetail(env,cid,user,webWorks=false){
  crewDubbingQuery(env,cid,user?.id||'',webWorks),
  crewMissionQuery(env,cid),query(env,'SELECT 1 FROM crew_members WHERE user_id=? LIMIT 1',user?.id||''),
  ...(webWorks&&user?[query(env,"SELECT 1 FROM crew_applications WHERE crew_id=? AND user_id=? AND state='pending'",cid,user.id)]:[]),
- ...(showReceipt?[receiptQuery(env,user.id,menu)]:[])]);
+ ...(showReceipt?[receiptQuery(env,user.id,menu,cid)]:[])]);
  const c=result[0].results[0],membership=result[1].results[0]||null,members=result[2].results,tracks=result[3].results.map(trackClassification),ban=result[4].results[0];
  if(!c)fail(404,'크루를 찾을 수 없습니다.');if(c.join_policy==='invite_only'&&!membership)fail(403,'크루 회원만 볼 수 있습니다.');const banned=!!ban;
  const canRecord=webWorks&&env.DUBBING_ENABLED==='true'&&recordingEnabled(env);
@@ -165,6 +165,12 @@ export async function socialRoute(req,env,path,user){
  const inquiry=path==='/api/dm/support/inquiry';
  if(!path.startsWith('/api/crews')&&!path.startsWith('/api/dm'))return null;
  const method=req.method,url=new URL(req.url);
+ const board=path.match(/^\/api\/crews\/([\w-]+)\/games\/(results|standing)$/);
+ if(board){
+  if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);
+  await member(env,board[1],user);
+  return json(await crewGameResults(env,board[1],user.id,board[2]==='standing'));
+ }
  const gameMenu=path.match(/^\/api\/crews\/([\w-]+)\/games$/);
  if(gameMenu){if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);await member(env,gameMenu[1],user);return json(await memberGameMenu(env,gameMenu[1],user.id));}
  if(path==='/api/crews'){

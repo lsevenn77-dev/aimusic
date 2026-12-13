@@ -60,3 +60,46 @@ test('Sunday blocks all official starts and results and refresh triggers automat
  await drain();
  assert.equal((await latestGameSettlement(env)).silver,170);
 });
+test('crew podium uses weekly member bests, ten contributors and shared ranks for tied crews',async t=>{
+ const {sql,race}=await setup(t);
+ const {teamRankingSQL}=await import('../server/crew-game-awards.js');
+ const crew=sql.prepare("INSERT INTO crews(id,owner_id,name,created) VALUES(?,?,?,0)");
+ const player=sql.prepare('INSERT INTO users(id,email,name,created) VALUES(?,?,?,0)');
+ const run=sql.prepare("INSERT INTO crew_racing_runs(id,user_id,crew_id,week,course,starts,score) VALUES(?,?,?,'2026-12-07','a',1,?)");
+ for(let i=0;i<11;i++){
+  const uid='m'+i;
+  player.run(uid,uid+'@example.test',uid);
+  if(i<9)race.run(uid,uid,100);
+  else {crew.run(uid,uid,uid);run.run(uid,uid,uid,2797);}
+ }
+ const results=sql.prepare(teamRankingSQL('racing')+' SELECT * FROM ranked ORDER BY crew_id').all('2026-12-07');
+ assert.deepEqual(results.map(x=>[x.points,x.place]),[[2797,1],[2797,1],[2797,1]]);
+});
+test('Sunday crew result is visible to a non-playing member and not copied from a personal rank',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:sunday+60000});
+ const {sql,env}=await setup(t);
+ sql.exec("INSERT INTO users(id,email,name,created) VALUES('watch','watch@example.test','watch',0); INSERT INTO crew_members(crew_id,user_id,role,joined) VALUES('c','watch','member',0)");
+ await settleCrewGames(env);
+ const participant=await memberGameMenu(env,'c','other');
+ const spectator=await memberGameMenu(env,'c','watch');
+ assert.equal(participant.crew_place,1);
+ assert.equal(spectator.crew_place,1);
+});
+test('only members read Sunday results, previous week remains available on Monday',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:sunday+60000});
+ const {env,call,drain,sql}=await setup(t);
+ await settleCrewGames(env);
+ const path='/api/crews/c/games/results';
+ assert.equal((await call(path,'GET',null,null)).status,401);
+ assert.equal((await call(path,'GET',null,'other')).status,403);
+ const {body}=await call(path);
+ assert.equal(body.standing.place,1);assert.equal(body.standing.points,1997);
+ assert.equal(body.contributors.length,2);assert.equal(body.teams.length,1);
+ assert.equal(body.paid,100);
+ assert.equal(body.week,'2026-12-07');assert.equal(body.end,'2026-12-12');
+ t.mock.timers.tick(86400000);
+ sql.exec("UPDATE sessions SET expires=expires+86400");
+ assert.equal((await call(path)).body.week,'2026-12-07');
+ assert.equal((await call('/api/crews/c/games/standing')).body.game,'fishing');
+ await drain();
+});
