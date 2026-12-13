@@ -24,5 +24,5 @@ export function fishingLobby(lobby,cast){
  <p>찌가 <em>민트색 성공 구간</em>에 들어오면 낚시 화면을 터치하세요.</p>
  <ol><li><span class="fl-scene fl-bob" aria-hidden="true"><i></i></span><b>① 입질 대기</b></li><li><span class="fl-scene fl-meter" aria-hidden="true"><i></i></span><b>② 타이밍 맞춰 터치</b></li><li><span class="fl-scene fl-catch" aria-hidden="true"><img src="./art/sky-flyer.webp" alt=""></span><b>③ 물고기 획득!</b></li></ol>
  <p>PC에서는 클릭 또는 스페이스바로 당길 수 있습니다.<br>입질까지 1~15초, 입질 후 3초 안에 터치하세요.</p></section>
- <p class="fl-card fl-calendar">${icon('calendar')}${practice?'연습 기록은 공식 순위에 반영되지 않습니다.':'공식 낚시는 월요일 0시부터 토요일 자정까지 진행합니다. 일요일에는 개인 순위에 따라 실버를 지급합니다.'}</p></div>`;
+ <p class="fl-card fl-calendar">${icon('calendar')}${practice?'연습 기록은 공식 순위에 반영되지 않습니다.':'공식 낚시는 월요일 0시부터 토요일 자정까지 진행합니다. 일요일에는 크루 순위에 따라 공식 도전 참가자 전원에게 실버를 지급합니다.'}</p></div>`;
 }

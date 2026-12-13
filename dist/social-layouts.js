@@ -109,7 +109,7 @@ function crewResultHTML(d){
  <small>${d.paid?'내 실버 · '+Number(d.paid)+'S 지급 완료':'내 실버 · 지급 내역 없음'}</small></section>
  <div class="cr-scroll">
  ${members?'<details><summary>우리 크루 기여도 상위 '+d.contributors.length+'명</summary><ol>'+members+'</ol></details>':''}
- ${list?'<table aria-label="주간 크루 순위 100위까지"><thead><tr><th>순위</th><th>크루명</th><th>점수</th>'+(d.legacy?'':'<th>보상</th>')+'</tr></thead><tbody>'+list+'</tbody></table>':'<p>공식 기록이 있는 크루가 없어요.</p>'}
+ ${list?'<table aria-label="주간 크루 순위 100위까지"><thead><tr><th>순위</th><th>크루명</th><th>점수</th>'+(d.legacy?'':'<th>1인 보상</th>')+'</tr></thead><tbody>'+list+'</tbody></table>':'<p>공식 기록이 있는 크루가 없어요.</p>'}
  <details><summary>실버 보상 기준</summary><p>${d.legacy?'이 주의 실버는 기존 참가자별 기록을 기준으로 지급됐어요. 1위 100S · 2위 70S · 3~10위 50S · 11~100위 10S':esc(d.reward_info)}</p>
  <p>크루원 상위 10명의 기록을 합산해요. 동점 크루는 같은 순위예요.</p></details></div>`;
 }

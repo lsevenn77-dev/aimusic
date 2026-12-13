@@ -16,7 +16,7 @@ export async function walletHistory(req,env,user){
   [earned,spent]=await Promise.all([
    rows(env,`SELECT * FROM (
     SELECT 'claim:'||day||':'||kind id,kind,amount,created,'' title FROM free_gift_claims WHERE user_id=?
-    UNION ALL SELECT 'crew_game:'||a.week,'crew_game',a.amount,s.created,'크루 챌린지 개인 '||a.place||'위'
+    UNION ALL SELECT 'crew_game:'||a.week,'crew_game',a.amount,s.created,CASE WHEN s.batch_id LIKE 'crew-v1:%' THEN '크루 챌린지 · 크루 ' ELSE '크루 챌린지 개인 ' END||a.place||'위'
     FROM crew_game_awards a JOIN crew_game_settlements s ON s.week=a.week WHERE a.user_id=?
    ) ORDER BY created DESC,id DESC LIMIT 20`,uid,uid),
    rows(env,`SELECT * FROM (

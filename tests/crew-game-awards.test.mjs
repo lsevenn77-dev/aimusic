@@ -11,14 +11,19 @@ async function setup(t){
  race.run('a','owner',999);race.run('b','owner',1);race.run('c','other',998);
  return {...f,race,env:{DB:f.DB}};
 }
-test('Sunday settlement has one receipt per human, ties share rank, 101st excluded, concurrent retries safe',async t=>{
+test('Sunday crew settlement pays tiers by crew rank, ties share rank, 101st excluded, concurrent retries safe',async t=>{
  t.mock.timers.enable({apis:['Date'],now:sunday+60000});
  const {sql,env,race,call}=await setup(t);
  sql.exec("INSERT INTO free_gift_wallets VALUES('owner',12)");
+ const addCrew=sql.prepare("INSERT INTO crews(id,owner_id,name,created) VALUES(?,?,?,0)");
+ addCrew.run('other','other','second');
+ sql.exec("UPDATE crew_racing_runs SET crew_id='other' WHERE user_id='other'");
  for(let i=3;i<=101;i++){
   const uid='u'+i;
   sql.prepare('INSERT INTO users(id,email,name,created) VALUES(?,?,?,0)').run(uid,uid+'@example.test',uid);
+  addCrew.run(uid,uid,uid);
   race.run(uid,uid,1000-(i===10?9:i));
+  sql.prepare('UPDATE crew_racing_runs SET crew_id=? WHERE user_id=?').run(uid,uid);
  }
  await settleCrewGames(env,sunday-1);
  assert.equal(await latestGameSettlement(env),null);
@@ -32,7 +37,7 @@ test('Sunday settlement has one receipt per human, ties share rank, 101st exclud
  assert.equal(menu.settled,true);assert.deepEqual(menu.award,{place:1,amount:100});
  assert.equal(menu.next_game.id,'fishing');
  const h=await call('/api/gold/history?currency=silver');
- assert.equal(h.body.earned[0].title,'크루 챌린지 개인 1위');
+ assert.equal(h.body.earned[0].title,'크루 챌린지 · 크루 1위');
  assert.equal(h.body.earned[0].amount,100);
 });
 test('wallet failure rolls back receipts and week, retry catches up all four games',async t=>{
@@ -48,7 +53,7 @@ test('wallet failure rolls back receipts and week, retry catches up all four gam
  fish.run('a','a');fish.run('b','b');
  await settleCrewGames(env,sunday+3*week+60000);
  const awards=sql.prepare("SELECT points FROM crew_game_awards WHERE user_id='owner' ORDER BY week").all();
- assert.deepEqual(awards.map(x=>x.points),[999,2*fishValue('stripe-perch','B'),50,30]);
+ assert.deepEqual(awards.map(x=>x.points),[1997,2*fishValue('stripe-perch','B'),50,30]);
  assert.equal(sql.prepare("SELECT balance FROM free_gift_wallets WHERE user_id='owner'").get().balance,400);
 });
 test('Sunday blocks all official starts and results and refresh triggers automatic settlement',async t=>{
@@ -58,7 +63,7 @@ test('Sunday blocks all official starts and results and refresh triggers automat
   assert.equal((await call('/api/'+path,'POST',{})).status,409,path);
  assert.equal((await call('/api/crews/c/games')).status,200);
  await drain();
- assert.equal((await latestGameSettlement(env)).silver,170);
+ assert.equal((await latestGameSettlement(env)).silver,200);
 });
 test('crew podium uses weekly member bests, ten contributors and shared ranks for tied crews',async t=>{
  const {sql,race}=await setup(t);
@@ -83,7 +88,7 @@ test('Sunday crew result is visible to a non-playing member and not copied from 
  const participant=await memberGameMenu(env,'c','other');
  const spectator=await memberGameMenu(env,'c','watch');
  assert.equal(participant.crew_place,1);
- assert.equal(spectator.crew_place,1);
+ assert.equal(spectator.crew_place,1);assert.equal(spectator.award,null);assert.equal(participant.award.amount,100);
 });
 test('only members read Sunday results, previous week remains available on Monday',async t=>{
  t.mock.timers.enable({apis:['Date'],now:sunday+60000});
@@ -102,4 +107,45 @@ test('only members read Sunday results, previous week remains available on Monda
  assert.equal((await call(path)).body.week,'2026-12-07');
  assert.equal((await call('/api/crews/c/games/standing')).body.game,'fishing');
  await drain();
+});
+
+test('only top ten score, all official starters earn once, best crew wins after transfer',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:sunday+60000});
+ const {env,sql,race,call}=await setup(t);
+ const person=sql.prepare('INSERT INTO users(id,email,name,created) VALUES(?,?,?,0)');
+ for(let i=1;i<=11;i++){
+  const uid='p'+i;
+  person.run(uid,uid+'@example.test',uid);
+  race.run(uid,uid,i===11?null:10);
+ }
+ person.run('rival','rival@example.test','rival');
+ sql.exec(`INSERT INTO crews(id,owner_id,name,created) VALUES('r','rival','경쟁',0);
+ INSERT INTO crew_racing_runs VALUES('x','rival','r','2026-12-07','a',1,2000),('y','p1','r','2026-12-07','a',1,20)`);
+ await settleCrewGames(env);
+ const awards=sql.prepare("SELECT * FROM crew_game_awards").all();
+ assert.equal(awards.length,14);
+ assert.ok(awards.filter(x=>x.user_id!=='rival').every(x=>x.amount===100&&x.place===1&&x.points===2077));
+ assert.equal(awards.find(x=>x.user_id==='rival').amount,70);
+ const {body}=await call('/api/crews/c/games/results');
+ assert.equal(body.legacy,false);assert.equal(body.standing.participants,13);
+ assert.equal(body.contributors.length,10);assert.equal(body.paid,100);
+ assert.match(body.reward_info,/전원/);
+});
+test('unsuccessful fishing participant receives same reward as catcher, repeated attempts count once',async t=>{
+ const {env,sql}=await setup(t);
+ const cast=sql.prepare("INSERT INTO crew_fishing_casts(id,user_id,crew_id,nickname,request_id,day,week,fish,grade,length,amount,start_ms,cycle_ms,goal,target,width,status) VALUES(?,?,'c','QA',?,'2026-12-14','2026-12-14','stripe-perch','B',1,1,0,1600,3,20,30,?)");
+ cast.run('a','owner','a','caught');cast.run('b','other','b','escaped');cast.run('c','other','c','escaped');
+ await settleCrewGames(env,sunday+week+60000);
+ assert.deepEqual(sql.prepare("SELECT amount FROM crew_game_awards WHERE week='2026-12-14'").all().map(x=>x.amount),[100,100]);
+});
+test('historical individual batch is neither relabelled nor paid again',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:sunday+60000});
+ const {sql,env,call}=await setup(t);
+ sql.exec(`INSERT INTO crew_game_settlements VALUES('2026-12-07','racing','legacy-batch',1);
+ INSERT INTO crew_game_awards VALUES('2026-12-07','owner',2,999,70);
+ INSERT INTO free_gift_wallets VALUES('owner',70)`);
+ await settleCrewGames(env);
+ assert.equal((await call('/api/crews/c/games/results')).body.legacy,true);
+ assert.equal((await call('/api/gold/history?currency=silver')).body.earned[0].title,'크루 챌린지 개인 2위');
+ assert.equal(sql.prepare("SELECT balance FROM free_gift_wallets WHERE user_id='owner'").get().balance,70);
 });
