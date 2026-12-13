@@ -834,14 +834,15 @@ try{
   await snap(page,'PC-댓글과-답글');
  }
  await thread.locator('.is-reply').getByRole('button',{name:'답글',exact:true}).click();
- await replyForm.locator('textarea').fill('같은 깊이에 등록한 두 번째 답글');
+ await thread.locator('.is-reply .lounge-reply-compose textarea').fill('첫 답글에 단 두 번째 답글');
  await replyForm.getByRole('button',{name:'등록',exact:true}).click();
- await text(page,'[data-lounge-replies]','같은 깊이에 등록한 두 번째 답글');
+ await text(page,'[data-lounge-replies]','첫 답글에 단 두 번째 답글');
  assert.equal(await thread.locator('[data-lounge-replies] > article.is-reply').count(),2);
+ await thread.locator('.lounge-nested .lounge-reply-target').waitFor({state:'visible'});
  await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),chooseAction(page,thread.locator(':scope > article'),'삭제하기','댓글 더보기')]);
  await text(page,'[data-lounge-comment-list]','삭제된 댓글입니다.');
  assert.equal(await count.textContent(),'2');
- for(const body of ['수정한 답글','같은 깊이에 등록한 두 번째 답글']){
+ for(const body of ['수정한 답글','첫 답글에 단 두 번째 답글']){
   await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),chooseAction(page,page.locator('.is-reply').filter({hasText:body}),'삭제하기','댓글 더보기')]);
   await page.locator('.is-reply').filter({hasText:body}).waitFor({state:'detached'});
  }

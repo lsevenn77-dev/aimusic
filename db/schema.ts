@@ -67,7 +67,7 @@ export const loungePosts=sqliteTable('lounge_posts',{
  index('lounge_posts_member').on(t.userId,t.created)]);
 export const loungeComments=sqliteTable('lounge_comments',{
  id:text('id').primaryKey(),postId:text('post_id').notNull().references(()=>loungePosts.id),userId:text('user_id').notNull().references(()=>users.id),
- parentId:text('parent_id'),body:text('body').notNull(),requestHash:text('request_hash').notNull(),
+ parentId:text('parent_id'),replyToId:text('reply_to_id'),body:text('body').notNull(),requestHash:text('request_hash').notNull(),
  created:integer('created').notNull(),edited:integer('edited').notNull().default(0),deleted:integer('deleted').notNull().default(0),
  hidden:integer('hidden').notNull().default(0),version:integer('version').notNull().default(1),
  adminDeleted:integer('admin_deleted').notNull().default(0),reviewStatus:text('review_status').notNull().default('')

@@ -500,3 +500,6 @@
  }
  .lounge-music-card .lounge-media-actions{grid-column:1/-1}
 }
+.lounge-comments .lounge-comment-copy>.lounge-reply-compose{margin-inline-start:0}
+.lounge-comments .lounge-reply-target{color:var(--ds-muted);font-size:13px;overflow-wrap:anywhere}
+#main .lounge-comments .song-comment-thread .live-comment.lounge-nested{margin-inline-start:clamp(12px,4vw,24px)}

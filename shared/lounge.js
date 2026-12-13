@@ -88,3 +88,20 @@ export function loungeBody(value,{copy=false,notice=false}={}){
  flush();
  return out.join('');
 }
+
+// Rows arrive oldest first. Keep sibling order and attach only to visible earlier replies.
+export function loungeReplyOrder(rows){
+ const roots=[],seen=new Map();
+ for(const row of rows){
+  const node={row,children:[]};
+  (seen.get(row.reply_to_id)?.children||roots).push(node);
+  seen.set(row.id,node);
+ }
+ const ordered=[],stack=roots.reverse();
+ while(stack.length){
+  const node=stack.pop();
+  ordered.push(node.row);
+  for(let i=node.children.length-1;i>=0;i--)stack.push(node.children[i]);
+ }
+ return ordered;
+}

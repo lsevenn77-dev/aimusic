@@ -133,7 +133,10 @@ export async function loungeComments(env,id,user,q){
  const visible=staff?`(c.body<>'' AND u.provider!='deleted' OR ${hasReplies})`:
   `((${commentAllowed()} AND (${commentVisible()} AND u.provider!='deleted' OR ${hasReplies}))${owned('c')})`;
  const scrubbed=staff?"c.body='' OR u.provider='deleted'":"c.deleted>0 OR u.provider='deleted'";
- const list=await rows(env,`SELECT c.id,c.parent_id,c.created,c.edited,c.version,c.user_id, c.user_id=? own,
+ const list=await rows(env,`SELECT c.id,c.parent_id,
+ (SELECT child.id FROM lounge_comments child JOIN users cu ON cu.id=child.user_id
+  WHERE child.id=c.reply_to_id AND child.parent_id=c.parent_id AND child.post_id=c.post_id
+  AND cu.provider!='deleted' AND ${commentVisible('child')}${replyBlock.sql}) reply_to_id,c.created,c.edited,c.version,c.user_id, c.user_id=? own,
  (SELECT count(*) ${replies}) reply_count,
  CASE WHEN ${scrubbed} THEN '' ELSE c.body END body,
  CASE WHEN ${scrubbed} THEN '' ELSE ${loungeAuthorSQL} END author,
@@ -142,17 +145,25 @@ export async function loungeComments(env,id,user,q){
  FROM lounge_comments c JOIN users u ON u.id=c.user_id LEFT JOIN producers pr ON pr.user_id=u.id
  WHERE c.post_id=? AND c.parent_id IS ? AND ${visible}${block.sql}
  AND EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=c.post_id AND ${loungeCommentsOpenSQL} AND ${access.sql})
- ORDER BY (c.id=? OR c.id=(SELECT parent_id FROM lounge_comments WHERE id=? AND post_id=c.post_id)) DESC,
-  ${parent?'c.created,c.id':'c.created DESC,c.id DESC'}
- LIMIT 31 OFFSET ?`,user?.id||'',...ownerArgs,...replyBlock.args,id,parent||null,...ownerArgs,...replyBlock.args,...ownerArgs,...block.args,...access.args,
- target,target,((parent?replyPage:page)-1)*30);
+ ORDER BY c.created ASC,c.rowid ASC
+ LIMIT 31 OFFSET ?`,...replyBlock.args,user?.id||'',...ownerArgs,...replyBlock.args,id,parent||null,...ownerArgs,...replyBlock.args,...ownerArgs,...block.args,...access.args,
+ ((parent?replyPage:page)-1)*30);
  const items=list.slice(0,30).map(({user_id,...c})=>{
   c.has_replies=Number(c.reply_count>0);
   if(!c.body)return {id:c.id,parent_id:c.parent_id,created:c.created,has_replies:c.has_replies,reply_count:c.reply_count,deleted:true};
   if(staff)c.user_id=user_id;
   return c;
  });
- return {items,more:list.length>30,comment_count:post.comment_count};
+ // A notification locates the thread without moving any row ahead of its siblings.
+ let targetThread;
+ if(target&&!parent&&page===1){
+  const match=await one(env,`SELECT coalesce(c.parent_id,c.id) thread FROM lounge_comments c
+   JOIN users u ON u.id=c.user_id WHERE c.post_id=? AND c.id=? AND ${commentVisible()}${block.sql}
+   AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM lounge_comments child WHERE child.id=c.parent_id AND NOT(1=1 ${replyBlock.sql}))`,
+   id,target,...block.args,...replyBlock.args);
+  targetThread=match?.thread;
+ }
+ return {items,more:list.length>30,comment_count:post.comment_count,...(targetThread?{targetThread}:{})};
 }
 export async function loungeDetail(env,id,user){
  const comments=countComments(env),access=postReadable(env,user),block=notBlocked(env,'p.user_id'),staff=isAdmin(env,user);

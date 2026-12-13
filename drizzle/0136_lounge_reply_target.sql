@@ -1,0 +1,1 @@
+ALTER TABLE `lounge_comments` ADD `reply_to_id` text;

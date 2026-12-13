@@ -116,8 +116,10 @@ async function savePost(req,env,user,post,admin){
 async function addComment(env,post,user,b){
  await requireLoungeWrite(env,user.id,'comment');
  const key=await requestKey(user,b?.request_id,'lc'),body=str(b.body,loungeLimits.comment),parent=b.parent_id||null;
+ const replyTo=b.reply_to_id||null;
+ if(replyTo&&(!parent||!validId(replyTo)))fail(400,'답글 대상을 확인해 주세요.');
  if(parent!==null&&!validId(parent))fail(400,'댓글을 확인해 주세요.');
- const fingerprint=await hash(JSON.stringify([post.id,body,parent]));
+ const fingerprint=await hash(JSON.stringify(replyTo?[post.id,body,parent,replyTo]:[post.id,body,parent]));
  const find=()=>one(env,'SELECT request_hash FROM lounge_comments WHERE id=? AND user_id=?',key,user.id);
  if(same(await find(),fingerprint))return result(key,true);
  let parentOwner;
@@ -126,13 +128,23 @@ async function addComment(env,post,user,b){
    WHERE c.post_id=? AND c.id=? AND c.parent_id IS NULL AND ${commentVisible()}${block.sql}`,post.id,parent,...block.args);
   if(!p||p.provider==='deleted')fail(404,'답글을 달 수 없는 댓글입니다.');parentOwner=p.user_id;
  }
+ if(replyTo){
+  const block=notBlocked(env,'c.user_id');
+  const target=await one(env,`SELECT c.user_id FROM lounge_comments c JOIN users u ON u.id=c.user_id
+   WHERE c.post_id=? AND c.id=? AND c.parent_id=? AND u.provider!='deleted' AND ${commentVisible()}${block.sql}`,post.id,replyTo,parent,...block.args);
+  if(!target)fail(404,'답글을 달 수 없는 댓글입니다.');
+  parentOwner=target.user_id;
+ }
  await rate(env,'lounge-comment:'+user.id,24,600);
  const at=now(),shown=`EXISTS(SELECT 1 FROM lounge_posts p WHERE p.id=? AND ${loungeCommentsOpenSQL} AND ${postVisible()})`;
  const block=notBlocked(env,'c.user_id');
  const guard=parent?` AND EXISTS(SELECT 1 FROM lounge_comments c JOIN users u ON u.id=c.user_id WHERE c.id=? AND c.post_id=? AND c.parent_id IS NULL AND u.provider!='deleted' AND ${commentVisible()}${block.sql})`:'';
- const writes=[query(env,`INSERT INTO lounge_comments(id,post_id,user_id,parent_id,body,request_hash,created)
-  SELECT ?,?,?,?,?,?,? WHERE ${shown} AND ${loungeMemberSQL('?')} AND ${loungeWriteSQL('?','comment')}${guard} RETURNING id`,
-  key,post.id,user.id,parent,body,fingerprint,at,post.id,user.id,user.id,...(parent?[parent,post.id,...block.args]:[]))];
+ const targetGuard=replyTo?` AND EXISTS(SELECT 1 FROM lounge_comments c JOIN users u ON u.id=c.user_id
+  WHERE c.id=? AND c.post_id=? AND c.parent_id=? AND u.provider!='deleted' AND ${commentVisible()}${block.sql})`:'';
+ const writes=[query(env,`INSERT INTO lounge_comments(id,post_id,user_id,parent_id,reply_to_id,body,request_hash,created)
+  SELECT ?,?,?,?,?,?,?,? WHERE ${shown} AND ${loungeMemberSQL('?')} AND ${loungeWriteSQL('?','comment')}${guard}${targetGuard} RETURNING id`,
+  key,post.id,user.id,parent,replyTo,body,fingerprint,at,post.id,user.id,user.id,...(parent?[parent,post.id,...block.args]:[]),
+  ...(replyTo?[replyTo,post.id,parent,...block.args]:[]))];
  const targets=new Map([[post.user_id,'lounge_comment']]);
  if(parentOwner)targets.set(parentOwner,'lounge_reply');
  for(const [recipient,kind] of targets){

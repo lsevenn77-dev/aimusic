@@ -244,15 +244,17 @@
   const route=authorRoute(c),authorName=`<strong class="comment-author">${route?`<a href="${route}">${esc(c.author)}</a>`:esc(c.author)}</strong>`;
   const count=c.reply_count||0;
   return `<article class="lounge-comment live-comment${child?' is-reply':''}${c.deleted?' lounge-deleted':''}" id="lounge-comment-${esc(c.id)}"
-    data-lounge-comment="${esc(c.id)}" data-version="${c.version||''}" data-state="${esc(c.state||'')}" data-replyable="${replyable}"${managed(c)}>
+    data-lounge-comment="${esc(c.id)}" data-reply-to="${esc(c.reply_to_id||'')}" data-version="${c.version||''}" data-state="${esc(c.state||'')}" data-replyable="${replyable}"${managed(c)}>
    ${child?'<span class="song-reply-icon" aria-hidden="true">'+icon('corner-down-right')+'</span>':''}
    <span class="comment-avatar profile-avatar">${c.deleted?avatarImage({},'producer',false,false):authorPhoto(c)}</span>
    <div class="lounge-comment-copy">${c.deleted?'<p class="song-comment-body">삭제된 댓글입니다.</p>':`
     ${commentMetaHTML(c,authorName,{className:'song-comment-meta',extra:stateTag(c)})}
+    ${c.reply_to_id?'<span class="lounge-reply-target" hidden></span>':''}
     <p class="song-comment-body" data-lounge-comment-body>${esc(c.body)}</p>`}
     <div class="inline-actions song-comment-actions">
-     ${replyable?`<button type="button" class="text-link" data-lounge-reply aria-expanded="false" aria-controls="lounge-reply-form-${esc(c.parent_id||c.id)}">${icon('message',16)}<span>답글</span></button>`:''}
+     ${replyable?`<button type="button" class="text-link" data-lounge-reply aria-expanded="false" aria-controls="lounge-reply-form-${esc(c.id)}">${icon('message',16)}<span>답글</span></button>`:''}
      ${child?'':`<button type="button" class="text-link" data-lounge-show-replies data-count="${count}" aria-controls="lounge-replies-${esc(c.id)}" aria-expanded="false"${count?'':' hidden'}>답글 ${number(count)}개 보기</button>`}</div>
+    ${child&&replyable?`<div class="lounge-reply-compose" id="lounge-reply-form-${esc(c.id)}"></div>`:''}
     ${c.deleted?'':menuSlot(c,'lounge_comment',choices)}
    </div></article>`;
  }
@@ -291,7 +293,7 @@
     <div data-lounge-comment-list data-pages="1">${comments.items.map(c=>commentThread(c,{restricted:!!permissions.comment,privatePost})).join('')}</div>
     <p class="quiet lounge-comments-empty" data-lounge-empty${privatePost||comments.items.length?' hidden':''}>아직 댓글이 없습니다.</p>
     ${moreComments('댓글 더 보기')}<button type="button" class="text-link lounge-comments-more" data-lounge-retry-comments hidden>댓글 다시 불러오기</button>
-   </section></div>`}`),lounge:{type:'detail',post:p,q,permissions,commentsMore:comments.more},tracks:[]};
+   </section></div>`}`),lounge:{type:'detail',post:p,q,permissions,commentsMore:comments.more,targetThread:comments.targetThread},tracks:[]};
  }
  async function view(base,param,raw,read){
   if(base!=='lounge')return null;
@@ -390,7 +392,7 @@
   const mounted=editor;
   registerRouteCleanup(()=>{if(editor===mounted)leaveEditor();});
  }
- function bindComments(panel,path,{post,q,permissions,commentsMore},mount){
+ function bindComments(panel,path,{post,q,permissions,commentsMore,targetThread},mount){
   const list=panel.querySelector('[data-lounge-comment-list]'),count=panel.querySelector('[data-lounge-comment-count]');
   const empty=panel.querySelector('[data-lounge-empty]'),retry=panel.querySelector('[data-lounge-retry-comments]'),moreRoots=panel.querySelector(':scope > [data-lounge-more]');
   const context={restricted:!!permissions.comment,privatePost:post.state!=='public'};
@@ -436,6 +438,21 @@
     if(!parent)paintThread(node,c.reply_count||0,!node.querySelector('[data-lounge-replies]').parentElement.hidden);
    }
    if(!append)for(const node of rows.values())node.remove();
+   if(parent){
+    const entries=[...holder.children].map(node=>({node,id:node.dataset.loungeComment,reply_to_id:node.dataset.replyTo}));
+    const byId=new Map(entries.map(e=>[e.id,e.node]));
+    let next=holder.firstElementChild;
+    for(const {node,reply_to_id} of AifectLoungeCore.loungeReplyOrder(entries)){
+     if(node!==next)holder.insertBefore(node,next);
+     next=node.nextElementSibling;
+     const label=node.querySelector('.lounge-reply-target');
+     if(!label)continue;
+     const name=byId.get(reply_to_id)?.querySelector('.comment-author')?.textContent;
+     label.hidden=!name;
+     label.textContent=name?'@'+name:'';
+     node.classList.toggle('lounge-nested',!!name);
+    }
+   }
    if(focus!==document.activeElement&&holder.contains(focus))focus.focus({preventScroll:true});
    mount(holder);
   }
@@ -445,7 +462,7 @@
    const pages=append?[loaded+1]:Array.from({length:Math.max(1,loaded)},(_,i)=>i+1);
    const loadedPages=await Promise.all(pages.map(page=>{
     const params=new URLSearchParams(parent?{parent,replies:page}:{comments:page});
-    if(target)params.set('comment',target);
+
     if(staff())params.set('manage','1');
     return api(path+'/comments?'+params,'GET',undefined,{fresh:true});
    }));
@@ -468,26 +485,39 @@
     retry.hidden=true;
    }catch{retry.hidden=false;}
   }
-  function focusComment(){
-   const node=document.getElementById('lounge-comment-'+target);
-   if(!panel.contains(node))return false;
+  async function findRow(holder,id){
+   const more=holder===list?moreRoots:holder.nextElementSibling;
+   while(holder.isConnected){
+    const node=document.getElementById('lounge-comment-'+id);
+    if(holder.contains(node))return node;
+    if(more.hidden)return;
+    await loadRows(holder,{append:true});
+   }
+  }
+  async function revealComment(rootId,id){
+   const root=await findRow(list,rootId);
+   if(!root)return;
+   let node=root;
+   if(id!==rootId){
+    const thread=threadOf(root),holder=thread.querySelector('[data-lounge-replies]');
+    await toggleReplies(thread,true,!holder.dataset.pages);
+    node=await findRow(holder,id);
+   }
+   if(!node?.isConnected)return;
    node.tabIndex=-1;node.scrollIntoView({block:'center'});node.focus({preventScroll:true});
-   return true;
   }
   async function toggleReplies(thread,show,reload=true){
    const holder=thread.querySelector('[data-lounge-replies]'),toggle=thread.firstElementChild.querySelector('[data-lounge-show-replies]');
    if(show&&reload)await loadRows(holder);
    if(thread.isConnected)paintThread(thread,Number(toggle.dataset.count),show);
   }
-  if(target)requestAnimationFrame(()=>{
-   if(!panel.isConnected||focusComment())return;
-   const thread=list.firstElementChild;
-   if(!thread?.querySelector('[data-lounge-show-replies]:not([hidden])'))return;
-   void queue(async()=>{await toggleReplies(thread,true);focusComment();}).catch(error=>toast(error.message));
+  if(target&&targetThread)requestAnimationFrame(()=>{
+   void queue(()=>revealComment(targetThread,target)).catch(error=>toast(error.message));
   });
   function setupForm(form,mode,row=null,trigger=null){
    const thread=row&&threadOf(row),id=mode==='edit'?row.dataset.loungeComment:thread?.dataset.loungeThread;
-   const uid=me.id,key=draftPrefix+uid+':comment:'+post.id+':'+mode+':'+(id||'');
+   const replyTo=mode==='reply'&&row.dataset.loungeComment!==id?row.dataset.loungeComment:null;
+   const uid=me.id,key=draftPrefix+uid+':comment:'+post.id+':'+mode+':'+(replyTo||id||'');
    const input=form.elements.body,submit=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-comment-cancel]');
    const body=mode==='edit'?row.querySelector('[data-lounge-comment-body]'):null;
    let draft=readDraft(key)||{};
@@ -528,7 +558,7 @@
      finish();
     }else{
      draft.text=input.value;draft.requestId||=crypto.randomUUID();persist();
-     await api(path+'/comments','POST',{body:text,request_id:draft.requestId,parent_id:id||null});
+     const saved=await api(path+'/comments','POST',{body:text,request_id:draft.requestId,parent_id:id||null,reply_to_id:replyTo});
      finish();
      if(!panel.isConnected)return;
      if(thread){
@@ -536,7 +566,7 @@
       holder.dataset.pages||='1';
      }
      await refresh(thread);
-     if(thread?.isConnected&&!dirty.size)await toggleReplies(thread,true,false);
+     if(!dirty.size)await revealComment(id||saved.id,saved.id).catch(()=>{retry.hidden=false;});
      if(typeof refreshActivityBadge==='function')void refreshActivityBadge();
     }
     if(panel.isConnected)toast(mode==='edit'?'댓글을 수정했습니다.':mode==='reply'?'답글을 등록했습니다.':'댓글을 등록했습니다.');
@@ -553,8 +583,8 @@
   if(me){const form=panel.querySelector('[data-lounge-comment-form]');if(form)setupForm(form,'root');}
   function openForm(mode,row,trigger){
    if(!me){askLogin();return;}
-   const holder=mode==='reply'?threadOf(row).querySelector('.lounge-reply-compose'):row.querySelector('.lounge-comment-copy');
-   let form=holder.querySelector('[data-lounge-comment-form]');
+   const holder=mode==='reply'?document.getElementById(trigger.getAttribute('aria-controls')):row.querySelector('.lounge-comment-copy');
+   let form=holder.querySelector(':scope > [data-lounge-comment-form]');
    if(!form){
     form=asNode(commentForm(mode));
     if(mode==='edit')row.querySelector('[data-lounge-comment-body]').after(form);

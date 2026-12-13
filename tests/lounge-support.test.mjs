@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../server/index.js';
 import {fixture} from './fixture.mjs';
 import {hash} from '../server/auth.js';
-import {loungeBody,loungeLimits,loungeTeam} from '../shared/lounge.js';
+import {loungeBody,loungeLimits,loungeTeam,loungeReplyOrder} from '../shared/lounge.js';
 import {parseLoungeVideo} from '../shared/lounge-content.js';
 import {dispatchPush} from '../server/push.js';
 import {expireLoungeOriginals} from '../server/lounge-removal.js';
@@ -907,4 +907,39 @@ test('server HTML, canonical address, sitemap and noindex follow current visibil
  const hidden=await response(f,path,null,'GET',{ASSETS});
  assert.equal(hidden.status,404);assert.doesNotMatch(await hidden.text(),/라운지 글/);
  assert.ok(!(await sitemap()).includes(path));
+});
+
+test('lounge preserves insertion order on time ties and nests replies under the intended author',async t=>{
+ const f=await fixture(t,creds);
+ await extraMember(f,'third');
+ const {id}=(await f.call(api,'POST',form(),'owner')).body;
+ const path=api+'/'+id+'/comments';
+ const add=async(user,body,parent_id=null,reply_to_id=null)=>{
+  const result=await f.call(path,'POST',{request_id:key(),body,parent_id,reply_to_id},user);
+  assert.equal(result.status,201,JSON.stringify(result.body));
+  return result.body.id;
+ };
+ const root=await add('other','첫 댓글'),second=await add('third','둘째 댓글');
+ const a=await add('third','첫 답글',root),b=await add('other','다음 답글',root);
+ const c=await add('owner','첫 답글에 대한 답',root,a);
+ const d=await add('other','이어진 대화',root,c),e=await add('owner','첫 답글에 추가 답',root,a);
+ f.sql.prepare('UPDATE lounge_comments SET created=10 WHERE post_id=?').run(id);
+ const roots=(await get(f,path+'?comment='+second)).body;
+ assert.deepEqual(roots.items.map(r=>r.id),[root,second]);
+ assert.equal(roots.targetThread,second);
+ assert.equal((await get(f,path+'?comment='+c)).body.targetThread,root);
+ const replies=(await get(f,path+'?parent='+root+'&comment='+c)).body.items;
+ assert.deepEqual(replies.map(r=>r.id),[a,b,c,d,e]);
+ assert.deepEqual(loungeReplyOrder(replies).map(r=>r.id),[a,c,d,e,b]);
+ assert.deepEqual(loungeReplyOrder(replies.slice(1)).map(r=>r.id),[b,c,d,e]);
+ const notices=(await get(f,'/api/notifications?filter=comments','third')).body.items;
+ assert.ok(notices.some(n=>n.kind==='lounge_reply'&&n.entity_id===e));
+ const invalid=parent_id=>f.call(path,'POST',{request_id:key(),body:'대상 확인',parent_id,reply_to_id:a},'owner');
+ assert.equal((await invalid(second)).status,404);
+ f.sql.prepare('UPDATE lounge_comments SET hidden=1 WHERE id=?').run(a);
+ assert.equal((await invalid(root)).status,404);
+ const visible=(await get(f,path+'?parent='+root)).body.items;
+ assert.equal(visible.find(r=>r.id===c).reply_to_id,null);
+ assert.equal(visible.find(r=>r.id===d).reply_to_id,c);
+
 });
