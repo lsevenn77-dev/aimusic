@@ -6,6 +6,8 @@ export const chartPublication=(t='t')=>`COALESCE(NULLIF(${t}.first_published_at,
 const human=user=>`NOT EXISTS(SELECT 1 FROM users bot WHERE bot.id=${user} AND bot.account_type='ai_bot')`;
 const linkedCover=`cv.original_id=t.id AND cv.kind='cover' AND cv.status='published' AND t.karaoke_at>0 AND ((cv.cover_mode='solo' AND cv.duet_parent_id IS NULL) OR (cv.cover_mode='duet' AND cv.duet_parent_id IS NOT NULL AND cv.duet_open=0 AND EXISTS(SELECT 1 FROM tracks dp WHERE dp.id=cv.duet_parent_id AND dp.original_id=t.id AND dp.kind='cover' AND dp.status='published' AND dp.cover_mode='duet' AND dp.duet_parent_id IS NULL)))`;
 const plays=(from,until)=>`SELECT count(DISTINCT l.listener||'|'||date(l.started,'unixepoch','+9 hours')) FROM listens l WHERE l.track_id=t.id AND l.qualified=1 AND l.listener!='' AND (l.user_id IS NULL OR l.user_id!=t.user_id) AND ${human('l.user_id')} AND l.started>${from} AND l.started<=${until}`;
+const likes=`SELECT count(*) FROM likes l WHERE l.track_id=t.id AND l.user_id!=t.user_id AND ${human('l.user_id')} AND l.created BETWEEN ?1 AND ?2`;
+const comments=`SELECT count(DISTINCT c.user_id) FROM comments c WHERE ${human('c.user_id')} AND c.track_id=t.id AND c.deleted_at=0 AND c.user_id!=t.user_id AND c.created BETWEEN ?1 AND ?2`;
 
 // Full chart pages use one period metric. Other discovery surfaces retain their scoring contract.
 export const pageCharts=['listens','covers','new'];
@@ -17,6 +19,7 @@ export async function pageScores(env,period,kind){
   AND ${chartPublication('cv')} BETWEEN ?1 AND ?2`:plays('?1-1','?2');
  const field=covers?'chart_covers':'chart_plays';
  return rows(env,`SELECT t.id,${chartPublication()} published_at,(${metric}) ${field}
+  ${period.next_rollover_at?`,(${likes}) chart_likes,(${comments}) chart_comments`:''}
   FROM tracks t WHERE ${CHART_ORIGINAL()}
   ${kind==='new'?`AND ${chartPublication()} BETWEEN ?2-2592000 AND ?2`:''}
   ORDER BY ${field} DESC,published_at DESC,t.id`,period.from,period.until);
@@ -31,15 +34,15 @@ export async function popularScores(env,period,where,args,limit=-1,kind='top'){
   (${plays('?1-1','?2')}) chart_plays,
   (${plays('?2-604800','?2')}) chart_recent_plays,
   (${plays('?2-1209600','?2-604800')}) chart_prior_plays,
-  (SELECT count(*) FROM likes l WHERE l.track_id=t.id AND l.user_id!=t.user_id AND ${human('l.user_id')} AND l.created BETWEEN ?1 AND ?2) chart_likes,
-  (SELECT count(DISTINCT c.user_id) FROM comments c WHERE NOT EXISTS(SELECT 1 FROM users bot WHERE bot.id=c.user_id AND bot.account_type='ai_bot') AND c.track_id=t.id AND c.deleted_at=0 AND c.user_id!=t.user_id AND c.created BETWEEN ?1 AND ?2) chart_comments,
+  (${likes}) chart_likes,
+  (${comments}) chart_comments,
   (SELECT COALESCE(sum(gl.gold),0) FROM gifts g JOIN gift_lots gl ON gl.gift_id=g.id JOIN gold_purchases gp ON gp.id=gl.purchase_id WHERE g.track_id=t.id AND g.sender_id!=t.user_id AND gp.status='paid' AND NOT EXISTS(SELECT 1 FROM gold_orders go WHERE go.id=gp.id AND go.state!='paid') AND g.created BETWEEN ?1 AND ?2) chart_gold,
   (SELECT COALESCE(sum(g.silver),0) FROM free_gifts g WHERE g.track_id=t.id AND g.sender_id!=t.user_id AND g.created BETWEEN ?1 AND ?2) chart_stars,
   (SELECT count(DISTINCT fan) FROM (
    SELECT l.user_id fan FROM likes l WHERE l.track_id=t.id AND l.created BETWEEN ?1 AND ?2
    UNION SELECT p.user_id fan FROM playlist_tracks pt JOIN playlists p ON p.id=pt.playlist_id WHERE pt.track_id=t.id AND NOT ${restrictedSQL()} AND pt.created BETWEEN ?1 AND ?2
   ) WHERE fan!=t.user_id AND ${human('fan')}) chart_reactions,
-  (SELECT count(*) FROM tracks cv WHERE ${linkedCover}) chart_covers,
+  (SELECT count(*) FROM tracks cv WHERE ${linkedCover}${period.next_rollover_at?` AND ${chartPublication('cv')} BETWEEN ?1 AND ?2`:''}) chart_covers,
   (SELECT count(DISTINCT fan_day) FROM (
    SELECT l.listener||'|'||date(l.started,'unixepoch','+9 hours') fan_day FROM listens l JOIN tracks cv ON cv.id=l.track_id
    WHERE ${linkedCover} AND l.qualified=1 AND l.listener!='' AND (l.user_id IS NULL OR l.user_id NOT IN (t.user_id,cv.user_id)) AND ${human('l.user_id')} AND l.started BETWEEN ?1 AND ?2

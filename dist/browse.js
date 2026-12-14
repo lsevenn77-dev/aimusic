@@ -53,22 +53,23 @@ function chartLayoutHTML(content,tracks,kind=''){
 function karaokeRows(tracks,ranked=false){return tracks.length?`<div class="karaoke-browse-list">${tracks.map((t,i)=>`<article data-list-row class="karaoke-browse-row">${ranked?`<span class="browse-rank">${t.browseRank||i+1}</span>`:''}<a href="#song/${esc(t.id)}" aria-label="${esc(t.title)} 곡 정보">${cover(t,'mini-cover')}</a><div class="karaoke-browse-info"><a href="#song/${esc(t.id)}"><strong>${esc(t.title)}</strong></a><span>${credits(t)}</span><small>MR 제공</small>${trackStats(t)}${karaokeParticipationHTML(t)}</div><div class="karaoke-browse-actions"><button class="list-action small-button" data-play="${esc(t.id)}" aria-label="${esc(t.title)} 원곡 듣기">${icon('ui-play-action')} 원곡 듣기</button><a class="text-link" href="#community/rankings?category=cover">커버 랭킹</a><a class="list-action small-button" href="#sing/${esc(t.id)}">${icon('mic')} 부르기</a><a class="text-link" href="#cover/${esc(t.id)}">녹음 파일 올리기</a></div><div class="karaoke-cover-results" id="covers-${esc(t.id)}" hidden></div></article>`).join('')}</div>`:empty('아직 부를 수 있는 곡이 없습니다.','MR이 준비되고 원곡자가 커버를 허락한 곡이 여기에 표시됩니다.','#community/covers','다른 사람의 커버 둘러보기');}
 function communityPeopleStrip(tracks){const seen=new Set(),people=[];for(const t of tracks){const id=t.producer_id,name=t.producer;if(!id||!name||seen.has(id))continue;seen.add(id);people.push({id,name,image_version:t.producer_image_version,kind:t.kind,cover_mode:t.cover_mode});if(people.length>=10)break;}return people.length?`<section class="community-people"><div class="community-people-heading"><div><h2>새로운 목소리</h2><p>최근 커버나 신곡을 올린 사람들의 프로필을 만나보세요.</p></div><a href="#following">팔로잉 보기</a></div><div class="community-people-row">${people.map(p=>`<a href="#producer/${esc(p.id)}"><span class="community-person-avatar profile-avatar">${avatarImage(p)}</span><strong>${userNickname(p.name,{profileId:p.id})}</strong><small>${p.kind==='cover'?(p.cover_mode==='duet'?'듀엣 공개':'커버 공개'):'신곡 공개'}</small></a>`).join('')}</div></section>`:'';}
 function communityFeed(tracks){return tracks.length?'<div class="music-feed">'+tracks.map(t=>musicTrackCard(t)).join('')+'</div>':empty('아직 공개된 음악이 없습니다.','다른 음악을 둘러보거나 첫 곡을 들려 주세요.','#karaoke','부를 곡 찾기');}
-function musicRowActionsHTML(t,plays=t.plays,playsIcon='ui-plays',story=false,showPlays=t.kind!=='original'){
- const id=esc(t.id),title=esc(t.title),isLiked=liked(t.id),playCount=number(plays||0),comments=number(t.comments||0);
+function musicRowActionsHTML(t,plays=t.plays,playsIcon='ui-plays',story=false,showPlays=t.kind!=='original',periodActivity=false){
+ const id=esc(t.id),title=esc(t.title),isLiked=liked(t.id),playCount=number(plays||0);
+ const likes=number(periodActivity?(t.chart_likes??t.likes):t.likes),comments=number(periodActivity?(t.chart_comments??t.comments):t.comments);
  const toggle=typeof inApp==='undefined'||!inApp?' data-community-toggle data-row-playback data-title="'+title+'" aria-pressed="false"':'';
  const menu=`<button type="button" class="list-action icon-button${story?' song-cover-more':''}" data-track-menu="${id}" aria-label="${title} 더보기">${icon('ui-menu-action')}</button>`;
  return (showPlays?`<span class="metric-inline song-table-stat song-table-plays" aria-label="${playsIcon==='mic'?'커버':'재생'} ${playCount}${playsIcon==='mic'?'개':'회'}">${icon(playsIcon)}<span>${playCount}</span></span>`:'')+`
- <button type="button" class="list-action metric-inline song-table-stat song-table-like ${isLiked?'is-active':''}" data-like="${id}" aria-pressed="${isLiked}" aria-label="${title} 좋아요">${icon('ui-heart')}<span data-like-count>${number(t.likes||0)}</span></button>
- <a class="list-action metric-inline song-table-stat song-table-comments" href="#song/${id}?comments=1" data-engagement-track="${id}" aria-label="댓글 ${comments}개">${icon('ui-comment')}<span data-engagement-comments>${comments}</span></a>
+ <button type="button" class="list-action metric-inline song-table-stat song-table-like ${isLiked?'is-active':''}" data-like="${id}" aria-pressed="${isLiked}" aria-label="${title} 좋아요">${icon('ui-heart')}<span${periodActivity?'':' data-like-count'}>${likes}</span></button>
+ <a class="list-action metric-inline song-table-stat song-table-comments" href="#song/${id}?comments=1"${periodActivity?'':' data-engagement-track="'+id+'"'} aria-label="댓글 ${comments}개">${icon('ui-comment')}<span data-engagement-comments>${comments}</span></a>
  <button type="button" class="list-action song-table-play${story?' song-cover-play':' chart-mobile-play'}" data-play="${id}"${toggle} aria-label="${title} 재생">${icon('ui-play-action')}</button>
  ${story?menu:'<div class="song-table-tools">'+menu+'</div>'}`;
 }
-function chartPageTable(tracks,kind){
+function chartPageTable(tracks,kind,periodActivity=false){
  const fresh=kind==='releases',coverChart=kind==='covers';
  remember(tracks);
  return '<div class="song-table song-table-chart chart-ui '+(fresh?'chart-releases':'chart-standard')+(coverChart?'':' song-table-no-plays')+'"><div class="song-table-head" aria-hidden="true"><span>순위</span><span></span><span>곡명 · 아티스트</span><span>변동</span>'+(coverChart?'<span>커버 수</span>':'')+'<span>좋아요</span><span>댓글</span><span>재생</span><span></span></div>'+tracks.map(t=>{
   const id=esc(t.id),title=esc(t.title);
-  return `<article data-list-row data-chart-row="${id}" data-engagement-track="${id}" class="song-table-row" tabindex="0" aria-label="${t.chart_rank}위 ${title} 곡 정보"><span class="song-table-position">${t.chart_rank}</span><div class="chart-art-wrap"><a class="song-table-cover" href="#song/${id}" aria-label="${title} 곡 정보">${cover(t,'mini-cover')}</a><button class="list-action chart-cover-play" data-play="${id}" aria-label="${title} 재생">${icon('ui-play-action')}</button></div><div class="chart-song-copy"><a class="chart-song-title" href="#song/${id}" title="${title}"><strong>${AifectCoverPick.titleHTML(t,title)}</strong></a><div class="chart-song-credit" title="${esc(t.artist||t.producer)}">${credits(t)}</div>${chartCompactEngagementHTML(t)}</div>${chartMovementHTML(t)}${musicRowActionsHTML(t,coverChart?t.chart_covers:t.chart_plays,coverChart?'mic':'ui-plays',false,coverChart)}</article>`;
+  return `<article data-list-row data-chart-row="${id}"${periodActivity?'':' data-engagement-track="'+id+'"'} class="song-table-row" tabindex="0" aria-label="${t.chart_rank}위 ${title} 곡 정보"><span class="song-table-position">${t.chart_rank}</span><div class="chart-art-wrap"><a class="song-table-cover" href="#song/${id}" aria-label="${title} 곡 정보">${cover(t,'mini-cover')}</a><button class="list-action chart-cover-play" data-play="${id}" aria-label="${title} 재생">${icon('ui-play-action')}</button></div><div class="chart-song-copy"><a class="chart-song-title" href="#song/${id}" title="${title}"><strong>${AifectCoverPick.titleHTML(t,title)}</strong></a><div class="chart-song-credit" title="${esc(t.artist||t.producer)}">${credits(t)}</div>${chartCompactEngagementHTML(t,periodActivity)}</div>${chartMovementHTML(t)}${musicRowActionsHTML(t,coverChart?t.chart_covers:t.chart_plays,coverChart?'mic':'ui-plays',false,coverChart,periodActivity)}</article>`;
  }).join('')+'</div>';
 }
 const chartPeriodLabels={week:'주간',month:'월간',all:'전체'};
@@ -202,11 +203,35 @@ async function popularChartView(raw='',kind='',readApi=api){
  const selection=chartRouteSelection('charts'+(kind?'/'+kind:'')+(raw.includes('?')?'?'+raw.split('?')[1]:''));
  return chartViewFromData(selection,await readChartData(selection,readApi),raw||selection.raw);
 }
-// These three chart tabs share one mounted shell. The legacy karaoke chart
-// keeps its own content, API and route lifecycle.
+// These three chart tabs share one mounted shell. The karaoke chart
+// uses its own content and API.
 const chartDataCache=new Map(),CHART_DATA_TTL=30000;
 const chartRevision=()=>typeof apiRevision==='number'?apiRevision:0;
 const chartAccount=()=>me?.id||'guest';
+function chartReadExpiry(data,until){
+ const rollover=data?.chart?.next_rollover_at??data?.next_rollover_at;
+ return Number.isFinite(rollover)?Math.min(until,rollover*1000):until;
+}
+const chartPeriodMenuOpen=root=>!!root.querySelector('.chart-period[open],.chart-toolbar .aifect-dropdown-trigger[aria-expanded="true"]');
+function watchChartReads(refresh,signal){
+ let timer,rollover=0,running=false;
+ const schedule=()=>{
+  clearTimeout(timer);
+  if(!rollover||running||signal.aborted||document.hidden)return;
+  const remaining=rollover*1000-Date.now();
+  timer=setTimeout(run,remaining>0?Math.min(20000,remaining):20000);
+ };
+ const run=async()=>{
+  if(!rollover||running||signal.aborted||document.hidden)return;
+  running=true;clearTimeout(timer);
+  try{await refresh();}catch{}
+  finally{running=false;schedule();}
+ };
+ document.addEventListener('visibilitychange',run,{signal});
+ window.addEventListener('aifect:chart-activity',run,{signal});
+ signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+ return next=>{rollover=next||0;schedule();};
+}
 function preserveBlockCharts(previous,next){
  const prefix=chartAccount()+':'+previous+':';
  for(const [key,entry] of [...chartDataCache])if(key.startsWith(prefix)){chartDataCache.delete(key);chartDataCache.set(chartAccount()+':'+next+':'+key.slice(prefix.length),{...entry,revision:next});}
@@ -248,16 +273,21 @@ async function readChartData(selection,readApi=api,force=false){
  check();const cached=!force&&cachedChartData(selection);if(cached)return cached;
  const params=new URLSearchParams({section:'tracks',full:'1',chart:{covers:'covers',releases:'new'}[selection.kind]||'listens',period:selection.period});
  if(selection.genre)params.set('genre',selection.genre);
- const data=await readApi('/api/catalog?'+params,'GET',undefined,{fresh:true});check();
- const entry={data:structuredClone(data),account,revision,until:Date.now()+CHART_DATA_TTL};
+ const load=()=>readApi('/api/catalog?'+params,'GET',undefined,{fresh:true});
+ let data=await load();check();
+ if(chartReadExpiry(data,Infinity)<=Date.now()){data=await load();check();}
+ const at=Date.now(),until=chartReadExpiry(data,at+CHART_DATA_TTL);
+ if(until<=at)throw Error('차트 집계 기간이 변경되었습니다. 다시 시도해 주세요.');
+ const entry={data:structuredClone(data),account,revision,until};
  chartDataCache.delete(key);chartDataCache.set(key,entry);
  while(chartDataCache.size>36)chartDataCache.delete(chartDataCache.keys().next().value);
  return structuredClone(entry);
 }
 function chartViewFromData(selection,entry,raw=selection.raw){
  const {kind,period,genre}=selection,{chart,tracks}=entry.data;
- const contentHtml=chartPlaybackActions(tracks,selection)+(tracks.length?chartPageTable(tracks,kind):empty('아직 집계된 곡이 없습니다.','선택한 차트에 해당하는 공개 제작곡이 여기에 표시됩니다.','#home','홈으로'))+(chart?.comparison?.available?'':'<p class="field-help chart-comparison-note">같은 집계 기준의 전날 기록이 준비되면 순위 변동을 표시합니다.</p>');
- return {html:'<section class="charts-final">'+chartRouteTargetsHTML(raw)+chartTabs(kind,period,genre)+'<div id="chart-content" role="region" aria-labelledby="chart-tab-'+(kind||'popular')+'">'+contentHtml+'</div></section>',contentHtml,tracks,chartPage:true,chartKind:kind,chartPeriod:period,chartGenre:genre,chartUntil:entry.until,chartRevision:entry.revision,chartAccount:entry.account};
+ const rollover=chart?.next_rollover_at;
+ const contentHtml=chartPlaybackActions(tracks,selection)+(tracks.length?chartPageTable(tracks,kind,!!rollover):empty('아직 집계된 곡이 없습니다.','선택한 차트에 해당하는 공개 제작곡이 여기에 표시됩니다.','#home','홈으로'))+(chart?.comparison?.available?'':'<p class="field-help chart-comparison-note">같은 집계 기준의 전날 기록이 준비되면 순위 변동을 표시합니다.</p>');
+ return {html:'<section class="charts-final">'+chartRouteTargetsHTML(raw)+chartTabs(kind,period,genre)+'<div id="chart-content" role="region" aria-labelledby="chart-tab-'+(kind||'popular')+'">'+contentHtml+'</div></section>',contentHtml,tracks,chartPage:true,chartKind:kind,chartPeriod:period,chartGenre:genre,chartRollsAt:rollover,chartUntil:entry.until,chartRevision:entry.revision,chartAccount:entry.account};
 }
 function holdChartViewport(panel,pending=false){
  if(!panel?.style||!panel.getBoundingClientRect)return;
@@ -294,14 +324,20 @@ function bindChartRoute(view){
   root.addEventListener('click',navigate);
   const scroll=()=>{if(root.isConnected&&!state.pending)holdChartViewport(panel);};
   window.addEventListener('scroll',scroll,{passive:true});
-  if(typeof registerRouteCleanup==='function')registerRouteCleanup(()=>{state.disposed=true;state.cancel?.();root.removeEventListener('click',navigate);window.removeEventListener('scroll',scroll);panel.style.minHeight='';});
+  if(typeof registerRouteCleanup==='function')registerRouteCleanup(()=>{state.disposed=true;state.liveController?.abort();state.cancel?.();root.removeEventListener('click',navigate);window.removeEventListener('scroll',scroll);panel.style.minHeight='';});
  }
  Object.assign(state,{key:selection.key,revision:view.chartRevision,until:view.chartUntil,view,pending:false,error:false});
+ if(view.chartRollsAt&&!state.liveController&&typeof registerRouteCleanup==='function'){
+  state.liveController=new AbortController();
+  state.watch=watchChartReads(()=>refreshChartRoute(main.dataset.route,renderId,api,undefined,true,true),state.liveController.signal);
+ }
+ state.watch?.(view.chartRollsAt);
  paintChartTabs(root,selection);
 }
-async function refreshChartRoute(raw,ticket,readApi=api,showCurrentTab,force=false){
+async function refreshChartRoute(raw,ticket,readApi=api,showCurrentTab,force=false,background=false){
  if(!canRefreshChartRoute(raw))return false;
  const selection=chartRouteSelection(raw),main=$('#main'),root=main.querySelector('.charts-final'),panel=root.querySelector('#chart-content'),state=root._chartRouteState,account=chartAccount(),revision=chartRevision();
+ if(background&&(state.pending||state.cancel||state.error||state.key!==selection.key||$('#dialog')?.open||chartPeriodMenuOpen(panel)))return true;
  state.cancel?.();const request=++state.request;
  main.dataset.route=raw;main.removeAttribute('aria-busy');paintChartTabs(root,selection);
  const mounted=()=>!state.disposed&&root.isConnected&&root===main.querySelector('.charts-final')&&root._chartRouteState===state&&state.request===request&&ticket===renderId&&main.dataset.route===raw&&location.hash.replace(/^#/,'')===raw&&account===chartAccount();
@@ -312,6 +348,9 @@ async function refreshChartRoute(raw,ticket,readApi=api,showCurrentTab,force=fal
  }
  const paint=entry=>{
   const view=chartViewFromData(selection,entry,raw);
+  if(background&&view.contentHtml===state.view?.contentHtml){
+   Object.assign(state,{revision,until:entry.until,view});state.watch?.(view.chartRollsAt);return;
+  }
   holdChartViewport(panel,true);panel.innerHTML=view.contentHtml;panel.removeAttribute('aria-busy');
   Object.assign(state,{key:selection.key,revision,until:entry.until,view,pending:false,error:false});
   routeTracks=remember(view.tracks);bindBrowse(view);icons();paintInteractions();holdChartViewport(panel);
@@ -323,22 +362,58 @@ async function refreshChartRoute(raw,ticket,readApi=api,showCurrentTab,force=fal
  };
  const cached=!force&&cachedChartData(selection);
  if(cached&&current()){paint(cached);showCurrentTab?.();return true;}
- chartToolbarCleanup?.();chartToolbarCleanup=null;
- Object.assign(state,{key:selection.key,pending:true,error:false,view:null,until:0});routeTracks=[];
- holdChartViewport(panel,true);panel.setAttribute('aria-busy','true');panel.innerHTML=chartPlaybackActions([],selection)+'<div class="route-loading" role="status"><span>차트를 불러오는 중…</span><div></div><div></div><div></div></div>';showCurrentTab?.();
+ if(!background){
+  chartToolbarCleanup?.();chartToolbarCleanup=null;
+  Object.assign(state,{key:selection.key,pending:true,error:false,view:null,until:0});routeTracks=[];
+  holdChartViewport(panel,true);panel.setAttribute('aria-busy','true');panel.innerHTML=chartPlaybackActions([],selection)+'<div class="route-loading" role="status"><span>차트를 불러오는 중…</span><div></div><div></div><div></div></div>';showCurrentTab?.();
+ }
  const stopped=Symbol('chart-stopped'),controller=new AbortController();let stop;
  const cancelled=new Promise(resolve=>{stop=()=>{controller.abort();resolve(stopped);};});state.cancel=stop;
  readApi.signal?.addEventListener('abort',stop,{once:true});
  const localRead=(path,method,body,options)=>readApi(path,method,body,{...options,signal:controller.signal});localRead.signal=controller.signal;localRead.current=current;
  try{
-  const timeout=new Promise(resolve=>{timer=setTimeout(()=>{if(mounted())fail('연결이 지연되고 있습니다. 다시 시도해 주세요.');timedOut=true;controller.abort();resolve(stopped);},20000);});
+  const timeout=new Promise(resolve=>{timer=setTimeout(()=>{if(!background&&mounted())fail('연결이 지연되고 있습니다. 다시 시도해 주세요.');timedOut=true;controller.abort();resolve(stopped);},20000);});
   const entry=await Promise.race([readChartData(selection,localRead,force),timeout,cancelled]);
-  if(entry!==stopped&&current())paint(entry);
+  if(entry!==stopped&&current()&&(!background||!chartPeriodMenuOpen(panel)&&!$('#dialog')?.open))paint(entry);
  }catch(error){
-  if(error.name==='AbortError'&&mounted()&&revision!==chartRevision()&&!readApi.signal?.aborted&&(!readApi.current||readApi.current()))return refreshChartRoute(raw,ticket,readApi,showCurrentTab,true);
-  if(mounted()&&!timedOut&&error.name!=='AbortError')fail(error.message);
+  if(!background&&error.name==='AbortError'&&mounted()&&revision!==chartRevision()&&!readApi.signal?.aborted&&(!readApi.current||readApi.current()))return refreshChartRoute(raw,ticket,readApi,showCurrentTab,true);
+  if(!background&&mounted()&&!timedOut&&error.name!=='AbortError')fail(error.message);
  }finally{clearTimeout(timer);readApi.signal?.removeEventListener('abort',stop);if(state.cancel===stop)state.cancel=null;}
  return true;
+}
+async function readKaraokeChart(period,readApi=api,options){
+ const path='/api/cover-rankings?kind=tracks&period='+period+'&include_unranked=1&full=1';
+ const load=readOptions=>readApi(path,'GET',undefined,readOptions);
+ let data=await load(options);
+ if(chartReadExpiry(data,Infinity)<=Date.now())data=await load({...options,fresh:true});
+ if(chartReadExpiry(data,Infinity)<=Date.now())throw Error('차트 집계 기간이 변경되었습니다. 다시 시도해 주세요.');
+ return data;
+}
+function karaokeChartView(data,period){
+ const tracks=data.tracks.filter(t=>t.kind==='cover');
+ const toolbar=`<div class="chart-toolbar"><details class="chart-period"><summary class="chart-action">${chartPeriodLabels[period]}</summary><nav class="chart-period-menu">${Object.entries(chartPeriodLabels).map(([key,label])=>`<a href="#charts/karaoke?period=${key}">${label}</a>`).join('')}</nav></details></div>`;
+ const results=tracks.length?coverRankTracksHTML(tracks):empty('아직 등록된 커버곡이 없습니다','첫 커버곡이 공개되면 이곳에서 만날 수 있습니다.','#karaoke','플레이');
+ const contentHtml=chartLayoutHTML(toolbar+browsePlaybackActions(tracks)+results,tracks,'karaoke');
+ return {html:heading('노래방 차트','공개된 커버곡만 모았습니다. 선택한 기간에 받은 좋아요 순으로 만나 보세요.')+chartTabs('karaoke',period)+contentHtml,contentHtml,tracks,chartPage:true,chartKind:'karaoke',chartPeriod:period,chartRollsAt:data.next_rollover_at};
+}
+function bindKaraokeChartLive(view){
+ if(!view.chartRollsAt)return;
+ const main=$('#main'),controller=new AbortController(),hash=location.hash,account=chartAccount();
+ let layout=main.querySelector('.chart-page-layout'),html=view.contentHtml;
+ const current=()=>!controller.signal.aborted&&layout?.isConnected&&hash===location.hash&&account===chartAccount()&&!$('#dialog')?.open&&!chartPeriodMenuOpen(layout);
+ const schedule=watchChartReads(async()=>{
+  if(!current())return;
+  const revision=chartRevision(),data=await readKaraokeChart(view.chartPeriod,api,{signal:controller.signal,fresh:true});
+  if(!current()||revision!==chartRevision())return;
+  const next=karaokeChartView(data,view.chartPeriod);
+  if(html!==next.contentHtml){
+   html=next.contentHtml;layout.outerHTML=html;layout=main.querySelector('.chart-page-layout');
+   remember(next.tracks);bindBrowse(next,{liveChart:false});icons();paintInteractions();
+  }
+  schedule(next.chartRollsAt);
+ },controller.signal);
+ registerRouteCleanup(()=>controller.abort());
+ schedule(view.chartRollsAt);
 }
 async function browseView(base,param,raw,embedded=false,readApi=api){
  if(base==='karaoke'&&param==='browse')return playBrowseV3(raw,readApi);
@@ -346,8 +421,7 @@ async function browseView(base,param,raw,embedded=false,readApi=api){
  if(base==='search')return null;
  if(base==='charts'&&param==='karaoke'||base==='karaoke'&&param==='chart'){
   const requested=new URLSearchParams(raw.includes('?')?raw.split('?')[1]:'').get('period'),period=['week','month','all'].includes(requested)?requested:'week';
-  const d=await readApi('/api/cover-rankings?kind=tracks&period='+period+'&include_unranked=1&full=1'),tracks=d.tracks.filter(t=>t.kind==='cover');
-  return {html:heading('노래방 차트','공개된 커버곡만 모았습니다. 선택한 기간에 받은 좋아요 순으로 만나 보세요.')+chartTabs('karaoke',period)+chartLayoutHTML(`<div class="chart-toolbar"><details class="chart-period"><summary class="chart-action">${chartPeriodLabels[period]}</summary><nav class="chart-period-menu">${Object.entries(chartPeriodLabels).map(([key,label])=>`<a href="#charts/karaoke?period=${key}">${label}</a>`).join('')}</nav></details></div>`+browsePlaybackActions(tracks)+(tracks.length?coverRankTracksHTML(tracks):empty('아직 등록된 커버곡이 없습니다','첫 커버곡이 공개되면 이곳에서 만날 수 있습니다.','#karaoke','플레이')),tracks,'karaoke'),tracks,chartPage:true,chartKind:'karaoke',chartPeriod:period};
+  return karaokeChartView(await readKaraokeChart(period,readApi),period);
  }
  if(base==='karaoke'&&param==='drafts'){if(!me){returnRoute=location.hash;return {html:gate()};}return {html:karaokeDraftsHTML(await listSingDrafts())};}
  if(base==='karaoke'&&['songs','duets'].includes(param)){
@@ -371,11 +445,12 @@ async function browseView(base,param,raw,embedded=false,readApi=api){
  }
  return null;
 }
-function bindBrowse(view){
+function bindBrowse(view,{liveChart=true}={}){
  bindCommunity(view);
  bindChartPlayback();
  if(view?.chartPage){
   bindChartRoute(view);
+  if(liveChart&&view.chartKind==='karaoke')bindKaraokeChartLive(view);
   bindChartToolbar(view);
   routeTracks=playableChartTracks(view.tracks);
   document.querySelectorAll('[data-chart-row]').forEach(row=>{

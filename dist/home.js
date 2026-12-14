@@ -21,9 +21,9 @@ function homeChartSlideHTML({track,rank}){
  const art=homeArtworkPath(track),sparkle='<svg class="home-chart-sparkle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="M12 2C12.9 8.7 15.3 11.1 22 12C15.3 12.9 12.9 15.3 12 22C11.1 15.3 8.7 12.9 2 12C8.7 11.1 11.1 8.7 12 2Z"/></svg>';
  return `<div class="home-chart-slide" data-home-chart-id="${esc(track.id)}" role="group" aria-roledescription="슬라이드"><div class="home-chart-backdrop" aria-hidden="true">${art?`<img src="${esc(art)}" alt="" decoding="async">`:''}</div><span class="home-chart-rank-label">인기차트 ${rank}위</span><div class="home-chart-sparkles" aria-hidden="true">${sparkle.repeat(4-rank)}</div><a class="home-chart-cover" href="#song/${esc(track.id)}" aria-label="${esc(track.title)} 곡 정보">${homeCover(track,'home-chart-art',true)}</a><div class="home-chart-copy"><a class="home-chart-title" href="#song/${esc(track.id)}" title="${esc(track.title)}">${esc(track.title)}</a><div class="home-chart-artist">${credits(track)}</div><p>${esc(track.description||'')}</p><button type="button" class="list-action home-chart-listen" data-play="${esc(track.id)}" aria-label="${esc(track.title)} 지금 듣기">${icon('ui-play-action')}<span>지금 듣기</span></button></div></div>`;
 }
-function homeChartHTML(tracks,{initialId}={}){
+function homeChartHTML(tracks,{initialId,periodActivity=false}={}){
  const visible=tracks.slice(0,7);
- const table=homeReplaceArtwork(songTable(visible,{chart:true}),visible,'mini-cover').replace('song-table-chart','song-table-chart chart-ui chart-ui--compact');
+ const table=homeReplaceArtwork(songTable(visible,{chart:true,periodActivity}),visible,'mini-cover').replace('song-table-chart','song-table-chart chart-ui chart-ui--compact');
  const heading=homeSection('인기 차트','#charts');
  const featured=homeChartFeatureTracks(visible);
  if(!featured.length)return '<div class="home-chart-layout">'+heading+table+'</div>';
@@ -501,13 +501,27 @@ function renderHome(ticket){
   }
   if(playlists)paint($('#home-curations'),homePlaylistShelf(playlists,limits.playlist));
  };
- const paintChart=d=>{
+ const chartPath='/api/catalog?section=tracks&chart=top&period=week&limit=12';
+ let chartMarkup='';
+ const paintChart=(d,updateShelves=true)=>{
   const target=$('#home-popular'),tracks=d.tracks||[];addTracks(tracks);
-  const initialId=homeChartCarouselCleanup?.currentId?.();homeChartCarouselCleanup?.();homeChartCarouselCleanup=null;
-  paint(target,tracks.length?homeChartHTML(tracks,{initialId}):homeSection('인기 차트','#charts')+'<p class="home-empty-inline">아직 집계된 음악이 없습니다.</p>');
-  homeChartCarouselCleanup=mountHomeChartCarousel(target,tracks,{signal:controller.signal,initialId});
-  chartIds=tracks.slice(0,7).map(t=>t.id);refreshShelves();bindChartPlayback();
+  const rollover=d.chart?.next_rollover_at,periodActivity=!!rollover;
+  const html=tracks.length?homeChartHTML(tracks,{periodActivity}):homeSection('인기 차트','#charts')+'<p class="home-empty-inline">아직 집계된 음악이 없습니다.</p>';
+  if(chartMarkup!==html||!displayed.has(target)){
+   const initialId=homeChartCarouselCleanup?.currentId?.();homeChartCarouselCleanup?.();homeChartCarouselCleanup=null;
+   paint(target,initialId&&tracks.length?homeChartHTML(tracks,{initialId,periodActivity}):html);
+   chartMarkup=html;
+   homeChartCarouselCleanup=mountHomeChartCarousel(target,tracks,{signal:controller.signal,initialId});
+   bindChartPlayback();
+  }
+  if(updateShelves){chartIds=tracks.slice(0,7).map(t=>t.id);refreshShelves();}
+  chartWatch(rollover);
  };
+ const chartWatch=typeof watchChartReads==='function'?watchChartReads(async()=>{
+  const currentRevision=apiRevision;
+  const d=await api(chartPath,'GET',undefined,{fresh:true,signal:controller.signal});
+  if(!controller.signal.aborted&&ticket===renderId&&account===(me?.id||'')&&currentRevision===apiRevision&&chartReadExpiry(d,Infinity)>Date.now())paintChart(d,false);
+ },controller.signal):()=>{};
 
  const paintSing=d=>{addTracks(d.tracks);paint($('#home-sing'),homeSingHTML(d.tracks));};
  const paintConversations=d=>shelf('home-conversations','같은 노래, 다른 목소리','#community/covers',{tracks:(d.tracks||[]).slice(0,6)});
@@ -535,9 +549,14 @@ function renderHome(ticket){
   requested=slots;
   return ['/api/discovery?home=1&slots='+slots,d=>{if(slots===requested){pool=d;lastLayout='';refreshShelves();}},'home-recommended'];
  };
- const jobs=[discoveryJob(slotsFor()),['/api/catalog?section=tracks&chart=top&period=week&limit=12',paintChart,'home-popular'],['/api/karaoke',paintSing,'home-sing'],['/api/community?kind=cover',paintConversations,'home-conversations'],['/api/playlists?sort=recent&home=1',paintCurations,'home-curations']];
+ const jobs=[discoveryJob(slotsFor()),[chartPath,paintChart,'home-popular'],['/api/karaoke',paintSing,'home-sing'],['/api/community?kind=cover',paintConversations,'home-conversations'],['/api/playlists?sort=recent&home=1',paintCurations,'home-curations']];
  for(const [path,show] of jobs){const cached=peekApiRead(path,{display:true});if(cached)show(cached);}
- const load=async([path,show,id])=>{const target=$('#'+id);try{const d=await api(path,'GET',undefined,{signal:controller.signal});if(!controller.signal.aborted&&id==='home-recommended'&&ticket===renderId&&target.isConnected&&revision!==apiRevision)return renderHome(ticket);if(active(target)){show(d);updateHomeAccount();}}catch{if(active(target)&&!displayed.has(target)){paint(target,'<div class="home-load-error"><p>음악을 불러오지 못했습니다.</p><button class="small-button">다시 시도</button></div>');target.querySelector('button').onclick=()=>load([path,show,id]);if(id==='home-recommended')paint($('#home-discovery'),homeSection('발견','#discover')+'<a class="text-link" href="#discover">음악 둘러보기</a>');}}};
+ const load=async([path,show,id])=>{const target=$('#'+id);try{
+  let d=await api(path,'GET',undefined,{signal:controller.signal});
+  if(id==='home-popular'&&typeof chartReadExpiry==='function'&&chartReadExpiry(d,Infinity)<=Date.now())d=await api(path,'GET',undefined,{fresh:true,signal:controller.signal});
+  if(!controller.signal.aborted&&id==='home-recommended'&&ticket===renderId&&target.isConnected&&revision!==apiRevision)return renderHome(ticket);
+  if(active(target)){show(d);updateHomeAccount();}
+ }catch{if(active(target)&&!displayed.has(target)){paint(target,'<div class="home-load-error"><p>음악을 불러오지 못했습니다.</p><button class="small-button">다시 시도</button></div>');target.querySelector('button').onclick=()=>load([path,show,id]);if(id==='home-recommended')paint($('#home-discovery'),homeSection('발견','#discover')+'<a class="text-link" href="#discover">음악 둘러보기</a>');}}};
  const resize=()=>{
   // A like can invalidate API reads while this exact home is still mounted.
   // Its already visible shelves must continue responding to width changes.

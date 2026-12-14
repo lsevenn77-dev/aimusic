@@ -127,13 +127,18 @@ async function api(path,method='GET',body,options={}){
   finally{if(mutates)invalidate();}
  })();
  if(read){entry.promise=request;apiReads.set(key,entry);request.then(value=>{
-  entry.pending=false;entry.value=structuredClone(value);entry.until=reusable?Date.now()+10000:0;entry.displayUntil=reusable?Date.now()+60000:0;
+  entry.pending=false;entry.value=structuredClone(value);
+  const at=Date.now(),expiry=until=>typeof chartReadExpiry==='function'?chartReadExpiry(value,until):until;
+  entry.until=reusable?expiry(at+10000):0;entry.displayUntil=reusable?expiry(at+60000):0;
   if(walletRead&&apiReads.get(key)===entry&&!entry.stale&&me?.id===account)paintWalletBalances(value);
   if(!reusable&&!walletRead&&apiReads.get(key)===entry)apiReads.delete(key);
   while(apiReads.size>60)apiReads.delete(apiReads.keys().next().value);
  },()=>{entry.pending=false;if(!walletRead&&apiReads.get(key)===entry)apiReads.delete(key);});}
  if(!read&&/^\/api\/(tracks\/[^/?]+\/like|dubbing\/projects\/[^/?]+\/like|tracks\/[^/?]+\/gifts)(?:\?|$)/.test(path)&&document.querySelector?.('.weekly-rankings')){
   void request.then(()=>window.dispatchEvent(new Event('aifect:ranking-activity'))).catch(()=>{});
+ }
+ if(!read&&(trackReaction||/^\/api\/(sings|duets|covers|playlists)(?:[/?]|$)/.test(path))&&typeof window!=='undefined'&&typeof window.dispatchEvent==='function'){
+  void request.then(()=>window.dispatchEvent(new Event('aifect:chart-activity'))).catch(()=>{});
  }
  if(transaction)void request.then(()=>updateAfterShopTransaction(transaction,account,
   body?.profile_id||path.match(/^\/api\/producers\/([\w-]+)\/gifts$/)?.[1],
@@ -165,19 +170,20 @@ const empty=(title,desc,href='#upload',label='첫 곡 업로드하기')=>`<div c
 const section=(title,href)=>`<div class="section-heading"><h2>${title}</h2>${href?`<a href="${href}">모두 보기 ${icon('chevron')}</a>`:''}</div>`;
 function card(t){const artist=t.kind!=='cover'&&hasArtist(t);return `<article class="album-card"><div class="album-art-wrap"><a href="#song/${esc(t.id)}">${cover(t)}</a><button class="card-play" data-play="${esc(t.id)}" aria-label="${esc(t.title)} 재생">${icon('ui-play-action',36)}</button></div><div class="album-title-row"><a class="album-title" href="#song/${esc(t.id)}">${AifectCoverPick.titleHTML(t)}</a><button type="button" class="card-more" data-track-menu="${esc(t.id)}" aria-label="${esc(t.title)} 더보기">${icon('ui-menu-action')}</button></div><a class="album-artist" href="#${artist?'artist/'+esc(t.artist_id):'producer/'+esc(t.producer_id)}">${t.kind==='cover'?trackPerformers(t):trackNickname(t)}${t.kind==='cover'?'<b class="ai-mini cover-mini">COVER</b>':''}</a></article>`;}
 function grid(tracks){remember(tracks);return tracks.length?`<div class="album-grid live-album-grid">${tracks.map(card).join('')}</div>`:empty('새로운 음악을 기다리고 있습니다','당신의 첫 곡으로 AIFECT의 플레이리스트를 시작해 보세요.');}
-function songTable(tracks,{removable=null,chart=false}={}){
+function songTable(tracks,{removable=null,chart=false,periodActivity=false}={}){
  remember(tracks);if(!tracks.length)return empty('아직 음악이 없습니다','새로운 곡을 발견하고 나만의 취향을 채워 보세요.','#discover','음악 발견하기');
  const showPlays=tracks.some(t=>t.kind!=='original');
  return '<div class="music-list-region"><div class="song-table '+(chart?'song-table-chart':'')+(showPlays?'':' song-table-no-plays')+'"><div class="song-table-head" aria-hidden="true"><span>#</span><span>곡 정보</span><span class="song-table-head-like">좋아요</span><span class="song-table-head-comments">댓글</span>'+(showPlays?'<span>재생수</span>':'')+(chart?'<span class="song-table-head-movement">변동</span>':'')+'<span class="song-table-head-play">듣기</span><span class="song-table-head-tools"></span></div>'+tracks.map((t,i)=>{
  const id=esc(t.id),title=esc(t.title),isLiked=liked(t.id);
- const {likes,comments}=t,plays=chart?(t.chart_plays??t.plays):t.plays;
+ const likes=periodActivity?(t.chart_likes??t.likes):t.likes,comments=periodActivity?(t.chart_comments??t.comments):t.comments;
+ const plays=chart?(t.chart_plays??t.plays):t.plays,engagement=periodActivity?'':' data-engagement-track="'+id+'"';
  const likeCell=chart?'<span class="list-action metric-inline song-table-stat song-table-like" aria-label="좋아요 '+number(likes)+'개">'+icon('ui-heart')+'<span data-engagement-likes>'+number(likes)+'</span></span>':'<button class="list-action metric-inline song-table-stat song-table-like '+(isLiked?'is-active':'')+'" data-like="'+id+'" aria-label="'+title+' 좋아요" aria-pressed="'+isLiked+'">'+icon('ui-heart')+'<span data-like-count>'+number(likes)+'</span></button>';
- return '<article data-list-row class="song-table-row" data-engagement-track="'+id+'" data-song-row="'+id+'"><span class="song-table-position">'+(chart?t.chart_rank||i+1:i+1)+'</span><div class="song-table-info"><a class="song-table-cover" href="#song/'+id+'" aria-label="'+title+' 곡 정보">'+cover(t,'mini-cover')+'</a><div><a href="#song/'+id+'"><strong>'+AifectCoverPick.titleHTML(t,title)+'</strong></a><span>'+credits(t)+'</span>'+(chart?chartCompactEngagementHTML(t):'')+'</div></div>'+likeCell+'<a class="list-action metric-inline song-table-stat song-table-comments" href="#song/'+id+'?comments=1" aria-label="댓글 '+number(comments)+'개">'+icon('ui-comment')+'<span data-engagement-comments>'+number(comments)+'</span></a>'+(t.kind!=='original'?'<span class="metric-inline song-table-stat song-table-plays" aria-label="재생 '+number(plays)+'회">'+icon('ui-plays')+number(plays)+'</span>':showPlays?'<span class="song-table-plays" aria-hidden="true"></span>':'')+(chart?chartMovementHTML(t):'')+'<button class="list-action song-table-play" data-play="'+id+'" aria-label="'+title+' 재생">'+icon('ui-play-action')+'</button><div class="song-table-tools">'+(removable?'<button class="list-action icon-button" data-remove-track="'+id+'" data-playlist="'+esc(removable)+'" aria-label="플레이리스트에서 제거">'+icon('ui-minus-action')+'</button>':'')+'<button class="list-action icon-button" data-track-menu="'+id+'" aria-label="'+title+' 더보기">'+icon('ui-menu-action')+'</button></div></article>';
+ return '<article data-list-row class="song-table-row"'+engagement+' data-song-row="'+id+'"><span class="song-table-position">'+(chart?t.chart_rank||i+1:i+1)+'</span><div class="song-table-info"><a class="song-table-cover" href="#song/'+id+'" aria-label="'+title+' 곡 정보">'+cover(t,'mini-cover')+'</a><div><a href="#song/'+id+'"><strong>'+AifectCoverPick.titleHTML(t,title)+'</strong></a><span>'+credits(t)+'</span>'+(chart?chartCompactEngagementHTML(t,periodActivity):'')+'</div></div>'+likeCell+'<a class="list-action metric-inline song-table-stat song-table-comments" href="#song/'+id+'?comments=1" aria-label="댓글 '+number(comments)+'개">'+icon('ui-comment')+'<span data-engagement-comments>'+number(comments)+'</span></a>'+(t.kind!=='original'?'<span class="metric-inline song-table-stat song-table-plays" aria-label="재생 '+number(plays)+'회">'+icon('ui-plays')+number(plays)+'</span>':showPlays?'<span class="song-table-plays" aria-hidden="true"></span>':'')+(chart?chartMovementHTML(t):'')+'<button class="list-action song-table-play" data-play="'+id+'" aria-label="'+title+' 재생">'+icon('ui-play-action')+'</button><div class="song-table-tools">'+(removable?'<button class="list-action icon-button" data-remove-track="'+id+'" data-playlist="'+esc(removable)+'" aria-label="플레이리스트에서 제거">'+icon('ui-minus-action')+'</button>':'')+'<button class="list-action icon-button" data-track-menu="'+id+'" aria-label="'+title+' 더보기">'+icon('ui-menu-action')+'</button></div></article>';
  }).join('')+'</div></div>';
 }
 function list(tracks,removable=null){return songTable(tracks,{removable});}
-function chartCompactEngagementHTML(track){
- const likes=number(track.likes||0),comments=number(track.comments||0);
+function chartCompactEngagementHTML(track,periodActivity=false){
+ const likes=number(periodActivity?(track.chart_likes??track.likes):track.likes),comments=number(periodActivity?(track.chart_comments??track.comments):track.comments);
  return '<small class="chart-compact-engagement"><span aria-label="좋아요 '+likes+'개">'+icon('ui-heart')+'<span data-engagement-likes>'+likes+'</span></span><span aria-label="댓글 '+comments+'개">'+icon('ui-comment')+'<span data-engagement-comments>'+comments+'</span></span></small>';
 }
 

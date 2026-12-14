@@ -9,7 +9,7 @@ export function rankChanges(current,previous){
 // Yesterday is frozen; today's latest observation becomes tomorrow's baseline.
 export async function dailyChart(env,period,kind='top'){
  const day=chartDay(period.until),previousDay=chartDay(period.until-86400);
- const snapshotPeriod='v2:'+kind+':'+period.period;
+ const snapshotPeriod=(period.next_rollover_at?'v3:':'v2:')+kind+':'+period.period;
  const [scores,previous,current]=await Promise.all([
   pageCharts.includes(kind)?pageScores(env,period,kind):popularScores(env,period,CHART_ORIGINAL(),[],-1,kind),
   one(env,'SELECT ranks_json,captured FROM chart_daily_snapshots WHERE day=? AND period=?',previousDay,snapshotPeriod),

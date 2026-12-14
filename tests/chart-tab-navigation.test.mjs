@@ -146,6 +146,58 @@ test('popular, cover and release data reuse a short cache scoped by period, acco
  assert.ok(calls.every(call=>call.options?.fresh),'chart TTL must not be extended by the generic API cache');
 });
 
+test('chart reads expire at the rollover and discard a response that straddles midnight',async()=>{
+ let now=1000,calls=0;
+ class Clock extends Date {static now(){return now;}}
+ const c=helpers({Date:Clock,api:async()=>{
+  calls++;
+  if(calls===2)now=2000;
+  const result=chartData('rank-'+calls);
+  result.chart.next_rollover_at=calls<=2?2:86402;
+  return result;
+ }});
+ const before=await c.popularChartView('charts','');
+ assert.equal(before.chartUntil,2000);
+ now=1999;await c.popularChartView('charts','');assert.equal(calls,1);
+ const other=await c.popularChartView('charts?period=month','');
+ assert.equal(other.tracks[0].id,'rank-3','an expired response must be fetched again before it is painted');
+ const after=await c.popularChartView('charts','');
+ assert.equal(after.tracks[0].id,'rank-4','the old week cache expires at midnight even within its TTL');
+});
+
+test('a visible chart refreshes at midnight and after activity without replacing its navigation or showing a loading screen',async()=>{
+ const data=(name,rollover,likes)=>{
+  const result=chartData(name);result.chart.next_rollover_at=rollover;
+  Object.assign(result.tracks[0],{likes:99,comments:98,chart_likes:likes,chart_comments:2});
+  return result;
+ };
+ const h=fixture(async()=>data('before',2,3));
+ await h.mount();
+ assert.match(h.panel.innerHTML,/좋아요 3개/);
+ assert.doesNotMatch(h.panel.innerHTML,/data-engagement-track|data-like-count|좋아요 99개|댓글 98개/);
+ h.setResponse(async()=>data('after',86402,4));
+ h.advance(1000);h.fire(1000);await flush();
+ assert.equal(h.requests.length,2);
+ assert.match(h.panel.innerHTML,/after/);
+ assert.match(h.panel.innerHTML,/좋아요 4개/);
+ assert.ok(h.writes.every(html=>!html.includes('route-loading')));
+ assert.equal(h.tabs[0].getAttribute('aria-current'),'page');
+ const pending=deferred();
+ h.setResponse(()=>pending.promise);
+ for(const update of h.listeners.get('aifect:chart-activity'))update();
+ const dropdown='.chart-period[open],.chart-toolbar .aifect-dropdown-trigger[aria-expanded="true"]';
+ h.nodes.set(dropdown,{});
+ pending.resolve(data('after',86402,5));
+ await flush();
+ assert.match(h.panel.innerHTML,/좋아요 4개/,'keep the opened period menu mounted if the read completes underneath it');
+ h.nodes.delete(dropdown);
+ for(const update of h.listeners.get('aifect:chart-activity'))update();
+ await flush();
+ assert.match(h.panel.innerHTML,/좋아요 5개/);
+ h.cleanup();
+ assert.ok(![...h.timers.values()].some(x=>x.delay===20000));
+});
+
 test('failed or superseded chart reads never populate the reusable result cache',async()=>{
  for(const change of ['failure','abort','account','revision','route']){
   const held=deferred(),controller=new AbortController(),c=helpers({api:()=>held.promise});

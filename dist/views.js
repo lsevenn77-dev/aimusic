@@ -54,7 +54,8 @@ function navigationKey(raw){return (me?.id||'guest')+':'+raw;}
 function saveNavigationSnapshot(raw,html,tracks,explorer,scroll=0){
  if(!canCacheRoute(raw)||html.length>400000)return;
  navigationSnapshots.delete(navigationKey(raw));
- navigationSnapshots.set(navigationKey(raw),{html,tracks:[...tracks],explorer,scroll,account:me?.id||'guest',revision:apiRevision,until:Date.now()+60000});
+ const until=Math.min(Date.now()+60000,(explorer?.chartRollsAt??Infinity)*1000);
+ navigationSnapshots.set(navigationKey(raw),{html,tracks:[...tracks],explorer,scroll,account:me?.id||'guest',revision:apiRevision,until});
  while(navigationSnapshots.size>24)navigationSnapshots.delete(navigationSnapshots.keys().next().value);
 }
 function bindRenderedRoute(base,param,explorer,ticket){

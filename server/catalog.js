@@ -36,7 +36,7 @@ import {discoveryRoute,playlistSummaries} from './discovery.js';
 import {listenerLyrics} from './lyrics.js';
 import {profileGifts} from './gifts.js';
 import {GENRES,validGenre,trackClassification,genreFilterSQL} from '../shared/genres.js';
-import {rankingPeriod} from './ranking-period.js';
+import {chartPeriod} from './ranking-period.js';
 import {CHART_WEIGHTS,CHART_ORIGINAL,pageCharts,chartPublication} from './popular-chart.js';
 import {dailyChart} from './chart-movement.js';
 import {supportFollowCount} from './ai-support-follows.js';
@@ -150,7 +150,7 @@ export async function catalogRoute(req,env,path,user){
   const section=url.searchParams.get('section')||'all';
   if(!['all','tracks','artists','producers'].includes(section))fail(400,'목록 종류를 확인해 주세요.');
   const requested=Number(url.searchParams.get('limit')||100),limit=Number.isFinite(requested)?Math.max(1,Math.min(100,Math.trunc(requested))):100;
-  const period=ranked?rankingPeriod(url.searchParams.get('period')||(chart==='top'?'week':'all')):null;
+  const period=ranked?chartPeriod(url.searchParams.get('period')||(chart==='top'?'week':'all')):null;
   let comparison=null,correction=null;
   const artistScope=artistBlockScope(env,'a.id','(SELECT p.user_id FROM producers p WHERE p.id=a.producer_id)'),producerScope=artistBlockScope({...env,AIFECT_BLOCKED_ARTISTS:[]});
   const loaders={
