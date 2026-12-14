@@ -31,9 +31,24 @@ const VideoDubbing=(()=>{
  function readingPanel(el,p,role){
   const section=document.createElement('section');section.className='vd-reading';
   section.innerHTML=`<label>장면 이동<select>${p.lines.map((l,i)=>l.scene!==p.lines[i-1]?.scene?`<option value="${i}">${esc(l.scene)}</option>`:'').join('')}</select></label>
-   <div tabindex="0">${p.lines.map(l=>`<p class="${l.role===role?'vd-lit':''}"><b>${esc(p.roles.find(r=>r.id===l.role).name)}</b>　${esc(l.text)}</p>`).join('')}</div>`;
-  one(section,'select').onchange=e=>all(section,'p')[+e.target.value]?.scrollIntoView({block:'nearest'});
+   <div class="vd-reading-lines" tabindex="0">${p.lines.map(l=>`<p class="${l.role===role?'vd-lit':''}"><b>${esc(p.roles.find(r=>r.id===l.role).name)}</b>　${esc(l.text)}</p>`).join('')}</div>`;
+  const scene=one(section,'select'),list=one(section,'.vd-reading-lines'),caption=one(el,'.vd-caption');
+  scene.onchange=()=>{list.scrollTop=list.children[+scene.value].offsetTop;};
+  if(caption)section.append(caption);
   one(el,'.vd-screen').prepend(section);
+  let current;
+  return line=>{
+   if(line===current)return;
+   current=line;
+   one(list,'[aria-current]')?.removeAttribute('aria-current');
+   if(!line)return;
+   const index=p.lines.indexOf(line),row=list.children[index];
+   if(!row)return;
+   row.setAttribute('aria-current','true');
+   for(let i=scene.options.length-1;i>=0;i--)if(+scene.options[i].value<=index){scene.selectedIndex=i;break;}
+   // Scroll the script only, leaving the stage, chat and room controls in place.
+   list.scrollTop=row.offsetTop-Math.max(0,(list.clientHeight-row.offsetHeight)/3);
+  };
  }
  function card(p){
   const lang=languages[p.language]||'';
@@ -421,10 +436,12 @@ const VideoDubbing=(()=>{
    if(t-prevDraw>45||prevDraw>t){draw(t);prevDraw=t;}
   });
   const release=p.isScript?readingTimeline(v,p):null;
-  if(p.isScript){readingPanel(el,p,lines[0].role);one(el,'.vd-face').hidden=true;}
+  const followReading=p.isScript?readingPanel(el,p,lines[0].role):null;
+  if(p.isScript)one(el,'.vd-face').hidden=true;
   const close=()=>{destroyed=true;token++;clock.close();release?.();mic?.destroy();};
   if(!room)registerRouteCleanup(close);
   function show(l){
+   followReading?.(l);
    visibleLine=l;const role=byId(l.role);
    const pos=lines.indexOf(l);
    one(el,'[data-cue]').textContent=(pos+1)+' / '+lines.length;
@@ -828,14 +845,14 @@ const VideoDubbing=(()=>{
        applyFit();
       }
       const release=p.isScript?readingTimeline(v,p):null;
-      if(p.isScript)readingPanel(display,p,role);
+      const followReading=p.isScript?readingPanel(display,p,role):null;
       v.controls=waiting;v.volume=.65;
       const speaker=one(display,'.vd-speaking'),bar=one(display,'.vd-watch progress'),timeText=one(display,'.vd-watch small'),reveal=one(display,'.vd-reveal');
-      let currentRole;
+      let currentRole,currentLine;
       const clock=new VideoDubClock(v,t=>{
        bar.value=t;
        const time=fmt(t).split('.')[0]+' / '+fmt(p.ms).split('.')[0];if(timeText.textContent!==time)timeText.textContent=time;
-       const l=p.lines.find(x=>t>=x.start&&t<x.end),line=l?.text||'';
+       const l=p.lines.find(x=>t>=x.start&&t<x.end);
        const speaking=p.lines.filter(x=>t>=x.start&&t<x.end&&(c.state.dub?.cast||d.cast)[x.role]);
        const active=speaking.map(x=>x.role).join('/');
        if(currentRole!==active){
@@ -846,7 +863,11 @@ const VideoDubbing=(()=>{
         }).join('');
        }
        for(const item of all(roster,'[data-actor]'))item.classList.toggle('speaking',speaking.some(x=>x.role===item.dataset.actor));
-       if(caption.textContent!==line){caption.textContent=line;caption.classList.toggle('vd-lit',l?.role===role);}
+       if(currentLine!==l){
+        currentLine=l;caption.textContent=l?.text||'';
+        caption.classList.toggle('vd-lit',!!l&&l.role===role);
+        followReading?.(l);
+       }
       });
       let timer,starting=false,finished=false;
       c.videoDispose=()=>{

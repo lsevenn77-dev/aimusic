@@ -93,9 +93,9 @@
 @media(max-width:365px){.vd .vd-actions svg{display:none}.vd .vd-actions :is(button,.vd-main){font-size:13px}.vd .vd-heading small{font-size:12px}.vd .vd-heading h1{font-size:17px}}
 
 .vd .vd-reading{padding:16px 18px 48px;background:var(--vd-panel,#151c27);border-radius:14px}
-.vd .vd-reading>div{max-height:26vh;overflow:auto;margin-top:8px;text-align:left}
-.vd .vd-reading p{line-height:1.8;font-size:17px;margin:12px 0;white-space:pre-line}
-.vd .vd-reading+.vd-caption{bottom:0;font-size:15px}
+.vd .vd-reading-lines{position:relative;max-height:26vh;overflow:auto;margin-top:8px;text-align:left;overscroll-behavior:contain}
+.vd .vd-reading p{line-height:1.8;font-size:clamp(14px,1.2vw,17px);padding:3px 10px;margin:4px 0;white-space:pre-line}
+.vd .vd-reading p[aria-current]{background:var(--vd-soft);box-shadow:inset 3px 0 var(--vd-accent);border-radius:6px;font-weight:700}
 .vd .vd-reading label{display:flex;align-items:center;justify-content:space-between}
 .vd .vd-reading select{max-width:70%}
 .vd .vd-wide{aspect-ratio:2.7}
@@ -492,6 +492,19 @@ html:has(#main[data-room-entered] .vd-live){
 .vd-room .vd-display .vd-screen .vd-caption{font-size:clamp(17px,1.45vw,26px);font-weight:700}
 .vd-room .vd-display .vd-speaking>div{display:flex;align-items:center;gap:9px;border-radius:22px}
 .vd-room .vd-display .vd-reading{width:100%}
+.vd-room .vd-display>.vd-screen>.vd-reading{
+ position:absolute;inset:0;display:flex;flex-direction:column;padding:10px 14px;min-width:0;box-sizing:border-box
+}
+.vd-room .vd-display>.vd-screen>.vd-reading label{
+ flex-direction:row;margin:0 0 0 auto;width:58%;justify-content:flex-end;white-space:nowrap
+}
+.vd-room .vd-display>.vd-screen>.vd-reading select{width:auto;min-width:0;max-width:75%;text-overflow:ellipsis}
+.vd-room .vd-display>.vd-screen>.vd-reading .vd-reading-lines{flex:1;min-height:0;max-height:none}
+.vd-room .vd-display>.vd-screen>.vd-reading .vd-caption{
+ position:static;transform:none;align-self:center;margin-top:8px;max-height:35%;overflow:auto;pointer-events:auto;flex:none
+}
+.vd-room .vd-display>.vd-screen>.vd-reading~.vd-speaking{max-width:36%;overflow:hidden}
+.vd-room .vd-display>.vd-screen>.vd-reading~.vd-speaking :is(b,small){min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vd-room .vd-controls{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:10px;padding-top:14px;border-top:1px solid var(--edge);flex:none}
 .vd-room .vd-stage>.vd-controls:empty,.vd-room .vd-stage>.vd-note:empty{display:none}
 .vd-room .vd-stage>.vd-note{margin:0}
