@@ -1,0 +1,37 @@
+name: Verify AIFECT lifetime rankings on Android
+on:
+  push:
+    branches: [codex/qa-aifect-all-time-rankings-android-20261214]
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Start the Android QA emulator
+        run: |
+          sudo chmod a+rw /dev/kvm
+          sdkmanager --install emulator 'system-images;android-30;google_apis;x86_64'
+          echo no | avdmanager create avd -n AIFECTTradeQA -k 'system-images;android-30;google_apis;x86_64'
+          nohup "$ANDROID_HOME/emulator/emulator" -avd AIFECTTradeQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+      - name: Build the debug app and instrumentation APKs
+        working-directory: app/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.122.97006' 'cmake;3.22.1'
+          bash gradlew --console=plain --max-workers=3 -PaifectTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify cumulative community ranking
+        run: |
+          set -o pipefail
+          adb devices -l
+          timeout 240 adb wait-for-device
+          timeout 180 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb install app/android/app/build/outputs/apk/debug/app-debug.apk
+          adb install app/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w -e class 'kr.co.aifect.app.DesignCaptureTest#currentCommunityStartsWithPublicRoomsAndFiltersWithoutWrites' kr.co.aifect.app.devicecheck/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/ranking.log"
+          grep -F 'OK (1 test)' "$RUNNER_TEMP/ranking.log"
+
