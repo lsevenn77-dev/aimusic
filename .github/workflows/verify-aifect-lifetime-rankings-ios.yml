@@ -1,0 +1,24 @@
+name: Verify AIFECT lifetime rankings on iPhone
+on:
+  push:
+    branches: [codex/qa-aifect-all-time-rankings-ios-20261214]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa45551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Test community ranking and karaoke chart in the iPhone simulator
+        shell: bash
+        run: |
+          xcodebuild test -project app/ios/AIFECT.xcodeproj -scheme AIFECT -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' -parallel-testing-enabled NO \
+            -only-testing:AIFECTUITests/StreamingUITests/testCommunityRankingUsesAllTimeCoverResults \
+            -only-testing:AIFECTUITests/StreamingUITests/testAndroidChartCategoriesAndKaraokeRanking \
+            > "$RUNNER_TEMP/rankings.log" 2>&1 || { tail -n 180 "$RUNNER_TEMP/rankings.log"; exit 1; }
+          grep -E 'Test Case|Executed [0-9]+ tests' "$RUNNER_TEMP/rankings.log"
+
