@@ -1,0 +1,211 @@
+import {one,rows,run,query,json,fail,id,now,rate,str} from './db.js';
+import {requireUser,isAdmin} from './auth.js';
+import {objectResponse} from './storage.js';
+import {publicNameSQL} from './identity.js';
+import {jobs,canUpload,media} from './video-jobs.js';
+import {baseSQL,readPost,tracks,event,postView,validateScript} from './video-access.js';
+import {validateDubbingTake} from '../shared/dubbing-recording.js';
+import {roomAction,checkRoomTake,roomScript} from './video-room.js';
+
+const bounded=(n,min,max)=>{if(!Number.isFinite(n)||n<min||n>max)fail(400,'음량과 싱크 값을 확인해 주세요.');return n;};
+const postQuery=(env,p)=>query(env,`INSERT INTO video_posts
+ (id,owner,family,version,job,parent,kind,visibility,title,description,script,allows,created)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,p.id,p.owner,p.family,p.version,p.job,p.parent||null,p.kind,p.visibility,
+ str(p.title,100),str(p.description||'',800,false),JSON.stringify(p.timeline||{}),p.allows===false?0:1,now());
+
+async function publish(env,uid,b){
+ await canUpload(env,uid);
+ const job=await one(env,"SELECT * FROM video_jobs WHERE owner=? AND id=? AND state='ready'",uid,b.job||'');
+ if(!job||b.rights!==true)fail(403,'처리 완료와 이용 허락을 확인해 주세요.');
+ const pid=id(),timeline=validateScript(b,JSON.parse(job.info).ms);
+ let family=pid;
+ if(b.previous){
+  const prev=await readPost(env,uid,b.previous);
+  if(prev.kind!=='source'||prev.visibility!=='public'||prev.owner!==uid)fail(403,'등록자만 새 버전을 만들 수 있습니다.');
+  family=prev.family;
+ }
+ const prior=await one(env,"SELECT family FROM video_posts WHERE job=? AND kind='source' LIMIT 1",job.id);
+ if(prior&&prior.family!==family)fail(409,'이미 게시한 파일입니다. 기존 소재에서 새 버전을 만들어 주세요.');
+ await env.DB.batch([postQuery(env,{...b,id:pid,owner:uid,kind:'source',visibility:'public',family,job:job.id,parent:null,version:pid,timeline}),
+ event(env,pid,uid,'rights',{job:job.id,guide:JSON.parse(job.info).guide,credit:timeline.credit,allows:b.allows!==false})]);
+ return json({id:pid},201);
+}
+
+async function uploadTake(req,env,user,p,lineId,params){
+ const uid=user.id;
+ if(p.kind!=='source'||p.visibility!=='public'||!p.enabled)fail(403,'녹음할 수 없는 소재입니다.');
+ const cue=JSON.parse(p.timeline).lines.find(l=>l.id===lineId);
+ if(!cue)fail(400,'선택한 대사를 찾을 수 없습니다.');
+ const session=params.has('room')?await checkRoomTake(env,user,p,cue,params):null;
+ const size=Number(req.headers.get('content-length'));
+ if(!size||size>4608044||req.headers.get('content-type')!=='audio/wav')fail(415,'녹음 파일을 확인해 주세요.');
+ await rate(env,'video-take:'+uid,750,3600);
+ const bytes=new Uint8Array(await req.arrayBuffer());
+ let ms;
+ try{ms=Math.round(validateDubbingTake(bytes,(cue.end-cue.start)/1000).duration*1000);}
+ catch(e){fail(400,e.message);}
+ if(Math.abs(ms-(cue.end-cue.start))>80)fail(400,'녹음이 중단되었습니다. 다시 녹음해 주세요.');
+ const tid=id(),key='vd/takes/'+tid+'.wav';
+ await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'audio/wav'}});
+ try{await run(env,'INSERT INTO video_takes(id,owner,version,room_script,line,role,object_key,ms,session,created) VALUES(?,?,?,?,?,?,?,?,?,?)',tid,uid,p.isScript?null:p.id,p.isScript?p.id:null,cue.id,cue.role,key,ms,session,now());}
+ catch(e){await env.BUCKET.delete(key);throw e;}
+ return json({id:tid,ms},201);
+}
+
+// An origin owns its new takes once. Copies of a performance share the immutable
+// take id. A failed compare-and-set leaves no partial publication (D1 batch).
+export async function makeWork(env,uid,p,b,room=null){
+ if(!p.enabled||!['source','open'].includes(p.kind)||p.visibility!=='public')fail(409,'합작을 모집 중인 작품을 선택해 주세요.');
+ const parent=p.kind==='open'?p.id:null,pid=id();
+ const inherited=parent?await tracks(env,parent):[],taken=new Set(inherited.map(t=>t.role));
+ const {lines,roles}=JSON.parse(p.timeline);
+ if(!Array.isArray(b.takes)||!b.takes.length||b.takes.length>lines.length||new Set(b.takes).size!==b.takes.length||b.takes.some(t=>typeof t!=='string'))fail(400,'채택할 녹음을 확인해 주세요.');
+ const mine=await rows(env,`SELECT id,role,line,owner,session FROM video_takes WHERE version=? AND origin IS NULL AND blocked=0
+  AND id IN (SELECT value FROM json_each(?))`,p.version,JSON.stringify(b.takes));
+ if(mine.length!==b.takes.length||mine.some(t=>room?room.cast[t.role]!==t.owner||room.session!==t.session:t.owner!==uid||t.session!==null))fail(403,'본인이 녹음하고 동의한 대사만 게시할 수 있습니다.');
+ const filled=new Set(mine.map(t=>t.role));
+ if([...filled].some(r=>taken.has(r))||new Set(mine.map(t=>t.line)).size!==mine.length||lines.some(l=>filled.has(l.role)&&!mine.some(t=>t.line===l.id)))fail(409,'빈 배역의 대사를 모두 녹음해 주세요.');
+ const kind=taken.size+filled.size===roles.length?'complete':'open';
+ const visibility=b.publish===true?'public':'private';
+ const scope=visibility==='private'?'private':kind==='open'?'reuse':'public';
+ if(b.consent!==scope||room&&(scope!=='public'||kind!=='complete'))fail(403,'게시 및 합작 이용 범위에 동의해 주세요.');
+ const items=[...inherited,...mine.map(t=>({...t,take:t.id,volume:bounded(b.mix?.[t.role]?.volume??1,0,2),offset:Math.round(bounded(b.mix?.[t.role]?.offset??0,-1000,1000))}))];
+ const batch=[postQuery(env,{id:pid,owner:uid,job:p.job,version:p.version,family:p.family,parent,kind,visibility,title:b.title,description:b.description})];
+ for(const actor of new Set(mine.map(t=>t.owner))){
+  batch.push(event(env,pid,actor,'consent',{scope,version:p.version,parent,takes:mine.filter(t=>t.owner===actor).map(t=>t.id),session:room?.session}));
+ }
+ batch.push(query(env,`UPDATE video_takes SET origin=?,scope=? WHERE origin IS NULL AND blocked=0 AND id IN (SELECT value FROM json_each(?))`,pid,scope,JSON.stringify(b.takes)));
+ // LEFT JOIN + NOT NULL on take makes a stale/missing or previously bound take abort the whole batch.
+ batch.push(query(env,`INSERT INTO video_cast(post,line,take,volume,offset)
+  SELECT ?1,x.value->>'line',t.id,x.value->>'volume',x.value->>'offset' FROM json_each(?2) x
+  LEFT JOIN video_takes t ON t.id=(x.value->>'take') AND t.blocked=0 AND
+  (t.origin=?1 OR (t.scope='reuse' AND EXISTS(SELECT 1 FROM video_cast a JOIN video_posts o ON o.id=t.origin
+    WHERE a.post=?3 AND a.take=t.id AND o.blocked=0 AND o.visibility='public')))`,pid,JSON.stringify(items.map(({line,take,volume,offset})=>({line,take,volume,offset}))),parent));
+ try{await env.DB.batch(batch);}catch(e){if(/constraint/i.test(e.message))fail(409,'이미 사용했거나 동의가 변경된 녹음입니다.');throw e;}
+ return json({id:pid,kind,visibility},201);
+}
+
+async function catalog(env,uid,q){
+ const kind=q.get('kind')||'source',mine=kind==='mine',saved=kind==='saved',version=q.get('version')||'';
+ const favorite="EXISTS(SELECT 1 FROM video_events e WHERE e.target=p.id AND e.action='save' AND e.actor=?1)";
+ const where=mine?`(p.owner=?1 OR EXISTS(SELECT 1 FROM video_cast c JOIN video_takes t ON t.id=c.take WHERE c.post=p.id AND t.owner=?1))`:
+ saved?favorite:`p.visibility='public' AND p.kind=?2`;
+ const offset=Math.min(10000,Math.max(0,parseInt(q.get('offset'))||0));
+ const length="json_extract(j.info,'$.ms')",cast="json_array_length(v.script,'$.roles')";
+ const filter=` AND ${where} AND (?3='' OR p.version=?3)
+  AND instr(lower(p.title||' '||u.name||' '||p.description||' '||coalesce(json_extract(v.script,'$.tags'),'')),lower(?4))>0
+  AND (?5='' OR json_extract(v.script,'$.genre')=?5)
+  AND (?6='' OR json_extract(v.script,'$.language')=?6)
+  AND (?7=0 OR ${cast}=?7)
+  AND ${length} BETWEEN ?8 AND ?9
+  ${q.get('guide')==='1'?"AND json_extract(j.info,'$.guide')=1":''}
+  ${q.get('bg')==='1'?"AND json_extract(j.info,'$.mr')=1":''}
+  ${q.get('favorite')==='1'?'AND '+favorite:''}`;
+ const [min,max]=q.get('length')==='short'?[0,30000]:q.get('length')==='mid'?[30001,90000]:q.get('length')==='long'?[90001,150000]:[0,150000];
+ const args=[uid,kind,version,(q.get('q')||'').slice(0,100),(q.get('genre')||'').slice(0,100),(q.get('language')||'').slice(0,20),Math.min(8,Math.max(0,parseInt(q.get('roles'))||0)),min,max];
+ const order=q.get('sort')==='popular'?'likes DESC,':q.get('sort')==='shortest'?length+' ASC,':'';
+ const items=await rows(env,baseSQL+filter+` ORDER BY ${order}p.created DESC,p.rowid DESC LIMIT 31 OFFSET ?10`,...args,offset);
+ const counts=items.length?await rows(env,`SELECT version,count(*) n FROM (${baseSQL} AND p.visibility='public' AND p.kind='complete' AND p.version IN (SELECT value FROM json_each(?2))) GROUP BY version`,uid,JSON.stringify(items.map(i=>i.version))):[];
+ const extras={};
+ if(q.get('stats')==='1'){
+  extras.total=(await one(env,'SELECT count(*) n FROM ('+baseSQL+filter+')',...args)).n;
+  if(q.get('facets')==='1'){
+   extras.genres=(await rows(env,`SELECT DISTINCT json_extract(timeline,'$.genre') genre FROM (${baseSQL} AND ${where} AND ?2 IS NOT NULL) WHERE genre!='' ORDER BY genre LIMIT 100`,uid,kind)).map(x=>x.genre);
+  }
+ }
+ return json({...extras,items:items.slice(0,30).map(p=>{const {lines,roles,...card}=postView(p);
+
+  return {...card,roleCount:roles.length,works:counts.find(c=>c.version===p.version)?.n||0};}),more:items.length>30});
+}
+async function admin(req,env,user,target){
+ if(!isAdmin(env,user))fail(403,'관리자만 이용할 수 있습니다.');
+ if(req.method==='GET'){
+  const stats=await rows(env,`SELECT state,count(*) jobs,sum(attempts) attempts,sum(json_extract(info,'$.processingMs')) ms,
+   sum(coalesce(json_extract(info,'$.sizes.movie'),0)+coalesce(json_extract(info,'$.sizes.guide'),0)+coalesce(json_extract(info,'$.sizes.poster'),0)) bytes FROM video_jobs GROUP BY state`);
+  const posts=await rows(env,`SELECT p.id,p.family,p.title,p.version,p.owner,p.parent,p.blocked,p.kind,p.visibility,json_extract(v.script,'$.credit') credit,
+   (SELECT count(*) FROM video_posts WHERE family=p.family AND kind!='source') works FROM video_posts p JOIN video_posts v ON v.id=p.version
+   WHERE ?1='overview' OR p.family=(SELECT family FROM video_posts WHERE id=?1) ORDER BY p.created DESC LIMIT 200`,target);
+  const history=await rows(env,"SELECT * FROM video_events WHERE action IN ('block','restore','suspend','resume','mute','unmute','withdraw') ORDER BY rowid DESC LIMIT 100");
+  const takes=await rows(env,'SELECT t.id,t.owner,t.line,t.blocked,t.scope,t.origin,t.ms FROM video_takes t JOIN video_cast c ON c.take=t.id WHERE c.post=?',target);
+  const reports=await rows(env,"SELECT target_id,status,reason,created FROM support_reports WHERE target_kind='video' ORDER BY created DESC LIMIT 100");
+  const audio=await one(env,'SELECT count(*) recordings,coalesce(sum(ms*96+44),0) bytes FROM video_takes');
+  return json({stats,posts,history,takes,reports,audio});
+ }
+ if(req.method!=='POST')fail(405,'지원하지 않는 요청입니다.');
+ const b=await req.json(),reason=str(b.reason,500);
+ const tables={block:'video_posts',restore:'video_posts',mute:'video_takes',unmute:'video_takes',suspend:'users',resume:'users'};
+ if(!Object.hasOwn(tables,b.action))fail(400,'처리 유형을 확인해 주세요.');
+ const table=tables[b.action];
+ if(!await one(env,'SELECT id FROM '+table+' WHERE id=?',target))fail(404,'대상이 없습니다.');
+ const batch=[event(env,target,user.id,b.action,{reason})];
+ if(table!=='users')batch.push(query(env,'UPDATE '+table+' SET blocked=? WHERE id=?',['block','mute'].includes(b.action)?1:0,target));
+ await env.DB.batch(batch);return json({ok:true});
+}
+
+export async function videoRoute(req,env,path,user){
+ if(path.startsWith('/api/admin/video/'))return admin(req,env,user,path.split('/')[4]);
+ requireUser(user);
+ const [resource,pid,op,sub,...tail]=path.slice(11).split('/'),uid=user.id,q=new URL(req.url).searchParams,method=req.method;
+ if(tail.length)fail(404,'경로를 확인해 주세요.');
+ if(resource==='jobs')return jobs(req,env,uid,pid,op);
+ if(resource==='rooms')return roomAction(req,env,user,pid,op,sub,makeWork);
+ if(resource!=='posts')fail(404,'경로를 확인해 주세요.');
+ if(!pid&&method==='GET')return catalog(env,uid,q);
+ if(!pid&&method==='POST')return publish(env,uid,await req.json());
+ if(pid?.startsWith('script_')){
+  const script=await roomScript(env,user,pid);
+  if(!op&&method==='GET'){
+   const {timeline,...meta}=script;
+   return json({...meta,...JSON.parse(timeline),tracks:[],guide:false});
+  }
+  if(op==='takes'&&method==='PUT'&&q.has('room'))return uploadTake(req,env,user,script,sub,q);
+  fail(403,'룸에서만 사용할 수 있는 대본입니다.');
+ }
+ if(op==='withdraw'&&method==='POST'){
+  const r=await one(env,'SELECT id FROM video_takes WHERE origin=? AND owner=?',pid,uid);
+  if(!r)fail(403,'본인 녹음만 철회할 수 있습니다.');
+  await env.DB.batch([query(env,"UPDATE video_takes SET scope='revoked' WHERE origin=? AND owner=?",pid,uid),event(env,pid,uid,'withdraw')]);return json({ok:true});
+ }
+ const p=await readPost(env,uid,pid);
+ if(!op&&method==='GET'){
+  const comments=await rows(env,`SELECT e.id,${publicNameSQL('u')} name,e.actor,e.detail,e.created FROM video_events e JOIN users u ON e.actor=u.id
+   WHERE e.target=?1 AND e.action='comment' AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+    (b.user_id=?2 AND b.blocked_id=e.actor) OR (b.user_id=e.actor AND b.blocked_id=?2)) ORDER BY e.rowid DESC LIMIT 100`,pid,uid);
+  return json({...postView(p),...(p.owner===uid&&p.kind==='source'?{jobId:p.job}:{}),tracks:await tracks(env,pid),comments:comments.map(c=>({...c,...JSON.parse(c.detail)})),mine:p.owner===uid});
+ }
+ if(op==='media'&&['GET','HEAD'].includes(method)){
+  if(sub==='movie'||sub==='poster'||(sub==='guide'&&p.kind==='source'&&p.enabled&&JSON.parse(p.info).guide))return media(req,env,p.job,sub);
+  const t=await one(env,'SELECT object_key FROM video_takes t JOIN video_cast c ON c.take=t.id WHERE c.post=? AND t.id=?',pid,sub||'');
+  if(!t)fail(404,'파일을 찾을 수 없습니다.');
+  return objectResponse(req,env,t.object_key,'audio/wav');
+ }
+ if(op==='takes'&&method==='PUT')return uploadTake(req,env,user,p,sub,q);
+ if(op==='works'&&method==='POST')return makeWork(env,uid,p,await req.json());
+ if(op==='publish'&&method==='POST'&&p.owner===uid&&p.visibility==='private'){
+  const scope=p.kind==='source'?'rights':p.kind==='open'?'reuse':'public';
+  if((await req.json()).consent!==scope)fail(403,'공개 범위에 동의해 주세요.');
+  if(p.kind==='source')await canUpload(env,uid);
+  // Room recordings with several owners can never be re-released unilaterally.
+  if(await one(env,"SELECT 1 FROM video_takes WHERE origin=? AND (owner!=? OR scope='revoked' OR blocked=1)",pid,uid))fail(403,'모든 출연자의 동의가 필요합니다.');
+  await env.DB.batch([query(env,"UPDATE video_posts SET visibility='public' WHERE id=? AND owner=?",pid,uid),
+   query(env,"UPDATE video_takes SET scope=? WHERE origin=? AND owner=? AND scope='private'",scope,pid,uid),
+   event(env,pid,uid,'consent',{scope,version:p.version})]);
+  return json({ok:true});
+ }
+ if(op==='private'&&method==='POST'&&p.owner===uid){
+  await env.DB.batch([query(env,"UPDATE video_posts SET visibility='private' WHERE id=?",pid),event(env,pid,uid,'private')]);return json({ok:true});
+ }
+ if(p.visibility!=='public')fail(403,'공개 작품에서만 이용할 수 있습니다.');
+ if(['like','save'].includes(op)&&['PUT','DELETE'].includes(method)){
+  const key=JSON.stringify([pid,uid,op]);
+  if(method==='PUT')await run(env,"INSERT OR IGNORE INTO video_events VALUES(?,?,?,?,'{}',?)",key,pid,uid,op,now());
+  else await run(env,'DELETE FROM video_events WHERE id=?',key);
+  return json({ok:true});
+ }
+ if(op==='comments'&&method==='POST'){
+  const b=await req.json(),body=str(b.body,1000),parent=b.parent||null;
+  if(parent&&!await one(env,"SELECT id FROM video_events WHERE id=? AND target=? AND action='comment'",parent,pid))fail(400,'답글 대상을 확인해 주세요.');
+  await rate(env,'comment:'+uid,20,3600);await event(env,pid,uid,'comment',{body,parent}).run();return json({ok:true},201);
+ }
+ fail(405,'지원하지 않는 요청입니다.');
+}

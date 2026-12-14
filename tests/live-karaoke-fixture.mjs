@@ -6,8 +6,8 @@ import voiceWorker,{VoiceRoom} from '../realtime/worker-live-karaoke.js';
 
 // Run the real Site router, signed bridge and exact uploaded room Worker against
 // local SQLite and isolated Durable Objects. No production or audio API is used.
-export async function liveFixture(t){
- const bridge={VOICE_SERVICE_URL:'https://live-karaoke-fixture.test',VOICE_BRIDGE_SECRET:'local-live-karaoke-bridge-00000001'};
+export async function liveFixture(t,extraEnv={}){
+ const bridge={...extraEnv,VOICE_SERVICE_URL:'https://live-karaoke-fixture.test',VOICE_BRIDGE_SECRET:'local-live-karaoke-bridge-00000001'};
  const f=await fixture(t,bridge),roomSql=new DatabaseSync(':memory:');
  for(const file of ['0001_rooms.sql','0002_room_settings.sql'])roomSql.exec(readFileSync(new URL('../realtime/migrations/'+file,import.meta.url),'utf8'));
  t.after(()=>roomSql.close());

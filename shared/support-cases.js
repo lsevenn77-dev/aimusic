@@ -20,7 +20,7 @@ export const noticeText = {
   report_resolved:['신고 처리가 완료되었습니다.',''],
   report_action:['운영자의 안내가 도착했습니다.','처리 사유 및 이의제기 방법을 확인해 주세요.']
 };
-export const targetTypes={original:'제작곡',solo_cover:'솔로 커버',duet_cover:'듀엣 커버',duet_wait:'듀엣 참여 대기',dub_script:'더빙 대본',dub_final:'더빙 완성작',dub_legacy:'기존 더빙 권리 신고',comment:'댓글·답글',member:'회원',artist:'AI 아티스트',artist_photo:'아티스트 갤러리',profile_photo:'회원 갤러리',playlist:'공개 플레이리스트',fan_post:'팬 게시물·답글',crew_notice:'크루 공지',crew:'크루',dm:'개인 메시지',room:'토킹룸·노래방',room_member:'방 참여자',crew_message:'크루 채팅',room_chat:'실시간 채팅'};
+export const targetTypes={video:'영상 더빙',original:'제작곡',solo_cover:'솔로 커버',duet_cover:'듀엣 커버',duet_wait:'듀엣 참여 대기',dub_script:'더빙 대본',dub_final:'더빙 완성작',dub_legacy:'기존 더빙 권리 신고',comment:'댓글·답글',member:'회원',artist:'AI 아티스트',artist_photo:'아티스트 갤러리',profile_photo:'회원 갤러리',playlist:'공개 플레이리스트',fan_post:'팬 게시물·답글',crew_notice:'크루 공지',crew:'크루',dm:'개인 메시지',room:'토킹룸·노래방',room_member:'방 참여자',crew_message:'크루 채팅',room_chat:'실시간 채팅'};
 export const musicKinds=['original','solo_cover','duet_cover','duet_wait'];
 export const moderationOptions={dismissed:'기각',advice:'개선 권고',revision:'수정 요청',warning:'경고',removed:'공개 제한',restored:'제한 해제',upheld:'이의제기 기각 · 제한 유지'};
 export const loungeReportReasons={abuse:'욕설 및 비방',attack:'인신공격',hate:'혐오 및 차별',privacy:'개인정보 노출',spam:'광고 및 도배',sexual:'음란 및 부적절한 콘텐츠',copyright:'저작권 침해',fraud:'사기 및 피싱',other:'기타'};
@@ -28,7 +28,7 @@ export const reasonsForKind=kind=>kind==='lounge_post'||kind==='lounge_comment'?
 Object.assign(targetTypes,{lounge_post:'라운지 게시글',lounge_comment:'라운지 댓글'});
 export function reasonsFor(kind){
  if(kind==='lounge_post'||kind==='lounge_comment')return Object.keys(loungeReportReasons);
- const audio=kind==='track'||musicKinds.includes(kind)||kind==='dub_final';
+ const audio=kind==='track'||musicKinds.includes(kind)||kind==='dub_final'||kind==='video';
  return Object.keys(reportReasons).filter(reason=>reason==='low_quality'||reason==='playback'?audio:
    reason==='metadata'?audio||kind==='dub_script':true);
 }

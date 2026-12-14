@@ -201,6 +201,11 @@
             </div>
             <div data-case-panel="reports">
             <article class="admin-card wide-card"><h2>신고 관리</h2>
+              <details id="video-moderation">
+                <summary>영상 더빙 · 소재, 녹음 및 처리 내역</summary>
+                <form class="inline-controls"><input name="target" aria-label="소재 또는 작품 ID" placeholder="소재 또는 작품 ID"><button class="small-button">조회</button></form>
+                <div class="management-list" aria-live="polite"></div>
+              </details>
               <form class="inline-controls" id="report-filters"><select name="kind" aria-label="대상 유형"><option value="">모든 대상</option></select><select name="reason" aria-label="신고 사유"><option value="">모든 사유</option></select><select name="status" aria-label="처리 상태"><option value="">모든 상태</option></select><select name="sort" aria-label="정렬"><option value="priority">우선 검토 · 최신순</option><option value="latest">최신 신고순</option><option value="pending">미처리 많은 순</option><option value="total">누적 많은 순</option></select><input type="search" name="q" placeholder="작품명 · 대상 회원 검색"><button type="submit" class="small-button">조회</button></form>
               <div class="management-list" id="report-groups" aria-live="polite"></div><div class="inline-controls"><button class="small-button" id="report-previous">이전</button><button class="small-button" id="report-next">다음</button></div><section id="report-group-detail"></section>
             </article>

@@ -128,6 +128,11 @@ def main():
                 kind='karaoke'
                 with request('/internal/karaoke/claim','POST',{}) as response: job=json.load(response)['job']
                 if job: karaoke(job)
+                elif os.getenv('VIDEO_DUBBING')=='1':
+                    from video_dubbing import run_job
+                    kind='video'
+                    with request('/internal/video/claim','POST',{}) as response: job=json.load(response)['job']
+                    if job: run_job(job,request)
         except KaraokeCancelled:
             print(json.dumps({'event':'karaoke_cancelled','job':job['id'],'track':job['track_id']}),flush=True)
         except Exception as exc:

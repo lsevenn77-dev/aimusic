@@ -55,6 +55,8 @@ import {adminMcpRoute} from './admin-mcp.js';
 import {dubbingReportsAdminRoute} from './dubbing-reports.js';
 import {pitchCorrectionRoute} from './pitch-correction.js';
 import {collaborationConsentRoute} from './work-collaboration.js';
+import {videoRoute} from './video-dubbing.js';
+import {cleanVideo} from './video-jobs.js';
 import {dubbingRoute} from './dubbing.js';
 import {readProjectPoster} from './dubbing-poster.js';
 import {playlistImageRoute} from './playlist-images.js';
@@ -237,8 +239,8 @@ async function fetchRequest(req,env,ctx){
   const artistProfileWrite=/^\/api\/studio\/artists(?:\/[\w-]+)?$/.test(path)&&['POST','PUT'].includes(req.method);
   const inquiryAttachments=req.method==='POST'&&/^\/api\/(?:support\/inquiries|(?:admin\/)?support\/inquiries\/[\w-]+\/messages)$/.test(path);
   const attachmentWrite=inquiryAttachments||(req.method==='POST'&&/^\/api\/(?:admin\/)?lounge$/.test(path))||(req.method==='PATCH'&&/^\/api\/lounge\/[\w-]+$/.test(path));
-  const maxJson=attachmentWrite?(inquiryAttachments?attachmentJSONLimit:loungeAttachmentJSONLimit):artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:(path==='/api/visits'||path==='/api/profile-events')?512:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
-  const binary=path==='/api/listening/photos'||path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
+  const maxJson=path.startsWith('/api/video/')?180000:attachmentWrite?(inquiryAttachments?attachmentJSONLimit:loungeAttachmentJSONLimit):artistProfileWrite?(req.headers.get('content-type')?.startsWith('multipart/form-data')?5*1024*1024+131072:131072):supportWrite?1620000:noticesAdmin?noticeJsonLimit:(path==='/api/visits'||path==='/api/profile-events')?512:editorPayload?512*1024:path==='/api/dubbing/generations'?256*1024:path==='/api/uploads'||/^\/api\/dubbing\/projects(?:\/[^/]+)?$/.test(path)||/^\/api\/studio\/tracks\/[^/]+(?:\/lyrics\/align)?$/.test(path)?131072:32768;
+  const binary=(req.method==='PUT'&&/^\/api\/video\/(jobs\/[\w-]+\/source|posts\/[\w-]+\/takes\/[\w-]+)$/.test(path))||path==='/api/listening/photos'||path==='/api/dubbing/projects/b7c81f9a-2182-4dc5-bcb2-6dc0aee0a899/sound/revision'||/^\/api\/dubbing\/projects\/[\w-]+\/poster$/.test(path)||/^\/api\/artists\/[\w-]+\/fanpage\/banner$/.test(path)||path==='/api/admin/ai-bots/assets'||/^\/api\/crews\/[\w-]+\/notice-images$/.test(path)||/^\/api\/dubbing\/projects\/[^/]+\/recording\/[\w-]+\/lines\/[\w-]+$/.test(path)||/^\/api\/playlists\/[\w-]+\/image$/.test(path)||/^\/api\/producers\/[\w-]+\/gallery$/.test(path)||/^\/api\/artists\/[\w-]+\/gallery$/.test(path)||/^\/api\/(dm\/[\w-]+\/images|crews\/[\w-]+\/images?)$/.test(path)||path==='/api/me/profile/image'||/^\/api\/uploads\/[^/]+\/(audio|cover|duet-instrument|duet-partner)$/.test(path)||/^\/api\/studio\/(artists|producers|tracks)\/[^/]+\/image$/.test(path)||/^\/api\/studio\/tracks\/[^/]+\/karaoke\/mr$/.test(path);
   // Some ingress requests expose an empty stream for HEAD/GET (Content-Length: 0).
   // Rebuilding those with a body throws before the public media handler runs.
   const profileMultipart=path==='/api/me/profile'&&req.method==='PUT'&&req.headers.get('content-type')?.startsWith('multipart/form-data');
@@ -329,6 +331,7 @@ async function fetchRequest(req,env,ctx){
   if(path.startsWith('/api/crew-racing/'))return await racingRoute(req,env,path,user,gameTime);
   if(path.includes('/jump')&&path.startsWith('/api/crews/')){const jump=await jumpRoute(req,env,path,user,gameTime);if(jump)return jump;}
   const play=await playRoute(req,env,path,user);if(play)return play;
+  if(path.startsWith('/api/video/')||path.startsWith('/api/admin/video/'))return await videoRoute(req,env,path,user);
   const voiceResponse=await voiceRoomsRoute(req,env,path,user,ctx);
   if(voiceResponse){
    if(voiceResponse.ok&&req.method==='POST'&&/^\/api\/voice\/rooms(?:\/[\w-]+\/(?:close|leave|settings))?$/.test(path))recheckProductDeletions(env,ctx);
@@ -455,7 +458,7 @@ function queueCrewSettlement(env,ctx){
 export default {fetch:serve,async scheduled(event,env,ctx){
  ctx.waitUntil(settleCrewGames(env));
  ctx.waitUntil(pruneVisits(env));ctx.waitUntil(runLyricBatch(env));ctx.waitUntil(dispatchScheduledPush(env));ctx.waitUntil(runBotEngine(env,now(),{reconcile:true}));
- ctx.waitUntil(cleanScenePhotos(env));ctx.waitUntil(cleanKaraokeFiles(env));ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
+ ctx.waitUntil(cleanVideo(env));ctx.waitUntil(cleanScenePhotos(env));ctx.waitUntil(cleanKaraokeFiles(env));ctx.waitUntil(cleanupChatImages(env));ctx.waitUntil(expireDubbingCombinations(env));ctx.waitUntil(classifyNext(env));ctx.waitUntil(syncRecentCrewGrowth(env));
  ctx.waitUntil(tossGoldTick(env));
  ctx.waitUntil(runNoticeJobs(env));ctx.waitUntil(retrySignupWelcomes(env));
  ctx.waitUntil(checkPendingDeletions(env));ctx.waitUntil(runProductPurgeJobs(env));

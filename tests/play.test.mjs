@@ -19,13 +19,16 @@ test('Android PLAY navigation keeps every existing route, selected state and cre
   const s={mode,tab,type:'duet'},html=c.playShell(s,c.playToolbar(s));
   const main=html.match(/<nav[^>]*play-main-tabs[\s\S]*?<\/nav>/)[0];
   assert.doesNotMatch(main,/<svg/,'main navigation stays text-only');
+  assert.deepEqual([...main.matchAll(/<span>(.*?)<\/span>/g)].map(m=>m[1]),['노래하기','더빙하기','둘러보기']);
+  assert.match(main,/href="#video-dubbing\/home"><span>더빙하기/);
   const mine=mode==='dubbing'&&tab==='mine';
   assert.equal((html.match(/aria-selected="true"/g)||[]).length,mine?1:2,'one selection in each level');
   assert.equal((html.match(/tabindex="0"/g)||[]).length,2);
   if(!mine)assert.ok(html.includes('href="'+c.playHref(mode,tab,'duet').replaceAll('&','&amp;')+'"'));
   if(mode==='dubbing'){
    const menu=html.match(/<nav[^>]*play-category-tabs[\s\S]*?<\/nav>/)[0];
-   assert.deepEqual([...menu.matchAll(/<span>(.*?)<\/span>/g)].map(m=>m[1]),['추천더빙','인기더빙','더빙참여','대본제작']);
+   assert.deepEqual([...menu.matchAll(/<span>(.*?)<\/span>/g)].map(m=>m[1]),['추천더빙','인기더빙','더빙참여','영상 더빙','대본제작']);
+   assert.equal((menu.match(/href="#video-dubbing\/home"/g)||[]).length,1);
    assert.equal((menu.match(/href="#dubbing\/new"/g)||[]).length,1);
    assert.equal((menu.match(/aria-selected="true"/g)||[]).length,mine?0:1);
    assert.ok(html.indexOf(menu)<html.indexOf('id="play-search"'));
@@ -118,6 +121,9 @@ test('all navigation aliases preserve engine entry routes and return stable URLs
  for(const people of ['following','followers'])assert.equal(c.playAlias('#community/following?people='+people),null);
  assert.equal(c.playAlias('#community/covers?mode=solo'),'#karaoke/browse?tab=recommended&type=solo');
  assert.equal(c.playAlias('#community/covers?mode=duet'),'#karaoke/browse?tab=recommended&type=duet');
+ assert.equal(c.playAlias('#dubbing'),'#video-dubbing/home');
+ assert.equal(c.playAlias('#karaoke/dubbing'),'#video-dubbing/home');
+ assert.equal(c.playAlias('#karaoke/dubbing?tab=discover'),null);
  assert.equal(c.playAlias('#dubbing?tab=mine'),'#karaoke/dubbing?tab=mine');
  for(const route of ['#sing/one?duet=half','#sing/one?draft=1','#dubbing/new?mode=manual','#dubbing/id?record=1','#song/one?covers=duet'])assert.equal(c.playAlias(route),null);
  for(const mode of ['song','dubbing','browse'])for(const [key] of vm.runInContext('playSections.'+mode,c)){const href=c.playHref(mode,key),raw=href.slice(1),param=raw.split('/')[1]?.split('?')[0];assert.equal(c.playSelection(param,raw).tab,key);}

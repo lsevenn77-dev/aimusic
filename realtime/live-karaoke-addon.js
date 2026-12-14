@@ -245,3 +245,5 @@ VoiceRoom.prototype.prepareMedia=function(action,actor,b,...rest){
  if(action==='publish'&&this.data.config?.mode==='karaoke'&&(this.data.karaoke.active?.user_id!==actor.id||!['ready','singing'].includes(this.data.karaoke.phase)))fault(403,'부르기를 수락한 가창자만 마이크를 송출할 수 있습니다.');
  return originalPrepareMedia.call(this,action,actor,b,...rest);
 };
+import {installVideoSessions} from './video-session.js';
+installVideoSessions(VoiceRoom,fault);

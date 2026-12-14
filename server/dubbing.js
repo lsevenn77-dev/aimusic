@@ -47,6 +47,7 @@ async function project(env,pid,user){
  p.removed=await dubbingRemoved(env,p.id);if(p.removed&&p.owner_id!==user?.id)fail(404,'더빙 작품을 찾을 수 없습니다.');
  return p;
 }
+export {project as readDubbingProject};
 function owner(p,user){requireUser(user);if(p.owner_id!==user.id)fail(404,'더빙 작품을 찾을 수 없습니다.');}
 async function dto(env,p,user){
  const claims=await rows(env,`SELECT c.role_id,c.user_id,${publicNameSQL('u')} name FROM dubbing_role_claims c JOIN users u ON u.id=c.user_id

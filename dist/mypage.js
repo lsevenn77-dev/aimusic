@@ -166,7 +166,7 @@ function myMoments(d){
  const empty=photos.length?'':myEmpty(own?'빈칸을 눌러 첫 사진을 등록하세요.':'공개된 사진이 없습니다.');
  return mySection('갤러리',grid+empty,pid?myAll('#profile-gallery/'+encodeURIComponent(pid)):myAll('#profile/edit'),photos.length,'mp-moments-card');
 }
-function myStudioBanner(){return `<section class="mp-card mp-studio"><h2>스튜디오</h2><p>나만의 음악과 더빙을<br>제작하고 관리해 보세요.</p><a class="primary-button" href="#studio">스튜디오 바로가기 ${icon('arrow')}</a></section>`;}
+function myStudioBanner(){return `<section class="mp-card mp-studio"><h2>스튜디오</h2><a class="small-button" href="#video-dubbing/mine">영상 더빙 · 내 작업</a><p>나만의 음악과 더빙을<br>제작하고 관리해 보세요.</p><a class="primary-button" href="#studio">스튜디오 바로가기 ${icon('arrow')}</a></section>`;}
 function myArtists(d){
  const artists=d.artists||[],own=isMyProfile(d.profile);
  const slots=artists.slice(0,3).map(a=>`<div class="mp-artist-slot"><a class="artist-ui-card mp-artist-card" href="#artist/${esc(a.id)}"><div class="artist-avatar-wrapper">${portrait(a,'artist')}</div><strong title="${esc(a.name)}">${esc(a.name)}</strong></a>${own?`<button type="button" class="directory-card-action" data-directory-edit="${esc(a.id)}" aria-label="${esc(a.name)} 편집">편집</button>`:''}</div>`);

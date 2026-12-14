@@ -1,0 +1,270 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {httpFixture} from './http-fixture.mjs';
+import {liveFixture} from './live-karaoke-fixture.mjs';
+import {encodeWav} from '../shared/karaoke-audio.js';
+import {hash} from '../server/auth.js';
+import {memoryBucket} from './dubbing-fixtures.mjs';
+import worker from '../server/index.js';
+const video='/api/video/posts',data=(n=3)=>({
+ title:'구름 너머',description:'테스트',credit:'fixture',rights:true,job:'job',
+ roles:Array.from({length:n},(_,i)=>({id:'r'+i,name:'배역 '+i})),
+ lines:Array.from({length:n},(_,i)=>({id:'l'+i,text:'안녕하세요',role:'r'+i,start:i*1000,end:i*1000+850}))
+});
+async function seed(f,n=3){
+ f.sql.prepare("INSERT INTO video_jobs(id,owner,fingerprint,options,state,info,created,updated) VALUES('job','owner','a','{}','ready',?,0,0)").run(JSON.stringify({ms:9000,guide:true}));
+ f.sql.exec("INSERT INTO users(id,email,name,created) VALUES('third','three@example.test','세번째',0)");
+ f.sql.prepare("INSERT INTO sessions(token,user_id,expires) VALUES(?,'third',?)").run(await hash('third'),Math.floor(Date.now()/1000)+3600);
+ const res=await f.call(video,'POST',data(n));assert.equal(res.status,201,JSON.stringify(res.body));return res.body.id;
+}
+const wav=(ms=850)=>encodeWav([Float32Array.from({length:ms*48},(_,i)=>Math.sin(i/40)*.3)],48000);
+async function upload(f,pid,i,who='owner',params='',status=201,ms=850){
+ const path=video+'/'+pid+'/takes/l'+i+params,body=wav(ms),origin=f.origin||'https://aifect.test';
+ const request=new Request(origin+path,{method:'PUT',headers:{'Content-type':'audio/wav','Content-Length':body.length,Cookie:'aifect_session='+who,Origin:origin},body});
+ const r=f.origin?await fetch(request):await worker.fetch(request,f.siteEnv,{waitUntil(p){p.catch(()=>{});}});
+ const result=await r.json();assert.equal(r.status,status,JSON.stringify(result));return result.id;
+}
+test('video | one shared source, immutable branching casting, consent, versioning, range and takedown',async t=>{
+ const f=await httpFixture(t),pid=await seed(f),src=video+'/'+pid;
+ const bad=data();bad.lines[1].end=11000;assert.equal((await f.call(video,'POST',bad)).status,400);
+ assert.equal((await f.call(src,'GET',null,'')).status,401);
+ const a=await upload(f,pid,0),a2=await upload(f,pid,0);
+ const work=(url,takes,who='owner',consent='reuse')=>f.call(url+'/works','POST',{title:'합작',publish:consent!=='private',consent,takes},who);
+ assert.equal((await work(src,[a],'other')).status,403);
+ assert.equal((await work(src,[a],'owner','public')).status,403);
+ const priv=await work(src,[a],'owner','private');
+ assert.equal((await f.call(video+'/'+priv.body.id,'GET',null,'other')).status,404);
+ const post=await work(src,[a2]);assert.equal(post.status,201,JSON.stringify(post));assert.equal(post.body.kind,'open');
+ const open=video+'/'+post.body.id;
+ const [b,c]=await Promise.all(['other','third'].map(async uid=>work(open,[await upload(f,pid,1,uid)],uid)));
+ assert.equal(b.status,201,JSON.stringify(b));assert.notEqual(b.body.id,c.body.id);
+ const done=await work(video+'/'+b.body.id,[await upload(f,pid,2,'third')],'third','public');
+ assert.equal(done.body.kind,'complete',JSON.stringify(done));
+ const final=video+'/'+done.body.id;
+ assert.equal((await f.call(open)).body.tracks.length,1);
+ assert.equal((await f.call(final)).body.tracks.length,3);
+ assert.equal((await f.call(video+'?kind=complete')).body.items.length,1);
+ assert.equal((await f.call(final+'/like','PUT',{})).status,200);
+ assert.equal((await f.call(final+'/comments','POST',{body:'멋져요!'})).status,201);
+ assert.equal((await f.call(video,'POST',{...data(),previous:pid,title:'수정'})).status,201);
+ assert.equal((await f.call(final)).body.version,pid);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM video_jobs').get().n,1);
+ const get=(id,method='GET')=>fetch(f.origin+final+'/media/'+id,{method,headers:{Cookie:'aifect_session=other',Range:'bytes=15-30'}});
+ const part=await get(a2);assert.equal(part.status,206);assert.equal((await part.arrayBuffer()).byteLength,16);
+ assert.equal((await get(a)).status,404);assert.equal((await get('guide')).status,404);
+ f.sql.prepare('UPDATE video_posts SET blocked=1 WHERE id=?').run(pid);
+ assert.equal((await get(a2,'HEAD')).status,404);
+ assert.equal((await f.call(video+'?kind=complete')).body.items.length,0);
+ f.sql.prepare('UPDATE video_posts SET blocked=0 WHERE id=?').run(pid);
+ assert.equal((await get(a2)).status,206);
+ assert.equal((await f.call(open+'/withdraw','POST',{})).status,200);
+ assert.equal((await get(a2)).status,404);
+ assert.equal(f.sql.prepare('select count(*) n from video_takes').get().n,5);
+});
+test('video | upload, duplicate jobs, lease, cancellation, no stale writes',async t=>{
+ const f=await httpFixture(t),url='/api/video/jobs';
+ const spec={sha256:'a'.repeat(64),from:0,ms:150000,guide:true,stt:true,mr:false,rights:true};
+ assert.equal((await f.call(url,'POST',{...spec,ms:150001})).status,400);
+ const job=(await f.call(url,'POST',spec)).body.id;
+ assert.ok(job);assert.equal((await f.call(url,'POST',spec)).body.id,job);
+ const r=await fetch(f.origin+url+'/'+job+'/source',{method:'PUT',headers:{Cookie:'aifect_session=owner',Origin:f.origin,'Content-type':'video/mp4'},body:'temporary bytes'});assert.equal(r.status,200,await r.text());
+ const claim=()=>fetch(f.origin+'/internal/video/claim',{method:'POST',headers:{Authorization:'Bearer local-transcoder-test'}}).then(r=>r.json());
+ const {job:j}=await claim();assert.equal(j.id,job);assert.equal((await claim()).job,null);
+ assert.equal((await fetch(f.origin+url+'/'+job,{method:'DELETE',headers:{Cookie:'aifect_session=owner',Origin:f.origin}})).status,200);
+ const stale=await fetch(f.origin+'/internal/video/'+job+'/source',{headers:{Authorization:'Bearer local-transcoder-test','X-Job-Token':j.lease_token}});assert.equal(stale.status,409);
+});
+for(const mode of ['blind','live'])test('video room | '+mode+' | signed bridge, seating, isolation, reveal, chat, consent',async t=>{
+ const f=await liveFixture(t),pid=await seed(f,2);
+ f.siteEnv.BUCKET=memoryBucket();
+ const r=await f.create({mode:'talk',videoMode:mode}),other=await f.join(r),watch=await f.join(r,'third');
+ const base='/api/video/rooms/'+r.state.room.id;
+ const states={owner:r.state,other,third:watch};
+ let d=r.state.dub;
+ assert.ok(d);
+ async function call(op,extra={},uid='owner',expected=200){
+  const response=await f.call(base+'/'+op,'POST',{generation:states[uid].generation,session:d.session,...extra},uid);
+  assert.equal(response.status,expected,op+' '+JSON.stringify(response.body).slice(0,300));
+  if(response.body.dub)d=response.body.dub;
+  return response.body;
+ }
+ await call('select',{version:pid});await call('assign',{role:'r0',target:'owner'});
+ await call('request',{role:'r1'},'other');await call('assign',{role:'r1',target:'other'});
+ await call('start',{},'other',403);
+ await call('ready',{scope:'public'});await call('start',{},'owner',409);
+ await call('ready',{scope:'public'},'other');await call('start');
+ assert.ok(d.start>Date.now()+2300);
+ const sf=await f.call(r.root+'publish','POST',{generation:watch.generation},'third');assert.equal(sf.status,403);
+ if(mode==='blind'){
+  await call('activity',{activity:'mic'});assert.equal(d.activity.owner,'mic');
+  await call('activity',{activity:'mic'},'third',409);
+  await call('react',{reaction:'fire'},'third',409);
+  for(const route of ['publish','subscribe','answer'])assert.equal((await f.call(r.root+route,'POST',{generation:r.state.generation})).status,403);
+ }else{
+  await call('pause');await call('resume');
+ }
+ assert.ok((await f.call(r.root+'chat','POST',{generation:watch.generation,body:'응원해요',request_id:crypto.randomUUID()},'third')).status<300);
+ r.room.data.dub.start=Date.now()-100;
+ const params=uid=>'?room='+r.state.room.id+'&generation='+states[uid].generation+'&session='+d.session;
+ const a=await upload(f,pid,0,'owner',params('owner'));
+ await call('finish',{takes:[a]});
+ assert.ok(!d.takes);
+ const url=()=>base+'/media/'+a+params('third');
+ assert.equal((await f.call(url(),'GET',null,'third')).status,403);
+ assert.ok(!JSON.stringify((await f.call(r.root+'state','GET',null,'third')).body).includes(a));
+ const b=await upload(f,pid,1,'other',params('other'));await call('finish',{takes:[b]},'other');
+ assert.equal(d.phase,'review');assert.equal(d.takes.length,2);
+ const res=await worker.fetch(new Request('https://aifect.test'+url(),{headers:{Cookie:'aifect_session=third'}}),f.siteEnv,{waitUntil(p){p.catch(()=>{});}});
+ assert.equal(res.status,200);assert.equal((await res.arrayBuffer()).byteLength,wav().length);
+ await call('poll');await call('vote',{target:'other'},'third');assert.equal(d.totals.other,1);
+ await call('react',{reaction:'clap'},'third');assert.equal(d.reactions.clap,1);
+ await call('results',{},'third',403);await call('results');assert.equal(d.results,true);assert.equal(d.voting,false);
+ await call('vote',{target:'owner'},'third',409);await call('replay');assert.equal(d.results,false);
+ await call('publish',{},'owner',201);
+ f.sql.prepare('UPDATE video_posts SET blocked=1 WHERE id=?').run(pid);
+ assert.equal((await f.call(url(),'GET',null,'third')).status,410);
+ assert.equal(r.room.data.dub.material,undefined);
+});
+
+test('video | server moderation, appeals visibility, upload suspension and audit',async t=>{
+ const {fixture}=await import('./fixture.mjs'),f=await fixture(t,{ADMIN_USER_IDS:'owner'});
+ const pid=await seed(f),path='/api/admin/video/',src=video+'/'+pid,reason='사용 권한 확인';
+ assert.equal((await f.call(path+'overview','GET',null,'other')).status,403);
+ const filed=await f.call('/api/support/reports','POST',{request_id:crypto.randomUUID(),type:'video',target_id:pid,reason:'copyright',details:reason},'other');
+ assert.equal(filed.status,201,JSON.stringify(filed));
+ const dashboard=await f.call(path+pid);
+ assert.equal(dashboard.status,200,JSON.stringify(dashboard));
+ assert.equal(dashboard.body.reports[0].target_id,pid);
+ for(const [target,action] of [[pid,'block'],[pid,'restore'],['owner','suspend'],['owner','resume']]){
+  assert.equal((await f.call(path+target,'POST',{action,reason})).status,200);
+  if(target===pid)assert.equal((await f.call(src)).status,action==='block'?404:200);
+  if(action==='suspend')assert.equal((await f.call(video,'POST',{...data(),previous:pid})).status,403);
+ }
+ assert.equal((await f.call(path+'overview')).body.history.length,4);
+ const decision=await f.call('/api/admin/support/reports/decision','POST',{request_id:crypto.randomUUID(),action:'removed',reports:[{id:filed.body.id,version:1}],note:reason,confirm:true});
+ assert.equal(decision.status,200,JSON.stringify(decision));
+ assert.equal((await f.call(src)).status,404);
+ assert.equal((await f.call(video+'?kind=source')).body.items.length,0);
+});
+test('video | eight performers, late spectators, full room, withdrawal and round invalidation',async t=>{
+ const f=await liveFixture(t),version=await seed(f,8),uids=['owner','other','third'];
+ for(let i=3;i<=30;i++){
+  const u='person'+i;uids.push(u);
+  f.sql.prepare('INSERT INTO users(id,email,name,created) VALUES(?,?,?,0)').run(u,u+'@example.test',u);
+  f.sql.prepare('INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)').run(await hash(u),u,Math.floor(Date.now()/1000)+3600);
+ }
+ const r=await f.create({mode:'talk',videoMode:'blind'}),base='/api/video/rooms/'+r.state.room.id;
+ const seats=[r.state];
+ let d=r.state.dub;
+ async function act(i,op,body={}){
+  const a=await f.call(base+'/'+op,'POST',{session:d.session,generation:seats[i].generation,...body},uids[i]);
+  assert.equal(a.status,200,op+' '+JSON.stringify(a.body).slice(0,240));d=a.body.dub;
+ }
+ await act(0,'select',{version});
+ for(let i=0;i<8;i++){
+  const role='r'+i;
+  if(i){seats.push(await f.join(r,uids[i]));await act(i,'request',{role});}
+  await act(0,'assign',{target:uids[i],role});await act(i,'ready',{scope:'room'});
+ }
+ await act(0,'start');
+ const old=d.session;
+ for(let i=8;i<30;i++){
+  const state=await f.join(r,uids[i]);assert.equal(state.dub.phase,'recording');assert.equal(state.dub.start,d.start);assert.ok(!state.dub.takes);
+ }
+ assert.equal(Object.keys(r.room.data.members).length,30);
+ const overflow=await f.call(r.root+'join','POST',{request_id:crypto.randomUUID()},uids[30]);
+ assert.ok(overflow.status>=400&&overflow.status<500,'over capacity '+overflow.status);
+ await act(7,'withdraw');assert.notEqual(d.session,old);
+ assert.equal(d.phase,'waiting');assert.equal(d.ready.length,0);assert.equal(Object.keys(d.cast).length,7);
+ assert.equal((await f.call(base+'/start','POST',{session:old,generation:seats[0].generation})).status,409);
+});
+
+
+test('video | public legacy script can be read in a blind room, never grants publishing rights',async t=>{
+ const {options,sampleScript}=await import('./dubbing-fixtures.mjs'),BUCKET=memoryBucket();
+ const f=await liveFixture(t,{DUBBING_ENABLED:'true',BUCKET}),id=crypto.randomUUID(),sid='script_'+id;
+ const created=await f.call('/api/dubbing/projects','POST',{id,options,script:sampleScript()});
+ assert.equal(created.status,201,JSON.stringify(created.body).slice(0,200));
+ assert.equal((await f.call(video+'/'+sid)).status,404);
+ assert.equal((await f.call('/api/dubbing/projects/'+id+'/publish','POST',{revision:created.body.project.revision,rightsAccepted:true})).status,200);
+ const s=(await f.call(video+'/'+sid)).body;assert.equal(s.isScript,true,JSON.stringify(s).slice(0,200));assert.ok(s.lines[0].end<s.lines[1].start);
+ const r=await f.create({mode:'talk',videoMode:'blind'}),other=await f.join(r),base='/api/video/rooms/'+r.state.room.id;
+ let d=r.state.dub;
+ async function act(op,body={},uid='owner',status=200){
+  const a=await f.call(base+'/'+op,'POST',{session:d.session,generation:(uid==='owner'?r.state:other).generation,...body},uid);
+  assert.equal(a.status,status,op+' '+JSON.stringify(a.body).slice(0,240));if(a.body.dub)d=a.body.dub;
+ }
+ await act('select',{version:sid});await act('assign',{role:'r0',target:'owner'});
+ await act('request',{role:'r1'},'other');await act('assign',{role:'r1',target:'other'});
+ await act('ready',{scope:'public'},'owner',403);await act('ready',{scope:'room'});await act('ready',{scope:'room'},'other');await act('start');
+ r.room.data.dub.start=Date.now()-100;
+ for(const [i,uid] of ['owner','other'].entries()){
+  const args='?room='+r.state.room.id+'&generation='+(i?other:r.state).generation+'&session='+d.session;
+  const take=await upload(f,sid,i,uid,args,201,13000);await act('finish',{takes:[take]},uid);
+ }
+ assert.equal(d.phase,'review');assert.equal(d.canPublish,false);await act('publish',{},'owner',403);
+ f.sql.prepare("UPDATE dubbing_projects SET visibility='private' WHERE id=?").run(id);
+ await act('replay',{},'owner',410);
+});
+test('video | a private recording needs explicit consent for release and revocation is permanent',async t=>{
+ const f=await httpFixture(t),pid=await seed(f,1),src=video+'/'+pid,a=await upload(f,pid,0);
+ const w=await f.call(src+'/works','POST',{takes:[a],title:'테스트',publish:false,consent:'private'});
+ const path=video+'/'+w.body.id;
+ assert.equal((await f.call(video+'?kind=mine')).body.items.length,2);
+ assert.equal((await f.call(path+'/publish','POST',{consent:'reuse'})).status,403);
+ assert.equal((await f.call(path+'/publish','POST',{consent:'public'})).status,200);
+ assert.equal((await f.call(src+'/private','POST',{})).status,200);
+ assert.equal((await f.call(src)).status,200);
+ assert.equal((await f.call(path,'GET',null,'other')).status,404);
+ assert.equal((await f.call(src+'/publish','POST',{consent:'rights'})).status,200);
+ assert.equal((await f.call(path,'GET',null,'other')).status,200);
+ assert.equal((await f.call(path+'/withdraw','POST',{})).status,200);
+ assert.equal((await f.call(path+'/publish','POST',{consent:'public'})).status,404);
+});
+
+test('video | reject overlapping roles and malformed words, allow manual silence, bound daily processing',async t=>{
+ const f=await httpFixture(t),pid=await seed(f,1),spec={...data(1),previous:pid};
+ const l=spec.lines[0];
+ assert.equal((await f.call(video,'POST',{...spec,lines:[l,{...l,id:'collision'}]})).status,400);
+ assert.equal((await f.call(video,'POST',{...spec,lines:[{...l,words:[{text:l.text,start:40,end:1700}]}]})).status,400);
+ assert.equal((await f.call(video,'POST',{...spec,lines:[]})).status,201);
+ for(let i=0;i<=20;i++){
+  const response=await f.call('/api/video/jobs','POST',{sha256:i.toString(16).padStart(64,'0'),from:0,ms:9000,mr:false,guide:true,stt:false,rights:true});
+  assert.equal(response.status,i===20?429:201);
+ }
+});
+test('video | worker retries reuse caption checkpoint, reject stale lease and remove abandoned media',async t=>{
+ const {cleanVideo}=await import('../server/video-jobs.js');
+ const f=await httpFixture(t),base='/api/video/jobs',j=(await f.call(base,'POST',{sha256:'c'.repeat(64),from:0,ms:2000,mr:true,guide:false,stt:true,rights:true})).body;
+ const source=await fetch(f.origin+base+'/'+j.id+'/source',{method:'PUT',headers:{Origin:f.origin,Cookie:'aifect_session=owner','Content-Type':'video/mp4'},body:'local test bytes'});
+ assert.equal(source.status,200);
+ const call=(url,data={},token='')=>fetch(f.origin+'/internal/video/'+url,{method:'POST',headers:{Authorization:'Bearer local-transcoder-test','X-Job-Token':token,'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const claim=async()=>((await (await call('claim')).json()).job);
+ const first=await claim(),token=first.lease_token;
+ assert.equal((await call(j.id+'/progress',{step:'separate',captions:[{text:'테스트'}],stt:'manual'},token)).status,200);
+ assert.equal((await call(j.id+'/fail',{reason:'시험 중단'},token)).status,200);
+ assert.equal((await f.call(base+'/'+j.id+'/retry','POST',{})).status,200);
+ const next=await claim();assert.notEqual(next.lease_token,token);assert.equal(next.info.captions[0].text,'테스트');
+ assert.equal((await call(j.id+'/progress',{step:'encode'},token)).status,409);
+ assert.equal((await call(j.id+'/finish',{ms:2000,video:'h264',audio:'silent',fps:45,width:1920,height:1080},next.lease_token)).status,400);
+ f.sql.prepare('UPDATE video_jobs SET updated=0 WHERE id=?').run(j.id);
+ const removed=[];await cleanVideo({DB:f.DB,BUCKET:{delete:async keys=>removed.push(...keys)}});
+ assert.ok(removed.includes('vd/tmp/'+j.id+'/source'));
+ assert.equal((await f.call(base+'/'+j.id)).body.state,'cancelled');
+});
+
+test('video | clip browser filters and totals obey visibility and per-user favorites',async t=>{
+ const f=await httpFixture(t),pid=await seed(f,2);
+ const m=await f.call(video,'POST',{...data(2),title:'애니메이션 더빙',previous:pid,language:'ko',genre:'애니메이션',tags:'연습'});
+ assert.equal(m.status,201);
+ const path=video+'/'+m.body.id;
+ await f.call(path+'/save','PUT',{},'other');
+ const query=video+'?kind=source&roles=2&length=short&guide=1&language=ko&favorite=1&stats=1&facets=1&genre='+encodeURIComponent('애니메이션');
+ const match=await f.call(query,'GET',null,'other');
+ assert.equal(match.status,200);assert.equal(match.body.total,1);assert.equal(match.body.items[0].id,m.body.id);
+ assert.deepEqual(match.body.genres,['애니메이션']);
+ assert.equal((await f.call(query)).body.total,0);
+ assert.equal((await f.call(query+'&bg=1','GET',null,'other')).body.total,0);
+ assert.equal((await f.call(video+'?kind=mine&stats=1&facets=1')).body.total,2);
+ await f.call(video+'/'+pid+'/private','POST',{});
+ assert.equal((await f.call(query,'GET',null,'other')).body.total,0);
+});

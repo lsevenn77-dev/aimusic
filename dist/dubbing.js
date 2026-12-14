@@ -11,7 +11,7 @@ function dubbingGenresHTML(tab,genre){
  return `<section class="dubbing-discover" aria-label="장르별 더빙 찾기"><div class="dubbing-section-heading"><div><span class="eyebrow">FIND YOUR STORY</span><h2>어떤 이야기에 참여할까요?</h2><p>좋아하는 장르를 고르고, 참여할 극본과 완성된 더빙을 만나보세요.</p></div><a class="small-button" href="${dubbingNewURL(genre)}">${icon('sparkles')} 새로 시작하기</a></div><nav class="dubbing-genre-filter" aria-label="더빙 장르">${['',...AifectDubbing.DUBBING_GENRES].map(g=>`<a href="#dubbing?${esc(dubbingListQuery(tab,g))}" ${genre===g?'aria-current="true"':''}>${g||'전체'}</a>`).join('')}</nav></section>`;
 }
 function dubbingModeNav(active='dubbing'){
- return `<nav class="dubbing-mode" aria-label="플레이 종류"><a href="#karaoke" ${active==='song'?'aria-current="page"':''}>${icon('mic')} 노래</a><a href="#dubbing" ${active==='dubbing'?'aria-current="page"':''}>${icon('users')} 더빙</a></nav>`;
+ return `<nav class="dubbing-mode" aria-label="플레이 종류"><a href="#karaoke" ${active==='song'?'aria-current="page"':''}>노래하기</a><a href="#video-dubbing/home" ${active==='dubbing'?'aria-current="page"':''}>더빙하기</a><a href="#karaoke/browse?tab=recommended&amp;type=all" ${active==='browse'?'aria-current="page"':''}>둘러보기</a></nav>`;
 }
 function dubbingBeforeRoute(raw){
  if(!dubbingRecordBeforeRoute(raw))return false;
@@ -60,6 +60,11 @@ function dubbingOptionsHTML(config,mode,genre=''){
  <aside class="dubbing-panel dubbing-guide"><h2>대본 제작 안내</h2><ol><li><b>장르 · 인원 · 시간 선택</b><p>짧은 30초 장면부터 5분 이야기까지.</p></li><li><b>세부사항 직접 입력</b><p>등장인물과 상황을 적으면 AI가 연기할 대본으로 만듭니다.</p></li><li><b>배역 선택과 음향 제작</b><p>완성된 대본을 다듬고 함께할 목소리를 모집합니다.</p></li></ol><div class="dubbing-guide-note">AI 음향 연출 · 작품당 ${shopPrice(config.soundPriceGold,'G')}<br>상황별 효과음 + 짧은 BGM + 자동 믹싱<br><small>${config.goldChargingEnabled?'생성 전 최종 금액을 확인합니다. 실패하면 자동 환급됩니다.':'개발 검증 중에는 골드가 차감되지 않습니다.'}</small></div></aside></div></div>`;
 }
 async function dubbingView(base,param,raw,readApi=api){
+ if(base==='video-dubbing'){
+  if(!me){returnRoute=location.hash;return {html:gate()};}
+  const top=(!param||['home','clips','open','rooms','complete','mine','saved'].includes(param))?'<div class="vd-primary">'+playMainTabs('dubbing')+'</div>':'';
+  return {html:top+'<div id="video-dubbing" class="vd"><p class="vd-note" role="status">영상을 불러오고 있습니다.</p></div>',videoKey:param||'home'};
+ }
  if(base!=='dubbing')return null;
  const config=await readApi('/api/dubbing/config');
  if(!config.enabled)return {html:dubbingShell(dubbingEmpty('더빙 스튜디오를 준비하고 있습니다.','이야기를 함께 연기하는 새로운 공간에서 곧 만나 뵙겠습니다.',false)),dubbing:true};
@@ -296,6 +301,7 @@ function bindFinalDubbingPlay(root,project){
 }
 
 function bindDubbing(view){
+ if(view?.videoKey)return VideoDubbing.bind(view.videoKey);
  if(view?.listeningWork?.kind==='dubbing'){bindDubbingListeningPage($('#main'),view.listeningWork);return;}
  if(!view?.dubbing)return;
  const root=$('#main .dubbing-page');if(!root)return;

@@ -13,6 +13,7 @@ export function setup({api,refreshCounts,openInquiry,openMember,openLounge}){
   ++sequence;++opened;offset=0;root.replaceChildren();detail.replaceChildren();
  });
  const endpoint='/api/admin/support/reports';
+ setupVideoModeration(api);
  async function load(){
   const ticket=++sequence;
   try{
@@ -29,6 +30,7 @@ export function setup({api,refreshCounts,openInquiry,openMember,openLounge}){
  function destination(kind,id,record){
   const k=encodeURIComponent(id),parent=record.parent||record.artist;
   if(musicKinds.includes(kind))return '/#song/'+k;
+  if(kind==='video')return '/#video-dubbing/'+k;
   if(['dub_script','dub_final','dub_legacy'].includes(kind))return '/#dubbing/'+k;
   if(kind==='playlist'||kind==='artist'||kind==='crew')return '/#'+kind+'/'+k;
   if(kind==='comment'&&record.track_id)return '/#song/'+encodeURIComponent(record.track_id);
@@ -100,4 +102,52 @@ export function setup({api,refreshCounts,openInquiry,openMember,openLounge}){
  previous.onclick=()=>{offset=Math.max(0,offset-30);load();};next.onclick=()=>{offset+=30;load();};
  load.open=open;
  return load;
+}
+
+function setupVideoModeration(api){
+ const panel=document.querySelector('#video-moderation');if(!panel)return;
+ const form=panel.querySelector('form'),list=panel.querySelector('.management-list');
+ const action=(id,op,label)=>`<button type="button" class="small-button" data-target="${esc(id)}" data-op="${op}">${label}</button>`;
+ let revision=0;
+ async function render(){
+  const ticket=++revision,target=form.elements.target.value.trim()||'overview';
+  if(!/^[a-z0-9-]{1,80}$/i.test(target)){list.textContent='대상 ID를 확인해 주세요.';return;}
+  try{
+   const {stats,posts,takes,reports,history,audio}=await api('/api/admin/video/'+target);if(ticket!==revision)return;
+   const gb=(stats.reduce((n,s)=>n+Number(s.bytes||0),0)+audio.bytes)/1e9;
+   const hours=stats.reduce((n,s)=>n+Number(s.ms||0),0)/3600000;
+   list.innerHTML=`<h3>처리 현황</h3><p>녹음 ${audio.recordings}개 · WAV 약 ${(audio.bytes/1e6).toFixed(2)} MB · 영상과 녹음 합계 ${gb.toFixed(3)} GB</p>
+    <details><summary>비용 계산</summary><label>저장 단가 (USD/GB·월) <input data-price="storage" type="number" min="0" step="any"></label>
+    <label>처리 단가 (USD/시간) <input data-price="compute" type="number" min="0" step="any"></label>
+    <p data-estimate>계약 단가를 입력하면 월 보관비와 누적 처리비를 각각 계산합니다.</p>
+    <small>현 저장량과 완료된 작업의 처리 시간을 사용합니다. 무료량, 과거 사용량, 실패·재시도 연산, 통신·요청 요금은 제외합니다. 실제 청구액은 공급사 명세에서 확인해 주세요.</small></details>${stats.map(s=>`<p>${esc(s.state)} · ${s.jobs}건 · 시도 ${s.attempts}회 · ${((s.ms||0)/1000).toFixed(1)}초 · ${(s.bytes/1e6).toFixed(2)} MB</p>`).join('')}
+    <h3>배역별 녹음</h3>${takes.map(t=>`<article class="management-card">대사 ${esc(t.line)} · 출연자 ${esc(t.owner)} · ${t.ms}ms · ${esc(t.scope)} ${action(t.id,t.blocked?'unmute':'mute',t.blocked?'녹음 복구':'녹음 제한')}</article>`).join('')||'<p>작품을 선택하면 녹음과 동의 범위가 표시됩니다.</p>'}
+    <h3>소재와 작품</h3>${posts.map(p=>`<article class="management-card"><b>${esc(p.title)} · ${esc(p.kind)}</b>
+    <p>등록자 ${esc(p.owner)} · 출처 ${esc(p.credit)} · 연결 작품 ${p.works}개</p><p>버전 ${esc(p.version)} · ${esc(p.visibility)}</p>
+    ${action(p.id,'lookup','연결·녹음 보기')} ${action(p.family,'lookup','최초 소재')} ${action(p.id,p.blocked?'restore':'block',p.blocked?'제한 해제':p.family===p.id?'전체 버전 차단':'개별 제한')}
+    ${action(p.owner,'suspend','영상 등록 제한')} ${action(p.owner,'resume','등록 제한 해제')}</article>`).join('')}
+    <h3>신고 및 조치 이력</h3>${reports.map(r=>`<p>${esc(r.target_id)} · ${esc(r.reason)} · ${esc(r.status)}</p>`).join('')}
+    ${history.map(h=>`<p>${new Date(h.created*1000).toLocaleString('ko-KR')} · ${esc(h.actor)} · ${esc(h.action)} · ${esc(h.target)} · ${esc(h.detail)}</p>`).join('')}`;
+   list.oninput=()=>{
+    const estimate=(k,n)=>{
+     const field=list.querySelector('[data-price="'+k+'"]');
+     return field.value!==''&&field.validity.valid?'$'+(n*field.valueAsNumber).toFixed(5):'단가 미입력';
+    };
+    list.querySelector('[data-estimate]').textContent='월 보관비 '+estimate('storage',gb)+' · 누적 처리비 '+estimate('compute',hours);
+   };
+  }catch(e){if(ticket===revision)list.textContent=e.message;}
+ }
+ panel.ontoggle=()=>{if(panel.open)void render();};
+ form.onsubmit=e=>{e.preventDefault();void render();};
+ list.onclick=async e=>{
+  const b=e.target.closest('button[data-op]');if(!b)return;
+  const {target,op}=b.dataset;
+  if(op==='lookup'){form.elements.target.value=target;return render();}
+  const reason=prompt(b.textContent+' 사유를 입력해 주세요.');if(!reason?.trim())return;
+  if(!confirm(b.textContent+' 처리를 진행할까요?'))return;
+  b.disabled=true;
+  try{await api('/api/admin/video/'+encodeURIComponent(target),{method:'POST',body:JSON.stringify({action:op,reason})});await render();}
+  catch(err){b.disabled=false;alert(err.message);}
+ };
+ document.addEventListener('aifect-admin-locked',()=>{revision++;form.reset();panel.open=false;list.replaceChildren();});
 }

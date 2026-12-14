@@ -883,7 +883,7 @@ var worker_default = { async fetch(req, env) {
         const response = await env.ROOMS.get(env.ROOMS.idFromName(room.id)).fetch(new Request("https://room/presence", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ actor: data.actor, input: {}, stamp, roomId: room.id }) }));
         if (!response.ok) fault(503, "\uD1A0\uD0B9\uB8F8 \uBAA9\uB85D\uC744 \uC0C8\uB85C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694. \uB2E4\uC2DC \uC2DC\uB3C4\uD574\uC8FC\uC138\uC694.");
         const state = await response.json();
-        return state.active && state.visibility === "public" ? { ...room, host_id: state.host_id ?? room.host_id, background: state.background ?? room.background, theme_sku: state.theme_sku, settings_revision: state.settings_revision, member_count: state.member_count, host_name: state.host_name, mode: state.mode || "talk" } : null;
+        return state.active && state.visibility === "public" ? { ...room, host_id: state.host_id ?? room.host_id, background: state.background ?? room.background, theme_sku: state.theme_sku, settings_revision: state.settings_revision, member_count: state.member_count, host_name: state.host_name, videoMode: state.videoMode, mode: state.mode || "talk" } : null;
       }));
       return reply({ rooms: active.filter(Boolean) });
     }
@@ -1147,3 +1147,5 @@ VoiceRoom.prototype.prepareMedia=function(action,actor,b,...rest){
  if(action==='publish'&&this.data.config?.mode==='karaoke'&&(this.data.karaoke.active?.user_id!==actor.id||!['ready','singing'].includes(this.data.karaoke.phase)))fault(403,'부르기를 수락한 가창자만 마이크를 송출할 수 있습니다.');
  return originalPrepareMedia.call(this,action,actor,b,...rest);
 };
+import {installVideoSessions} from './video-session.js';
+installVideoSessions(VoiceRoom,fault);

@@ -295,8 +295,10 @@ export async function mediaRoute(req,env,path,user){
  }
  return null;
 }
+import {videoInternal} from './video-jobs.js';
 export async function internalRoute(req,env,path){
  if(!env.TRANSCODER_TOKEN||req.headers.get('authorization')!==`Bearer ${env.TRANSCODER_TOKEN}`)fail(401,'인증이 필요합니다.');
+ if(path.startsWith('/internal/video/'))return videoInternal(req,env,path);
  if(path==='/internal/images/replace-png'&&req.method==='POST')return replaceStoredPNG(req,env);
  const compression=await coverCompressionInternal(req,env,path);if(compression)return compression;
  const generation=await dubbingGenerationInternalRoute(req,env,path);if(generation)return generation;

@@ -95,7 +95,7 @@ export async function voiceRoomsRoute(req,env,path,user,ctx) {
   const title=str(b.title??'',60,false)||suggestedRoomTitle(b.mode,roomId);
   // Voice transport needs only a free base skin. Site D1 owns paid artwork and
   // the catalog, so adding a product cannot depend on a second Worker's catalog.
-  const data=await applyVoiceSettings(env,actor,roomId,'create',{title,visibility:b.visibility,crew_id,max_members:b.max_members,theme_sku:selected.transport,announcement:b.announcement,seating_mode:b.seating_mode,mode:b.mode});
+  const data=await applyVoiceSettings(env,actor,roomId,'create',{title,visibility:b.visibility,crew_id,max_members:b.max_members,theme_sku:selected.transport,announcement:b.announcement,seating_mode:b.seating_mode,mode:b.mode,videoMode:b.videoMode});
   await commitRoomTheme(env,user.id,data.room,selected,{key:roomId,action:'create',fingerprint});return json(await decorateRoomResult(env,data),201);
  }
  const m=path.match(/^\/api\/voice\/rooms\/([\w-]+)\/([a-z-]+)$/);if(!m)fail(404,'토킹룸을 찾을 수 없습니다.');

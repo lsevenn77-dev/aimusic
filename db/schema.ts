@@ -763,3 +763,32 @@ export const crewGameAwards=sqliteTable('crew_game_awards',{
  week:text('week').notNull().references(()=>crewGameSettlements.week),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),
  place:integer('place').notNull(),points:integer('points').notNull(),amount:integer('amount').notNull()
 },t=>[primaryKey({columns:[t.week,t.userId]}),index('crew_game_awards_user').on(t.userId,t.week)]);
+
+// A video version and every performance point to one validated, immutable media job.
+// A take is bound once. Descendants only reference it through video_cast.
+export const videoJobs=sqliteTable('video_jobs',{
+ id:text('id').primaryKey(), owner:text('owner').notNull().references(()=>users.id), fingerprint:text('fingerprint').notNull(),
+ options:text('options').notNull(), state:text('state').notNull(), step:text('step').notNull().default('upload'),
+ lease:text('lease'), until:integer('until').notNull().default(0), attempts:integer('attempts').notNull().default(0),
+ info:text('info').notNull().default('{}'), error:text('error').notNull().default(''), created:integer('created').notNull(), updated:integer('updated').notNull()
+},t=>[uniqueIndex('video_input').on(t.owner,t.fingerprint),index('video_queue').on(t.state,t.updated)]);
+export const videoPosts=sqliteTable('video_posts',{
+ id:text('id').primaryKey(),owner:text('owner').notNull().references(()=>users.id),family:text('family').notNull(),
+ version:text('version').notNull(),job:text('job').notNull().references(()=>videoJobs.id),parent:text('parent'),
+ kind:text('kind').notNull(),visibility:text('visibility').notNull(),title:text('title').notNull(),description:text('description').notNull(),
+ script:text('script').notNull().default('{}'),allows:integer('allows').notNull().default(1),blocked:integer('blocked').notNull().default(0),
+ created:integer('created').notNull()
+},t=>[index('video_family').on(t.family,t.created),index('video_list').on(t.kind,t.visibility,t.created),index('video_parent').on(t.parent),index('video_version').on(t.version)]);
+export const videoTakes=sqliteTable('video_takes',{
+ id:text('id').primaryKey(),owner:text('owner').notNull().references(()=>users.id),
+ version:text('version').references(()=>videoPosts.id),roomScript:text('room_script'),line:text('line').notNull(),role:text('role').notNull(),
+ objectKey:text('object_key').notNull(),ms:integer('ms').notNull(),origin:text('origin').references(()=>videoPosts.id),
+ scope:text('scope').notNull().default('draft'),session:text('session'),blocked:integer('blocked').notNull().default(0),created:integer('created').notNull()
+},t=>[index('video_drafts').on(t.owner,t.version,t.line),index('video_temporary').on(t.origin,t.created),index('video_session').on(t.session)]);
+export const videoCast=sqliteTable('video_cast',{
+ post:text('post').notNull().references(()=>videoPosts.id),line:text('line').notNull(),take:text('take').notNull().references(()=>videoTakes.id),
+ volume:real('volume').notNull().default(1),offset:integer('offset').notNull().default(0)
+},t=>[primaryKey({columns:[t.post,t.line]}),index('video_refs').on(t.take)]);
+export const videoEvents=sqliteTable('video_events',{
+ id:text('id').primaryKey(),target:text('target').notNull(),actor:text('actor').notNull(),action:text('action').notNull(),detail:text('detail').notNull(),created:integer('created').notNull()
+},t=>[index('video_history').on(t.target,t.action,t.created),index('video_member').on(t.actor,t.action)]);

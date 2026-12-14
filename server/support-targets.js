@@ -11,6 +11,7 @@ import {publicNameSQL} from './identity.js';
 import {assertArtistInteraction} from './follow-management.js';
 import {voiceCall,roomActorContext} from './voice-rooms.js';
 
+import {readPost} from './video-access.js';
 const queries={
  member:`SELECT u.id owner,${publicNameSQL('u')} title,u.id FROM users u WHERE u.id=?1 AND u.provider!='deleted'`,
  artist:`SELECT a.id,p.user_id owner,a.name title,a.id artist FROM artists a JOIN producers p ON p.id=a.producer_id WHERE a.id=?1 AND ${namedArtistSQL()}`,
@@ -38,6 +39,10 @@ export async function resolveReportTarget(env,user,type,rawId,roomId){
   if(type==='dub_final'&&!await one(env,`SELECT 1 FROM dubbing_projects p WHERE p.id=? AND ${eligibleDubFinal('p')}`,id))fail(404,'공개된 완성작을 찾을 수 없습니다.');
   const source=type==='dub_script'&&p.root_id?await assertDubbingPublic(env,p.root_id,user.id,'script'):p;
   row={id:source.id,owner:source.owner_id,title:source.title,parent:source.root_id||null};
+ }else if(type==='video'){
+  const p=await readPost(env,user.id,id);
+  if(p.visibility!=='public')fail(404,'공개 작품만 신고할 수 있습니다.');
+  row={id,owner:p.owner,title:p.title,parent:p.version,source:JSON.parse(p.timeline).credit};
  }else if(type==='comment'){
   row=await one(env,"SELECT id,user_id owner,'댓글' title,substr(body,1,800) excerpt,parent_id parent,track_id,dubbing_id FROM comments WHERE id=? AND deleted_at=0",id);
   if(row?.track_id)await published(env,row.track_id);

@@ -48,7 +48,7 @@
  .dub-hub .dub-feature-rail{grid-auto-columns:calc((100% - 12px)/2)}
 }
 @media(max-width:800px){
- #main>.play-page[data-play-mode=dubbing] .dub-hub-tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+ #main>.play-page[data-play-mode=dubbing] .dub-hub-tabs{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
  #main>.play-page[data-play-mode=dubbing] .dub-hub-tabs .tab{min-width:0;padding-inline:1px;font-size:clamp(10px,3vw,13px);white-space:nowrap}
  .dub-hub .dub-genres{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:2px 2px 4px}
  .dub-hub .dub-genres a{min-height:36px}

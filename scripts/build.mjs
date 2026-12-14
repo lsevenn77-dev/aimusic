@@ -64,7 +64,7 @@ for(const file of ['song-covers.js','song-covers.css'])await cp('dist/'+file,'di
 for(const file of ['song-detail.js','song-detail.css','song-entry.js','song-entry.css','cover-pick.css'])await cp('dist/'+file,'dist/client/'+file);
 for(const file of ['listening.js','listening.css'])await cp('dist/'+file,'dist/client/'+file);
 await build({entryPoints:['shared/listening.js'],outfile:'dist/client/listening-core.js',bundle:true,format:'iife',globalName:'AifectListening',target:'es2022',minify:true});
-for(const file of ['dubbing-casting.js','dubbing-casting.css','dubbing-editor.css','dubbing-editor-storage.js','dubbing-editor-view.js','dubbing-editor-commands.js','dubbing-editor.js','dubbing-editor-embed.js','dubbing-community.js','dubbing.js','dubbing.css','dubbing-rewarded.js','dubbing-recording.js'])await cp(`dist/${file}`,`dist/client/${file}`);
+for(const file of ['video-dubbing.js','video-dubbing.css','video-audio.js','dubbing-casting.js','dubbing-casting.css','dubbing-editor.css','dubbing-editor-storage.js','dubbing-editor-view.js','dubbing-editor-commands.js','dubbing-editor.js','dubbing-editor-embed.js','dubbing-community.js','dubbing.js','dubbing.css','dubbing-rewarded.js','dubbing-recording.js'])await cp(`dist/${file}`,`dist/client/${file}`);
 for(const file of ['mobile-ux.js','mobile-ux.css','player-shell.js','player-shell.css','public-music.css','design-system.css','design-system.js'])await cp(`dist/${file}`,`dist/client/${file}`);
 await cp('dist/footer-layout.js','dist/client/footer-layout.js');
 for(const file of ['about.css','public-discovery.css','public-discovery.js','guide-pages.css','guide-pages.js','visitor.js'])await cp('dist/'+file,'dist/client/'+file);

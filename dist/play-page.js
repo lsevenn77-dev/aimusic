@@ -1,8 +1,8 @@
 // The Play carousel reuses the home controls and doesn't subscribe to the player.
 let playBannerCleanup=null,playBannerElement=null,playBannerMode=null;
 const playBanners=[
- {id:'song',label:'노래',heading:['오늘은 네 목소리가','주인공'],description:['좋아하는 노래를 직접 부르고','솔로·듀엣 커버에','참여해 보세요.']},
- {id:'dubbing',label:'더빙',heading:['목소리 하나로','달라지는 장면'],description:['다양한 캐릭터와 장면에','나만의 목소리를','입혀 보세요.']},
+ {id:'song',label:'노래하기',heading:['오늘은 네 목소리가','주인공'],description:['좋아하는 노래를 직접 부르고','솔로·듀엣 커버에','참여해 보세요.']},
+ {id:'dubbing',label:'더빙하기',href:'#video-dubbing/home',heading:['목소리 하나로','달라지는 장면'],description:['다양한 캐릭터와 장면에','나만의 목소리를','입혀 보세요.']},
  {id:'browse',label:'둘러보기',heading:['다른 사람들은','어떻게 표현했을까?'],description:['완성된 노래와 더빙 작품을','감상하고 새로운 목소리를','발견해 보세요.']},
  {id:'script',label:'대본제작',href:'#dubbing/new',desktopArt:'script-study/desktop.webp',mobileArt:'script-study/mobile.webp',heading:['내가 쓴 이야기,','누군가의 목소리로'],description:['캐릭터와 대사를 직접 만들고','나만의 더빙 대본을 완성해 보세요.']}
 ].map(banner=>({...banner,title:banner.heading.join(' ')}));
@@ -31,13 +31,14 @@ function dubSettings(raw=''){
  const params=new URLSearchParams(raw.split('?')[1]);
  return {sort:params.get('sort'),genre:params.get('genre')||'전체',query:params.get('q')||''};
 }
-const dubMenu=[['discover','추천더빙','sparkles'],['popular','인기더빙','trending-up'],['join','더빙참여','mic'],['create','대본제작','file-pen-line']];
+const dubMenu=[['discover','추천더빙','sparkles'],['popular','인기더빙','trending-up'],['join','더빙참여','mic'],['video','영상 더빙','play'],['create','대본제작','file-pen-line']];
 function dubSelection(s,raw=''){
  if(raw.split('?')[0]==='dubbing/new')return 'create';
  if(s.tab==='discover'&&dubSettings(raw).sort==='popular')return 'popular';
  return s.tab==='discover'&&new URLSearchParams(raw.split('?')[1]).has('project')?'join':s.tab;
 }
 function dubURL(tab,query='',genre='전체'){
+ if(tab==='video')return '#video-dubbing/home';
  if(tab==='create')return '#dubbing/new';
  const href=playHref('dubbing',tab==='popular'?'discover':tab);
  const params=new URLSearchParams(href.split('?')[1]);
@@ -52,6 +53,7 @@ function dubTabs(s,raw){
 }
 function playAlias(hash){
  const [route,query='']=hash.replace(/^#/,'').split('?'),q=new URLSearchParams(query);
+ if((route==='dubbing'||route==='karaoke/dubbing')&&!query)return '#video-dubbing/home';
  if(route==='karaoke/dubbing'&&q.get('tab')!=='mine'&&!q.has('project')){
   if(q.get('section')==='rank')return communityRankingHref({category:'dubbing',period:'week'});
   if(q.get('view')==='complete')return playHref('browse','latest','dubbing');
@@ -84,6 +86,7 @@ function playRouteTargetsHTML(raw=''){
  }
  for(const [kind] of dubbingCastingKinds)routes.add('#karaoke/dubbing?tab=mine&kind='+kind);
  routes.add(dubURL('popular'));
+ routes.add(dubURL('video'));
  if(raw)routes.add('#'+raw.replace(/^#/,''));
  return '<div data-play-route-targets hidden aria-hidden="true">'+[...routes].map(href=>'<span data-play-route-target id="'+esc(href.slice(1))+'"></span>').join('')+'</div>';
 }
@@ -106,8 +109,11 @@ function playPanelLabel(s,raw){
  }
  return playSections[s.mode].find(([key])=>key===s.tab)[1];
 }
+function playMainTabs(mode){
+ return playTabs([['song','노래하기'],['dubbing','더빙하기'],['browse','둘러보기']],mode,'플레이 종류',key=>key==='dubbing'?'#video-dubbing/home':playHref(key),'play-main-tabs');
+}
 function playShell(s,content,raw=''){
- return `<div class="play-page" data-play-mode="${s.mode}">${playRouteTargetsHTML(raw)}<div class="home-content-refresh play-banner" id="play-banner" aria-label="플레이 추천 배너"></div>${playTabs([['song','노래'],['dubbing','더빙'],['browse','둘러보기']],s.mode,'플레이 종류',m=>playHref(m),'play-main-tabs')}
+ return `<div class="play-page" data-play-mode="${s.mode}">${playRouteTargetsHTML(raw)}<div class="home-content-refresh play-banner" id="play-banner" aria-label="플레이 추천 배너"></div>${playMainTabs(s.mode)}
  <div class="play-subbar">${playSubtabs(s,raw)}</div>
  <section class="play-content" aria-label="${playPanelLabel(s,raw)}">${content}</section></div>`;
 }
@@ -280,7 +286,7 @@ function canRefreshPlayRoute(raw){
 function playSetTabState(nav,selected,mode,type){
  nav?.querySelectorAll('a[role="tab"]').forEach(tab=>{
   const s=playRouteSelection(tab.getAttribute('href'));
-  const active=!!s&&(mode?s.tab===selected:s.mode===selected);
+  const active=tab.getAttribute('href')==='#video-dubbing/home'?!mode&&selected==='dubbing':!!s&&(mode?s.tab===selected:s.mode===selected);
   tab.classList.toggle('active',active);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
   if(active)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
   if(mode&&s)tab.setAttribute('href',playHref(mode,s.tab,type));
