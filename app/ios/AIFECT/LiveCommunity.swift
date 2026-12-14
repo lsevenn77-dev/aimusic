@@ -253,8 +253,8 @@ struct CommunityRankings: View {
     @State private var crews: [String: [String: Any]] = [:]
     @State private var mine = ""
     @State private var category = "작품"
-    @State private var period = "week"
-    @State private var kind = "solo"
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var kind = "all"
     @State private var rows: [[String: Any]] = []
     @State private var error: String?
     @State private var loading = true
@@ -263,8 +263,8 @@ struct CommunityRankings: View {
     }
     private let names = ["작품","AI 아티스트","크루","더빙"]
     private var path: String {
-        let key = ["작품":"work","AI 아티스트":"aiArtist","크루":"crew","더빙":"dubbing"][category] ?? "work"
-        return "/api/community/rankings?category=\(key)&period=\(period)&workKind=\(kind)"
+        let key = ["작품":"cover","AI 아티스트":"aiArtist","크루":"crew","더빙":"dubbing"][category] ?? "cover"
+        return "/api/community/rankings?category=\(key)" + (key == "cover" ? "&workKind=\(kind)" : "")
     }
     var body: some View {
         ScrollView {
@@ -280,10 +280,9 @@ struct CommunityRankings: View {
                     }
                 }
                 HStack {
-                    if category == "작품" { Picker("작품 유형", selection: $kind) { Text("솔로").tag("solo"); Text("듀엣").tag("duet") }.pickerStyle(.segmented).fixedSize() }
+                    if category == "작품" { Picker("작품 유형", selection: $kind) { Text("전체").tag("all"); Text("솔로").tag("solo"); Text("듀엣").tag("duet") }.pickerStyle(.segmented).fixedSize() }
                     else { Text(category + " 랭킹").font(.headline) }
                     Spacer()
-                    Picker("기간", selection: $period) { Text("주간").tag("week"); Text("월간").tag("month") }
                 }
                 if let error { RetryCard(message: error) { Task { await load() } } }
                 else if loading { ProgressView() }
@@ -352,25 +351,40 @@ struct CommunityRankings: View {
                     Divider()
                 }
             }.padding(16)
-        }.task(id: path + "|" + (model.userID ?? "")) { await load() }
+        }.accessibilityIdentifier("community-rankings-scroll")
+        .task(id: path + "|" + (model.userID ?? "") + "|" + String(describing: scenePhase)) {
+            guard scenePhase == .active else { return }
+            await load()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(20)) } catch { break }
+                await load(refreshing: true)
+            }
+        }
     }
-    private func load() async {
+    private func load(refreshing: Bool = false) async {
         let requested = path
         let account = model.userID
-        loading = true; rows = []; error = nil; crews = [:]; mine = ""
+        if !refreshing { loading = true; rows = []; error = nil; crews = [:]; mine = "" }
         do {
-            let result = try await API.shared.call(requested)
+            let result = try await API.shared.call(requested, fresh: true)
             try Task.checkCancellation()
             var summary: [String: Any] = [:]
-            if category == "크루" { summary = (try? await API.shared.call("/api/crews?summary=1")) ?? [:] }
+            if category == "크루", !refreshing { summary = (try? await API.shared.call("/api/crews?summary=1")) ?? [:] }
             try Task.checkCancellation()
             guard requested == path, account == model.userID else { return }
-            for crew in summary.objects("crews") { crews[crew.string("id")] = crew }
-            mine = account == nil ? "" : summary.string("mine")
+            if !refreshing {
+                for crew in summary.objects("crews") { crews[crew.string("id")] = crew }
+                mine = account == nil ? "" : summary.string("mine")
+            }
             rows = result.objects("rows")
+            error = nil
             loading = false
+        } catch {
+            if !Task.isCancelled, requested == path, account == model.userID, !refreshing {
+                self.error = error.localizedDescription
+                loading = false
+            }
         }
-        catch { if !Task.isCancelled && requested == path { self.error = error.localizedDescription; loading = false } }
     }
 }
 

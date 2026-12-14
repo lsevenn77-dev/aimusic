@@ -124,6 +124,14 @@ enum StreamingUIFixture {
         case "/api/voice/public-rooms": result = ["rooms": [["id":"fixture-talk","mode":"talk","title":"테스트 토킹룸"]]]
         case "/api/community/rankings":
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if args.contains("-lifetime-ranking") {
+                guard !query.contains(where: { $0.name == "period" || $0.name == "original_id" }) else { return (400, "application/json", Data()) }
+                let kind = query.first { $0.name == "workKind" }?.value
+                let solo = ["id": "fixture-cover", "name": "오래된 솔로 커버", "detail": "솔로", "kind": "cover"]
+                let duet = ["id": "fixture-duet", "name": "다른 원곡 듀엣", "detail": "듀엣", "kind": "cover"]
+                result = ["rows": kind == "all" ? [solo, duet] : kind == "solo" ? [solo] : [duet]]
+                break
+            }
             let isCrew = query.contains { $0.name == "category" && $0.value == "crew" }
             result = ["rows": isCrew && args.contains("-crew-parity") ? crewRows : []]
         case "/api/crews" where args.contains("-crew-parity"):

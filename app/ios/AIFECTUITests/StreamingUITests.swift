@@ -733,6 +733,20 @@ final class StreamingUITests: XCTestCase {
         XCTAssertEqual(actions.buttons.count, 4)
         capture(app, "android-parity-song-actions")
     }
+    @MainActor func testCommunityRankingUsesAllTimeCoverResults() {
+        let app = launch(["-lifetime-ranking"])
+        app.buttons["main-tab-3"].tap()
+        app.buttons["랭킹"].tap()
+        let ranking = app.scrollViews["community-rankings-scroll"]
+        XCTAssertTrue(ranking.waitForExistence(timeout: 10))
+        XCTAssertTrue(ranking.staticTexts["오래된 솔로 커버"].waitForExistence(timeout: 8))
+        XCTAssertTrue(ranking.staticTexts["다른 원곡 듀엣"].exists)
+        for label in ["주간", "월간", "집계 정보 보기"] {
+            XCTAssertFalse(ranking.buttons[label].exists)
+            XCTAssertFalse(ranking.staticTexts[label].exists)
+        }
+        capture(app, "all-time-community-ranking")
+    }
     @MainActor func testAndroidChartCategoriesAndKaraokeRanking() {
         let app = launch()
         app.buttons["인기 차트"].firstMatch.tap()

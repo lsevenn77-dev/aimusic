@@ -68,10 +68,11 @@ struct ExploreView: View {
 }
 struct CoverRankingView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var period: String
     var originalID: String?
     var karaokeChart: Bool
-    init(initialPeriod: String = "today", originalID: String? = nil, karaokeChart: Bool = false) { _period = State(initialValue: initialPeriod); self.originalID = originalID; self.karaokeChart = karaokeChart }
+    init(initialPeriod: String = "today", originalID: String? = nil, karaokeChart: Bool = false) { _period = State(initialValue: karaokeChart ? initialPeriod : "all"); self.originalID = karaokeChart ? originalID : nil; self.karaokeChart = karaokeChart }
     @State private var kind = "tracks"
     @State private var genre = "전체"
     @State private var query = ""
@@ -79,15 +80,17 @@ struct CoverRankingView: View {
     @State private var error: String?
     @State private var loading = true
     private let periods = [("today", "오늘"), ("week", "이번 주"), ("month", "이달"), ("all", "전체")]
-    private var periodName: String { periods.first { $0.0 == period }?.1 ?? "오늘" }
+    private var periodName: String { karaokeChart ? periods.first { $0.0 == period }?.1 ?? "오늘" : "누적" }
     private var path: String {
-        "/api/cover-rankings?period=\(period)&kind=\(kind)" + (karaokeChart ? "&include_unranked=1" : "") + (originalID.map { "&original_id=" + Endpoint.query($0) } ?? "") + (genre == "전체" ? "" : "&genre=" + Endpoint.query(genre)) + (query.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "&q=" + Endpoint.query(query.trimmingCharacters(in: .whitespaces)))
+        "/api/cover-rankings?" + (karaokeChart ? "period=\(period)&kind=\(kind)&include_unranked=1" : "view=ranking&kind=\(kind)") + (originalID.map { "&original_id=" + Endpoint.query($0) } ?? "") + (genre == "전체" ? "" : "&genre=" + Endpoint.query(genre)) + (query.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "&q=" + Endpoint.query(query.trimmingCharacters(in: .whitespaces)))
     }
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Text(karaokeChart ? "노래방 차트" : originalID == nil ? "커버 랭킹" : "이 곡의 커버 랭킹").font(.system(size: 26, weight: .bold))
-                ParityChips(items: periods.map(\.1), selection: Binding(get: { periodName }, set: { value in period = periods.first { $0.1 == value }?.0 ?? "today" }))
+                if karaokeChart {
+                    ParityChips(items: periods.map(\.1), selection: Binding(get: { periodName }, set: { value in period = periods.first { $0.1 == value }?.0 ?? "today" }))
+                }
                 Text(period == "all" ? "공개 커버의 누적 좋아요 순" : "\(periodName) 받은 좋아요 순 · 한국 시간 기준").font(.system(size: 12)).foregroundStyle(AifectDesign.muted)
                 ParityChips(items: ["커버곡", "가수"], selection: Binding(get: { kind == "tracks" ? "커버곡" : "가수" }, set: { kind = $0 == "커버곡" ? "tracks" : "singers" }))
                 if originalID == nil { ParityChips(items: ["전체"] + StudioChoices.genres, selection: $genre) }
@@ -119,7 +122,15 @@ struct CoverRankingView: View {
                 NavigationLink("새로운 커버곡 둘러보기") { MusicCollectionView(title: "커버곡", path: "/api/community?kind=cover" + (originalID.map { "&original_id=" + Endpoint.query($0) } ?? "")).streamingPage() }.frame(maxWidth: .infinity, minHeight: 44)
             }.padding(16)
         }.accessibilityIdentifier("cover-ranking-scroll").scrollDismissesKeyboard(.interactively).navigationTitle(karaokeChart ? "노래방 차트" : "커버 랭킹")
-            .task(id: path + (model.userID ?? "")) { do { try await Task.sleep(for: .milliseconds(250)); await load() } catch {} }
+            .task(id: path + "|" + (model.userID ?? "") + "|" + String(describing: scenePhase)) {
+                guard scenePhase == .active else { return }
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                await load()
+                while !karaokeChart && !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(20)) } catch { break }
+                    await load(refreshing: true)
+                }
+            }
             .task(id: model.userID) { await model.loadFollows() }.refreshable { await load() }
     }
     private func rankedTrack(_ row: [String: Any]) -> some View {
@@ -136,7 +147,7 @@ struct CoverRankingView: View {
                     HStack(spacing: 12) {
                         Text("\(periodName) 좋아요 \(row.int("rank_likes"))").font(.system(size: 12)).foregroundStyle(Brand.aqua)
                         Spacer(minLength: 0)
-                        Button { Task { await model.toggleLike(song) } } label: {
+                        Button { Task { await model.toggleLike(song); if !karaokeChart { await load(refreshing: true) } } } label: {
                             TrackEngagementView(song: song) { likes, _ in
                                 Label("\(likes)", systemImage: model.likes.contains { $0.id == song.id } ? "heart.fill" : "heart")
                             }.font(.system(size: 12)).foregroundStyle(Brand.pink)
@@ -148,12 +159,13 @@ struct CoverRankingView: View {
             Divider()
         }.accessibilityIdentifier("cover-ranking-" + song.id)
     }
-    private func load() async {
-        let target = path, owner = model.userID; loading = true
+    private func load(refreshing: Bool = false) async {
+        let target = path, owner = model.userID
+        if !refreshing { loading = true }
         do {
-            let value = try await API.shared.call(target); try Task.checkCancellation()
+            let value = try await API.shared.call(target, fresh: !karaokeChart); try Task.checkCancellation()
             guard target == path, owner == model.userID else { return }; data = value; error = nil; loading = false
-        } catch is CancellationError {} catch { if target == path, owner == model.userID { self.error = error.localizedDescription; loading = false } }
+        } catch is CancellationError {} catch { if target == path, owner == model.userID, !refreshing { self.error = error.localizedDescription; loading = false } }
     }
 }
 struct QueueView: View {
