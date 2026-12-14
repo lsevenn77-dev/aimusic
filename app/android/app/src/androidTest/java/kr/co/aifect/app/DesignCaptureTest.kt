@@ -608,13 +608,13 @@ class DesignCaptureTest {
  @Test fun currentCommunityStartsWithPublicRoomsAndFiltersWithoutWrites(){
   responses["/api/tracks/design-ocean"]=payload("track" to track("design-ocean","푸른 순간",true).put("producer_image_version","").put("original_id","rank-ocean").put("original_has_cover",1).put("original_cover_version","rank-fallback"))
   val rankedWork=payload("id" to "design-cover","name" to "밤의 산책","detail" to "솔로","score" to 47.8,"rank_change" to 2,"href" to "#song/design-cover")
-  responses["/api/community/rankings"]=payload("rows" to arr(rankedWork,payload("id" to "design-ocean","name" to "푸른 순간","detail" to "솔로","score" to 35,"href" to "#song/design-ocean")))
-  responses["/api/community/rankings?category=work&period=month&workKind=solo"]=payload("rows" to arr(JSONObject(rankedWork.toString()).put("rank_change",-1)))
-  responses["/api/community/rankings?category=aiArtist&period=month&workKind=solo"]=payload("rows" to arr(payload("id" to "design-artist","name" to "NOVA","image_version" to "sample","detail" to "공개 원곡 2곡","score" to 72,"href" to "#artist/design-artist")))
+  responses["/api/community/rankings?category=cover&workKind=all"]=payload("rows" to arr(rankedWork,payload("id" to "design-ocean","name" to "푸른 순간","detail" to "솔로","score" to 35,"href" to "#song/design-ocean")))
+  responses["/api/community/rankings?category=cover&workKind=solo"]=payload("rows" to arr(JSONObject(rankedWork.toString()).put("rank_change",-1)))
+  responses["/api/community/rankings?category=aiArtist"]=payload("rows" to arr(payload("id" to "design-artist","name" to "NOVA","image_version" to "sample","detail" to "공개 원곡 2곡","score" to 72,"href" to "#artist/design-artist")))
   val rankedCrews=listOf("design-crew" to "밤산책","crew-zero" to "ZERO","crew-eclipse" to "ECLIPSE","crew-mine" to "NOVA","crew-prism" to "PRISM").mapIndexed{i,(id,name)->payload("id" to id,"name" to name,"rank" to i+1,"detail" to "${12+i*4}명 · 활동 참여 8명","rank_change" to if(i==0)2 else if(i==2)-1 else 0,"score" to 99-i,"href" to "#crew/$id")}
-  responses["/api/community/rankings?category=crew&period=month&workKind=solo"]=payload("rows" to JSONArray(rankedCrews))
+  responses["/api/community/rankings?category=crew"]=payload("rows" to JSONArray(rankedCrews))
   responses["/api/crews?summary=1"]=payload("mine" to "crew-mine","crews" to JSONArray(rankedCrews.mapIndexed{i,c->JSONObject(c.toString()).put("level",15-i).put("members",12+i*4).put("image_version",if(i==0)"sample" else "")}))
-  responses["/api/community/rankings?category=dubbing&period=month&workKind=solo"]=payload("rows" to JSONArray(),"message" to "공개된 완성 더빙이 모이면 표시해요.")
+  responses["/api/community/rankings?category=dubbing"]=payload("rows" to JSONArray(),"message" to "공개된 완성 더빙이 모이면 표시해요.")
   ui.onNodeWithTag("main-tab-3").performClick();ready("voice-room-design-room")
   ui.onNodeWithTag("community-main-voice").assertIsSelected()
   ui.onNodeWithTag("voice-search").performTextInput("없는 방");text("검색 결과가 없어요")
@@ -635,9 +635,12 @@ class DesignCaptureTest {
   ui.onNodeWithTag("stream-play-design-cover").performClick();ui.waitUntil(15000){model.playing&&model.current?.id=="design-cover"}
   ui.onNodeWithTag("mini-player").assertDoesNotExist()
   capture("community-261-work")
-  ui.onNodeWithTag("community-rank-work-design-cover").performClick();ui.waitUntil(15000){model.detail?.id=="design-cover"};Espresso.pressBack();ready("ranking-period")
-  ui.onNodeWithTag("ranking-period").performClick();ui.onNodeWithTag("ranking-period-month").performClick()
-  ui.waitUntil(10000){requestUrls.any{it.startsWith("/api/community/rankings?")&&it.contains("period=month")}}
+  ui.onNodeWithTag("community-rank-work-design-cover").performClick();ui.waitUntil(15000){model.detail?.id=="design-cover"};Espresso.pressBack();ready("ranking-kind-all")
+  ui.onNodeWithTag("ranking-kind-all").assertIsSelected()
+  ui.onNodeWithTag("ranking-period").assertDoesNotExist()
+  ui.onNodeWithText("집계 정보 보기").assertDoesNotExist()
+  ui.onNodeWithTag("ranking-kind-solo").performClick()
+  ui.waitUntil(10000){requestUrls.contains("/api/community/rankings?category=cover&workKind=solo")}
   ui.waitUntil(10000){ui.onAllNodesWithText("▼1").fetchSemanticsNodes().isNotEmpty()}
   ui.onNodeWithTag("ranking-category-aiArtist").performClick();ready("community-rank-aiArtist-design-artist")
   ui.onNodeWithTag("community-photo-artist-design-artist",useUnmergedTree=true).assertExists();text("72점");capture("community-261-artists")
@@ -655,8 +658,9 @@ class DesignCaptureTest {
   ui.onNodeWithTag("community-rankings-scroll").performScrollToNode(hasTestTag("crew-rank-podium"))
   ui.onNodeWithTag("community-rank-crew-design-crew").performClick();ui.waitUntil(15000){model.workspace?.route=="crew/design-crew"};act{it.workspace=null};ready("ranking-category-dubbing")
   ui.onNodeWithTag("ranking-category-dubbing").performClick();text("아직 집계된 순위가 없어요.")
-  responses["/api/community/rankings?category=dubbing&period=week&workKind=solo"]=payload("rows" to arr(payload("id" to "design-dub","name" to "목소리 여행","score" to 118,"detail" to "완성 더빙")))
-  ui.onNodeWithTag("ranking-period").performClick();ui.onNodeWithTag("ranking-period-week").performClick();ready("community-rank-dubbing-design-dub");text("118점")
+  responses["/api/community/rankings?category=dubbing"]=payload("rows" to arr(payload("id" to "design-dub","name" to "목소리 여행","score" to 118,"detail" to "완성 더빙")))
+  ui.onNodeWithTag("ranking-category-crew").performClick();ready("community-rank-crew-design-crew")
+  ui.onNodeWithTag("ranking-category-dubbing").performClick();ready("community-rank-dubbing-design-dub");text("118점")
   val monitor=instrumentation.addMonitor(NativePerformanceActivity::class.java.name,null,false)
   try{
    ui.onNodeWithTag("community-rank-dubbing-design-dub").performClick()
@@ -664,7 +668,7 @@ class DesignCaptureTest {
    assertNotNull(activity);assertEquals("dubbing/design-dub",activity.intent.getStringExtra("route"))
    instrumentation.runOnMainSync{activity.finish()}
   }finally{instrumentation.removeMonitor(monitor)}
-  assertFalse(requestUrls.any{it.contains("category=relationship")});assertFalse(requestBodies.keys.any{it.startsWith("/api/voice/")})
+  assertFalse(requestUrls.any{it.contains("category=relationship")||it.startsWith("/api/community/rankings?")&&it.contains("period=")});assertFalse(requestBodies.keys.any{it.startsWith("/api/voice/")})
  }
  @Test fun crewOwnerSeesTransferRequirementAndEmptyNotices(){
   responses["/api/crews?summary=1&home=1"]=payload("mine" to "design-crew","detail" to responses.getValue("/api/crews/design-crew"))

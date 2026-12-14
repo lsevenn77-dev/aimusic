@@ -656,22 +656,24 @@ class MusicModel(app:Application):AndroidViewModel(app) {
  }
  fun openRanking(period:String="today",original:Song?=null,chart:Boolean=false){
   karaokeChart=chart
-  detail=null;rankOpen=true;rankPeriod=period;rankKind="tracks";rankOriginal=original;rankGenre="전체";rankQuery="";loadRankings()
+  detail=null;rankOpen=true;rankPeriod=if(chart)period else "all";rankKind="tracks";rankOriginal=if(chart)original else null;rankGenre="전체";rankQuery="";loadRankings()
  }
  fun dismissRanking(){rankingRequest++;rankOpen=false;rankJob?.cancel();rankBusy=false}
- private fun rankingPath()="/api/cover-rankings?period=$rankPeriod&kind=$rankKind"+(if(karaokeChart)"&include_unranked=1" else "")+
+ private fun rankingPath()="/api/cover-rankings?"+(if(karaokeChart)"period=$rankPeriod&kind=$rankKind&include_unranked=1" else "view=ranking&kind=$rankKind")+
   (rankOriginal?.let{"&original_id=${it.id}"}?:"")+
   (if(rankGenre=="전체")"" else "&genre="+URLEncoder.encode(rankGenre,"UTF-8"))+
   (if(rankQuery.isBlank())"" else "&q="+URLEncoder.encode(rankQuery.trim(),"UTF-8"))
- fun loadRankings(debounce:Boolean=false){
+ fun loadRankings(debounce:Boolean=false,refreshing:Boolean=false){
   rankJob?.cancel();val request=++rankingRequest;val scope=readScope();val path=rankingPath()
-  val cached=api.peek(path)
-  if(cached!=null){rankTracks=cached.tracks();rankSingers=cached.optJSONArray("singers").objects()}
-  else if(displayedRankPath!=path){rankTracks=emptyList();rankSingers=emptyList()}
-  displayedRankPath=path;rankBusy=true;rankError=null
+  if(!refreshing){
+   val cached=api.peek(path)
+   if(cached!=null){rankTracks=cached.tracks();rankSingers=cached.optJSONArray("singers").objects()}
+   else if(displayedRankPath!=path){rankTracks=emptyList();rankSingers=emptyList()}
+   displayedRankPath=path;rankBusy=true;rankError=null
+  }
   rankJob=viewModelScope.launch {
-   try{if(debounce)delay(350);val r=api.call(path,fresh=true);ensureRead(scope);if(request==rankingRequest&&rankingPath()==path){rankTracks=r.tracks();rankSingers=r.optJSONArray("singers").objects()}}
-   catch(e:Exception){if(e is CancellationException)throw e;if(sameAccount(scope)&&request==rankingRequest){if(e is ApiException&&e.status==401)failure(e);if(e is ApiException&&e.status in listOf(403,404)){rankTracks=emptyList();rankSingers=emptyList()};rankError=e.message?:"랭킹을 불러오지 못했어요."}}
+   try{if(debounce)delay(350);val r=api.call(path,fresh=true);ensureRead(scope);if(request==rankingRequest&&rankingPath()==path){rankTracks=r.tracks();rankSingers=r.optJSONArray("singers").objects();rankError=null}}
+   catch(e:Exception){if(e is CancellationException)throw e;if(sameAccount(scope)&&request==rankingRequest){if(e is ApiException&&e.status==401)failure(e);if(e is ApiException&&e.status in listOf(403,404)){rankTracks=emptyList();rankSingers=emptyList()};if(!refreshing)rankError=e.message?:"랭킹을 불러오지 못했어요."}}
    finally{if(sameAccount(scope)&&request==rankingRequest)rankBusy=false}
   }
  }

@@ -142,9 +142,9 @@ private fun crewInterests(c:JSONObject)=c.clean("interests").split(',', '·', '#
 }
 
 @Composable internal fun CurrentRankings(m:MusicModel,category:String,onCategory:(String)->Unit){
- var period by rememberSaveable{mutableStateOf("week")}
- var kind by rememberSaveable{mutableStateOf("solo")}
- val read=currentRead(m,"/api/community/rankings?category=$category&period=$period&workKind=$kind")
+ var kind by rememberSaveable{mutableStateOf("all")}
+ val query=if(category=="work")"category=cover&workKind=$kind" else "category=$category"
+ val read=currentRead(m,"/api/community/rankings?$query",poll=20_000)
  val crews=currentRead(m,"/api/crews?summary=1",enabled=category=="crew")
  val crewPhotos=crews.data?.optJSONArray("crews").objects().associateBy{it.clean("id")}
  val categories=listOf("work" to "작품","aiArtist" to "AI 아티스트","crew" to "크루","dubbing" to "더빙")
@@ -153,9 +153,8 @@ private fun crewInterests(c:JSONObject)=c.clean("interests").split(',', '·', '#
    DiscoverySections(categories,category,"ranking-category",onSelect=onCategory)
    Row(Modifier.fillMaxWidth().padding(top=8.dp,bottom=6.dp).testTag("ranking-toolbar"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
     if(category=="work")Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-     listOf("solo" to "솔로","duet" to "듀엣").forEach{(key,label)->val active=kind==key;Box(Modifier.clip(RoundedCornerShape(10.dp)).background(if(active)DiscoveryGradient else Brush.linearGradient(listOf(Panel,Panel))).selectable(active,role=Role.Tab){kind=key}.testTag("ranking-kind-$key").heightIn(min=44.dp).padding(horizontal=15.dp),contentAlignment=Alignment.Center){Text(label,fontSize=13.sp,color=if(active)Ink else SoftText,fontWeight=FontWeight.Medium)}}
+     listOf("all" to "전체","solo" to "솔로","duet" to "듀엣").forEach{(key,label)->val active=kind==key;Box(Modifier.clip(RoundedCornerShape(10.dp)).background(if(active)DiscoveryGradient else Brush.linearGradient(listOf(Panel,Panel))).selectable(active,role=Role.Tab){kind=key}.testTag("ranking-kind-$key").heightIn(min=44.dp).padding(horizontal=15.dp),contentAlignment=Alignment.Center){Text(label,fontSize=13.sp,color=if(active)Ink else SoftText,fontWeight=FontWeight.Medium)}}
     }else Text(categories.first{it.first==category}.second+" 랭킹",fontSize=15.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
-    CommunityChoice(if(period=="week")"주간" else "월간","ranking-period",listOf("week" to "주간","month" to "월간"),period){period=it}
    }
    ReadStatus(read)
   }

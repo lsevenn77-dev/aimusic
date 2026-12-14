@@ -1,6 +1,10 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package kr.co.aifect.app
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -56,14 +60,20 @@ private val RankColors=listOf(Pink,Aqua,Violet,Color(0xFFE8CFA0))
 }
 
 @Composable internal fun CoverRankingSheet(m:MusicModel){
- val selected=CoverPeriods.first{it.first==m.rankPeriod}.second
+ val selected=if(m.karaokeChart)CoverPeriods.first{it.first==m.rankPeriod}.second else "누적"
+ val lifecycle=LocalLifecycleOwner.current.lifecycle
+ LaunchedEffect(lifecycle,m.karaokeChart){
+  if(!m.karaokeChart)lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+   while(true){delay(20_000);if(!m.rankBusy)m.loadRankings(refreshing=true)}
+  }
+ }
  val state=rememberLazyListState()
  LaunchedEffect(m.rankPeriod,m.rankKind,m.rankGenre,m.rankOriginal?.id){state.scrollToItem(0)}
  AppPage(title=if(m.karaokeChart)"노래방 차트" else "커버 랭킹",onDismissRequest=m::dismissRanking,containerColor=Ink){
   LazyColumn(Modifier.fillMaxWidth().imePadding().testTag("ranking-scroll"),state=state,contentPadding=PaddingValues(start=if(m.karaokeChart)14.dp else 22.dp,end=if(m.karaokeChart)14.dp else 22.dp,bottom=32.dp)){
    item{
     Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(if(m.karaokeChart)"노래방 차트" else if(m.rankOriginal==null)"커버 랭킹" else "이 곡의 커버 랭킹",fontSize=26.sp,fontWeight=FontWeight.Bold);m.rankOriginal?.let{Text(it.title,fontSize=14.sp,color=Aqua,modifier=Modifier.padding(top=7.dp))}};IconButton(onClick=m::dismissRanking){Icon(Icons.Rounded.Close,"랭킹 닫기")}}
-    Spacer(Modifier.height(18.dp));Chips(CoverPeriods.map{it.second},selected){label->m.rankPeriod=CoverPeriods.first{it.second==label}.first;m.loadRankings()}
+    if(m.karaokeChart){Spacer(Modifier.height(18.dp));Chips(CoverPeriods.map{it.second},selected){label->m.rankPeriod=CoverPeriods.first{it.second==label}.first;m.loadRankings()}}
     Text(if(m.rankPeriod=="all")"공개 커버의 누적 좋아요 순" else "$selected 받은 좋아요 순 · 한국 시간 기준",color=Muted,fontSize=12.sp,modifier=Modifier.padding(top=8.dp,bottom=12.dp))
     RankingFilters(m.rankKind,m.rankGenre,m.rankQuery,m.rankOriginal==null,
      {m.rankKind=it;m.loadRankings()},{m.rankGenre=it;m.loadRankings()},{m.rankQuery=it;m.loadRankings(true)})
