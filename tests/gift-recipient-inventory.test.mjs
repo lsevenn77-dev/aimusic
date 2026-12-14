@@ -103,6 +103,13 @@ test('room gifts retain their supplied transport, pending guard and recipient re
  assert.equal(writes().length,0);assert.deepEqual(b.notices,['선물을 보냈습니다.']);assert.deepEqual(b.updates,['aifect:room-gift-confirmed']);
  const before=calls.length;await b.c.profileGiftDialog('outside',{id:'heart',roomGift});assert.equal(calls.length,before);
 });
+test('dubbing room gift preview labels the room and creates no transfer on open',async t=>{
+ const {b,writes}=await setup(t);
+ const roomGift={dubbing:true,recipients:[{id:'friend'}],send:()=>assert.fail('unexpected transfer')};
+ await b.open({id:'heart',roomGift});
+ assert.match(b.nodes['#gift-detail'].textContent,/더빙룸에서는 골드/);
+ assert.equal(writes().length,0);
+});
 test('work and profile entry retain the actual recipient, artwork and source attribution',async t=>{
  const {b,f,writes}=await setup(t);
  f.sql.exec("INSERT INTO artists(id,producer_id,name,created) VALUES('friend-artist','friend','Guest artist',0);UPDATE tracks SET user_id='other',producer_id='friend',artist_id='friend-artist' WHERE id='one'");
@@ -133,6 +140,14 @@ test('profile more button opens its preview and only other profiles expose the g
  const profile={id:'friend',user_id:'other',name:'친구'};
  assert.match(c.profilePreviewHTML({profile}),/data-preview-gift="friend"/);
  assert.doesNotMatch(c.profilePreviewHTML({profile:{...profile,user_id:'self'}}),/data-preview-gift/);
+ const dubbing=c.profilePreviewHTML({profile},true);
+ assert.match(dubbing,/data-dubbing-profile/);
+ assert.match(dubbing,/data-follow="producer\/friend"/);
+ assert.match(dubbing,/href="#dm\/friend" data-preview-message>.*1:1 대화/);
+ assert.match(dubbing,/data-preview-gift="friend"/);
+ assert.match(dubbing,/href="#producer\/friend"/);
+ assert.doesNotMatch(c.profilePreviewHTML({profile}),/data-dubbing-profile|1:1 대화/);
+ assert.doesNotMatch(c.profilePreviewHTML({profile:{...profile,user_id:'self'}},true),/data-dubbing-profile|data-preview-gift|data-preview-message|data-follow="/);
  const opened=[];c.openProfilePreview=(id)=>opened.push(id);
  const button={dataset:{profilePreview:'friend'},closest:s=>s==='[data-profile-preview]'||s==='button'?button:null};
  handlers.click({target:button,button:0,preventDefault(){},stopImmediatePropagation(){}});assert.deepEqual(opened,['friend']);

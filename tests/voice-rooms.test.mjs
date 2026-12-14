@@ -200,6 +200,17 @@ test('room gift entry uses the shared dialog and keeps delivery bound to current
  await assert.rejects(()=>roomGift.send({...payload,profile_id:self.profile_id}),/나갔습니다/);assert.equal(requests.length,2,'invalid room context must never reach the gift endpoint');
  await client.roomUIAction('gift');assert.equal(dialogs[1].id,other.profile_id,'a selected current member remains selected on reopening');
  client.state.members=[self];await client.roomUIAction('gift');assert.deepEqual(sheets,['voice-gift-sheet']);assert.equal(dialogs.length,2,'an empty room keeps the existing non-sendable state');
+ client.state.members=[self,other,guest];client.state.dub={};
+ await client.openGiftDialog(guest.profile_id);
+ assert.equal(dialogs[2].initial.roomGift.dubbing,true);
+ assert.equal(dialogs[2].id,guest.profile_id,'the clicked profile wins over both the first person and the previous selection');
+ client.state.members=[self,other];
+ for(const id of [guest.profile_id,self.profile_id,'unknown-profile','']){
+  await assert.rejects(()=>client.openGiftDialog(id),/참여자/);
+ }
+ client.state.members=[self];await assert.rejects(()=>client.openGiftDialog(guest.profile_id),/참여자/);
+ assert.equal(dialogs.length,3,'an unavailable profile must not silently redirect to anyone else');
+ assert.equal(requests.length,2,'opening and rejecting specific profiles never sends a gift');
  client.joined=false;await assert.rejects(()=>roomGift.send({...payload,profile_id:other.profile_id}),/입장 정보/);assert.equal(requests.length,2);
 });
 test('bridge signatures bind payload/path/time and reject tampering or expiry',async()=>{

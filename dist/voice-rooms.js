@@ -606,23 +606,27 @@ class VoiceRoomClient {
    }
   },100);
  }
- async openGiftDialog(){
-  if(this.closed||!this.joined||!this.host?.isConnected)throw Error('토킹룸에 다시 입장한 뒤 선물해 주세요.');
+ async openGiftDialog(preferredProfileId){
+  const dubbing=!!this.state?.dub,roomName=dubbing?'더빙룸':'토킹룸';
+  if(this.closed||!this.joined||!this.host?.isConnected)throw Error(roomName+'에 다시 입장한 뒤 선물해 주세요.');
   const generation=this.generation,state=this.state,recipients=(state?.members||[]).filter(p=>p.id!==state.self&&p.profile_id).map(p=>({id:p.profile_id,name:p.name}));
+  // An explicit profile must never fall through to the last or first recipient.
+  const preferred=recipients.find(p=>p.id===preferredProfileId);
+  if(preferredProfileId!==undefined&&!preferred)throw Error('이 참여자에게 선물할 수 없습니다. 방에 있는 다른 참여자를 선택해 주세요.');
   if(!recipients.length){this.showSheet('voice-gift-sheet');return this.loadGiftChoices();}
   const form=$('#voice-gift-form'),select=$('#voice-gift-target');
-  const recipient=recipients.find(p=>p.id===select?.value)||recipients[0],giftId=form?.elements.gift_type?.value;
+  const recipient=preferred||recipients.find(p=>p.id===select?.value)||recipients[0],giftId=form?.elements.gift_type?.value;
   const quantity=Math.max(1,Math.min(100,Math.trunc(Number(form?.elements.quantity?.value)||1)));
   $('#voice-gift-sheet')?.close();
   const modal=$('#dialog');
   if(modal?.open){if(this.talkPopup===modal)this.closeRoomPopup();return;}
   if(modal)dialog('<section class="gift-dialog gift-dialog--compact" data-room-gift-loading aria-busy="true"><header class="gift-dialog-header"><h2>선물하기</h2></header><p role="status">선물과 잔액을 불러오는 중…</p></section>');
   const opening=profileGiftDialog(recipient.id,{id:giftId,quantity,roomGift:{
-   recipients,
+   recipients,dubbing,
    onRecipientChange:profile_id=>{if(select&&recipients.some(p=>p.id===profile_id))select.value=profile_id;},
    send:async({profile_id,gift_type,quantity,request_id})=>{
-    if(this.closed||!this.joined||!this.host?.isConnected||this.generation!==generation)throw Error('토킹룸 입장 정보가 바뀌었습니다. 선물하기를 다시 열어 주세요.');
-    if(!recipients.some(p=>p.id===profile_id)||!this.state?.members.some(p=>p.id!==this.state.self&&p.profile_id===profile_id))throw Error('받는 사람이 토킹룸을 나갔습니다. 선물하기를 다시 열어 주세요.');
+    if(this.closed||!this.joined||!this.host?.isConnected||this.generation!==generation)throw Error(roomName+' 입장 정보가 바뀌었습니다. 선물하기를 다시 열어 주세요.');
+    if(!recipients.some(p=>p.id===profile_id)||!this.state?.members.some(p=>p.id!==this.state.self&&p.profile_id===profile_id))throw Error('받는 사람이 '+roomName+'을 나갔습니다. 선물하기를 다시 열어 주세요.');
     return this.command('gifts',{profile_id,gift_type,quantity,request_id});
    }
   }});

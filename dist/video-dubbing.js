@@ -286,12 +286,15 @@ const VideoDubbing=(()=>{
   };
  }
 
+ function memberProfile(uid,label){
+  return uid?`<button type="button" class="vd-member-link" data-profile-preview="member:${esc(uid)}" aria-haspopup="dialog">${esc(label)}</button>`:esc(label);
+ }
  async function detail(el,p){
   const taken=new Set(p.tracks.map(t=>t.role)),free=p.roles.filter(r=>!taken.has(r.id)),chosen=new Set();
   const join=p.kind==='open';
   const can=p.enabled&&free.length&&p.lines.length&&p.visibility==='public';
   el.innerHTML=title(p.title)+`<div class="vd-columns"><section><div class="vd-screen">${video(p)}<div class="vd-caption"></div></div>
-   <div class="vd-row"><b>${kind(p)} · ${esc(p.name)}</b><small>${fmt(p.ms)} · 배역 ${p.roles.length}명 · 대사 ${p.lines.length}개</small></div>
+   <div class="vd-row"><b>${kind(p)} · ${memberProfile(p.owner,p.name)}</b><small>${fmt(p.ms)} · 배역 ${p.roles.length}명 · 대사 ${p.lines.length}개</small></div>
    <p>${esc(p.description)}</p><small>출처 · ${esc(p.credit)}　${esc(p.genre)} ${esc(p.tags)}</small>
    <div class="vd-row">${p.kind!=='source'?link(p.version,'원본 영상') : link('rooms','더빙룸')}
    ${p.visibility==='public'?tag('like',icon('heart')+' 좋아요 '+p.likes,'aria-pressed="'+!!p.liked+'"')+tag('save',p.saved?'보관 취소':'보관')+window.AifectSupport.reportButton('video',p.id,p.owner):'비공개'}
@@ -300,12 +303,15 @@ const VideoDubbing=(()=>{
    <aside><div class="vd-heading"><h2>${can?(join?'빈 배역 선택':'배역 선택'):'출연 배역'}</h2>${can?tag('all','전체 선택'):''}</div>
    <div class="vd-roles">${p.roles.map(r=>{
     const cast=p.tracks.find(t=>t.role===r.id);
-    return `<div>${tag('role',`<span class="vd-face" style="--role:${r.color}"><canvas data-frame="${r.frame}" width="96" height="96"></canvas></span><span><b>${esc(r.name)}</b><small>${cast?esc(cast.name)+' · ':''}대사 ${p.lines.filter(l=>l.role===r.id).length}개</small></span>`,`data-role="${r.id}" aria-pressed="false" ${cast||!can?'disabled':''}`)}${cast?.profile?tag('gift','선물','data-id="'+esc(cast.profile)+'"'):''}</div>`;
+    const content=`<span class="vd-face" style="--role:${r.color}"><canvas data-frame="${r.frame}" width="96" height="96"></canvas></span><span><b>${esc(r.name)}</b><small>${cast?esc(cast.name)+' · ':''}대사 ${p.lines.filter(l=>l.role===r.id).length}개</small></span>`;
+    const item=cast?`<button type="button" class="vd-cast-profile" data-profile-preview="${esc(cast.profile||'member:'+cast.owner)}" aria-haspopup="dialog" title="${esc(cast.name)} 프로필">${content}</button>`:
+     tag('role',content,`data-role="${r.id}" aria-pressed="false" ${can?'':'disabled'}`);
+    return `<div>${item}${cast?.profile&&cast.owner!==me?.id?tag('gift','선물','data-id="'+esc(cast.profile)+'"'):''}</div>`;
    }).join('')}</div>
    ${can?tag('record',join?'합작 녹음':'녹음하러 가기','class="vd-main" disabled'):'<p>'+(!p.lines.length?'등록된 대사가 없습니다.':p.kind==='complete'?'모든 배역이 녹음되었습니다.':'현재 모집 중이 아닙니다.')+'</p>'}
    ${p.kind!=='source'?link(p.version,'이 장면으로 새로 녹음'):''}${alerts}</aside></div>
    <div class="vd-siblings"></div>${p.visibility==='public'?`<section class="vd-comments"><h2>댓글</h2><form class="vd-row"><input name="body" placeholder="감상 남기기" maxlength="1000" required><button>등록</button></form>
-    ${p.comments.map(c=>`<div><b>${esc(c.name)}</b> ${c.parent?'↳ '+esc(p.comments.find(x=>x.id===c.parent)?.name||'답글')+' ':''}${esc(c.body)} ${tag('reply','답글','data-id="'+esc(c.id)+'"')}</div>`).join('')}</section>`:''}`;
+    ${p.comments.map(c=>`<div><b>${memberProfile(c.actor,c.name)}</b> ${c.parent?'↳ '+esc(p.comments.find(x=>x.id===c.parent)?.name||'답글')+' ':''}${esc(c.body)} ${tag('reply','답글','data-id="'+esc(c.id)+'"')}</div>`).join('')}</section>`:''}`;
   const v=one(el,'video'),caption=one(el,'.vd-caption'),clock=new VideoDubClock(v,t=>{
    const line=p.lines.find(l=>t>=l.start&&t<l.end),s=line?.text||'';if(caption.textContent!==s)caption.textContent=s;
   });
@@ -633,7 +639,7 @@ const VideoDubbing=(()=>{
  // Keep the complete room roster visible, including people who haven't picked
  // a role. The actor/room IDs are supplied by the existing voice session.
  function paintCast(el,s,d,p,kit){
-  const {name,status,photo,waiting,host,role,stats,finished,blind}=kit;
+  const {name,status,photo,profile,waiting,host,role,stats,finished,blind}=kit;
   const roster=one(el,'.vd-actors');
   const roles=p?.roles||[],assigned=new Map(roles.map(r=>[d.cast[r.id],r]));
   const members=s.members.slice().sort((a,b)=>Number(b.id===s.room.host_id)-Number(a.id===s.room.host_id));
@@ -646,7 +652,7 @@ const VideoDubbing=(()=>{
    const signal=ask?'request':d.done[uid]||waiting&&d.ready.includes(uid)?'ready':
     !d.done[uid]&&d.activity?.[uid]==='mic'?'rec':'';
    return `<button type="button" class="vd-actor${mine?' is-me':''}${signal==='rec'?' on-mic':''}" ${part?'data-actor="'+esc(part.id)+'"':''}
-    data-voice="talk-profile" data-target="${esc(uid)}" data-level-user="${esc(uid)}" data-signal="${signal}" style="--role:${part?.color||'#8b96ae'}" title="${name(uid)} 프로필">
+    data-voice="talk-profile" aria-haspopup="dialog" data-target="${esc(uid)}" data-level-user="${esc(uid)}" data-signal="${signal}" style="--role:${part?.color||'#8b96ae'}" title="${name(uid)} 프로필">
     <span class="vd-avatar">${photo(uid)}</span><span class="vd-person"><b>${lead?'<i aria-label="방장">'+voiceGlyph('crown')+'</i>':''}${name(uid)}${mine?'<em>나</em>':''}</b>
     <small>${esc(label)}</small></span>${state?'<span class="vd-state">'+state+'</span>':''}</button>`;
   }).join('');
@@ -659,7 +665,7 @@ const VideoDubbing=(()=>{
    if(waiting&&uid===s.self)action=tag('withdraw','배역 내려놓기');
    if(waiting&&host&&!uid)action+=requests.map(([id])=>tag('assign',name(id)+' 배정',`data-target="${esc(id)}" data-role="${esc(r.id)}" class="vd-grant"`)).join('');
    return `<div class="vd-slot" style="--role:${r.color}"><div class="vd-part"><b>${esc(r.name)}</b><small>${count}줄</small></div>
-    <div class="vd-place"><span>${uid?name(uid):'빈 배역'}</span>${action}</div></div>`;
+    <div class="vd-place"><span>${uid?profile(uid):'빈 배역'}</span>${action}</div></div>`;
   }).join('');
   const progress=waiting?d.ready.length:finished;
   const summary=!p?'':`<div class="vd-roster-head"><b>${stats}</b>${waiting||d.record?`<progress max="${roles.length}" value="${progress}" aria-label="${stats}"></progress>`:''}</div>`;
@@ -787,7 +793,10 @@ const VideoDubbing=(()=>{
      blind?({mic:'녹음 중',check:'확인 중',listen:'듣는 중',idle:'준비 중'}[d.activity?.[uid]]||'준비 중'):
      d.phase==='paused'?'일시정지':actor(uid)?.muted?'마이크 꺼짐':'연기 중';
    const stats=waiting?'준비 완료 '+d.ready.length+' / '+(p?.roles.length||0):d.record?'녹음 제출 '+finished+' / '+actors.length:actors.length+'명 출연';
-   paintCast(el,s,d,p,{name,status,photo,waiting,host,role,stats,finished,blind});
+   const profile=(uid,content=name(uid))=>actor(uid)?
+    `<button type="button" class="vd-member-link" data-voice="talk-profile" data-target="${esc(uid)}" title="${name(uid)} 프로필" aria-haspopup="dialog">${content}</button>`:
+    `<span class="vd-member-link">${content}</span>`;
+   paintCast(el,s,d,p,{name,status,photo,profile,waiting,host,role,stats,finished,blind});
    const enjoy=review||d.phase==='playing';
    const reactions={clap:'박수',heart:'좋아요',laugh:'재밌어요',fire:'멋져요',wow:'놀라워요'};
    const actions=one(el,'.vd-react');
@@ -804,7 +813,7 @@ const VideoDubbing=(()=>{
     const votes=Object.values(d.totals).reduce((a,b)=>a+b,0);
     const rows=p.roles.map(r=>{
      const uid=d.cast[r.id],count=d.totals[uid]||0;
-     return `<li style="--role:${r.color}"><span class="vd-avatar">${photo(uid)}</span><div><b>${name(uid)}</b><small>${esc(r.name)}</small></div>
+     return `<li style="--role:${r.color}">${profile(uid,`<span class="vd-avatar">${photo(uid)}</span><span><b>${name(uid)}</b><small>${esc(r.name)}</small></span>`)}
       ${d.results?`<progress aria-label="${name(uid)} 득표" max="${Math.max(votes,1)}" value="${count}"></progress><strong>${count}표</strong>`:
        `<strong>${d.done[uid]?'제출 완료':status(uid)}</strong>`}</li>`;
     }).join('');
@@ -859,7 +868,7 @@ const VideoDubbing=(()=>{
         currentRole=active;speaker.hidden=!active;
         speaker.innerHTML=speaking.map(x=>{
          const uid=(c.state.dub?.cast||d.cast)[x.role],r=p.roles.find(a=>a.id===x.role);
-         return `<div style="--role:${r.color}"><span class="vd-avatar">${photo(uid)}</span><b>${name(uid)}<small>${esc(r.name)}</small></b></div>`;
+         return `<div style="--role:${r.color}">${profile(uid,`<span class="vd-avatar">${photo(uid)}</span><b>${name(uid)}<small>${esc(r.name)}</small></b>`)}</div>`;
         }).join('');
        }
        for(const item of all(roster,'[data-actor]'))item.classList.toggle('speaking',speaking.some(x=>x.role===item.dataset.actor));
@@ -955,7 +964,7 @@ const VideoDubbing=(()=>{
    if(p){
     if(review&&!d.results&&(d.voting||Object.keys(d.totals).length))html+='<div class="vd-votes">'+p.roles.map(r=>{
      const uid=d.cast[r.id];if(!uid)return '';
-     return `<div style="--role:${r.color}"><b>${esc(r.name)}</b>${name(uid)} ${d.voting?tag('vote',(d.myVote===uid?'✓ 내 선택 ':'투표 ')+(d.totals[uid]||0),'data-target="'+esc(uid)+'"'):'득표 '+(d.totals[uid]||0)}</div>`;
+     return `<div style="--role:${r.color}"><b>${esc(r.name)}</b>${profile(uid)} ${d.voting?tag('vote',(d.myVote===uid?'✓ 내 선택 ':'투표 ')+(d.totals[uid]||0),'data-target="'+esc(uid)+'"'):'득표 '+(d.totals[uid]||0)}</div>`;
     }).join('')+'</div>';
     if(role&&waiting){
      const ready=d.ready.includes(s.self);

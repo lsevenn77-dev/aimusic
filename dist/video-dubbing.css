@@ -42,7 +42,7 @@
 .vd .vd-art span{position:absolute;right:6px;bottom:6px;border-radius:6px;padding:1px 6px;background:#080b11cf;font-size:13px}
 .vd .vd-roles{flex-direction:column;max-height:460px;overflow:auto}
 .vd .vd-roles>div{display:flex;gap:4px}
-.vd .vd-roles button[data-role]{flex:1;text-align:left;justify-content:flex-start}
+.vd .vd-roles button:is([data-role],.vd-cast-profile){flex:1;text-align:left;justify-content:flex-start}
 .vd .vd-roles+button{margin-top:14px;width:100%;min-height:50px;font-size:17px}
 .vd .vd-face{display:block;overflow:hidden;flex:none;border:2px solid var(--role,var(--vd-accent));border-radius:50%;height:56px;width:56px;background:var(--vd-soft)}
 .vd .vd-face canvas{width:100%;height:100%;display:block}
@@ -301,7 +301,7 @@
 .vd .vd-avatar>:not(i),.vd .vd-avatar img{width:100%;height:100%;object-fit:cover;border-radius:inherit;overflow:hidden;display:grid;place-items:center}
 .vd .vd-avatar i{color:var(--vd-accent);font-size:17px;font-style:normal}
 .vd .vd-speaking{position:absolute;left:12px;top:12px;max-width:85%;pointer-events:none}
-.vd .vd-speaking>div{padding:6px 12px 6px 8px;background:#080c17da;text-align:left;font-size:14px}
+.vd .vd-speaking>div{background:#080c17da;text-align:left;font-size:14px}
 .vd .vd-speaking small{color:var(--role);font-size:12px}
 .vd .vd-display>.vd-row{justify-content:space-between;margin:4px 0 8px}
 .vd .vd-display>.vd-row b{min-width:0;overflow-wrap:anywhere}
@@ -322,7 +322,7 @@
 .vd .vd-credit-title p{font-size:14px;word-break:keep-all}
 .vd .vd-finale ul{list-style:none;padding:0;margin:18px 0 0}
 .vd .vd-finale li{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--vd-border);font-size:15px}
-.vd .vd-finale li>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.vd .vd-finale li>.vd-member-link{flex:1;min-width:0;overflow-wrap:anywhere}
 .vd .vd-finale li progress{width:34%;height:7px}
 .vd .vd-finale li strong{font-size:14px;color:var(--ds-progress)}
 .vd .vd-reveal{position:absolute;display:flex;flex-direction:column;justify-content:flex-end;inset:0;padding:22px;z-index:2;background:linear-gradient(0deg,#070b13f5,#070b13aa 54%,#070b1366);text-align:left}
@@ -681,4 +681,26 @@ html:has(#main[data-room-entered] .vd-live){
  .vd-room .vd-rail-title h2{font-size:14px!important}
  .vd-room .vd-display>.vd-row [data-v=fit]{padding:5px 7px;min-height:32px;font-size:12px}
  .vd-room .vd-stage .vd-stage-poster h2{font-size:20px!important}
+}
+
+/* Participants use the shared room profile. Keep the stage outside the speaker badge interactive. */
+.vd .vd-member-link{display:inline-flex;align-items:center;justify-content:flex-start;gap:9px;min-width:0;max-width:100%;min-height:36px;padding:0 4px;border:0;border-radius:8px;text-align:left;background:none;color:inherit;font:inherit;overflow-wrap:anywhere}
+.vd .vd-speaking .vd-member-link{min-height:44px;padding:6px 12px 6px 8px;border-radius:22px}
+.vd .vd-speaking button.vd-member-link{pointer-events:auto}
+.vd .vd-speaking button.vd-member-link:focus-visible{outline-offset:-2px}
+.vd .vd-member-link:hover:not(:disabled),.vd .vd-member-link:focus-visible{color:var(--vd-accent);text-decoration:underline;text-underline-offset:3px}
+.vd .vd-place .vd-member-link{min-height:32px;color:var(--ds-body);font-weight:600}
+@media(max-width:800px){.vd .vd-place .vd-member-link{min-height:40px;min-width:44px;justify-content:center}}
+
+/* Give the gift action a full row even in the narrow chat column. */
+dialog.profile-preview [data-dubbing-profile] .profile-preview-actions{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+dialog.profile-preview [data-dubbing-profile] .profile-preview-actions :is(button,a){min-height:44px;white-space:nowrap}
+dialog.profile-preview [data-dubbing-profile] [data-preview-gift]{grid-column:1/-1;font-weight:700}
+dialog.profile-preview [data-dubbing-profile] .profile-preview-stats{flex-wrap:wrap;row-gap:6px}
+dialog.profile-preview [data-dubbing-profile] .vd-profile-more{color:var(--ds-mint,#8eddd2)}
+#main[data-room-entered] .voice-room[data-voice-room] #voice-content .room-popup [data-dubbing-profile] {
+ & .profile-preview-tools{margin-right:44px}
+ & .profile-preview-actions :is(button,a){padding-inline:4px;gap:4px}
+ & .profile-preview-actions [data-follow]:not(:disabled){background:var(--room-field);color:var(--room-text);border-color:var(--room-stroke)}
+ & .profile-preview-actions [data-follow][aria-pressed=true]{color:var(--ds-mint,#8eddd2)}
 }

@@ -134,23 +134,28 @@ function profileFollowButton(key,following,followsViewer,managementAction=null){
  const label=following?(mutual?'맞팔중':'팔로우중'):followsViewer&&!key.startsWith('artist/')?'맞팔로우':'팔로우';
  return `<button type="button" class="primary-button" data-follow-presentation="profile" data-follows-viewer="${!!followsViewer}" data-follow="${esc(key)}" aria-pressed="${!!following}" aria-label="${label+(following?', 팔로우 취소':'')}" ${managementAction!==null?'data-fm-relation':''} ${managementAction?'data-fm="'+managementAction+'"':''}>${profilePreviewIcons.follow}<span data-follow-label>${label}</span></button>`;
 }
-function profilePreviewActions(d, own) {
+function profilePreviewActions(d, own, dubbing=false) {
  const p=d.profile, id=encodeURIComponent(p.id||''), artist=!!d.artist;
  if(own&&!artist)return `<a class="primary-button" href="#profile/edit">${profilePreviewIcons.edit}<span>프로필 수정</span></a><button type="button" class="small-button" data-preview-share="${esc(p.id||'')}">${profilePreviewIcons.share}<span>공유</span></button><a class="small-button" href="#profile">${icon('chevron')}<span>내 페이지</span></a>`;
  if(!p.id)return p.public_id?`<a class="small-button" href="#member/${esc(p.public_id)}">프로필 보기</a>`:'';
  const fan='#artist/'+id, following=!!d.following;
+ if(dubbing&&!artist)return `${profileFollowButton('producer/'+p.id,following,d.follows_viewer)}
+ <a class="small-button" href="#dm/${id}" data-preview-message>${icon('message')}<span>1:1 대화</span></a>
+ <button type="button" class="primary-button" data-preview-gift="${esc(p.id)}">${icon('gift')}<span>선물 보내기</span></button>`;
  return `${artist&&own?'':profileFollowButton((artist?'artist/':'producer/')+p.id,following,!artist&&d.follows_viewer)}
  <a class="small-button" href="${artist?fan+'?tab=lounge&amp;compose=1':'#dm/'+id}" ${artist?'data-preview-lounge':'data-preview-message'}>${icon('message')}<span>${artist?'응원글':'메시지'}</span></a>
  <a class="small-button" href="${artist?fan:'#producer/'+id}">${icon('chevron')}<span>${artist?'팬페이지':'더보기'}</span></a>
  <button type="button" class="small-button" data-preview-gift="${esc(p.id)}">${icon('gift')}<span>선물 보내기</span></button>`;
 }
-function profilePreviewHTML(d){
+function profilePreviewHTML(d,dubbing=false){
  const p=d.profile, artist=!!d.artist, own=!!me&&p.user_id===me.id, kind=artist?'artist':'producer';
+ const shortcuts=dubbing&&!artist&&!own&&!!p.id;
+ const more=shortcuts?`<a href="#producer/${encodeURIComponent(p.id)}" class="vd-profile-more">더보기</a>`:'';
  const tools=artist?'':own?'<span class="profile-preview-own">내 프로필</span>':`<button type="button" data-support-type="member" data-support-target="${esc(p.user_id)}" class="support-report-button">신고</button><span aria-hidden="true">|</span><button type="button" data-person-block="${esc(p.user_id)}" data-block-name="${esc(p.name)}">차단</button>`;
  const followers=artist?'tab=artists&amp;artist='+encodeURIComponent(p.id):'tab=followers&amp;user='+encodeURIComponent(p.user_id);
  const affiliation=artist&&p.producer_name?`<span class="preview-affiliation"><span title="${esc(p.producer_name)}">${userNickname(p.producer_name,{profileId:p.producer_id})}</span> 소속</span>`:'';
  const crew=!artist&&d.crew?`<a class="profile-preview-crew" href="#crew/${encodeURIComponent(d.crew.id)}" title="${esc(d.crew.name)}">${d.crew.badge_url?`<img src="${esc(d.crew.badge_url)}" alt="크루 레벨 ${Number(d.crew.level)}" width="14" height="14">`:''}<span>${esc(d.crew.name)}</span></a>`:'';
- return `<section class="profile-preview-card" data-profile-kind="${artist?'artist':'user'}">
+ return `<section class="profile-preview-card" ${shortcuts?'data-dubbing-profile':''} data-profile-kind="${artist?'artist':'user'}">
  <div class="profile-preview-image-slot"><button type="button" class="profile-preview-photo${playerAvatarClass(p)}" aria-label="프로필 사진 크게 보기">${avatarImage(p,kind,false)}${playerBadgeHTML(p)}</button></div>
  <div class="profile-preview-info"><header class="profile-preview-header">
  <h2 id="profile-preview-title"${artist?'':premiumNameAttribute(p.id,p.user_id)} title="${esc(p.name)}">${esc(p.name)}</h2>
@@ -158,13 +163,15 @@ function profilePreviewHTML(d){
  ${artist?'':`<p class="mp-public-id">ID · ${esc(p.public_id||'발급 확인 중')}</p>`}
  <p class="profile-preview-bio" title="${esc(p.bio||'')}">${esc(p.bio||'')}</p>
  <div class="profile-preview-stats"><a class="preview-count" href="#follow?${followers}" data-followers="${kind}/${esc(p.id||'')}" data-count="${Number(d.followers||0)}" ${d.ai_followers?'title="AI 팔로워 '+number(d.ai_followers)+'명 포함"':''}><strong data-follow-count>${number(d.followers||0)}</strong> 팔로워</a>
- ${artist?affiliation:`<a class="preview-count" href="#follow?tab=following&amp;user=${encodeURIComponent(p.user_id)}"><strong>${number(d.following_count||0)}</strong> 팔로잉</a>${crew}`}</div></div>
- <nav class="profile-preview-actions" aria-label="프로필 작업">${profilePreviewActions(d,own)}</nav></section>`;
+ ${artist?affiliation:`<a class="preview-count" href="#follow?tab=following&amp;user=${encodeURIComponent(p.user_id)}"><strong>${number(d.following_count||0)}</strong> 팔로잉</a>${crew}${more}`}</div></div>
+ <nav class="profile-preview-actions" aria-label="프로필 작업">${profilePreviewActions(d,own,shortcuts)}</nav></section>`;
 }
 async function openProfilePreview(id,origin){
  closeProfilePreview();const serial=profilePreviewSerial,route=location.hash;
  const originRoom=typeof voiceController!=='undefined'&&voiceController?.joined?voiceController:null;
  const roomTicket=originRoom?.settingsTicket;
+ const dubbingRoom=originRoom?.state?.dub&&!origin?.closest?.('#room-inbox')?originRoom:null;
+ const dubbing=!!(dubbingRoom||origin?.closest?.('#video-dubbing'));
  await accountReady;const uid=me?.id,revision=followRevision;
  try{
   let d;
@@ -183,7 +190,7 @@ async function openProfilePreview(id,origin){
   if(revision!==followRevision)return openProfilePreview(id,origin);
   const kind=d.artist?'artist':'producer';
   if(d.following!==undefined&&d.profile.id&&!pendingFollows.has(kind+'/'+d.profile.id))updateFollowLocal(kind,d.profile.id,d.following,d.profile);
-  const panel=document.createElement('dialog');panel.className='profile-preview';panel.setAttribute('aria-labelledby','profile-preview-title');panel.setAttribute('aria-modal','true');panel.innerHTML=profilePreviewHTML(d);
+  const panel=document.createElement('dialog');panel.className='profile-preview';panel.setAttribute('aria-labelledby','profile-preview-title');panel.setAttribute('aria-modal','true');panel.innerHTML=profilePreviewHTML(d,dubbing);
   panel.querySelectorAll('img[data-profile-preview]').forEach(image=>{image.removeAttribute('data-profile-preview');image.removeAttribute('tabindex');image.removeAttribute('role');image.removeAttribute('aria-haspopup');});
   // Close only the participant menu; the shared profile dialog sits above the active room.
   if(typeof voiceController!=='undefined'&&voiceController?.talkPopup?.open)voiceController.closeRoomPopup();
@@ -216,7 +223,15 @@ async function openProfilePreview(id,origin){
     room.roomDM=roomMessages(room,sheet);await room.safe(()=>room.roomDM.thread(d.profile.id));return;
    }
    if(target.closest('[data-preview-close]'))return closeProfilePreview('dismiss');
-   const gift=target.closest('[data-preview-gift]');if(gift){closeProfilePreview();await (d.artist?profileGiftDialog(d.profile.producer_id,{artistId:d.profile.id}):profileGiftDialog(gift.dataset.previewGift));return;}
+   const gift=target.closest('[data-preview-gift]');
+   if(gift){
+    if(dubbingRoom&&!d.artist){
+     closeProfilePreview(undefined,false);
+     return dubbingRoom.safe(()=>dubbingRoom.openGiftDialog(d.profile.id));
+    }
+    closeProfilePreview();
+    await (d.artist?profileGiftDialog(d.profile.producer_id,{artistId:d.profile.id}):profileGiftDialog(gift.dataset.previewGift));return;
+   }
    if(target.closest('[data-preview-report]')){closeProfilePreview();if(!me)return askLogin();toast('사용자 프로필 신고는 아직 연결되지 않았습니다. 신고가 접수되지 않았습니다.');return;}
    const share=target.closest('[data-preview-share]');
    if(share)return shareMemberProfile(d.profile);

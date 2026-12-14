@@ -15,7 +15,7 @@ async function chooseGiftRecipient(type){
  const serial=++giftDialogSerial,roomGift=type?.roomGift;dialog('<section class="gift-recipient-dialog"><h2>선물 받을 사람</h2><p role="status">불러오는 중…</p></section>');
  try{await accountReady;if(!me){$('#dialog').close();returnRoute='#gifts';return askLogin();}const account=me.id;
   const d=roomGift?{profiles:roomGift.recipients.filter(p=>p?.id&&p.id!==me.profile_id)}:await api('/api/decorations/recipients','GET',undefined,{fresh:true});if(serial!==giftDialogSerial||!$('#dialog').open||account!==me?.id)return;
-  dialog('<section class="gift-recipient-dialog"><h2>선물 받을 사람</h2><form id="gift-recipient-search"><label>'+(roomGift?'토킹룸 참여자 검색':'닉네임 검색')+'<input name="q" maxlength="60" type="search" required></label><button class="small-button">검색</button><p class="form-error" role="alert"></p></form><div class="gift-target-list" id="gift-recipient-results"></div></section>');
+  dialog('<section class="gift-recipient-dialog"><h2>선물 받을 사람</h2><form id="gift-recipient-search"><label>'+(roomGift?(roomGift.dubbing?'더빙룸':'토킹룸')+' 참여자 검색':'닉네임 검색')+'<input name="q" maxlength="60" type="search" required></label><button class="small-button">검색</button><p class="form-error" role="alert"></p></form><div class="gift-target-list" id="gift-recipient-results"></div></section>');
   const form=$('#gift-recipient-search'),list=$('#gift-recipient-results');
   let selecting=false;
   const paint=profiles=>{list.innerHTML=profiles.length?profiles.map(p=>'<button type="button" class="gift-target" data-gift-recipient="'+esc(p.id)+'"><span><strong '+premiumNameAttribute(p.id,p.user_id)+'>'+esc(p.name)+'</strong><small>이 회원에게 선물하기</small></span>'+icon('chevron')+'</button>').join(''):'<p>'+(roomGift?'선물할 참여자가 없습니다.':'닉네임으로 회원을 검색해 주세요.')+'</p>';list.querySelectorAll('[data-gift-recipient]').forEach(b=>b.onclick=async()=>{if(selecting||serial!==giftDialogSerial||account!==me?.id)return;selecting=true;try{if(roomGift)await roomGift.onRecipientChange?.(b.dataset.giftRecipient);if(serial===giftDialogSerial&&form.isConnected&&account===me?.id)await profileGiftDialog(b.dataset.giftRecipient,type);}catch(e){if(form.isConnected)formError(form).textContent=e.message;}finally{selecting=false;}});};paint(d.profiles);
@@ -123,7 +123,7 @@ async function giftDialog(tid, initial = null, personal = false) {
  const dubbingId = personal ? initial?.dubbingId : null;
  const fromMessage = !artistId && !dubbingId && personal && (initial?.fromMessage === true || route?.split('?')[0] === '#dm/'+tid);
  if (roomGift && (!personal || typeof roomGift.send !== 'function' || !roomGift.recipients?.some(p => p.id === tid))) {
-  toast('선물할 토킹룸 참여자를 다시 선택해 주세요.'); return;
+  toast('선물할 '+(roomGift.dubbing?'더빙룸':'토킹룸')+' 참여자를 다시 선택해 주세요.'); return;
  }
  if (personal && me?.profile_id === tid) { toast('본인에게는 선물할 수 없습니다.'); return; }
  try {
@@ -217,7 +217,7 @@ async function giftDialog(tid, initial = null, personal = false) {
    if (detail) {
     const status = !item || stored ? '' : !me ? '로그인하고 선물할 수 있습니다.' : !validQty ? '수량을 확인해 주세요.' :
      exceeds ? '한 번에 최대 100,000 g까지 보낼 수 있습니다.' : insufficient ? (item.unit==='S'?'실버':'골드')+'가 부족합니다.' : '';
-    const roomNote = roomGift ? '토킹룸에서는 골드 선물만 보낼 수 있습니다.' : '';
+    const roomNote = roomGift ? (roomGift.dubbing?'더빙룸':'토킹룸')+'에서는 골드 선물만 보낼 수 있습니다.' : '';
     detail.textContent = [roomNote,status].filter(Boolean).join(' ');
     detail.hidden = !detail.textContent;
    }
