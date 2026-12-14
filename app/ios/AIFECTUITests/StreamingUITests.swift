@@ -735,21 +735,26 @@ final class StreamingUITests: XCTestCase {
     }
     @MainActor func testCommunityRankingUsesAllTimeCoverResults() {
         let app = launch(["-lifetime-ranking"])
-        app.buttons["main-tab-3"].tap()
-        app.buttons["랭킹"].tap()
+        app.buttons["main-tab-1"].tap()
+        let rankTab = app.buttons["랭킹"]
+        XCTAssertTrue(rankTab.waitForExistence(timeout: 10))
+        rankTab.tap()
         let ranking = app.scrollViews["community-rankings-scroll"]
         XCTAssertTrue(ranking.waitForExistence(timeout: 10))
-        XCTAssertTrue(ranking.staticTexts["오래된 솔로 커버"].waitForExistence(timeout: 8))
-        XCTAssertTrue(ranking.staticTexts["다른 원곡 듀엣"].exists)
-        for label in ["주간", "월간", "집계 정보 보기"] {
-            XCTAssertFalse(ranking.buttons[label].exists)
-            XCTAssertFalse(ranking.staticTexts[label].exists)
+        XCTAssertTrue(ranking.staticTexts.matching(NSPredicate(format: "label == %@", "오래된 솔로 커버")).firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(ranking.staticTexts.matching(NSPredicate(format: "label == %@", "다른 원곡 듀엣")).firstMatch.exists)
+        for label in ["기간", "주간", "월간", "집계 정보 보기"] {
+            XCTAssertFalse(ranking.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch.exists)
         }
         capture(app, "all-time-community-ranking")
     }
     @MainActor func testAndroidChartCategoriesAndKaraokeRanking() {
         let app = launch()
-        app.buttons["인기 차트"].firstMatch.tap()
+        app.buttons["전체 메뉴"].tap()
+        let menu = app.scrollViews["all-destinations"]
+        let chart = menu.buttons["인기 차트"]
+        reveal(chart, in: menu, app: app)
+        chart.tap()
         XCTAssertTrue(app.buttons["검증용 밤의 산책 상세"].waitForExistence(timeout: 10))
         capture(app, "parity-chart-compact-rows")
         app.buttons["신인"].tap()
