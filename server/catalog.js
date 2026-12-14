@@ -12,6 +12,7 @@ import {canManageArtist} from './artist-fan-access.js';
 import {fanpageData} from './artist-fanpage.js';
 import {profileDashboard} from './profile-dashboard.js';
 import {profileCoverParticipation} from './profile-works.js';
+import {latestPromoJoin} from './promo-consent.js';
 import {songCovers} from './song-covers.js';
 import {canManageSongCoverPick,coverPickRoute} from './song-cover-picks.js';
 import {trackArtworkSQL} from './track-artwork.js';
@@ -192,9 +193,9 @@ export async function catalogRoute(req,env,path,user){
  if(m){
   const tid=m[1],detail=await published(env,tid);if(method!=='GET'&&detail.kind==='original')await assertArtistInteraction(env,detail.artist_id,user?.id);
   if(!m[2]&&method==='GET'){
-   const [tracks,karaoke,editorial,canManageCoverPick]=await Promise.all([
+   const [tracks,settings,editorial,canManageCoverPick]=await Promise.all([
     trackList(env,`t.id=? AND ${VISIBLE()}`,[tid],'t.created DESC',1),
-    one(env,`SELECT 1 FROM tracks t WHERE t.id=? AND ${SINGABLE()}`,tid),
+    one(env,`SELECT ${SINGABLE()} karaoke_ready,promo.promo_consent FROM tracks t ${latestPromoJoin} WHERE t.id=?`,tid),
     one(env,`SELECT json_extract(target,'$.before') original_description,json_extract(target,'$.after') generated_description
       FROM admin_audit WHERE id=? AND action='track_description_editorial' AND json_valid(target)`,'public-copy-0078:'+tid),
     detail.kind==='cover'&&(detail.cover_mode==='solo'||detail.cover_mode==='duet'&&detail.duet_parent_id&&!detail.duet_open)
@@ -213,7 +214,8 @@ export async function catalogRoute(req,env,path,user){
     ...sceneFields('cover',detail),
     duet_joinable:detail.cover_mode==='duet'&&detail.duet_open===1&&!detail.duet_parent_id&&detail.user_id!==user?.id&&!!await one(env,`SELECT 1 FROM tracks t WHERE t.id=? AND ${VISIBLE()} AND ${SINGABLE()}`,detail.original_id),
    }:{};
-   return json({track:{...track,...coverListening,...(canManageCoverPick?{can_manage_cover_pick:true}:{}),creator_description:creatorDescription,allow_commercial_use:detail.kind==='original'&&detail.allow_commercial_use===1,gift_block_reason:await giftBlockReason(env,user?.id,detail),...listenerLyrics(lyricSource,user),karaoke_ready:!!karaoke}});
+   return json({track:{...track,...coverListening,...(canManageCoverPick?{can_manage_cover_pick:true}:{}),creator_description:creatorDescription,allow_commercial_use:detail.kind==='original'&&detail.allow_commercial_use===1,gift_block_reason:await giftBlockReason(env,user?.id,detail),...listenerLyrics(lyricSource,user),karaoke_ready:!!settings?.karaoke_ready,
+    ...(detail.kind==='original'?{promo_consent:settings?.promo_consent===1}:{})}});
   }
   if(m[2]==='covers'){
    if(method!=='GET')fail(405,AifectMessages.unsupportedRequest);

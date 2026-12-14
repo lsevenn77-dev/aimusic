@@ -473,12 +473,13 @@ function songCreditCardHTML(t){
  const genres=t.genres?.length?t.genres:[t.genre].filter(Boolean);
  const moods=(t.moods||[]).map(AifectGenres.moodName);
  const fields=[['AI 도구',AifectProductionCredits.productionCreditLabel(t.ai_tool)],['제작 참여',t.participation],['장르',genres],['기분 · 활동',moods],['태그',t.tags]];
- const license=t.allow_commercial_use===true?`<div class="song-commercial-use">
-  <strong>${icon('check',16)}${AifectCommercialUse.commercialUseNotice}</strong>
-  <p>사용 전 제작자의 허락을 받아 주세요.</p>
-  ${t.producer_id&&t.user_id!==me?.id?`<a class="small-button" href="#dm/${encodeURIComponent(t.producer_id)}">제작자에게 문의하기</a>`:''}
- </div>`:'';
- return '<section class="surface song-credit-card"><h3>곡 정보</h3><dl class="production-info">'+fields.map(([label,value])=>'<dt>'+label+'</dt><dd>'+esc(display(value)||'—')+'</dd>').join('')+'</dl>'+license+'</section>';
+ if(t.allow_commercial_use===true){
+  const inquiry=t.producer_id&&t.user_id!==me?.id?`<a class="song-license-inquiry" href="#dm/${encodeURIComponent(t.producer_id)}">제작자에게 문의하기</a>`:'';
+  fields.push(['음원 이용허락',AifectCommercialUse.commercialUseNotice,inquiry]);
+ }
+ fields.push(['홍보 동의',t.promo_consent===true?'동의':'미동의']);
+ const rows=fields.map(([label,value,inquiry])=>'<dt>'+label+'</dt><dd>'+esc(display(value)||'—')+(inquiry||'')+'</dd>').join('');
+ return '<section class="surface song-credit-card"><h3>곡 정보</h3><dl class="production-info">'+rows+'</dl></section>';
 }
 function songSupportCardsHTML(){
  const silver='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="11" cy="6" rx="9" ry="3.5"/><path d="M2 6v15c0 1.9 4 3.5 9 3.5M20 6v5M2 11c0 1.9 4 3.5 9 3.5M2 16c0 1.9 4 3.5 9 3.5"/><circle cx="22" cy="21" r="9" fill="var(--ds-panel)"/><path d="M24.7 17.8c-.6-.8-1.6-1.2-2.7-1.2-1.7 0-2.8.8-2.8 2.1 0 1.2 1.1 1.8 2.8 2.2s2.8 1 2.8 2.3c0 1.4-1.2 2.3-2.9 2.3-1.3 0-2.5-.5-3.1-1.4"/></svg>';

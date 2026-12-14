@@ -138,3 +138,21 @@ test('upload omission, unchecked state, retries and changes on a resumed draft s
  assert.equal(history(sql,newSong.body.id).length,0);
  assert.deepEqual((await call(review+'?view=promo&promo_status=unanswered')).body.tracks.map(t=>t.id),[newSong.body.id]);
 });
+
+test('public song detail uses only the latest promotion choice for this song and creator',async t=>{
+ const {call,sql}=await fixture(t);
+ const detail=async id=>(await call('/api/tracks/'+id,'GET',undefined,null)).body.track;
+ assert.equal((await detail('one')).promo_consent,false);
+ assert.equal(history(sql,'one').length,0);
+ let revision=0;
+ for(const choice of [true,false,true]){
+  const saved=await call(studio('one'),'PUT',{promo_consent:choice,expected_revision:revision});
+  assert.equal(saved.status,200);
+  revision=saved.body.promo_revision;
+  const track=await detail('one');
+  assert.equal(track.promo_consent,choice);
+  assert.equal(track.allow_commercial_use,false);
+  assert.deepEqual(Object.keys(track).filter(k=>k.startsWith('promo_')),['promo_consent']);
+  assert.equal((await detail('two')).promo_consent,false);
+ }
+});

@@ -614,7 +614,7 @@ test('licensing controls and inquiry use the saved state on desktop and mobile',
   }),true);
   await filter.check();await p.waitForURL(/commercial=1/);
   await p.locator('#search-result-items').getByText(expectedTitle,{exact:true}).waitFor();
-  assert.equal(await p.locator('.song-commercial-use').count(),0);
+  assert.equal(await p.locator('.song-license-inquiry').count(),0);
   assert.doesNotMatch(await p.locator('#search-result-items').innerText(),/상업적 이용|이용허락/);
   await p.locator('.search-type-tabs').getByRole('link',{name:/커버곡/}).click();
   await p.waitForURL(/type=covers/);
@@ -632,7 +632,14 @@ test('licensing controls and inquiry use the saved state on desktop and mobile',
  await setting.uncheck();await submit(page).click();await waitText(fieldState(page),/저장했습니다/);
  assert.equal(await promo.isChecked(),promoState);
  await publicPage.goto(base+'/#song/one');await publicPage.locator('.song-credit-card h3').getByText('곡 정보').waitFor();
- assert.equal(await publicPage.locator('.song-commercial-use').count(),0);
+ assert.doesNotMatch(await publicPage.locator('.song-credit-card').innerText(),/음원 이용허락|상업적 이용|문의하기/);
+ for(const choice of [!promoState,promoState]){
+  await goto(page,'manage/one');await openSection(page,6);
+  await promo.setChecked(choice);await submit(page).click();await waitText(fieldState(page),/저장했습니다/);
+  await page.goto(base+'/#song/one');
+  assert.equal(await info.locator('dd').last().innerText(),choice?'동의':'미동의');
+  assert.doesNotMatch(await info.innerText(),/음원 이용허락/);
+ }
  await publicPage.goto(base+'/#search/'+encodeURIComponent('Free Commercial Music '+expectedTitle));
  await publicPage.waitForFunction(()=>document.querySelector('[data-search-commercial]')?.checked);
  assert.equal(await publicPage.locator('#search-result-items').getByText(expectedTitle,{exact:true}).count(),0);

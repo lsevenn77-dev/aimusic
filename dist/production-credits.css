@@ -16,8 +16,6 @@
 .song-credit-card .production-info dd{overflow-wrap:anywhere;min-width:0}
 @media(max-width:600px){.production-ai-field .classification-options label{padding-inline:12px}}
 
-.song-commercial-use {margin-top:14px;padding-top:12px;border-top:1px solid var(--ds-line)}
-.song-commercial-use strong {display:flex;align-items:center;gap:6px;color:#8EDDD2}
-.song-commercial-use strong svg {flex:none}
-.song-commercial-use p {margin:6px 0 8px;color:var(--ds-body)}
-.song-commercial-use a {display:inline-flex;align-items:center;min-height:44px}
+.song-credit-card .production-info dt,
+.song-credit-card .production-info dd:has(.song-license-inquiry){word-break:keep-all}
+.song-credit-card .song-license-inquiry{display:flex;align-items:center;width:fit-content;max-width:100%;min-height:44px;margin:-6px 0 -10px;color:inherit;font-size:var(--pc-font-caption,.75rem);text-decoration:underline;text-underline-offset:3px}
