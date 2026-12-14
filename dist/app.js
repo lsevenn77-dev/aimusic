@@ -132,6 +132,9 @@ async function api(path,method='GET',body,options={}){
   if(!reusable&&!walletRead&&apiReads.get(key)===entry)apiReads.delete(key);
   while(apiReads.size>60)apiReads.delete(apiReads.keys().next().value);
  },()=>{entry.pending=false;if(!walletRead&&apiReads.get(key)===entry)apiReads.delete(key);});}
+ if(!read&&/^\/api\/(tracks\/[^/?]+\/like|dubbing\/projects\/[^/?]+\/like|tracks\/[^/?]+\/gifts)(?:\?|$)/.test(path)&&document.querySelector?.('.weekly-rankings')){
+  void request.then(()=>window.dispatchEvent(new Event('aifect:ranking-activity'))).catch(()=>{});
+ }
  if(transaction)void request.then(()=>updateAfterShopTransaction(transaction,account,
   body?.profile_id||path.match(/^\/api\/producers\/([\w-]+)\/gifts$/)?.[1],
   body?.track_id||path.match(/^\/api\/tracks\/([\w-]+)\/gifts$/)?.[1],body?.dubbing_id)).catch(()=>{});

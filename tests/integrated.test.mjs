@@ -11,11 +11,12 @@ test('open dubbing follows the profile recording, current script and unclaimed r
  f.sql.exec("UPDATE dubbing_recordings SET script_key='old'");assert.equal((await f.call('/api/producers/producer/opportunities?type=dubbing')).body.items.length,0);
  f.sql.exec("UPDATE dubbing_recordings SET script_key='script';INSERT INTO dubbing_role_claims VALUES('dub','role2','other',0)");assert.equal((await f.call('/api/producers/producer/opportunities?type=dubbing')).body.items.length,0);
 });
-test('dubbing ranking excludes incomplete, private and stale final renders',async t=>{
+test('lifetime dubbing ranking keeps older activity and excludes incomplete, private and stale final renders',async t=>{
  const f=await fixture(t);dub(f);const at=Math.floor(Date.now()/1000);
- f.sql.prepare("INSERT INTO likes(user_id,dubbing_id,created) VALUES('owner','dub',?)").run(at);
+ f.sql.prepare("INSERT INTO likes(user_id,dubbing_id,created) VALUES('owner','dub',?)").run(at-70*86400);
  const rank=()=>f.call('/api/community/rankings?category=dubbing');assert.equal((await rank()).body.rows.length,0);
  f.sql.exec("UPDATE dubbing_projects SET state='complete';INSERT INTO dubbing_final_jobs(id,project_id,script_key,state,manifest_json,output_key,created,updated) VALUES('final','dub','script','ready','{}','final.wav',0,0)");assert.equal((await rank()).body.rows[0].id,'dub');
+ assert.equal((await f.call('/api/community/rankings?category=dubbing&period=week')).body.rows.length,0,'Android dubbing catalogue keeps its weekly order');
  f.sql.exec("UPDATE dubbing_projects SET visibility='private'");assert.equal((await rank()).body.rows.length,0);
  f.sql.exec("UPDATE dubbing_projects SET visibility='public';UPDATE dubbing_final_jobs SET script_key='old'");assert.equal((await rank()).body.rows.length,0);
 });

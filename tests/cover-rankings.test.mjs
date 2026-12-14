@@ -36,6 +36,17 @@ test('ranking uses like time, not cover upload time; ties and active votes are s
  await f.call('/api/tracks/cover-a/like','DELETE',null,'owner');
  assert.deepEqual((await f.call('/api/cover-rankings?period=today')).body.tracks.map(x=>x.id),['cover-b']);
 });
+test('cover ranking view ignores the legacy period and source filters while karaoke chart keeps them',async t=>{
+ const f=await setup(t),at=Math.floor(Date.now()/1000);
+ f.sql.exec("UPDATE tracks SET karaoke_at=1 WHERE id='two'; UPDATE tracks SET original_id='two' WHERE id='cover-b'");
+ const vote=f.sql.prepare('INSERT INTO likes(user_id,track_id,created) VALUES(?,?,?)');
+ vote.run('owner','cover-a',at-80*86400);vote.run('third','cover-b',at);
+ const rank=await f.call('/api/cover-rankings?view=ranking&period=week&original_id=one');
+ assert.equal(rank.body.period,'all');assert.equal(rank.body.original_id,'');
+ assert.deepEqual(rank.body.tracks.map(r=>[r.id,r.rank_likes]),[['cover-a',1],['cover-b',1]]);
+ const chart=await f.call('/api/cover-rankings?period=week');
+ assert.deepEqual(chart.body.tracks.map(r=>r.id),['cover-b']);
+});
 test('ranking filters genre, literal search and original; singers aggregate visible public covers only',async t=>{
  const f=await setup(t),at=Math.floor(Date.now()/1000);
  f.sql.prepare('INSERT INTO likes(user_id,track_id,created) VALUES(?,?,?)').run('owner','cover-a',at);

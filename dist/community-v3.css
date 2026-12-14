@@ -8,7 +8,7 @@
 .weekly-rankings .ranking-kinds{display:flex;justify-content:center;gap:8px;margin:-8px 0 16px}
 .weekly-rankings .ranking-kinds a{display:flex;align-items:center;justify-content:center;min-height:44px;min-width:76px;padding:8px 16px;border-radius:var(--ds-radius-sm);font-size:.9375rem;color:var(--ds-muted);text-decoration:none}
 .weekly-rankings .ranking-kinds a[aria-current]{color:var(--ds-selected);background:var(--ds-soft)}
-.weekly-rankings .ranking-results,.weekly-rankings .ranking-info,.weekly-rankings .ranking-more-area{max-width:820px;margin-left:auto;margin-right:auto}
+.weekly-rankings .ranking-results,.weekly-rankings .ranking-more-area{max-width:820px;margin-left:auto;margin-right:auto}
 .weekly-rankings .ranking-podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:16px;list-style:none;margin:0 auto 24px;padding:16px 12px 0;max-width:680px}
 .weekly-rankings .ranking-place{min-width:0;grid-row:1;text-align:center;--medal:#c2cad7;--portrait:92px}
 .weekly-rankings .ranking-place-1{grid-column:2;--medal:#dcc28b;--portrait:120px}
@@ -46,14 +46,6 @@
 .weekly-rankings .ranking-more[hidden]{display:none}
 .weekly-rankings .ranking-status{margin:8px 0;font-size:.8125rem;color:var(--ds-muted)}
 .weekly-rankings .ranking-status:empty{display:none}
-.weekly-rankings .ranking-info{margin-top:24px;border-top:1px solid var(--ds-line);color:var(--ds-muted);font-size:.8125rem}
-.weekly-rankings .ranking-info summary{list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:48px;padding:12px 4px;cursor:pointer}
-.weekly-rankings .ranking-info summary::-webkit-details-marker{display:none}
-.weekly-rankings .ranking-info summary span{font-size:18px}
-.weekly-rankings .ranking-info[open] summary span{transform:rotate(180deg)}
-.weekly-rankings .ranking-info dl{margin:0;padding:4px 4px 16px;line-height:1.8}
-.weekly-rankings .ranking-info dl div{display:grid;grid-template-columns:86px minmax(0,1fr);gap:8px;margin:4px 0}
-.weekly-rankings .ranking-info dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:600px){
  .weekly-rankings .ranking-categories{gap:2px;margin-bottom:16px}
  .weekly-rankings .ranking-categories a{font-size:12px;min-height:44px;padding:10px 2px}
@@ -71,8 +63,6 @@
  .weekly-rankings .ranking-number{flex-basis:24px}
  .weekly-rankings .ranking-picture{width:40px;height:40px}
  .weekly-rankings .ranking-empty{padding:36px 8px}
- .weekly-rankings .ranking-info{font-size:12px;margin-top:20px}
- .weekly-rankings .ranking-info dl div{grid-template-columns:64px minmax(0,1fr)}
 }
 @media(max-width:350px){.weekly-rankings .ranking-place{--portrait:48px}.weekly-rankings .ranking-place-1{--portrait:64px}.weekly-rankings .ranking-categories a{font-size:11px}}
 /* Match play-page.css main tabs without changing Play or global tabs. */
@@ -599,7 +589,7 @@ main:is([data-route^="community"],[data-route="crew"],[data-route^="crew?"],[dat
   > .weekly-rankings {
    --ranking-zoom: 1.25;
    --ranking-control-size: calc(var(--pc-font-control) / var(--ranking-zoom));
-   :is(.ranking-categories a, .ranking-kinds a, .ranking-info summary, .ranking-more) {
+   :is(.ranking-categories a, .ranking-kinds a, .ranking-more) {
     font-size:var(--ranking-control-size)!important;
    }
    :is(.ranking-place, .ranking-row) strong {
