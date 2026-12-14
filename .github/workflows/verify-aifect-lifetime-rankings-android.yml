@@ -26,6 +26,7 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          sed -i "s|mavenCentral()|maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }|g" build.gradle
           bash gradlew --console=plain --max-workers=3 -PaifectTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify cumulative community ranking
         run: |
