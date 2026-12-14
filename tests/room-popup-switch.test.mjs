@@ -46,6 +46,41 @@ function fixture(){
  return {client,nodes,observed,focus,rootAttrs,input,context,fire,active:()=>activeElement,open:(id,action)=>client.adoptRoomPopup(nodes.get(id),nodes.get('trigger-'+action)),flush:()=>{while(closeEvents.length)closeEvents.shift()();}};
 }
 
+function dubbingMenuFixture(){
+ const f=fixture(),host=f.client.host,query=host.querySelector;
+ f.client.state={dub:{}};
+ const menu={open:true,contains:target=>target===f.control||target===f.summary,querySelector:s=>s==='summary'?f.summary:null};
+ f.summary=f.nodes.get('trigger-sound');
+ f.control={value:'0.35'};
+ host.querySelector=s=>s==='.vd-controls > details[open]'?(menu.open?menu:null):query(s);
+ return {...f,menu};
+}
+
+test('dubbing menus keep inner controls active and dismiss without eating the first outside tap or click',()=>{
+ for(const type of ['pointerdown','click']){
+  const f=dubbingMenuFixture();
+  for(const target of [f.summary,f.control]){
+   const inside=f.fire(type,target);
+   assert.equal(inside.defaultPrevented,false);assert.equal(f.menu.open,true);
+  }
+  const outside=f.fire(type,f.input);
+  assert.equal(f.menu.open,false);assert.equal(f.control.value,'0.35');
+  assert.equal(outside.defaultPrevented,false);assert.equal(outside.stopped,false);
+  assert.equal(f.focus.length,0);
+ }
+});
+
+test('Escape closes the active dubbing menu and restores focus without overriding a confirmation',()=>{
+ const f=dubbingMenuFixture();
+ f.context.document.querySelector=()=>({});
+ f.fire('pointerdown',f.input);f.fire('keydown',f.control,{key:'Escape'});
+ assert.equal(f.menu.open,true);
+ f.context.document.querySelector=()=>null;
+ f.fire('keydown',f.control,{key:'ArrowLeft'});assert.equal(f.menu.open,true);
+ const escape=f.fire('keydown',f.control,{key:'Escape'});
+ assert.equal(escape.defaultPrevented,true);assert.equal(f.menu.open,false);assert.equal(f.active(),f.summary);
+});
+
 for(const confirmation of ['rental-confirm','gift-transfer-confirm']){
  test(`${confirmation} retains the underlying room popup and owns pointer and keyboard events`,()=>{
   const f=fixture();f.open('voice-room-settings','settings');const sheet=f.client.talkPopup,ticket=f.client.settingsTicket;

@@ -31,7 +31,7 @@ function liveDirectoryHTML(defaultMode){
   `<button type="button" data-room-filter="${value}" aria-pressed="${value==='all'}">${value==='all'?'':liveTypeIcon(value)+`<span class="live-filter-vector" aria-hidden="true">${icon(value==='karaoke'?'mic-handheld':'message')}</span>`}${label}</button>`).join('');
  return `${communityNavigation('live')}<div class="talk-directory" data-default-mode="${defaultMode}">
  <section class="community-v3 room-lobby live-directory" aria-label="라이브 방">
-  <div class="live-tools"><div class="live-filters" role="group" aria-label="방 유형 필터">${filters}<a class="small-button" href="#video-dubbing/rooms">더빙룸</a></div>
+  <div class="live-tools"><div class="live-filters" role="group" aria-label="방 유형 필터">${filters}<a href="#video-dubbing/rooms"><span class="live-filter-vector" aria-hidden="true">${icon('lounge-video')}</span>더빙룸</a></div>
    <button type="button" class="live-search-toggle" data-live-search-open aria-label="방 검색" aria-controls="v3-room-search" aria-expanded="false">${icon('search')}</button>
    <button type="button" class="live-search-toggle" data-live-search-close aria-label="검색 닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7"/></svg></button>
    <div class="directory-actions"><div class="brand-search directory-search">${icon('search')}<input id="v3-room-search" type="search" enterkeyhint="search" maxlength="100" placeholder="방 제목 또는 방장 검색" aria-label="방 제목 또는 방장 검색">

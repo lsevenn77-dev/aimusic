@@ -392,9 +392,13 @@ Object.assign(VoiceRoomClient.prototype,{
   const ids={inbox:'room-inbox',participants:'voice-members',sound:'voice-sound',share:'voice-invite-sheet',settings:'voice-room-settings',leave:'talk-leave','music-picker':'voice-music-sheet','view-queue':'voice-music-sheet','personal-volume':'talk-volume','karaoke-search-open':'live-search-sheet',emoji:'voice-emoji-picker',gift:'voice-gift-sheet'};
   for(const button of this.host.querySelectorAll('.room-header button,[data-voice=sound]')){button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls',ids[button.dataset.voice]);button.setAttribute('aria-expanded','false');}
   const confirmationOpen=()=>document.querySelector('dialog.rental-confirm[open],dialog.gift-transfer-confirm[open]');
+  // Cast updates replace the controls, so look up the open menu at event time.
+  const dubbingMenu=()=>this.state?.dub&&this.host.querySelector('.vd-controls > details[open]');
   const outside=e=>{
    // The top modal owns dismissal while the room popup remains open beneath it.
    if(confirmationOpen())return;
+   const menu=dubbingMenu();
+   if(menu&&!menu.contains(e.target))menu.open=false;
    const popup=this.talkPopup;if(!popup?.open||popup.contains(e.target))return;
    const link=e.target.closest?.('a[href]');if(link&&!roomRouteMatches(new URL(link.href,location.href),this)){this.closeRoomPopup();return;}
    // Let the same mobile tap both dismiss the sheet and place the editing caret.
@@ -408,6 +412,10 @@ Object.assign(VoiceRoomClient.prototype,{
   document.addEventListener('keydown',e=>{
    if(confirmationOpen())return;
    const popup=this.talkPopup;
+   if(e.key==='Escape'&&!e.defaultPrevented&&!popup?.open){
+    const menu=dubbingMenu();
+    if(menu){e.preventDefault();menu.open=false;menu.querySelector('summary')?.focus({preventScroll:true});return;}
+   }
    if(e.key==='Tab'&&popup?.open){
     const controls=[...popup.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[contenteditable=true],[tabindex="0"]')].filter(el=>el.getClientRects().length);
     const first=controls[0],last=controls.at(-1);
