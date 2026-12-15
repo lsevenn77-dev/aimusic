@@ -38,7 +38,7 @@ test('song credits keep licensing and promotion independent in ordinary rows',()
   assert.deepEqual([...html.matchAll(/<dt>(.*?)<\/dt>/g)].map(m=>m[1]),['AI 도구','제작 참여','장르','기분 · 활동','태그',...(license?['음원 이용허락']:[]),'홍보 동의']);
   assert.ok(html.endsWith('<dt>홍보 동의</dt><dd>'+(promo?'동의':'미동의')+'</dd></dl></section>'));
   assert.doesNotMatch(html,/사용 전 제작자|<strong|<svg|small-button/);
-  if(license)assert.match(html,/<dd>제작자 허락 후 무료 상업적 이용 가능<a [^>]*href="#dm\/p%2F1">제작자에게 문의하기<\/a><\/dd>/);
+  if(license)assert.match(html,/<dd class="song-license-value">제작자 허락 후 무료 상업적 이용 가능<a [^>]*href="#dm\/p%2F1">제작자에게 문의하기<\/a><\/dd>/);
   else assert.doesNotMatch(html,/상업적 이용|문의하기|#dm/);
   assert.doesNotMatch(c.songCreditCardHTML({...track,user_id:'viewer'}),/문의하기/);
   assert.equal(c.songCreditCardHTML({...track,kind:'cover'}),'');

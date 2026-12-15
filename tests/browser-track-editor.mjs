@@ -668,6 +668,23 @@ test('licensing controls and inquiry use the saved state on desktop and mobile',
  await page.goto(base+'/#song/one');
  const info=page.locator('.song-credit-card');
  await waitText(info,/제작자 허락 후 무료 상업적 이용 가능/);
+ await page.evaluate(()=>document.fonts.ready);
+ assert.equal(await info.evaluate(card=>card.offsetWidth),320);
+ for(const width of [1440,1180]){
+  await page.setViewportSize({width,height:900});
+  const geometry=await info.locator('.song-license-value').evaluate(dd=>{
+   const rects=(node,start=0)=>{
+    const range=document.createRange();
+    range.setStart(node,start);range.setEnd(node,node.length);
+    return [...range.getClientRects()].filter(rect=>rect.width>0);
+   };
+   const label=rects(dd.previousElementSibling.firstChild),text=dd.firstChild;
+   const ending=rects(text,text.data.indexOf('이용 가능'));
+   return {label:label.length,ending:ending.length,separate:label[0].right<dd.getBoundingClientRect().left};
+  });
+  assert.deepEqual(geometry,{label:1,ending:1,separate:true});
+ }
+ await page.setViewportSize({width:1440,height:900});
  assert.equal(await info.getByRole('link',{name:'제작자에게 문의하기'}).count(),0);
 
  const publicPage=listener.page;

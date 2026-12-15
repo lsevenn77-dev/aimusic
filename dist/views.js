@@ -479,7 +479,11 @@ function songCreditCardHTML(t){
   fields.push(['음원 이용허락',AifectCommercialUse.commercialUseNotice,inquiry]);
  }
  fields.push(['홍보 동의',t.promo_consent===true?'동의':'미동의']);
- const rows=fields.map(([label,value,inquiry])=>'<dt>'+label+'</dt><dd>'+esc(display(value)||'—')+(inquiry||'')+'</dd>').join('');
+ const rows=fields.map(([label,value,inquiry])=>{
+  // The owner sees the same license text without a link.
+  const cell=inquiry===undefined?'<dd>':'<dd class="song-license-value">';
+  return '<dt>'+label+'</dt>'+cell+esc(display(value)||'—')+(inquiry||'')+'</dd>';
+ }).join('');
  return '<section class="surface song-credit-card"><h3>곡 정보</h3><dl class="production-info">'+rows+'</dl></section>';
 }
 function songSupportCardsHTML(){
