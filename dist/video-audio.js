@@ -301,7 +301,12 @@ class VideoDubClock {
  async arm(check,settings={}){
   const ready=this.unlock();check?.prepare();
   if(!navigator.mediaDevices?.getUserMedia)throw Error('보안 연결에서 마이크를 허용해 주세요.');
-  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:settings.noise!==false,autoGainControl:false,...(settings.device?{deviceId:{exact:settings.device}}:{})}});
+  // Keep speaker echo cancellation. Noise suppression can remove quiet
+  // consonants and breath, so request it only when the actor opts in.
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{
+   echoCancellation:true,noiseSuppression:settings.noise===true,autoGainControl:false,
+   ...(settings.device?{deviceId:{exact:settings.device}}:{})
+  }});
   try{
    await ready;const ctx=this.ctx;
    if(!this.loaded){await ctx.audioWorklet.addModule('/recorder-worklet.js?v=20260929');this.loaded=true;}

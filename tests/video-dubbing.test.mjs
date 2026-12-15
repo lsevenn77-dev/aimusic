@@ -686,3 +686,39 @@ test('video | audition cancelled during seek or warm-up cannot start or leak aud
  assert.equal(starts[0].offset,0);clock.stop();
  assert.equal(starts[0].src.stopped,true);assert.equal(clock.audition,null);
 });
+
+test('video | opt-in noise suppression retains speaker echo cancellation, selected device and independent levelling',async()=>{
+ const requests=[];
+ const denied=new Error('Stop before opening a real microphone');
+ const Clock=vm.runInNewContext(videoClockCode+';VideoDubClock',{
+  navigator:{mediaDevices:{getUserMedia:async({audio})=>{requests.push(audio);throw denied;}}}
+ });
+ const clock=Object.create(Clock.prototype);
+ clock.unlock=()=>Promise.resolve();
+ for(const settings of [undefined,{noise:false},{noise:true,device:'studio'},{noise:false}]){
+  await assert.rejects(clock.arm(null,settings),denied);
+ }
+ assert.deepEqual(requests.map(x=>x.noiseSuppression),[false,false,true,false]);
+ assert.ok(requests.every(x=>x.echoCancellation===true&&x.autoGainControl===false));
+ assert.equal(requests[2].deviceId.exact,'studio');
+ assert.equal(requests[3].deviceId,undefined);
+});
+
+test('video | solo, separate and simultaneous acting keep microphone cleanup separate from voice chat',()=>{
+ const ui=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
+ const checkbox=ui.match(/const checked=.*;/)[0];
+ const defaults=ui.match(/checked\('noise','소음 억제'[^)]*\)/)[0];
+ assert.doesNotMatch(vm.runInNewContext(checkbox+defaults),/\schecked\b/);
+ assert.match(ui,/clock\.arm\(mic,\{[^}]*noise:is\('noise'\)/);
+ assert.match(ui,/c\.videoDispose=recorder\(inner,p,new Set\(\[role\]\)/);
+ const state=ui.match(/const recordNoise=.*;/)[0],update=ui.match(/if\(e\.target\.name==='roomNoise'\).*;/)[0];
+ const el={dataset:{}};
+ const noise=vm.runInNewContext(state+';recordNoise',{el});
+ assert.equal(noise(),false);
+ for(const [name,checked,expected] of [['roomNoise',true,true],['roomLevel',false,true],['roomNoise',false,false]]){
+  vm.runInNewContext(update,{el,e:{target:{name,checked}}});
+  assert.equal(noise(),expected);
+ }
+ assert.match(ui,/!blind&&role&&waiting\?checked\('roomNoise','녹음 소음 억제',recordNoise\(\)\)/);
+ assert.match(ui,/clock\.arm\(null,\{[^}]*noise:recordNoise\(\)/);
+});

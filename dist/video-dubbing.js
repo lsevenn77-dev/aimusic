@@ -552,7 +552,7 @@ const VideoDubbing=(()=>{
     ${checked('auto','다음 대사 자동 이동',true)}${checked('continuous',canGroup?'영상 전체 연속 녹음':'연속 녹음')}
     <details class="vd-mic"><summary>마이크와 배경음</summary>
     <label>입력 장치<select name="device"><option value="">시스템 기본값</option></select></label>
-    ${checked('noise','소음 억제',true)}${range('bg','배경음',.3)}${window.AifectMicrophoneCheck?.html()||''}<small>가이드 소리가 마이크로 들어가지 않도록 이어폰을 사용해 주세요.</small></details>
+    ${checked('noise','소음 억제')}${range('bg','배경음',.3)}${window.AifectMicrophoneCheck?.html()||''}<small>가이드 소리가 마이크로 들어가지 않도록 이어폰을 사용해 주세요.</small></details>
     </aside></div>`;
   const v=one(el,'video'),btn=k=>one(el,'[data-v="'+k+'"]'),is=k=>input(el,k)?.checked;
   const mic=window.AifectMicrophoneCheck?.bind(one(el,'.microphone-check'));v.volume=+text(el,'bg');v.preload='auto';
@@ -991,6 +991,7 @@ const VideoDubbing=(()=>{
    const waiting=d.phase==='waiting',review=d.phase==='review';
    const filmVolume=+(el.dataset.bg??((review||(d.record&&!waiting)) ? .3 : .65));
    const autoLevel=()=>el.dataset.autoLevel!=='off';
+   const recordNoise=()=>el.dataset.recordNoise==='on';
    c.host.classList.toggle('vd-focus',blind&&d.phase==='recording'&&!!role&&!d.done[s.self]);
    el.classList.toggle('vd-recording',blind&&d.phase==='recording'&&!!role&&!d.done[s.self]);
    const observing=blind&&d.phase==='recording'&&(!role||d.done[s.self]);
@@ -1121,7 +1122,7 @@ const VideoDubbing=(()=>{
        // Reference is analysed locally only. Do not block the shared start
        // on a download, or play the original over the other actors.
        if(p.guide)void clock.decode(url(p.version)+'/media/guide').then(buffer=>{reference=buffer;}).catch(()=>{});
-       await clock.arm(null,{gain:+(el.dataset.micGain??1)});
+       await clock.arm(null,{gain:+(el.dataset.micGain??1),noise:recordNoise()});
        if(clock.closed)return;
        if(c.videoDraft?.rate===clock.ctx.sampleRate){
         clock.capture.prior=c.videoDraft.chunks.filter(x=>x.t*1000<d.position);
@@ -1214,6 +1215,7 @@ const VideoDubbing=(()=>{
    }
    if(el.signature!==key)return;
    if(!d.results&&p&&d.phase!=='recording'&&(!p.isScript||!blind||review))html+=`<details class="vd-audio" ${one(ctrl,'.vd-audio')?.open?'open':''}><summary>${icon('headphones')}소리 조절</summary><div class="vd-sounds">`+(!p.isScript?range('roomMusic','영상 음량',filmVolume):'')+(!blind?range('talkVol','음성 채팅',c.preferences.voice):'')+
+    (!blind&&role&&waiting?checked('roomNoise','녹음 소음 억제',recordNoise()):'')+
     (!blind&&role&&!review&&(waiting||d.record)?checked('roomLevel','작은 목소리 자동 보정',autoLevel())+range('roomGain','녹음 마이크 감도',+(el.dataset.micGain??1),3):'')+
     (review?range('actorVol','녹음 음량',+(el.dataset.actors??1)):'')+'</div></details>';
    const prevScope=ctrl.dataset.session===d.session&&input(ctrl,'scope')?.value;
@@ -1238,6 +1240,7 @@ const VideoDubbing=(()=>{
    };
    if(movie&&input(ctrl,'roomMusic'))movie.volume=+input(ctrl,'roomMusic').value;
    ctrl.oninput=e=>{
+    if(e.target.name==='roomNoise')el.dataset.recordNoise=e.target.checked?'on':'off';
     if(e.target.name==='roomLevel')el.dataset.autoLevel=e.target.checked?'on':'off';
     if(e.target.name==='roomGain'){
      slider(e);el.dataset.micGain=e.target.value;
