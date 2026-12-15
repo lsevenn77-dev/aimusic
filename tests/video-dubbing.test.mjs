@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {httpFixture} from './http-fixture.mjs';
 import {liveFixture} from './live-karaoke-fixture.mjs';
-import {encodeWav} from '../shared/karaoke-audio.js';
+import {encodeWav,placeChunks} from '../shared/karaoke-audio.js';
+import {videoTurns,videoRecordingWindows,videoCueEnd} from '../shared/dubbing.js';
 import {hash} from '../server/auth.js';
 import {memoryBucket} from './dubbing-fixtures.mjs';
 import worker from '../server/index.js';
@@ -361,4 +362,76 @@ test('video | upload progress uses transferred bytes and elapsed time, then wait
  assert.equal((await transfer).state,'queued');
  const retry=send();xhr.onerror();await assert.rejects(retry,/전송이 중단/);
  const bad=send();xhr.status=415;xhr.response={error:'지원하지 않는 형식'};xhr.onload();await assert.rejects(bad,/지원하지 않는/);
+});
+
+function turnFixture(){
+ const script=data(2);
+ script.lines=['r0','r0','r0','r1','r0','r0'].map((role,i)=>({
+  id:'l'+i,role,start:500+1000*i,end:1300+1000*i,text:['어, 누굴까?','손가락에 반지가 없는 거 보니','미나구나?','어떻게 알았어?','당연히','농담이지.'][i]
+ }));
+ return script;
+}
+
+test('video | group adjacent cues before casting, keep timing and individual line mode',()=>{
+ const {lines}=turnFixture(),before=structuredClone(lines);
+ const turns=videoTurns(lines),mine=turns.filter(x=>x.role==='r0');
+ assert.deepEqual(turns.map(x=>x.parts.length),[3,1,2]);
+ assert.deepEqual(mine.map(x=>[x.start,x.end]),[[500,3300],[4500,6300]]);
+ assert.equal(mine[0].text,'어, 누굴까? 손가락에 반지가 없는 거 보니 미나구나?');
+ assert.deepEqual(videoRecordingWindows(mine).map(l=>[l.id,l.end]),[['l0',1500],['l1',2500],['l2',3300],['l4',5500],['l5',6300]]);
+ assert.deepEqual(videoRecordingWindows(videoTurns(lines,false)),before);
+ assert.deepEqual(lines,before);
+ assert.equal(videoTurns([{...lines[0],scene:'1'},{...lines[1],scene:'2'}]).length,2);
+ assert.equal(videoCueEnd(lines[0],{...lines[1],start:90000}),48500);
+ assert.equal(videoCueEnd(lines[0],{...lines[1],start:1300}),1300);
+ assert.equal(videoTurns([]).length,0);
+});
+
+test('video | one uninterrupted microphone stream survives the two subtitle gaps with no preroll or tail',async()=>{
+ const code=readFileSync(new URL('../dist/video-audio.js',import.meta.url),'utf8');
+ const Clock=vm.runInNewContext(code+';VideoDubClock',{AifectKaraoke:{encodeWav,placeChunks},setTimeout:()=>{}});
+ const clock=Object.create(Clock.prototype),stop={disconnect(){},stop(){}};
+ const rate=48000,source=Float32Array.from({length:4*rate},(_,i)=>Math.sin(i/37)*.4);
+ clock.ctx={sampleRate:rate,createBuffer(){return {copyToChannel(value){this.samples=value;}};}};
+ const cap=clock.capture={started:true,zero:5,chunks:[{t:5,d:source}],mic:stop,mute:stop,inputGain:stop,stream:{getTracks:()=>[stop]},
+  node:{...stop,port:{postMessage(message){assert.equal(message,'stop');cap.done();}}}};
+ const turns=videoTurns(turnFixture().lines);
+ const result=await clock.finish(videoRecordingWindows([turns[0]]));
+ assert.equal(result.length,3);
+ const combined=Buffer.concat(Array.from(result,t=>Buffer.from(t.bytes.subarray(44))));
+ const expected=encodeWav([source.subarray(500*48,3300*48)],rate);
+ assert.equal(Buffer.compare(combined,expected.subarray(44)),0);
+ assert.equal(clock.capture,null);
+});
+
+test('video | joined uploads are bounded by the source timeline, compatible with single retakes and async casting',async t=>{
+ const f=await httpFixture(t),previous=await seed(f,2);
+ const source=await f.call(video,'POST',{...turnFixture(),previous});
+ assert.equal(source.status,201);
+ const pid=source.body.id,joined='?joined=1';
+ await upload(f,pid,0,'owner','',400,1000);
+ await upload(f,pid,0,'owner',joined,400,1010);
+ await upload(f,pid,0,'owner',joined,400,800);
+ await upload(f,pid,2,'owner',joined,400,1000);
+ await upload(f,pid,5,'owner',joined,400,1000);
+ const ids=[];
+ for(const i of [0,1,2,4,5]){
+  const next=[0,1,4].includes(i);
+  ids.push(await upload(f,pid,i,'owner',next?joined:'',201,next?1000:800));
+ }
+ const original=ids[1];ids[1]=await upload(f,pid,1,'owner','',201,800);
+ const create=async takes=>f.call(video+'/'+pid+'/works','POST',{title:'묶음 녹음',publish:true,consent:'reuse',takes});
+ assert.equal((await create(ids.slice(1))).status,409);
+ const open=await create(ids);assert.equal(open.status,201);
+ assert.equal(open.body.kind,'open');
+ const detail=(await f.call(video+'/'+open.body.id,'GET',null,'other')).body;
+ assert.deepEqual(detail.lines.map(x=>x.end),turnFixture().lines.map(x=>x.end));
+ assert.deepEqual(detail.tracks.sort((a,b)=>a.line.localeCompare(b.line)).map(x=>x.take),ids);
+ assert.deepEqual(detail.tracks.map(x=>x.ms),[1000,800,800,1000,800]);
+ assert.equal((await f.call(video+'/'+open.body.id+'/media/'+original)).status,404);
+ const other=await upload(f,pid,3,'other','',201,800);
+ const final=await f.call(video+'/'+open.body.id+'/works','POST',{title:'이어서 완성',takes:[other],publish:true,consent:'public'},'other');
+ assert.equal(final.body.kind,'complete');
+ assert.equal((await f.call(video+'/'+final.body.id)).body.tracks.length,6);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM video_jobs').get().n,1);
 });

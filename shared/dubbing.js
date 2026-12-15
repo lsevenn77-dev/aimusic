@@ -137,3 +137,33 @@ export const DUBBING_SCRIPT_SCHEMA=object({
 export {randomDubbingIdea,simpleDubbingText,applySimpleDubbingText} from './dubbing-writing.js';
 
 export {editorLine,editorCue,duplicateEditorScene,parseDubbingPaste,orderEditorLines} from './dubbing-editor.js';
+
+
+// Group on the original timeline, before filtering to the actor. A different
+// speaker is a boundary even if that speaker is not being recorded here.
+export function videoTurns(timeline,group=true){
+ const turns=[];
+ for(const cue of timeline){
+  const last=turns.at(-1);
+  if(group&&last&&last.role===cue.role&&last.parts[0].scene===cue.scene){
+   last.parts.push(cue);
+   last.text+=' '+(cue.text||'자유 연기');
+   last.end=cue.end;
+  }else turns.push({role:cue.role,start:cue.start,end:cue.end,text:cue.text||'자유 연기',parts:[cue]});
+ }
+ return turns;
+}
+
+// A take still has one immutable cue ID. Within a turn the gap after a cue
+// belongs to that cue, so a word crossing a subtitle boundary is not cut.
+// Keep the 48-second PCM limit on each individual file.
+export function videoCueEnd(cue,next){
+ if(!next||cue.role!==next.role||cue.scene!==next.scene||next.start<=cue.end)return cue.end;
+ return Math.min(next.start,cue.start+48000);
+}
+export function videoRecordingWindows(turns){
+ return turns.flatMap(turn=>turn.parts.map((cue,i)=>{
+  const end=videoCueEnd(cue,turn.parts[i+1]);
+  return end===cue.end?cue:{...cue,end,joined:true};
+ }));
+}
