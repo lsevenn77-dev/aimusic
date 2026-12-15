@@ -4,7 +4,7 @@ import {objectResponse} from './storage.js';
 import {publicNameSQL} from './identity.js';
 import {jobs,canUpload,media} from './video-jobs.js';
 import {baseSQL,readPost,tracks,event,postView,validateScript} from './video-access.js';
-import {videoCueEnd} from '../shared/dubbing.js';
+import {videoCueEnd,videoCountInMs} from '../shared/dubbing.js';
 import {validateDubbingTake} from '../shared/dubbing-recording.js';
 import {roomAction,checkRoomTake,roomScript} from './video-room.js';
 
@@ -43,15 +43,21 @@ async function uploadTake(req,env,user,p,lineId,params){
  const end=joined&&!p.isScript?videoCueEnd(cue,lines[index+1]):cue.end;
  if(joined&&end===cue.end)fail(400,'같은 배역의 다음 대사까지 녹음할 수 있는 구간이 아닙니다.');
  const session=params.has('room')?await checkRoomTake(env,user,p,cue,params):null;
+ const countIn=params.get('countIn')==='1';
+ const lead=countIn&&!session&&!p.isScript?videoCountInMs(lines,index,end):0;
+ if(countIn&&!lead)fail(400,'이 대사에서는 앞부분을 추가로 녹음할 수 없습니다.');
+ const duration=end-cue.start+lead;
  const size=Number(req.headers.get('content-length'));
  if(!size||size>4608044||req.headers.get('content-type')!=='audio/wav')fail(415,'녹음 파일을 확인해 주세요.');
  await rate(env,'video-take:'+uid,750,3600);
  const bytes=new Uint8Array(await req.arrayBuffer());
  let ms;
- try{ms=Math.round(validateDubbingTake(bytes,(end-cue.start)/1000).duration*1000);}
+ try{ms=Math.round(validateDubbingTake(bytes,duration/1000).duration*1000);}
  catch(e){fail(400,e.message);}
- if(Math.abs(ms-(end-cue.start))>80)fail(400,'녹음이 중단되었습니다. 다시 녹음해 주세요.');
- const tid=id(),key='vd/takes/'+tid+'.wav';
+ if(lead?bytes.length!==44+duration*96:Math.abs(ms-duration)>80)fail(400,'녹음이 중단되었습니다. 다시 녹음해 주세요.');
+ // Tag the immutable draft with the server-calculated lead. An untagged
+ // joined take may have the very same length, so duration alone is ambiguous.
+ const tid=id(),key='vd/takes/'+(lead?'count-in/'+lead+'/':'')+tid+'.wav';
  await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'audio/wav'}});
  try{await run(env,'INSERT INTO video_takes(id,owner,version,room_script,line,role,object_key,ms,session,created) VALUES(?,?,?,?,?,?,?,?,?,?)',tid,uid,p.isScript?null:p.id,p.isScript?p.id:null,cue.id,cue.role,key,ms,session,now());}
  catch(e){await env.BUCKET.delete(key);throw e;}
@@ -66,7 +72,7 @@ export async function makeWork(env,uid,p,b,room=null){
  const inherited=parent?await tracks(env,parent):[],taken=new Set(inherited.map(t=>t.role));
  const {lines,roles}=JSON.parse(p.timeline);
  if(!Array.isArray(b.takes)||!b.takes.length||b.takes.length>lines.length||new Set(b.takes).size!==b.takes.length||b.takes.some(t=>typeof t!=='string'))fail(400,'채택할 녹음을 확인해 주세요.');
- const mine=await rows(env,`SELECT id,role,line,owner,session FROM video_takes WHERE version=? AND origin IS NULL AND blocked=0
+ const mine=await rows(env,`SELECT id,role,line,owner,session,object_key FROM video_takes WHERE version=? AND origin IS NULL AND blocked=0
   AND id IN (SELECT value FROM json_each(?))`,p.version,JSON.stringify(b.takes));
  if(mine.length!==b.takes.length||mine.some(t=>room?room.cast[t.role]!==t.owner||room.session!==t.session:t.owner!==uid||t.session!==null))fail(403,'본인이 녹음하고 동의한 대사만 게시할 수 있습니다.');
  const filled=new Set(mine.map(t=>t.role));
@@ -75,7 +81,14 @@ export async function makeWork(env,uid,p,b,room=null){
  const visibility=b.publish===true?'public':'private';
  const scope=visibility==='private'?'private':kind==='open'?'reuse':'public';
  if(b.consent!==scope||room&&(scope!=='public'||kind!=='complete'))fail(403,'게시 및 합작 이용 범위에 동의해 주세요.');
- const items=[...inherited,...mine.map(t=>({...t,take:t.id,volume:bounded(b.mix?.[t.role]?.volume??1,0,2),offset:Math.round(bounded(b.mix?.[t.role]?.offset??0,-1000,1000))}))];
+ const items=[...inherited,...mine.map(t=>{
+  // Existing players already schedule each track at cue.start + offset.
+  // Apply the lead once, only on the original publication of this take.
+  const lead=Number(t.object_key.match(/^vd\/takes\/count-in\/(\d{1,4})\//)?.[1]||0);
+  const mix=b.mix?.[t.role];
+  return {take:t.id,line:t.line,volume:bounded(mix?.volume??1,0,2),
+   offset:Math.round(bounded(mix?.offset??0,-1000,1000))-lead};
+ })];
  const batch=[postQuery(env,{id:pid,owner:uid,job:p.job,version:p.version,family:p.family,parent,kind,visibility,title:b.title,description:b.description})];
  for(const actor of new Set(mine.map(t=>t.owner))){
   batch.push(event(env,pid,actor,'consent',{scope,version:p.version,parent,takes:mine.filter(t=>t.owner===actor).map(t=>t.id),session:room?.session}));

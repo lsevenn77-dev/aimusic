@@ -566,7 +566,7 @@ const VideoDubbing=(()=>{
    if(audio.some(x=>x.deviceId===selected))picker.value=selected;
   }
   void devices();
-  let activity='',restoreReview;
+  let activity='',restoreReview,countInMs=0;
   function endReview(){
    if(restoreReview!==undefined){v.muted=restoreReview;restoreReview=undefined;}
   }
@@ -593,6 +593,7 @@ const VideoDubbing=(()=>{
     const label=remain>0&&remain<=preroll?String(Math.ceil(remain/1000)):remain<=0&&remain> -430?'시작':'';
     if(count.textContent!==label){
      count.textContent=label;
+     if(label==='1'&&countInMs===1000)note(el,'녹음 중입니다. 지금부터 목소리가 저장됩니다.');
      if(label==='시작')note(el,'녹음 중입니다. 중단하면 이번 녹음은 저장되지 않습니다.');
     }
    }else if(!recording)count.textContent='';
@@ -636,9 +637,12 @@ const VideoDubbing=(()=>{
    const l=visibleLine,pct=Math.max(0,Math.min(1,(t-l.start)/(l.end-l.start)));
    const review=(mode==='listen'&&playing)||recording?[]:playback(l);
    const layers=review.length?review:guide?[guide]:[];
-   wave(one(el,'.vd-wave canvas'),layers,l.start,l.end,pct);
-   one(el,'.vd-wave span').textContent=review.length?'내 녹음':guide?'원본 파형':'파형 없음';
-   one(el,'.vd-wave output').textContent=fmt((l.end-l.start)*pct)+' / '+fmt(l.end-l.start);
+   const lead=review[0]?.leadMs||0,from=l.start-lead;
+   const position=Math.max(0,Math.min(l.end-from,t-from));
+   const progress=lead?(playing?position/(l.end-from):0):pct;
+   wave(one(el,'.vd-wave canvas'),layers,from,l.end,progress);
+   one(el,'.vd-wave span').textContent=review.length?(lead?'내 녹음 · 앞 '+(lead/1000).toFixed(1)+'초 포함':'내 녹음'):guide?'원본 파형':'파형 없음';
+   one(el,'.vd-wave output').textContent=fmt((l.end-from)*progress)+' / '+fmt(l.end-from);
    const h=one(el,'.vd-script h2');
    if(!h.childElementCount){h.style.setProperty('--progress',pct*100+'%');return;}
    let active=0;
@@ -703,6 +707,12 @@ const VideoDubbing=(()=>{
   async function perform(which){
    const turn=++token,rec=['rec','redo'].includes(which),cont=which==='rec'&&is('continuous'),full=cont||which==='preview';
    const l=focused(),list=AifectDubbing.videoRecordingWindows(cont?lines:[l]);
+   // The first uploaded cue alone owns the count-in, including on retakes.
+   countInMs=rec&&!cont&&!room&&!p.isScript&&p.kind==='source'?
+    AifectDubbing.videoCountInMs(p.lines,p.lines.findIndex(cue=>cue.id===list[0].id),list[0].end):0;
+   if(countInMs)list[0]={...list[0],leadMs:countInMs};
+   const recordingNote=countInMs===1000?'숫자 1부터 녹음합니다. ‘시작’에 맞춰 말해 주세요.':
+    countInMs?'대사 시작 전 '+(countInMs/1000).toFixed(1)+'초부터 녹음합니다.':'숫자 1부터 첫소리를 보호합니다. ‘시작’에 맞춰 말해 주세요.';
    v.pause();v.ontimeupdate=null;preparing=true;mode=cont?'continuous':which;update();
    // Choosing continuous mode or a line may have scrolled the video out of view.
    const panel=el.closest('.vd-stage');
@@ -713,7 +723,8 @@ const VideoDubbing=(()=>{
     one(el,'.vd-screen').scrollIntoView({block:'center',behavior:'instant'});
    }
    try{
-    const from=full?0:rec?Math.max(0,l.start-preroll):l.start,end=full?p.ms:l.end;
+    const reviewLead=which==='check'?playback(l)[0]?.leadMs||0:0;
+    const from=full?0:rec?Math.max(0,l.start-preroll):l.start-reviewLead,end=full?p.ms:l.end;
     if(rec){
      note(el,'마이크 준비 중입니다.');
      await clock.arm(mic,{device:text(el,'device'),noise:is('noise'),gain:+text(el,'gain'),waitForInput:true});
@@ -726,7 +737,7 @@ const VideoDubbing=(()=>{
      which==='preview'?[...partner,...takes.values()]:[...partner,...(guide?[guide]:[])];
     if(rec){
      // The off-video wait and on-video lead-in share one countdown.
-     note(el,'숫자 1부터 첫소리를 보호합니다. ‘시작’에 맞춰 말해 주세요.');
+     note(el,recordingNote);
      const lead=(full?lines[0]:l).start-from;
      for(let left=preroll;left>lead;left-=1000){
       one(el,'.vd-count').textContent=Math.ceil(left/1000);
@@ -737,7 +748,7 @@ const VideoDubbing=(()=>{
     // The video contains MR, while the microphone plays on the audio clock.
     // Isolate the voice only for this check and restore the user's mute state.
     if(which==='check'){restoreReview=v.muted;v.muted=true;}
-    preparing=false;playing=true;recording=rec;update();note(el,rec?'숫자 1부터 첫소리를 보호합니다. ‘시작’에 맞춰 말해 주세요.':which==='check'?'내 목소리만 재생 중입니다.':'');
+    preparing=false;playing=true;recording=rec;update();note(el,rec?recordingNote:which==='check'?'내 목소리만 재생 중입니다.':'');
     await clock.play(from,end,layers,which==='listen'?+text(el,'speed'):1,()=>run(el,async()=>{
      playing=recording=false;endReview();clock.silence();clock.layers=[];
      if(which==='check')note(el,'');
@@ -777,6 +788,7 @@ const VideoDubbing=(()=>{
     if(!t.id){
      const query=new URLSearchParams(room?.query||'');
      if(t.joined)query.set('joined','1');
+     if(t.leadMs)query.set('countIn','1');
      const suffix=query.toString();
      t.id=(await request(url(p.version)+'/takes/'+t.line+(suffix?'?'+suffix:''),'PUT',t.bytes)).id;
     }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {httpFixture} from './http-fixture.mjs';
 import {liveFixture} from './live-karaoke-fixture.mjs';
 import {encodeWav,placeChunks} from '../shared/karaoke-audio.js';
-import {videoTurns,videoRecordingWindows,videoCueEnd} from '../shared/dubbing.js';
+import {videoTurns,videoRecordingWindows,videoCueEnd,videoCountInMs} from '../shared/dubbing.js';
 import {hash} from '../server/auth.js';
 import {memoryBucket} from './dubbing-fixtures.mjs';
 import worker from '../server/index.js';
@@ -721,4 +721,78 @@ test('video | solo, separate and simultaneous acting keep microphone cleanup sep
  }
  assert.match(ui,/!blind&&role&&waiting\?checked\('roomNoise','녹음 소음 억제',recordNoise\(\)\)/);
  assert.match(ui,/clock\.arm\(null,\{[^}]*noise:recordNoise\(\)/);
+});
+
+test('video | count one captures the entire second before a 6.9s grouped cue without altering later syllables',async()=>{
+ const cues=[[6900,7800],[8000,9000],[9200,10100]].map(([start,end],i)=>({start,end,role:'r0',id:'l'+i,text:'word'}));
+ const windows=videoRecordingWindows(videoTurns(cues));
+ const leadMs=videoCountInMs(cues,0,windows[0].end);
+ assert.equal(leadMs,1000);
+ windows[0]={...windows[0],leadMs};
+ const input=Float32Array.from({length:10200*48},(_,i)=>{
+  const t=i/48-6900;
+  if(t< -1000||t>=3200)return .9;
+  if(t< -954||t>=-610&&t< -560)return .0012*Math.sin(i/6);
+  if(t>=55&&t<155)return .009*Math.sin(i/10);
+  if(t<590)return 0;
+  return .018*Math.sin(i/19);
+ });
+ const recorded=await capturedVideoClock(input).finish(windows,false);
+ assert.deepEqual(Array.from(recorded,t=>t.start),[5900,8000,9200]);
+ assert.deepEqual(Array.from(recorded,t=>t.leadMs),[1000,0,0]);
+ const bytes=Buffer.concat(Array.from(recorded,t=>Buffer.from(t.bytes.subarray(44))));
+ assert.equal(bytes.length,4200*96);
+ assert.equal(Buffer.compare(bytes,encodeWav([input.slice(5900*48,10100*48)],48000).subarray(44)),0);
+ const [normal]=await capturedVideoClock(input).finish(windows,true);
+ input.fill(.8,5900*48,6900*48);
+ const [differentLead]=await capturedVideoClock(input).finish(windows,true);
+ assert.equal(normal.level.gain,differentLead.level.gain);
+});
+
+test('video | count-in respects film start, previous takes, joined gaps and the 48 s limit',()=>{
+ const lines=turnFixture().lines;
+ assert.equal(videoCountInMs(lines,0,1500),500);
+ assert.equal(videoCountInMs(lines,1,2500),0);
+ assert.equal(videoCountInMs(lines,4,5500),1000);
+ assert.equal(videoCountInMs(lines,4,lines[4].start+47800),200);
+ assert.equal(videoCountInMs(lines,4,lines[4].start+48000),0);
+ assert.equal(videoCountInMs(data().lines,0,850),0);
+ lines[2].end=4100;
+ assert.equal(videoCountInMs(lines,4,5500),400);
+});
+
+test('video | count-in uploads and existing casts use the same clock across private, public and inherited works',async t=>{
+ const f=await httpFixture(t),previous=await seed(f,2);
+ const result=await f.call(video,'POST',{...turnFixture(),previous});
+ assert.equal(result.status,201);
+ const pid=result.body.id,route=video+'/'+pid;
+ const counted='?joined=1&countIn=1';
+ await upload(f,pid,0,'owner',counted,400,1499);
+ await upload(f,pid,0,'owner',counted,400,1501);
+ await upload(f,pid,1,'owner',counted,400,1000);
+ await upload(f,pid,4,'owner','?joined=1',400,2000);
+ const submit=async(privateOnly)=>{
+  const takes=[];
+  for(const [i,params,ms] of [[0,counted,1500],[1,'?joined=1',1000],[2,'',800],[4,'?countIn=1',1800],[5,'',800]]){
+   takes.push(await upload(f,pid,i,'owner',params,201,ms));
+  }
+  const post=await f.call(route+'/works','POST',{takes,title:'앞 1초',publish:!privateOnly,consent:privateOnly?'private':'reuse',mix:{r0:{offset:45}}});
+  assert.equal(post.status,201,JSON.stringify(post.body));
+  return video+'/'+post.body.id;
+ };
+ const offsets=async(path,user)=>{
+  const r=await f.call(path,'GET',null,user);assert.equal(r.status,200);
+  const items=r.body.tracks.filter(t=>t.role==='r0').sort((a,b)=>a.line.localeCompare(b.line));
+  assert.deepEqual(items.map(t=>[t.ms,t.offset]),[[1500,-455],[1000,45],[800,45],[1800,-955],[800,45]]);
+  return items;
+ };
+ const draft=await submit(true);
+ const items=await offsets(draft,'owner');
+ assert.equal((await f.call(draft+'/media/'+items[0].take,'GET',null,'other')).status,404);
+ const open=await submit(false);
+ await offsets(open,'other');
+ const partner=await upload(f,pid,3,'other','',201,800);
+ const completed=await f.call(open+'/works','POST',{takes:[partner],title:'함께',publish:true,consent:'public'},'other');
+ assert.equal(completed.status,201);
+ await offsets(video+'/'+completed.body.id,'owner');
 });

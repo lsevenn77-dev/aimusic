@@ -345,8 +345,12 @@ class VideoDubClock {
   if(!lines.length)return [];
   if(!cap.started||!cap.chunks.length)throw Error('마이크 입력이 끊겼습니다. 다시 녹음해 주세요.');
   const rate=this.ctx.sampleRate;
-  const parts=lines.map(l=>AifectKaraoke.placeChunks(cap.chunks,cap.zero+l.start/1000,rate,Math.round((l.end-l.start)*rate/1000)));
+  // Keep every sample from the final count, including very soft attacks
+  // and pauses. No thresholding, time compression or shift of later cues.
+  const starts=lines.map(l=>l.start-(l.leadMs||0));
+  const parts=lines.map((l,i)=>AifectKaraoke.placeChunks(cap.chunks,cap.zero+starts[i]/1000,rate,Math.round((l.end-starts[i])*rate/1000)));
   for(let i=0;i<lines.length;i++){
+   if(lines[i].leadMs)continue;
    const l=lines[i],gap=i?l.start-lines[i-1].end:Infinity;
    // A joined take already contains the audio up to its next cue.
    const start=cap.zero+l.start/1000,step=Math.round(rate*.01);
@@ -359,9 +363,11 @@ class VideoDubClock {
   }
   const ref=autoLevel&&guide?.sampleRate===rate?guide.getChannelData(0):null;
   const reference=ref?lines.map(l=>ref.subarray(Math.round(l.start*rate/1000),Math.round(l.end*rate/1000))):[];
-  const level=autoLevel?videoVoiceLevel(parts,rate,cap.inputGain.gain?.value,reference):null;
+  // The extra second must not drive the automatic gain of the dialogue.
+  const level=autoLevel?videoVoiceLevel(parts.map((a,i)=>lines[i].leadMs?
+   a.subarray(Math.round(lines[i].leadMs*rate/1000)):a),rate,cap.inputGain.gain?.value,reference):null;
   return Promise.all(lines.map(async (l,i)=>{
-   const n=l.end-l.start;
+   const n=l.end-starts[i];
    let samples=parts[i];parts[i]=null;
    if(level)videoApplyLevel(samples,rate,level.gain);
    const buffer=this.ctx.createBuffer(1,samples.length,rate);buffer.copyToChannel(samples,0);
@@ -369,7 +375,7 @@ class VideoDubClock {
     const out=new OfflineAudioContext(1,n*48,48000),src=out.createBufferSource();
     src.buffer=buffer;src.connect(out.destination);src.start();samples=(await out.startRendering()).getChannelData(0);
    }
-   return {line:l.id,role:l.role,start:l.start,level,buffer,bytes:AifectKaraoke.encodeWav([samples],48000),volume:1,offset:0};
+   return {line:l.id,role:l.role,start:starts[i],leadMs:l.leadMs||0,level,buffer,bytes:AifectKaraoke.encodeWav([samples],48000),volume:1,offset:0};
   }));
  }
  stop(){
