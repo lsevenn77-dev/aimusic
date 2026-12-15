@@ -95,8 +95,8 @@ async function verifyConsentGuide(page){
   '필수 항목을 완료한 후 음원 등록 버튼을 누르세요.'
  ]);
  assert.equal(await step.locator('.upload-guide-tip p').textContent(),'각 항목의 상세보기를 통해 자세한 내용을 확인할 수 있습니다.');
- assert.match(await image.getAttribute('src'),/\/06-consent\.webp\?v=compact-consent-promo-name/);
- assert.match(await image.getAttribute('alt'),/미체크.*상세보기.*음원 등록 버튼/);
+ assert.match(await image.getAttribute('src'),/\/06-consent\.webp\?v=compact-consent-all/);
+ assert.match(await image.getAttribute('alt'),/모두 동의.*미체크.*상세보기.*음원 등록 버튼/);
  const markers=await step.locator('.upload-guide-shot').evaluate(async shot=>{
   const image=shot.querySelector('img');
   await image.decode();
@@ -196,6 +196,34 @@ test('viewport geometry and mobile crop on Chromium and iPhone WebKit',async t=>
      const consents=page.locator('#track-section-6 .track-consents');
      const rows=consents.locator('.track-consent-setting');
      assert.equal(await rows.count(),route==='upload'?3:2);
+     const all=page.getByRole('checkbox',{name:'모두 동의',exact:true});
+     assert.equal(await all.count(),route==='upload'?1:0);
+     if(route==='upload'){
+      const choices=rows.getByRole('checkbox');
+      const state=()=>choices.evaluateAll(boxes=>boxes.map(box=>box.checked));
+      const toggleAll=()=>width<=800?page.locator('.upload-consent-all').tap():all.press('Space');
+      assert.deepEqual(await state(),[false,false,false]);
+      assert.equal(await all.isChecked(),false);
+      assert.ok(await all.evaluate(el=>{
+       const label=el.closest('label').getBoundingClientRect(),heading=el.closest('section').querySelector('h2').getBoundingClientRect();
+       return label.left>=heading.right-1&&label.right<=innerWidth&&label.height>=44&&Math.abs(label.top+label.bottom-heading.top-heading.bottom)<3;
+      }));
+      await toggleAll();
+      assert.deepEqual(await state(),[true,true,true]);
+      await choices.nth(1).uncheck();
+      assert.deepEqual(await state(),[true,false,true]);
+      assert.equal(await all.evaluate(el=>el.indeterminate),true);
+      await choices.nth(1).check();
+      assert.equal(await all.isChecked(),true);
+      await toggleAll();
+      assert.deepEqual(await state(),[false,false,false]);
+      await choices.first().check();
+      assert.deepEqual(await state(),[true,false,false]);
+      await toggleAll();
+      assert.deepEqual(await state(),[true,true,true]);
+      await toggleAll();
+      assert.equal(await all.evaluate(el=>el.checked||el.indeterminate),false);
+     }
      const layout=await consents.evaluate(group=>{
       const bounds=group.getBoundingClientRect();
       return {gap:Number.parseFloat(getComputedStyle(group).rowGap),rows:[...group.children].map(row=>{
@@ -495,7 +523,7 @@ test('original track workspace in the actual client and local API',async t=>{
   await page.locator('[data-recommend="Pop"]').click();
   await page.locator('label:has([data-ai-none])').click();
   assert.equal(await input(page,'allow_commercial_use').isChecked(),false);
-  await input(page,'upload_consent_version').check();await input(page,'promo_consent').check();await input(page,'allow_commercial_use').check();
+  await page.getByRole('checkbox',{name:'모두 동의'}).check();
   await submit(page).click();await page.waitForURL('**/#studio');
   const {tracks,promo,mr}=await fixture(),track=tracks.find(item=>item.title==='홍보 동의 검증곡');
   assert.equal(track.status,'queued');assert.equal(track.lyrics_mode,'no_lyrics');
@@ -771,7 +799,10 @@ test('mobile registration validates consent and saves the optional settings',asy
  const commercial=page.getByRole('checkbox',{name:'상업적 이용 가능 (선택)'});
  assert.equal(await promo.isChecked(),false);
  assert.equal(await commercial.isChecked(),false);
- await rights.check();await promo.check();await commercial.check();
+ await page.getByRole('checkbox',{name:'모두 동의'}).tap();
+ assert.equal(await rights.isChecked(),true);
+ assert.equal(await promo.isChecked(),true);
+ assert.equal(await commercial.isChecked(),true);
  const toggle=page.getByRole('button',{name:'상세보기 상업적 이용 가능'});
  await toggle.tap();await toggle.tap();
  assert.equal(await commercial.isChecked(),true);

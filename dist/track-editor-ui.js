@@ -284,6 +284,7 @@ function bindTrackEditorUI(form){
   rail.inert=locked;
   if(upload){
    for(const section of sections.slice(0,-1))section.inert=locked;
+   form.querySelector('[data-upload-consent-all]').disabled=locked;
    form.querySelector('[data-upload-consents]').inert=locked;
   }else form.querySelector('.track-editor-fields').inert=locked;
   const cancel=footer.querySelector('[data-editor-cancel]');if(cancel)cancel.disabled=locked;

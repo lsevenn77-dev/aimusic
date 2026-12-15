@@ -150,7 +150,8 @@ function uploadHTML(d){
   ${trackEditorSection(5,titles[4],`
    <p class="upload-section-help">AI를 사용하지 않은 곡도 환영합니다. 사용한 도구와 제작에 참여한 부분은 곡 이야기의 곡 정보에 표시됩니다.</p>
    ${productionCreditsFieldsHTML('',true)}${participationFields()}`)}
-  ${trackEditorSection(6,titles[5],`<div class="track-consents" data-upload-consents>${originalUploadConsentHTML()}${promoUploadHTML()}${commercialUseSettingsHTML()}</div>
+  ${trackEditorSection(6,titles[5],`<label class="upload-consent-all"><input type="checkbox" data-upload-consent-all>모두 동의</label>
+   <div class="track-consents" data-upload-consents>${originalUploadConsentHTML()}${promoUploadHTML()}${commercialUseSettingsHTML()}</div>
    <p class="field-help upload-submit-help">등록 후 음원 변환과 가사·반주 준비 상태는 스튜디오에서 확인할 수 있습니다.</p>
    <p class="form-error" data-upload-error role="alert"></p>${trackEditorActions(true)}`)}
   </div>
@@ -158,7 +159,13 @@ function uploadHTML(d){
 }
 function bindUploadEditorState(form){
  const f=form.elements,nav=form.querySelectorAll('[data-section-state]'),state=form.querySelector('[data-editor-state]'),submit=form.querySelector('#upload-submit');
+ const all=form.querySelector('[data-upload-consent-all]'),consents=[f.upload_consent_version,f.promo_consent,f.allow_commercial_use];
+ all.addEventListener('input',()=>{
+  for(const item of consents)item.checked=all.checked;
+ });
  form._updateEditorState=()=>{
+  all.checked=consents.every(item=>item.checked);
+  all.indeterminate=!all.checked&&consents.some(item=>item.checked);
   let lyrics=true;
   if(f.lyrics_mode.value==='auto'){
    try{AifectAlignment.plainLyrics(f.lyrics_source.value);}catch{lyrics=false;}

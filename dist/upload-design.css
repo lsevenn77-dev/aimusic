@@ -276,7 +276,7 @@ body:has(#dialog[open] .upload-guide) {overflow:hidden;overscroll-behavior:none}
 .track-editor-workspace .lyrics-mode-note {padding:10px 12px;border-inline-start:2px solid var(--upload-purple);background:var(--ds-bg);color:var(--ds-body)}
 .track-editor-workspace .song-tag-field {margin:18px 0 0}
 .track-editor-workspace :is(.song-tag-chip,.song-tag-refresh) {min-height:44px}
-.track-editor-workspace .upload-submit-help {margin:12px 0}
+.track-editor-workspace .upload-submit-help {margin:12px 0 0}
 .track-editor-workspace :is(#auto-lyrics-source,#lyrics-source) {display:block;width:100%;height:clamp(260px,34vh,340px);line-height:1.65;resize:vertical}
 .track-editor-workspace .auto-lyrics-note {margin:7px 0 0;padding:0;border:0;background:none;color:var(--ds-muted);font-size:.83rem}
 .track-editor-workspace .alignment-status:empty,.track-editor-workspace .form-error:empty {display:none}
@@ -701,15 +701,18 @@ html:has(#dialog[open] .upload-qa),body:has(#dialog[open] .upload-qa) {overflow:
 .upload-artist-cards button[aria-pressed=true] .upload-artist-check {visibility:visible}
 .upload-artist-scroll {display:flex;gap:4px}
 .upload-artist-scroll button {width:44px;min-height:44px;padding:0;display:grid;place-items:center}
+#upload-form #track-section-6 {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
+#upload-form #track-section-6 > :not(h2,.upload-consent-all) {grid-column:1/-1}
+.upload-consent-all {margin:-8px 0 8px;font-weight:650;white-space:nowrap}
 .track-consents {display:grid;gap:10px}
 .track-consent-setting {
   display:grid;grid-template-columns:minmax(0,max-content) auto minmax(0,1fr);align-items:center;column-gap:8px;min-width:0;
 }
-.track-consent-label {
+.track-consent-label,.upload-consent-all {
   display:flex;align-items:center;gap:8px;justify-self:start;min-width:0;min-height:44px;
   color:var(--ds-text);font-size:var(--pc-font-body,14px);line-height:1.4;word-break:keep-all;overflow-wrap:anywhere;cursor:pointer;
 }
-.track-consent-label input {flex:none;width:16px;height:16px;margin:0}
+.track-consent-label input,.upload-consent-all input {flex:none;width:16px;height:16px;margin:0}
 .track-consent-kind {color:var(--ds-muted);font-size:var(--pc-font-meta,12px);white-space:nowrap}
 .track-consent-required {color:var(--upload-pink)}
 .track-editor-workspace .track-consent-toggle {
