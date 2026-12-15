@@ -184,6 +184,27 @@
 .vd .vd-library .vd-as-list{grid-template-columns:minmax(0,1fr);gap:0}
 .vd .vd-as-list .vd-card{display:grid;grid-template-columns:minmax(105px,20%) minmax(0,1fr);gap:18px;align-items:center;justify-content:stretch;border-bottom:1px solid var(--vd-border);padding:14px 0}
 .vd .vd-as-list .vd-meta{margin:0;max-width:420px}
+.vd .vd-work-card{position:relative;min-width:0}
+.vd .vd-work-card [data-v=manage]{position:absolute;right:6px;top:6px;width:42px;min-height:42px;padding:0;border-radius:50%;font:700 24px/1 sans-serif;background:#090c12d9;border:1px solid #ffffff30;color:#fff}
+.vd .vd-as-list .vd-work-card .vd-card{padding-right:56px}
+.vd .vd-as-list .vd-work-card [data-v=manage]{right:0;top:50%;transform:translateY(-50%);background:var(--vd-soft)}
+.vd .vd-work-card [data-v=manage]:is(:hover,:focus-visible){color:var(--vd-accent);background:#193638;border-color:var(--vd-accent)}
+#dialog .vd-manage{text-align:left;width:min(300px,calc(100vw - 96px));max-width:100%;min-width:0;overflow-wrap:anywhere;word-break:keep-all}
+#dialog .vd-manage small{font-size:13px;color:var(--ds-progress,#8eddd2)}
+#dialog .vd-manage h2{margin:4px 30px 16px 0;font-size:19px;line-height:1.4;text-align:left}
+#dialog .vd-manage p{margin:12px 0 0;font-size:14px;line-height:1.65;color:var(--ds-muted,#a9b0c1);text-align:left}
+#dialog .vd-manage .inline-actions{margin-top:20px}
+#dialog .vd-manage-options{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;width:100%}
+#dialog.compact-popup .vd-manage-options button{display:flex;width:100%;max-width:none;box-sizing:border-box;align-items:center;justify-content:flex-start;gap:12px;min-height:48px;padding:10px 14px;background:var(--ds-panel,#19212e);border:1px solid var(--ds-line,#323b49);border-radius:12px;color:var(--ds-text,#fff);font-size:15px;font-weight:600;cursor:pointer}
+#dialog.compact-popup .vd-manage-options button:is(:hover,:focus-visible){color:var(--ds-progress,#8eddd2);border-color:currentColor}
+#dialog .vd-manage-options svg{width:19px;height:19px;flex:none}
+#dialog.compact-popup .vd-manage-options [data-v=remove],#dialog .vd-manage .form-error{color:#ff93aa}
+#dialog .vd-manage .form-error:empty{display:none}
+@media(max-width:420px){
+ .vd .vd-as-list .vd-work-card .vd-card{grid-template-columns:minmax(74px,30%) minmax(0,1fr);padding-right:48px}
+ .vd .vd-as-list .vd-work-card .vd-meta>div{flex-wrap:wrap;gap:2px 7px}
+ .vd .vd-as-list .vd-work-card .vd-meta>div span{width:100%}
+}
 @media(max-width:1020px){
  .vd .vd-library .vd-find{flex-wrap:wrap}
  .vd .vd-library .vd-search{max-width:none;flex:1 1 280px}

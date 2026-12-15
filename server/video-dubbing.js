@@ -114,10 +114,11 @@ export async function makeWork(env,uid,p,b,room=null){
  // LEFT JOIN + NOT NULL on take makes a stale/missing or previously bound take abort the whole batch.
  batch.push(query(env,`INSERT INTO video_cast(post,line,take,volume,offset)
   SELECT ?1,x.value->>'line',t.id,x.value->>'volume',x.value->>'offset' FROM json_each(?2) x
-  LEFT JOIN video_takes t ON t.id=(x.value->>'take') AND t.blocked=0 AND
+  LEFT JOIN video_takes t ON t.id=(x.value->>'take') AND t.blocked=0
+  AND EXISTS(SELECT 1 FROM video_posts src WHERE src.id=?4 AND src.visibility='public' AND src.blocked=0) AND
   (t.origin=?1 OR (t.scope='reuse' AND EXISTS(SELECT 1 FROM video_cast a JOIN video_posts o ON o.id=t.origin
     WHERE a.post=?3 AND a.take=t.id AND o.blocked=0 AND o.visibility IN ('public','removed')
-     AND EXISTS(SELECT 1 FROM video_posts parent WHERE parent.id=?3 AND parent.visibility='public'))))`,pid,JSON.stringify(items.map(({line,take,volume,offset})=>({line,take,volume,offset}))),parent));
+     AND EXISTS(SELECT 1 FROM video_posts parent WHERE parent.id=?3 AND parent.visibility='public'))))`,pid,JSON.stringify(items.map(({line,take,volume,offset})=>({line,take,volume,offset}))),parent,p.version));
  try{await env.DB.batch(batch);}catch(e){if(/constraint/i.test(e.message))fail(409,'이미 사용했거나 동의가 변경된 녹음입니다.');throw e;}
  return json({id:pid,kind,visibility},201);
 }
@@ -126,7 +127,7 @@ async function catalog(env,uid,q){
  const kind=q.get('kind')||'source',mine=kind==='mine',saved=kind==='saved',version=q.get('version')||'';
  const favorite="EXISTS(SELECT 1 FROM video_events e WHERE e.target=p.id AND e.action='save' AND e.actor=?1)";
  const where=mine?`(p.owner=?1 OR EXISTS(SELECT 1 FROM video_cast c JOIN video_takes t ON t.id=c.take WHERE c.post=p.id AND t.owner=?1))`:
- saved?favorite:`p.visibility='public' AND p.kind=?2`;
+ saved?favorite:`p.visibility='public' AND p.kind=?2 AND (p.kind!='open' OR v.visibility='public')`;
  const offset=Math.min(10000,Math.max(0,parseInt(q.get('offset'))||0));
  const length="json_extract(j.info,'$.ms')",cast="json_array_length(v.script,'$.roles')";
  const filter=` AND ${where} AND (?3='' OR p.version=?3)
@@ -154,6 +155,35 @@ async function catalog(env,uid,q){
 
   return {...card,roleCount:roles.length,works:counts.find(c=>c.version===p.version)?.n||0};}),more:items.length>30});
 }
+// Fetch actions on demand. Never expose participant lists or hidden work
+// counts in the catalogue, and recheck ownership on every mutation.
+async function manageWork(env,uid,p){
+ const owner=p.owner===uid,source=p.kind==='source';
+ const cast=source?[]:await rows(env,`SELECT DISTINCT t.owner,t.role,t.origin FROM video_cast c
+  JOIN video_takes t ON t.id=c.take WHERE c.post=?`,p.id);
+ const mine=cast.filter(t=>t.owner===uid);
+ if(!owner&&!mine.length)fail(403,'내 작업에서만 관리할 수 있습니다.');
+ const ownRoles=mine.filter(t=>t.origin===p.id);
+ const roles=[...new Set((ownRoles.length?ownRoles:mine).map(t=>t.role))];
+ let target=p.enabled&&(source||roles.length)?p.version:null;
+ // Prefer rejoining the same open parent. If it was retired, keep the
+ // actor's own roles on the original scene without copying a partner.
+ if(target&&p.parent&&ownRoles.length){
+  const parent=await one(env,baseSQL+" AND p.id=?2 AND p.kind='open' AND p.visibility='public'",uid,p.parent);
+  if(parent?.enabled&&parent.version===p.version)target=parent.id;
+ }
+ let linked=0;
+ if(owner&&p.kind!=='complete'&&p.visibility==='public'){
+  const relation=source?"p.version=?2 AND p.kind!='source'":`EXISTS(SELECT 1 FROM video_cast c
+   JOIN video_takes t ON t.id=c.take WHERE c.post=p.id AND t.origin=?2)`;
+  const count=await one(env,`SELECT count(*) n FROM (${baseSQL} AND p.visibility='public' AND p.id!=?2 AND ${relation})`,uid,p.id);
+  linked=count.n;
+ }
+ return json({id:p.id,kind:p.kind,title:p.title,visibility:p.visibility,owner,roles,target,linked,
+  shared:cast.some(t=>t.owner!==uid),otherAuthors:cast.some(t=>t.origin===p.id&&t.owner!==uid),
+  familyRoot:source&&p.family===p.id,sourceRemoved:!!p.sourceRemoved});
+}
+
 async function admin(req,env,user,target){
  if(!isAdmin(env,user))fail(403,'관리자만 이용할 수 있습니다.');
  if(req.method==='GET'){
@@ -204,6 +234,7 @@ export async function videoRoute(req,env,path,user){
   await env.DB.batch([query(env,"UPDATE video_takes SET scope='revoked' WHERE origin=? AND owner=?",pid,uid),event(env,pid,uid,'withdraw')]);return json({ok:true});
  }
  const p=await readPost(env,uid,pid);
+ if(op==='manage'&&!sub&&method==='GET')return manageWork(env,uid,p);
  if(!op&&method==='GET'){
   const comments=await rows(env,`SELECT e.id,${publicNameSQL('u')} name,e.actor,e.detail,e.created FROM video_events e JOIN users u ON e.actor=u.id
    WHERE e.target=?1 AND e.action='comment' AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
@@ -220,15 +251,18 @@ export async function videoRoute(req,env,path,user){
  }
  if(op==='takes'&&method==='PUT')return uploadTake(req,env,user,p,sub,q);
  if(op==='works'&&method==='POST')return makeWork(env,uid,p,await req.json());
- // Remove only the casting call. Existing collaborators retain their
- // consented tracks. Removing an already private post must not revive them.
- if(op==='recruitment'&&method==='DELETE'){
-  if(p.owner!==uid||p.kind!=='open')fail(403,'내가 등록한 배역 모집 작품만 삭제할 수 있습니다.');
-  await env.DB.batch([
+ // Remove this listing only. Existing collaborations keep their media.
+ // A previously private source or track must never become accessible again.
+ if(method==='DELETE'&&!sub&&(op==='recruitment'||op==='remove')){
+  if(p.owner!==uid||op==='recruitment'&&p.kind!=='open')fail(403,'직접 등록한 작품만 삭제할 수 있습니다.');
+  if(op==='remove'&&(q.get('kind')!==p.kind||q.get('visibility')!==p.visibility))fail(409,'작품 상태가 변경되었습니다. 내 작업에서 다시 확인해 주세요.');
+  const action=p.kind==='source'?'remove_source':p.kind==='open'?'remove_recruitment':'remove_work';
+  const [change]=await env.DB.batch([
    query(env,`UPDATE video_posts SET visibility=CASE WHEN visibility='public' THEN 'removed' ELSE 'removed_private' END
-    WHERE id=? AND owner=? AND kind='open' AND visibility IN ('private','public')`,pid,uid),
-   event(env,pid,uid,'remove_recruitment')
+    WHERE id=? AND owner=? AND kind=? AND visibility=? AND visibility IN ('private','public')`,pid,uid,p.kind,p.visibility),
+   event(env,pid,uid,action)
   ]);
+  if(change.meta?.changes===0)fail(409,'작품 상태가 변경되었습니다. 내 작업에서 다시 확인해 주세요.');
   return json({ok:true});
  }
  if(op==='publish'&&method==='POST'&&p.owner===uid&&p.visibility==='private'){

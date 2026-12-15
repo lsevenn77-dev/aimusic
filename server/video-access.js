@@ -8,16 +8,20 @@ const safeOwner=alias=>`EXISTS (SELECT 1 FROM users vu WHERE vu.id=${alias}.owne
  AND NOT EXISTS (SELECT 1 FROM user_blocks ub WHERE (ub.user_id=?1 AND ub.blocked_id=${alias}.owner) OR (ub.blocked_id=?1 AND ub.user_id=${alias}.owner))`;
 // Check the original, the exact version, the performance and *every* contributing
 // recording on every read, including Range, HEAD, search, room and descendant reads.
+// A removed public source may back existing works, never a direct source
+// request or a new cast. Removing a private source must not reopen access.
 export const visible=`(p.visibility='public' OR (p.visibility='private' AND p.owner=?1))
  AND ${unrestricted('p')} AND ${safeOwner('p')}
  AND EXISTS(SELECT 1 FROM video_posts src JOIN video_posts root ON root.id=src.family
- WHERE src.id=p.version AND ((src.visibility='public' AND root.visibility='public')
- OR (p.kind='source' AND p.owner=?1 AND p.visibility='private' AND (root.id=p.id OR root.visibility='public')))
+ WHERE src.id=p.version AND ((src.visibility IN ('public','removed') AND root.visibility IN ('public','removed'))
+ OR (p.kind='source' AND p.owner=?1 AND p.visibility='private' AND (root.id=p.id OR root.visibility IN ('public','removed'))))
  AND ${unrestricted('src')} AND ${unrestricted('root')} AND ${safeOwner('src')})
  AND NOT EXISTS(SELECT 1 FROM video_cast vc JOIN video_takes t ON t.id=vc.take JOIN video_posts orig ON orig.id=t.origin
  WHERE vc.post=p.id AND (t.blocked=1 OR t.scope='revoked' OR NOT (${unrestricted('orig')}) OR NOT (${safeOwner('t')})
  OR (orig.id!=p.id AND (orig.visibility NOT IN ('public','removed') OR t.scope!='reuse'))))`;
-export const baseSQL=`SELECT p.*,${publicNameSQL('u')} name,j.info,v.script AS timeline,v.allows AS enabled,v.title AS sourceTitle,
+export const baseSQL=`SELECT p.*,${publicNameSQL('u')} name,j.info,v.script AS timeline,
+ CASE WHEN v.visibility='public' THEN v.allows ELSE 0 END AS enabled,
+ (v.visibility='removed') AS sourceRemoved,v.title AS sourceTitle,
  (SELECT COUNT(*) FROM video_events WHERE target=p.id AND action='like') likes,
  EXISTS(SELECT 1 FROM video_events WHERE target=p.id AND actor=?1 AND action='like') liked,
  EXISTS(SELECT 1 FROM video_events WHERE target=p.id AND actor=?1 AND action='save') saved

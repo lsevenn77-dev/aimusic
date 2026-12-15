@@ -572,14 +572,15 @@ test('video | retain an early attack at film zero, exclude stopped sounds, const
 test('video | isolate voice check and restore mute state, both room modes use levelled recordings',()=>{
  const code=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
  const start=code.slice(code.indexOf('  let activity='),code.indexOf('  const complete='));
- const mute=code.match(/if\(raw\|\|which==='check'\)muteVideo\(\);/)[0];
  for(const muted of [false,true]){
-  const v={muted};
-  const actions=vm.runInNewContext(start+";({check(which,raw=false){"+mute+"},restoreVideoMute})",{v});
-  actions.check('check');assert.equal(v.muted,true);
+  const v={muted},configured={v,backing:true,is:k=>k==='monitor'};
+  const actions=vm.runInNewContext(start+';({setRecordingSound,restoreVideoMute})',configured);
+  actions.setRecordingSound('check',false,false);assert.equal(v.muted,true);
   actions.restoreVideoMute();actions.restoreVideoMute();assert.equal(v.muted,muted);
-  actions.check('listen');assert.equal(v.muted,muted);
-  actions.check('rec',true);assert.equal(v.muted,true);
+  actions.setRecordingSound('listen',false,false);assert.equal(v.muted,muted);
+  actions.setRecordingSound('rec',true,true);assert.equal(v.muted,muted);
+  actions.restoreVideoMute();assert.equal(v.muted,muted);
+  configured.is=()=>false;actions.setRecordingSound('rec',true,true);assert.equal(v.muted,true);
   actions.restoreVideoMute();assert.equal(v.muted,muted);
  }
  assert.match(code,/clock\.stop\(\);restoreVideoMute\(\)/);
@@ -817,7 +818,7 @@ test('video | raw mic requests unprocessed audio even with a previous noise pref
  ]);
 });
 
-test('video | personal raw mode silences both sources before arming and restores playback on cancel, error and success',async()=>{
+test('video | personal raw mode keeps only the optional separated backing, restoring mute on cancel, error and success',async()=>{
  const code=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
  const between=(a,b)=>code.slice(code.indexOf(a),code.indexOf(b,code.indexOf(a)));
  assert.match(code,/personal\?`<label [^>]+>녹음 방식<select name="captureMode"><option value="raw" selected>마이크 원음/);
@@ -826,7 +827,7 @@ test('video | personal raw mode silences both sources before arming and restores
   between('  let activity=','  const complete=')+
   between('  async function cancel(){','  function mixer(){');
  const line={id:'a',start:6900,end:10100},guide={volume:.15,buffer:{}},take={volume:.9};
- async function attempt(which,{room=null,kind='source',isScript=false,value='raw',muted=false,denied=false,cancel=false,forced=false,continuous=false}={}){
+ async function attempt(which,{room=null,kind='source',isScript=false,value='raw',mr=false,monitor=true,muted=false,denied=false,cancel=false,forced=false,continuous=false}={}){
   const v={muted,pause(){}},events=[],warning={hidden:true};
   const clock={
    async arm(mic,settings){
@@ -845,8 +846,8 @@ test('video | personal raw mode silences both sources before arming and restores
     return [{line:'a'}];
    }
   };
-  const context={room,p:{kind,isScript,ms:12000,lines:[line]},v,clock,el:{closest:()=>null},mic:null,guide,lines:[line],
-   input:()=>({value}),is:k=>k==='autoLevel'||k==='continuous'&&continuous,text:()=>1,
+  const context={room,p:{kind,isScript,mr,ms:12000,lines:[line]},v,clock,el:{closest:()=>null},mic:null,guide,lines:[line],
+   input:()=>({value}),is:k=>k==='autoLevel'||k==='continuous'&&continuous||k==='monitor'&&monitor,text:()=>1,
    AifectDubbing:{videoRecordingWindows:l=>l,videoCountInMs:()=>1000},
    one:(el,q)=>q==='[data-mic-processing]'?warning:{getBoundingClientRect:()=>({top:0})},
    preroll:3000,focused:()=>line,btn:()=>({}),playback:()=>[take],takes:new Map([['a',take]]),partner:[],
@@ -860,7 +861,21 @@ test('video | personal raw mode silences both sources before arming and restores
   assert.equal(warning.hidden,!forced);
   return events;
  }
- const silent=[['arm',true,true],['play',true]];
+ const silent=[['arm',true,true],['play',true]],mrOnly=[['arm',true,false],['play',false]];
+ assert.match(code,/checked\('monitor','녹음 중 배경음·효과음',true\)\+range\('bg','배경음·효과음 음량',\.3\)/);
+ for(const which of ['rec','redo']){
+  assert.deepEqual(await attempt(which,{mr:true}),mrOnly);
+  assert.deepEqual(await attempt(which,{mr:true,continuous:true}),mrOnly);
+  assert.deepEqual(await attempt(which,{mr:true,monitor:false}),silent);
+  assert.deepEqual(await attempt(which,{mr:true,muted:true}),silent);
+  assert.deepEqual(await attempt(which,{mr:true,cancel:true}),mrOnly);
+  assert.deepEqual(await attempt(which,{mr:true,denied:true}),[mrOnly[0]]);
+  assert.deepEqual(await attempt(which,{mr:true,value:'guide'}),[['arm',false,false],['play',false,.15]]);
+  assert.deepEqual(await attempt(which,{mr:true,monitor:false,value:'guide'}),[['arm',false,true],['play',true,.15]]);
+ }
+ assert.deepEqual(await attempt('listen',{mr:true,monitor:false}),[['play',false,1]]);
+ assert.deepEqual(await attempt('check',{mr:true}),[['play',true,.9]]);
+ assert.deepEqual(await attempt('preview',{mr:true,monitor:false}),[['play',false,.9]]);
  assert.deepEqual(await attempt('rec'),silent);
  assert.deepEqual(await attempt('rec',{cancel:true}),silent);
  assert.deepEqual(await attempt('redo',{forced:true}),silent);
@@ -1042,4 +1057,86 @@ test('video | empty scripts have gapless full-length windows per role at WAV bou
    assert.equal(last,ms);
   }
  }
+});
+
+test('video | owner menus protect private and shared work, retake the original roles and remove a single listing',async t=>{
+ const f=await httpFixture(t),pid=await seed(f,2),source=video+'/'+pid;
+ const make=async(path,who,take,consent)=>f.call(path+'/works','POST',{takes:[take],title:'같이 해요',consent,publish:consent!=='private'},who);
+ const original=await upload(f,pid,0),parent=(await make(source,'owner',original,'reuse')).body;
+ const open=video+'/'+parent.id;
+ const partner=await upload(f,pid,1,'other'),work=(await make(open,'other',partner,'public')).body;
+ const child=video+'/'+work.id;
+ const info=async(path,who='owner')=>(await f.call(path+'/manage','GET',null,who)).body;
+ assert.equal((await info(source)).linked,2);assert.equal((await info(open)).linked,1);
+ assert.equal((await f.call(source+'/manage','GET',null,'other')).status,403);
+ assert.equal((await f.call(child+'/manage','GET',null,'third')).status,403);
+ const actor=await info(child),author=await info(child,'other');
+ assert.equal(actor.owner,false);assert.deepEqual(actor.roles,['r0']);assert.equal(actor.target,pid);
+ assert.equal(author.owner,true);assert.deepEqual(author.roles,['r1']);assert.equal(author.target,parent.id);
+ assert.equal(author.shared,true);assert.equal(author.otherAuthors,false);
+ assert.equal((await f.call(child+'/remove?kind=complete&visibility=public','DELETE')).status,403);
+ assert.equal((await f.call(open+'/remove?kind=open&visibility=public','DELETE')).status,200);
+ assert.equal((await info(child,'other')).target,pid);
+ assert.equal((await f.call(child+'/private','POST',{},'other')).status,200);
+ assert.equal((await f.call(child+'/remove?kind=complete&visibility=public','DELETE',null,'other')).status,409);
+ assert.equal((await info(child,'other')).visibility,'private');
+ assert.equal((await f.call(child+'/publish','POST',{consent:'public'},'other')).status,200);
+ assert.equal((await f.call(child+'/remove?kind=complete&visibility=public','DELETE',null,'other')).status,200);
+ assert.equal((await f.call(child,'GET',null,'other')).status,404);
+ assert.equal((await f.call(child+'/media/'+partner,'GET',null,'other')).status,404);
+ assert.equal((await f.call(source)).status,200);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM video_takes WHERE id IN (?,?)').get(original,partner).n,2);
+ for(const who of ['owner','other']){
+  const mine=(await f.call(video+'?kind=mine','GET',null,who)).body.items;
+  assert.equal(mine.some(x=>x.id===work.id||x.id===parent.id),false);
+ }
+});
+
+test('video | retiring a public source stops new recording, preserves existing work and moderation across versions',async t=>{
+ const f=await httpFixture(t),pid=await seed(f,2),source=video+'/'+pid;
+ const next=(await f.call(video,'POST',{...data(2),previous:pid})).body.id;
+ const a=await upload(f,pid,0),b=await upload(f,pid,1,'other'),c=await upload(f,pid,1,'third');
+ const open=video+'/'+(await f.call(source+'/works','POST',{takes:[a],title:'원작',publish:true,consent:'reuse'})).body.id;
+ const child=video+'/'+(await f.call(open+'/works','POST',{takes:[b],title:'합작',publish:true,consent:'public'},'other')).body.id;
+ const remove=source+'/remove?kind=source&visibility=public';
+ assert.equal((await f.call(remove,'DELETE',null,'other')).status,403);
+ assert.equal((await f.call(source+'/remove?kind=complete&visibility=public','DELETE')).status,409);
+ assert.equal((await f.call(remove,'DELETE')).status,200);
+ for(const who of ['owner','other']){
+  for(const suffix of ['','/media/movie','/media/poster','/media/guide','/manage']){
+   assert.equal((await f.call(source+suffix,'GET',null,who)).status,404);
+  }
+  const view=(await f.call(child,'GET',null,who)).body;
+  assert.equal(view.tracks.length,2);assert.equal(view.sourceRemoved,1);assert.equal(view.enabled,0);
+  assert.equal((await f.call(child+'/manage','GET',null,who)).body.target,null);
+  const media=await fetch(f.origin+child+'/media/'+a,{headers:{Cookie:'aifect_session='+who}});
+  assert.equal(media.status,200);assert.equal((await media.arrayBuffer()).byteLength,44+850*96);
+  assert.equal((await f.call(video+'/'+next,'GET',null,who)).status,200);
+ }
+ assert.equal((await f.call(video+'?kind=open')).body.items.length,0);
+ assert.deepEqual((await f.call(video+'?kind=source')).body.items.map(p=>p.id),[next]);
+ assert.equal((await f.call(open+'/works','POST',{takes:[c],title:'차단',publish:true,consent:'public'},'third')).status,409);
+ await upload(f,pid,0,'owner','',404);
+ assert.equal((await f.call('/api/play/works?type=dubbing&tab=latest')).body.works.some(w=>child===video+'/'+w.id),true);
+ f.sql.prepare('UPDATE video_posts SET blocked=1 WHERE id=?').run(pid);
+ assert.equal((await f.call(child)).status,404);
+ assert.equal((await f.call(video+'/'+next)).status,404);
+});
+
+test('video | removing a private source never revives its derivatives, and private takes can be removed',async t=>{
+ const f=await httpFixture(t),pid=await seed(f,1),src=video+'/'+pid;
+ const create=async publish=>video+'/'+(await f.call(src+'/works','POST',{
+  takes:[await upload(f,pid,0)],title:'새 작품',publish,consent:publish?'public':'private'})).body.id;
+ const draft=await create(false),done=await create(true);
+ assert.equal((await f.call(draft+'/manage')).body.target,pid);
+ assert.equal((await f.call(draft+'/remove?kind=complete&visibility=private','DELETE')).status,200);
+ assert.equal((await f.call(draft)).status,404);
+ assert.equal((await f.call(src+'/private','POST',{})).status,200);
+ assert.equal((await f.call(src+'/manage')).body.target,null);
+ assert.equal((await f.call(src+'/remove?kind=source&visibility=private','DELETE')).status,200);
+ for(const who of ['owner','other']){
+  assert.equal((await f.call(done,'GET',null,who)).status,404);
+  assert.equal((await f.call(src,'GET',null,who)).status,404);
+ }
+ assert.equal((await f.call(src+'/publish','POST',{consent:'rights'})).status,404);
 });
