@@ -1,5 +1,34 @@
 // HTMLVideoElement.currentTime is the single media clock. Only decoded buffers
 // are scheduled. The capture graph has no connection from any playback node.
+// Measure only the microphone samples that will actually be kept. A single
+// scale for the take preserves dynamics through gaps and subtitle boundaries.
+function videoVoiceLevel(parts,rate,sensitivity=1){
+ const frame=Math.round(rate*.02),levels=[];
+ let peak=0;
+ for(const pcm of parts){
+  for(let i=0;i<pcm.length;i+=frame){
+   const end=Math.min(pcm.length,i+frame),n=end-i;
+   let energy=0,sum=0;
+   for(let j=i;j<end;j++){
+    const s=pcm[j];
+    peak=Math.max(peak,Math.abs(s));sum+=s;energy+=s*s;
+   }
+   // Ignore DC, near-silence and incomplete frames when measuring speech.
+   const rms=Math.sqrt(Math.max(0,energy/n-(sum/n)**2));
+   if(n>=frame/2&&rms>=.003)levels.push(rms);
+  }
+ }
+ // Avoid raising room tone or an isolated microphone click. Leave headroom
+ // for sample-rate conversion, including when the input was manually boosted.
+ const limit=peak>0 ? .89/peak : 1;
+ if(levels.length<3)return {gain:Math.min(1,limit),weak:true};
+ levels.sort((a,b)=>a-b);
+ const speech=levels[Math.floor(levels.length*.8)];
+ // Follow the manual control as well: measuring after the gain node with
+ // a fixed target would otherwise undo a user's sensitivity adjustment.
+ const gain=Math.min(limit,8,Math.max(1,.12*sensitivity/speech));
+ return {gain,weak:speech*gain<.03};
+}
 class VideoDubClock {
  constructor(video,tick=()=>{}){
   this.video=video;this.tick=tick;this.layers=[];this.voices=[];this.aborter=new AbortController();
@@ -125,7 +154,7 @@ class VideoDubClock {
   if(!cap)return null;
   return {rate:cap.rate,chunks:cap.prior||cap.chunks.map(({t,d})=>({t:t-cap.zero,d}))};
  }
- async finish(lines=[]){
+ async finish(lines=[],autoLevel=false){
   const cap=this.capture;if(!cap)return [];
   this.capture=null;const {node,stream,mic,mute,check}=cap;
   if(lines.length)await new Promise(ok=>{cap.done=ok;node.port.postMessage('stop');setTimeout(ok,400);});
@@ -133,15 +162,18 @@ class VideoDubClock {
   if(!lines.length)return [];
   if(!cap.started||!cap.chunks.length)throw Error('마이크 입력이 끊겼습니다. 다시 녹음해 주세요.');
   const rate=this.ctx.sampleRate;
-  return Promise.all(lines.map(async l=>{
-   const n=l.end-l.start,t0=cap.zero+l.start/1000;
-   let samples=AifectKaraoke.placeChunks(cap.chunks,t0,rate,Math.round(n*rate/1000));
+  const parts=lines.map(l=>AifectKaraoke.placeChunks(cap.chunks,cap.zero+l.start/1000,rate,Math.round((l.end-l.start)*rate/1000)));
+  const level=autoLevel?videoVoiceLevel(parts,rate,cap.inputGain.gain?.value):null;
+  return Promise.all(lines.map(async (l,i)=>{
+   const n=l.end-l.start;
+   let samples=parts[i];parts[i]=null;
+   if(level&&level.gain!==1)for(let k=0;k<samples.length;k++)samples[k]*=level.gain;
    const buffer=this.ctx.createBuffer(1,samples.length,rate);buffer.copyToChannel(samples,0);
    if(rate!==48000){
     const out=new OfflineAudioContext(1,n*48,48000),src=out.createBufferSource();
     src.buffer=buffer;src.connect(out.destination);src.start();samples=(await out.startRendering()).getChannelData(0);
    }
-   return {line:l.id,role:l.role,start:l.start,buffer,bytes:AifectKaraoke.encodeWav([samples],48000),volume:1,offset:0};
+   return {line:l.id,role:l.role,start:l.start,level,buffer,bytes:AifectKaraoke.encodeWav([samples],48000),volume:1,offset:0};
   }));
  }
  stop(){

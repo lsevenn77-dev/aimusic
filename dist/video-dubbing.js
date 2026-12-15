@@ -544,16 +544,18 @@ const VideoDubbing=(()=>{
    </section><aside><div class="vd-transcript"><h2>내 대사 <small data-total></small></h2>
     ${canGroup?checked('group','같은 배역 대사 묶기',true):''}
     <div class="vd-lines" role="group" aria-label="내 대사 목록"></div></div>
-    <h2>녹음 설정</h2>${p.guide?checked('guide','원본 음성 가이드',true)+range('guideVol','가이드 음량',.3):'<small>원본 음성이 없는 장면입니다.</small>'}
+    <h2>녹음 설정</h2>${p.guide?checked('guide','원본 음성 가이드',true)+range('guideVol','녹음 중 가이드 음량',.15):'<small>원본 음성이 없는 장면입니다.</small>'}
+    ${checked('autoLevel','작은 목소리 자동 보정',true)}${range('gain','마이크 감도',1,3)}
     ${p.tracks.length?range('partner','상대 배역 음량'):''}
     ${checked('repeat','원본 반복 재생')}<label class="vd-check">연습 속도<select name="speed"><option value=".75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option></select></label>
     ${checked('auto','다음 대사 자동 이동',true)}${checked('continuous',canGroup?'영상 전체 연속 녹음':'연속 녹음')}
     <details class="vd-mic"><summary>마이크와 배경음</summary>
     <label>입력 장치<select name="device"><option value="">시스템 기본값</option></select></label>
-    ${checked('noise','소음 억제',true)}${range('gain','마이크 감도',1,2)}${range('bg','배경음',.8)}${window.AifectMicrophoneCheck?.html()||''}<small>가이드 소리가 마이크로 들어가지 않도록 이어폰을 사용해 주세요.</small></details>
+    ${checked('noise','소음 억제',true)}${range('bg','배경음',.8)}${window.AifectMicrophoneCheck?.html()||''}<small>가이드 소리가 마이크로 들어가지 않도록 이어폰을 사용해 주세요.</small></details>
     </aside></div>`;
   const v=one(el,'video'),btn=k=>one(el,'[data-v="'+k+'"]'),is=k=>input(el,k)?.checked;
   const mic=window.AifectMicrophoneCheck?.bind(one(el,'.microphone-check'));v.volume=.8;v.preload='auto';
+  const guideLevel=()=>is('guide')?+text(el,'guideVol'):0;
   async function devices(){
    const picker=input(el,'device'),selected=picker.value;
    const list=await navigator.mediaDevices?.enumerateDevices?.().catch(()=>[]);
@@ -656,7 +658,7 @@ const VideoDubbing=(()=>{
    input(el,'continuous').disabled=busy||!!candidate;
    for(const item of all(el,'[data-v]'))item.disabled=busy;
    v.controls=!busy;
-   input(el,'device').disabled=input(el,'noise').disabled=busy;
+   input(el,'device').disabled=input(el,'noise').disabled=input(el,'autoLevel').disabled=busy;
    if(!recording){one(el,'meter').value=0;one(el,'meter').style.setProperty('--power','0%');}
    const state=recording?'mic':playing?'listen':candidate?'check':'idle';
    if(room&&state!==activity){if(activity)room.activity(state);activity=state;}
@@ -707,7 +709,7 @@ const VideoDubbing=(()=>{
     if(destroyed||turn!==token)return;
     const from=full?0:rec?Math.max(0,l.start-preroll):l.start,end=full?p.ms:l.end;
     const layers=which==='listen'?[{...guide,volume:1}]:which==='check'?playback(l):
-     which==='preview'?[...partner,...takes.values()]:[...partner,...(guide&&is('guide')?[guide]:[])];
+     which==='preview'?[...partner,...takes.values()]:[...partner,...(guide?[guide]:[])];
     if(rec){
      const wait=full?preroll:preroll-(l.start-from);
      for(let left=wait;left>0;left-=1000){
@@ -722,10 +724,13 @@ const VideoDubbing=(()=>{
       if(rec){
        preparing=true;btn('rec').disabled=true;
        let next;
-       try{next=await clock.finish(list);}finally{preparing=false;}
+       try{next=await clock.finish(list,is('autoLevel'));}finally{preparing=false;}
        if(destroyed||turn!==token)return;
        candidate=next.map((take,i)=>({...take,joined:list[i].joined}));
-       note(el,'녹음을 확인한 뒤 사용할지 선택해 주세요.');
+       const level=next[0]?.level;
+       const hint=level?.weak?'마이크 입력이 작습니다. 감도와 입력 장치를 확인해 주세요.':
+        level?.gain>=1.1?`작은 목소리를 ${level.gain.toFixed(1)}배 키웠습니다.`:'';
+       note(el,hint||'녹음을 확인한 뒤 사용할지 선택해 주세요.');
       }
       if(which==='listen'&&is('repeat')&&!destroyed)return perform('listen');
      }finally{if(!destroyed)update();}
@@ -765,7 +770,10 @@ const VideoDubbing=(()=>{
    slider(e);
    if(e.target.name==='gain'&&clock.capture)clock.capture.inputGain.gain.setTargetAtTime(+e.target.value,clock.ctx.currentTime,.01);
    if(e.target.name==='bg')v.volume=+e.target.value;
-   if(e.target.name==='guideVol'&&guide)clock.volume(guide,+e.target.value);
+   if(e.target.name==='guideVol'||e.target.name==='guide'){
+    input(el,'guideVol').disabled=!is('guide');
+    if(guide)clock.volume(guide,guideLevel());
+   }
    if(e.target.name==='partner')partner.forEach((x,i)=>clock.volume(x,p.tracks[i].volume*+e.target.value));
    if(e.target.name==='group')regroup();
    if(e.target.name==='continuous')update();
@@ -800,7 +808,7 @@ const VideoDubbing=(()=>{
   run(el,async()=>{
    try{
     partner=await decodeTracks(p,clock);
-    if(p.guide)guide={start:0,buffer:await clock.decode(url(p.version)+'/media/guide'),volume:.3};
+    if(p.guide)guide={start:0,buffer:await clock.decode(url(p.version)+'/media/guide'),volume:guideLevel()};
    }finally{if(!destroyed){preparing=false;update();}}
   });
   return close;
