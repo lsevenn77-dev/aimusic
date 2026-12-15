@@ -7,6 +7,7 @@ import {trackList,VISIBLE,SINGABLE} from './catalog.js';
 import {dubbingVisibleSQL,dubbingOwnerVisibleSQL} from './dubbing-access.js';
 import {publicNameSQL} from './identity.js';
 import {karaokeSearchMatch} from './search-match.js';
+import {visible as videoVisible} from './video-access.js';
 import {chartPublication} from './popular-chart.js';
 
 const unblocked=`NOT EXISTS(SELECT 1 FROM user_blocks b WHERE (b.user_id=? AND b.blocked_id=p.owner_id) OR (b.blocked_id=? AND b.user_id=p.owner_id))`;
@@ -40,6 +41,21 @@ async function dubbings(env,user,{tab='latest',type='all',offset=0,limit=25,q=''
   FROM dubbing_projects p JOIN users u ON u.id=p.owner_id
   WHERE ${dubbingOwnerVisibleSQL()} AND ${dubbingVisibleSQL()} AND ${unblocked} AND ${where}
   ORDER BY ${sort},p.id LIMIT ? OFFSET ?`,...args,limit,offset);
+}
+
+// Video playback and posters require a signed-in viewer. Use the same visibility
+// predicate as playback, including all source versions and voice consent.
+async function videoWorks(env,user,{tab,type,limit,q}){
+ if(!user||!['all','dubbing'].includes(type))return [];
+ const following=tab==='following'?` AND EXISTS(SELECT 1 FROM follows f JOIN producers fp ON fp.id=f.target_id
+  WHERE f.user_id=?1 AND f.kind='producer' AND fp.user_id=p.owner)`:'';
+ const name=publicNameSQL('u');
+ return rows(env,`SELECT p.id,p.title,p.owner ownerId,${name} ownerName,p.created publishedAt,
+  'dubbing' type,'video' format,(SELECT count(*) FROM video_events e WHERE e.target=p.id AND e.action='like') likes
+  FROM video_posts p JOIN users u ON u.id=p.owner
+  WHERE p.kind='complete' AND p.visibility='public' AND ${videoVisible}${following}
+  AND (?2='' OR p.title LIKE ?2 OR ${name} LIKE ?2)
+  ORDER BY ${tab==='popular'?'likes DESC,':''}p.created DESC,p.id LIMIT ?3`,user.id,q?'%'+q+'%':'',limit);
 }
 
 export async function playRoute(req,env,path,user){
@@ -85,11 +101,12 @@ export async function playRoute(req,env,path,user){
  // Existing cover popularity: likes, plays, creation time. Existing recommendation: recent public covers.
  // Tracks have no separate publication timestamp; keep the catalog's created fallback.
  const sort=tab==='popular'?'likes DESC,plays DESC,t.created DESC,t.id':'t.created DESC,t.id';
- const [tracks,projects]=await Promise.all([
+ const [tracks,projects,videos]=await Promise.all([
   type==='dubbing'?[]:trackList(env,where,args,sort,offset+26),
-  dubbings(env,user,{tab,type,limit:offset+26,q})
+  dubbings(env,user,{tab,type,limit:offset+26,q}),
+  videoWorks(env,user,{tab,type,limit:offset+26,q})
  ]);
- const works=[...tracks.map(t=>({...t,type:t.cover_mode,publishedAt:t.created})),...projects.map(p=>({...p,genres:JSON.parse(p.options_json).genres,options_json:undefined}))];
+ const works=[...videos,...tracks.map(t=>({...t,type:t.cover_mode,publishedAt:t.created})),...projects.map(p=>({...p,genres:JSON.parse(p.options_json).genres,options_json:undefined}))];
  works.sort((a,b)=>comparePublicWorks(a,b,tab==='popular'));
  return json({works:works.slice(offset,offset+25),nextOffset:works.length>offset+25?offset+25:null,dubbingAvailable:env.DUBBING_ENABLED==='true'});
 }

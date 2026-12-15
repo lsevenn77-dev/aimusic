@@ -675,3 +675,5 @@ img.play-dubbing-art{display:block;width:100%;height:auto;aspect-ratio:1;object-
     .play-discovery-tools .play-search { margin: 0; }
   }
 }
+
+.play-page .album-art-wrap .play-video-label{position:absolute;bottom:8px;left:8px;border-radius:6px;background:rgb(9 12 18 / .85);color:#fff;padding:3px 7px;font-size:13px;font-weight:600;line-height:1.45;pointer-events:none}

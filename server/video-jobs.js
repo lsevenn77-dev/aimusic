@@ -1,4 +1,5 @@
 import {query,one,rows,run,now,id,fail,json,rate} from './db.js';
+import {videoTiming} from './video-timing.js';
 import {hash} from './auth.js';
 import {put,objectResponse} from './storage.js';
 
@@ -20,6 +21,12 @@ async function inspect(env,j){
  return result;
 }
 export async function jobs(req,env,uid,jid,op){
+ const params=new URL(req.url).searchParams;
+ if(req.method==='GET'&&jid==='estimate'&&!op){
+  const ms=Number(params.get('ms'));
+  if(!Number.isInteger(ms)||ms<300||ms>150000)fail(400,'사용 길이는 0.3초에서 150초 사이로 선택해 주세요.');
+  return json(await videoTiming(env,{ms,guide:params.get('guide')==='1',stt:params.get('stt')==='1',mr:params.get('mr')==='1'}));
+ }
  if(!jid&&req.method==='POST'){
   await canUpload(env,uid);
   const {sha256,from,ms,guide,mr,stt,rights}=await req.json();
@@ -34,7 +41,15 @@ export async function jobs(req,env,uid,jid,op){
  }
  const j=await one(env,'SELECT * FROM video_jobs WHERE id=? AND owner=?',jid||'',uid);
  if(!j)fail(404,'등록 작업을 찾을 수 없습니다.');
- if(req.method==='GET'&&!op)return json(await inspect(env,j));
+ if(req.method==='GET'&&!op){
+  const result=await inspect(env,j);
+  if(['queued','running','receiving'].includes(j.state)){
+   result.stepSeconds=Math.max(0,now()-j.updated);
+   // Keep ordinary status polls cheap. Estimation is optional and cannot block recovery.
+   if(params.get('timing')==='1')result.timing=await videoTiming(env,JSON.parse(j.options),j).catch(()=>null);
+  }
+  return json(result);
+ }
  if(req.method==='GET'&&j.state==='ready'&&op==='movie'&&!await one(env,'SELECT id FROM video_posts WHERE job=?',jid))return media(req,env,jid,op);
  if(req.method==='PUT'&&op==='source'){
   await canUpload(env,uid);

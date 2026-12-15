@@ -1,4 +1,6 @@
 import test from 'node:test';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {httpFixture} from './http-fixture.mjs';
 import {liveFixture} from './live-karaoke-fixture.mjs';
@@ -41,10 +43,34 @@ test('video | one shared source, immutable branching casting, consent, versionin
  const done=await work(video+'/'+b.body.id,[await upload(f,pid,2,'third')],'third','public');
  assert.equal(done.body.kind,'complete',JSON.stringify(done));
  const final=video+'/'+done.body.id;
+ const browse=async (params='type=dubbing',who='owner')=>{
+  const r=await f.call('/api/play/works?'+params,'GET',null,who);
+  assert.equal(r.status,200,JSON.stringify(r.body));
+  return r.body.works.filter(w=>w.format==='video');
+ };
+ for(const type of ['all','dubbing']){
+  const results=await browse('tab=latest&type='+type);
+  assert.deepEqual(results.map(w=>w.id),[done.body.id]);
+  assert.equal(results[0].type,'dubbing');
+  assert.equal(results[0].ownerId,'third');
+ }
+ assert.deepEqual(await browse('type=dubbing',''),[]);
+ assert.deepEqual(await browse('type=solo'),[]);
+ assert.deepEqual(await browse('type=duet'),[]);
+ assert.deepEqual(await browse('type=dubbing&q=unknown'),[]);
+ assert.equal((await browse('type=dubbing&q='+encodeURIComponent('합작'))).length,1);
+ assert.deepEqual(await browse('type=dubbing&tab=following'),[]);
+ f.sql.exec("INSERT INTO producers(id,user_id,name,created) VALUES('caster','third','Voice',0);INSERT INTO follows VALUES('owner','producer','caster',0)");
+ assert.deepEqual((await browse('type=dubbing&tab=following')).map(w=>w.id),[done.body.id]);
+ f.sql.prepare("UPDATE video_posts SET visibility='private' WHERE id=?").run(done.body.id);
+ assert.deepEqual(await browse('type=all','third'),[]);
+ assert.deepEqual(await browse(),[]);
+ f.sql.prepare("UPDATE video_posts SET visibility='public' WHERE id=?").run(done.body.id);
  assert.equal((await f.call(open)).body.tracks.length,1);
  assert.equal((await f.call(final)).body.tracks.length,3);
  assert.equal((await f.call(video+'?kind=complete')).body.items.length,1);
  assert.equal((await f.call(final+'/like','PUT',{})).status,200);
+ assert.equal((await browse('type=dubbing&tab=popular'))[0].likes,1);
  assert.equal((await f.call(final+'/comments','POST',{body:'멋져요!'})).status,201);
  assert.equal((await f.call(video,'POST',{...data(),previous:pid,title:'수정'})).status,201);
  assert.equal((await f.call(final)).body.version,pid);
@@ -54,11 +80,13 @@ test('video | one shared source, immutable branching casting, consent, versionin
  assert.equal((await get(a)).status,404);assert.equal((await get('guide')).status,404);
  f.sql.prepare('UPDATE video_posts SET blocked=1 WHERE id=?').run(pid);
  assert.equal((await get(a2,'HEAD')).status,404);
+ assert.deepEqual(await browse(),[]);
  assert.equal((await f.call(video+'?kind=complete')).body.items.length,0);
  f.sql.prepare('UPDATE video_posts SET blocked=0 WHERE id=?').run(pid);
  assert.equal((await get(a2)).status,206);
  assert.equal((await f.call(open+'/withdraw','POST',{})).status,200);
  assert.equal((await get(a2)).status,404);
+ assert.deepEqual(await browse('type=all'),[]);
  assert.equal(f.sql.prepare('select count(*) n from video_takes').get().n,5);
 });
 test('video | upload, duplicate jobs, lease, cancellation, no stale writes',async t=>{
@@ -267,4 +295,70 @@ test('video | clip browser filters and totals obey visibility and per-user favor
  assert.equal((await f.call(video+'?kind=mine&stats=1&facets=1')).body.total,2);
  await f.call(video+'/'+pid+'/private','POST',{});
  assert.equal((await f.call(query,'GET',null,'other')).body.total,0);
+});
+
+test('video | estimate separates transfer, queue and measured processing without disclosing other jobs',async t=>{
+ const f=await httpFixture(t),now=Math.floor(Date.now()/1000),api='/api/video/jobs/';
+ const url=api+'estimate?ms=90000&stt=1&guide=1';
+ assert.equal((await f.call(url,'GET',null,'')).status,401);
+ for(const ms of ['','200','150001','Infinity','1.5'])assert.equal((await f.call(api+'estimate?ms='+ms)).status,400);
+ const base=(await f.call(url)).body;
+ assert.equal(base.ahead,0);assert.equal(base.measured,false);assert.ok(base.wait>0);
+ assert.ok((await f.call(url+'&mr=1')).body.seconds>base.seconds);
+ assert.ok((await f.call(api+'estimate?ms=9000')).body.seconds<base.seconds);
+ const add=(id,state,age,attempts=0,until=0,duration=0)=>f.sql.prepare(
+  'INSERT INTO video_jobs (id,owner,fingerprint,options,state,step,info,created,updated,attempts,until) VALUES(?,?,?,?,?,?,?,?,?,?,?)'
+ ).run(id,id==='myjob'?'owner':'other',id,JSON.stringify({ms:90000,stt:true,mr:false,guide:true}),
+   state,'encode',JSON.stringify({processingMs:duration,captions:['never exposed']}),now-age,now-age,attempts,until);
+ add('sample1','ready',900,1,0,60000);add('sample2','ready',800,1,0,61000);
+ assert.equal((await f.call(url)).body.measured,false);
+ add('sample3','ready',700,1,0,900000);
+ const measured=(await f.call(url)).body;
+ assert.equal(measured.measured,true);assert.equal(measured.seconds,61);
+ add('sensitive-id','running',13,1,now+900);
+ add('expired','running',12,1,now-1);add('expired-too-many','running',11,4,now-1);
+ add('failed','failed',10);add('cancelled','cancelled',10);
+ add('myjob','queued',8);add('later','queued',8);add('later2','queued',4);
+ const status=api+'myjob?timing=1';
+ assert.equal((await f.call(status,'GET',null,'other')).status,404);
+ const body=(await f.call(status)).body;
+ assert.ok(body.stepSeconds>=8);assert.equal(body.timing.ahead,2);assert.ok(body.timing.wait>measured.seconds);
+ assert.doesNotMatch(JSON.stringify(body),/sensitive-id|never exposed|other|processingMs|fingerprint/);
+ assert.equal((await f.call(api+'myjob')).body.timing,undefined);
+ assert.equal((await f.call(url)).body.ahead,5);
+ f.sql.exec("UPDATE video_jobs SET state='running' WHERE id='myjob'");
+ assert.equal((await f.call(status)).body.timing.wait,0);
+ f.sql.exec("UPDATE video_jobs SET state='cancelled' WHERE id='myjob'");
+ assert.equal((await f.call(status)).body.timing,undefined);
+ for(let i=0;i<52;i++)add('excess'+i,'queued',5);
+ const capped=(await f.call(url)).body;
+ assert.equal(capped.ahead,50);assert.equal(capped.wait,null);
+});
+
+test('video | upload progress uses transferred bytes and elapsed time, then waits for server confirmation',async()=>{
+ const script=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
+ let xhr,at=0;
+ const messages=[];
+ const context=vm.createContext({
+  XMLHttpRequest:class{
+   upload={};
+   open(method,path){xhr=this;assert.equal(method,'PUT');assert.equal(path,'/source');}
+   setRequestHeader(k,v){assert.equal(k,'Content-Type');assert.equal(v,'video/mp4');}
+   send(file){assert.equal(file.size,8000000);}
+  },
+  performance:{now:()=>at},showTime:(...args)=>messages.push(args)
+ });
+ const timing=script.slice(script.indexOf(' const timeLabel='),script.indexOf(' async function studio('));
+ const progress=script.slice(script.indexOf('  function transfer('),script.indexOf('  function showJob('));
+ const send=vm.runInContext(timing+progress+";()=>sendVideo('/source',{type:'video/mp4',size:8000000},transfer)",context);
+ const transfer=send();
+ const emit=(loaded,ms)=>{at=ms;xhr.upload.onprogress({loaded,lengthComputable:false});};
+ emit(0,0);emit(2000000,10000);emit(8000000,40000);
+ assert.match(messages[0][2],/측정/);
+ assert.equal(messages[1][1],'25%');assert.match(messages[1][2],/2.0 MB .*8.0 MB .*약 20초~40초/);
+ assert.equal(messages[2][3],100);assert.match(messages[2][0],/서버 수신 확인/);
+ xhr.status=200;xhr.response={id:'ok',state:'queued'};xhr.onload();
+ assert.equal((await transfer).state,'queued');
+ const retry=send();xhr.onerror();await assert.rejects(retry,/전송이 중단/);
+ const bad=send();xhr.status=415;xhr.response={error:'지원하지 않는 형식'};xhr.onload();await assert.rejects(bad,/지원하지 않는/);
 });

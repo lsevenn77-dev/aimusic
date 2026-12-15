@@ -47,6 +47,7 @@ test('Play route selection preserves canonical tabs, aliases and recording bound
   ['karaoke/dubbing?tab=mine&kind=joined','dubbing','mine','all','joined'],
   ['karaoke/browse?tab=popular&type=duet','browse','popular','duet'],
   ['play','song','recommended'],['karaoke/songs','song','recommended'],
+  ['video-dubbing/complete','browse','recommended','dubbing'],
   ['dubbing?tab=complete','browse','recommended','dubbing'],['dubbing?tab=mine','dubbing','mine'],
   ['community/covers?mode=solo','browse','recommended','solo'],['community/latest','browse','latest'],
   ['community/following?type=duet','browse','following','duet'],['community/duets?open=1','song','duets']
@@ -202,4 +203,19 @@ test('tabs superseded or detached during account startup do not request data or 
   if(change==='route')assert.match(f.requests[0][0],/tab=duets/);
   assert.equal(f.timers.size,0);
  }
+});
+
+test('Play | video completions use the poster and retain browse filters, outside the audio queue',async()=>{
+ const work={id:'movie',title:'여름 & 가을',format:'video',type:'dubbing',ownerId:'owner'};
+ const f=fixture(async()=>({works:[work],nextOffset:null,dubbingAvailable:true}));
+ const route='karaoke/browse?tab=popular&type=dubbing';
+ const view=await f.view(route),html=f.context.playResults(view);
+ assert.equal(view.tracks.length,0);
+ assert.match(html,/#video-dubbing\/movie\?browse=popular&amp;type=dubbing/);
+ assert.match(html,/\/api\/video\/posts\/movie\/media\/poster/);
+ assert.doesNotMatch(html,/data-mp-dubbing-play/);
+ assert.match(html,/여름 &amp; 가을/);
+ assert.equal(f.requests.length,1);
+ f.context.invalidateVideoBrowse();
+ await f.view(route);assert.equal(f.requests.length,2);
 });

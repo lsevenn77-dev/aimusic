@@ -16,7 +16,9 @@ const VideoDubbing=(()=>{
  async function request(path,method='GET',data){
   const file=data instanceof Blob||data instanceof Uint8Array;
   const r=await fetch(path,{method,cache:'no-store',credentials:'same-origin',headers:data?{'content-type':file?data.type||'audio/wav':'application/json'}:{},body:file?data:JSON.stringify(data)});
-  const body=await r.json();if(!r.ok)throw Object.assign(Error(body.error||'다시 시도해 주세요.'),{status:r.status});return body;
+  const body=await r.json();if(!r.ok)throw Object.assign(Error(body.error||'다시 시도해 주세요.'),{status:r.status});
+  if(method!=='GET'&&path.startsWith(posts)&&!file)invalidateVideoBrowse();
+  return body;
  }
  function video(p){
   if(p.isScript)return '<video playsinline hidden></video>';
@@ -82,7 +84,7 @@ const VideoDubbing=(()=>{
   };
   return `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><path d="${paths[kind]}"/></svg>`;
  };
- const menus={home:'더빙 홈',clips:'장면 찾기',open:'배역 모집',rooms:'더빙룸',complete:'완성작',mine:'내 작업',saved:'보관함'};
+ const menus={home:'더빙 홈',clips:'장면 찾기',open:'배역 모집',rooms:'더빙룸',mine:'내 작업',saved:'보관함'};
  const nav=key=>`<nav class="vd-tabs" aria-label="영상 더빙 메뉴">${Object.entries(menus).map(([k,v])=>`<a href="#video-dubbing/${k}" ${k===key?'class="active" aria-current="page"':''}>${v}</a>`).join('')}<a href="#karaoke/dubbing?tab=discover">대본 작업</a></nav>`;
  function centerTab(el){
   const strip=one(el,'.vd-tabs'),item=one(strip,'[aria-current]');
@@ -126,7 +128,7 @@ const VideoDubbing=(()=>{
   return link(p.id,`<img alt="" loading="lazy" src="${media(p,'poster')}"><span><b>${esc(p.title)}</b><small>${esc(p.name)} · ${fmt(p.ms).split('.')[0]} · 배역 ${p.roleCount}개</small></span>${mark('right')}`,'vd-work-link');
  }
  async function portal(el){
-  const [library,open,works,rooms]=await Promise.all([catalog('source',{sort:'popular'}),catalog('open'),catalog('complete',{sort:'popular'}),voiceRequest('rooms').catch(()=>null)]);
+  const [library,open,rooms]=await Promise.all([catalog('source',{sort:'popular'}),catalog('open'),voiceRequest('rooms').catch(()=>null)]);
   if(!el.isConnected)return;
   const available=library.items.filter(x=>x.enabled);
   const playing=rooms?.rooms.filter(r=>r.videoMode);
@@ -145,7 +147,7 @@ const VideoDubbing=(()=>{
      ${open.items.length?open.items.slice(0,3).map(sceneRow).join(''):`<div class="vd-empty">일부 배역을 녹음하고 함께할 사람을 모집해 보세요.${link('clips','장면 찾기')}</div>`}
     </div></section>
    </div>
-   ${works.items.length?`<section class="vd-shelf">${head('인기 완성작','complete',works.total)}<div class="vd-strip">${works.items.slice(0,6).map(card).join('')}</div></section>`:''}${alerts}`;
+   ${alerts}`;
   bindShelves(el);
   const mic=one(el,'.vd-mic-box'),toggle=one(el,'[data-v=micCheck]');let tools;
   toggle.onclick=()=>{
@@ -196,20 +198,111 @@ const VideoDubbing=(()=>{
   };
   await load(true);
  }
+ // Round a range instead of showing an exact countdown for a variable server workload.
+ const timeLabel=n=>[n>=60?Math.floor(n/60)+'분':'',n%60?n%60+'초':''].filter(Boolean).join(' ')||'0초';
+ function timeRange(seconds,measured=false){
+  if(!Number.isFinite(seconds)||seconds<=0)return '';
+  if(seconds<=6)return '약 5초';
+  const unit=seconds>300?30:seconds>60?10:5;
+  const low=Math.max(unit,Math.floor(seconds*(measured ? .8 : .7)/unit)*unit);
+  const high=Math.max(low+unit,Math.ceil(seconds*(measured?1.3:1.6)/unit)*unit);
+  return '약 '+timeLabel(low)+'~'+timeLabel(high);
+ }
+ function sendVideo(path,file,onProgress){
+  if(typeof XMLHttpRequest==='undefined')return request(path,'PUT',file);
+  return new Promise((resolve,reject)=>{
+   const xhr=new XMLHttpRequest();
+   xhr.open('PUT',path);
+   xhr.setRequestHeader('Content-Type',file.type||'application/octet-stream');
+   xhr.responseType='json';
+   const start=performance.now();
+   xhr.upload.onprogress=e=>onProgress(e.loaded,e.lengthComputable?e.total:file.size,(performance.now()-start)/1000);
+   xhr.onerror=xhr.onabort=()=>reject(Error('파일 전송이 중단되었습니다. 연결을 확인하고 다시 시도해 주세요.'));
+   xhr.onload=()=>xhr.status>=200&&xhr.status<300&&xhr.response?.id?resolve(xhr.response):
+    reject(Error(xhr.response?.error||'영상 전송을 완료하지 못했습니다. 다시 시도해 주세요.'));
+   xhr.send(file);
+  });
+ }
  async function studio(el,previous){
   let origin=previous,job,stop=false,src='',file;
-  registerRouteCleanup(()=>{stop=true;URL.revokeObjectURL(src);});
+  registerRouteCleanup(()=>{stop=true;clearTimeout(previewTimer);URL.revokeObjectURL(src);});
   el.innerHTML=title('영상 등록')+`<div class="vd-columns"><section><video playsinline controls></video>
    <label>영상 파일<input type="file" name="file" accept="video/mp4,video/webm,video/quicktime"></label>
    <div class="vd-row"><label>시작(초)<input type="number" name="from" min="0" step=".01" value="0"></label><label>사용 길이(초)<input type="number" name="ms" min=".3" max="150" step=".01" value="15"></label></div>
    <small>MP4 · MOV · WebM, 최대 96MB. 사용할 구간은 150초 이내로 선택해 주세요.</small>
    <div class="vd-row">${checked('stt','자동 자막',true)}${checked('mr','MR로 배경음 유지')}${checked('guide','원본 가이드 제공')}</div>
    ${checked('rights','영상·음악·대사와 더빙, 선택한 가이드의 이용 허락을 받았습니다.')}
+   <div class="vd-job-time" hidden><div><strong role="status"></strong><b></b></div><progress aria-label="영상 파일 전송" max="100" hidden></progress><small></small></div>
    <div class="vd-row">${tag('process','영상 처리','class="vd-main"')}${tag('cancel','처리 취소','hidden')}${tag('retry','재시도','hidden')}</div>${alerts}
    </section><aside><label>제목<input name="title" maxlength="100"></label><label>소개<textarea name="description" maxlength="800"></textarea></label>
    <label>원본 출처·권리자<input name="credit" maxlength="250" placeholder="창작자 또는 원본 링크"></label><label>장르<input name="genre"></label><label>대사 언어<select name="language"><option value="">미지정</option>${options(languages)}</select></label><label>태그<input name="tags"></label>
    ${checked('allows','더빙과 합작 허용',true)}</aside></div><section class="vd-edit" hidden></section>`;
   const v=one(el,'video'),edit=one(el,'.vd-edit'),btn=k=>one(el,'[data-v="'+k+'"]');
+  const panel=one(el,'.vd-job-time'),bar=one(panel,'progress'),heading=one(panel,'strong'),estimate=one(panel,'b'),hint=one(panel,'small');
+  let revision=0,previewTimer,plan=null;
+  const settings=()=>({ms:Math.round(+text(el,'ms')*1000),guide:input(el,'guide').checked,mr:input(el,'mr').checked,stt:input(el,'stt').checked});
+  const working=enabled=>{
+   btn('process').disabled=btn('retry').disabled=enabled;
+   for(const key of ['file','from','ms','guide','mr','stt','rights'])input(el,key).disabled=enabled;
+   if(enabled){clearTimeout(previewTimer);revision++;btn('retry').hidden=true;note(el,'');}
+   else{panel.hidden=true;btn('cancel').hidden=true;}
+  };
+  function showTime(label,time,details,percent){
+   if(stop)return;
+   panel.hidden=false;
+   if(heading.textContent!==label)heading.textContent=label;
+   estimate.textContent=time;hint.textContent=details;
+   bar.hidden=percent==null;
+   if(percent!=null)bar.value=percent;
+  }
+  function preview(){
+   if(stop||btn('process').disabled)return;
+   const ticket=++revision,options=settings();
+   clearTimeout(previewTimer);plan=null;panel.hidden=true;
+   if(!file||file.size>96000000||!(options.ms>=300&&options.ms<=150000))return;
+   btn('retry').hidden=true;
+   previewTimer=setTimeout(async()=>{
+    try{
+     const q=new URLSearchParams(Object.entries(options).map(([k,v])=>[k,String(+v)]));
+     const timing=await request(jobs+'/estimate?'+q);
+     if(stop||ticket!==revision)return;
+     plan=timing;
+     const duration=timing.wait==null?'대기 시간 미정':timeRange(timing.wait+timing.seconds,timing.measured);
+     const ahead=timing.ahead?'앞선 영상 '+timing.ahead+(timing.wait==null?'건 이상':'건')+' · ':'';
+     showTime('전송 후 예상 시간',duration,ahead+'파일 전송 시간 제외 · 서버 상황에 따라 달라집니다.');
+    }catch{ /* A missing estimate must never prevent processing a file. */ }
+   },260);
+  }
+  for(const key of ['ms','mr','guide','stt'])input(el,key).addEventListener('input',preview);
+  function transfer(loaded,total,elapsed){
+   const percent=total>0?Math.min(100,Math.floor(100*loaded/total)):0;
+   const seconds=loaded>0&&total>loaded&&elapsed>=.5?(total-loaded)*elapsed/loaded:0;
+   const size=value=>(value/1e6).toFixed(1)+' MB';
+   const label=percent===100?'서버 수신 확인 중':'파일 전송 중';
+   const details=seconds?'전송 완료까지 '+timeRange(seconds,true):percent===100?'파일을 확인하고 있습니다.':'전송 속도를 측정하고 있습니다.';
+   showTime(label,percent+'%',size(loaded)+' / '+size(total)+' · '+details,percent);
+  }
+  function showJob(state,options){
+   if('timing' in state)plan=state.timing;
+   const elapsed=state.stepSeconds||0;
+   if(state.state==='receiving')return showTime('파일 수신 중','','서버에서 파일을 확인하고 있습니다.');
+   if(state.state==='queued'){
+    const ahead=plan?.ahead?'앞선 영상 '+plan.ahead+(plan.wait==null?'건 이상':'건')+' · ':'';
+    const late=plan&&!plan.ahead&&elapsed>15;
+    const wait=plan?.wait==null?'대기 시간 확인 중':plan.ahead?'예상 대기 '+timeRange(plan.wait):
+     late?'예상보다 늦어지고 있습니다':'15초 이내 시작 예상';
+    const tail=plan?'처리 예상 '+timeRange(plan.seconds,plan.measured):'처리 순서를 확인하고 있습니다.';
+    return showTime('처리 대기 중',wait,ahead+timeLabel(elapsed)+' 대기 · '+tail);
+   }
+   const names={verify:'영상 검사 중',captions:options.stt?'자동 자막 인식 중':'음성 확인 중',separate:options.mr?'MR 분리 중':'배경음 설정 중',encode:'영상 변환 중',upload:'결과 저장 중'};
+   const order=Object.keys(names),pos=order.indexOf(state.step);
+   const stages=plan?.stages;
+   const late=stages&&pos>=0&&elapsed>Math.max(15,stages[state.step]*1.8);
+   const seconds=stages&&pos>=0?order.slice(pos+1).reduce((n,k)=>n+stages[k],Math.max(0,stages[state.step]-elapsed)):0;
+   const left=late||!stages||pos<0?'남은 시간 확인 중':seconds<=6&&state.step==='upload'?'마무리 중':'완료까지 '+timeRange(Math.max(1,seconds),plan.measured);
+   const detail=late?'예상보다 오래 걸리고 있습니다.':state.step==='upload'?'변환한 영상과 음성을 저장하고 있습니다.':'처리가 끝나면 대사를 편집할 수 있습니다.';
+   showTime(names[state.step]||'영상 처리 중',left,'현재 단계 '+timeLabel(elapsed)+' 경과 · '+detail);
+  }
   let roles=[],lines=[];
   const tiles=()=>all(edit,'.vd-character').map(row=>({id:row.dataset.key,name:text(row,'name'),color:text(row,'color'),frame:+row.dataset.frame}));
   const cues=()=>all(edit,'.vd-cue').map(row=>{
@@ -236,35 +329,57 @@ const VideoDubbing=(()=>{
    input(el,'rights').checked=false;redraw();
   }
   input(el,'file').onchange=()=>{
-   file=input(el,'file').files[0];if(!file)return;
+   file=input(el,'file').files[0];preview();note(el,'');if(!file)return;
    job=null;edit.hidden=true;URL.revokeObjectURL(src);v.src=src=URL.createObjectURL(file);
-   v.onloadedmetadata=()=>{input(el,'ms').value=Math.min(150,Math.floor(v.duration*100)/100);v.onloadedmetadata=null;};
+   v.onloadedmetadata=()=>{input(el,'ms').value=Math.min(150,Math.floor(v.duration*100)/100);v.onloadedmetadata=null;preview();};
   };
   async function watch(){
+   const options=settings();
+   let lastTiming=0;
+   if(stop)return;
    btn('cancel').hidden=false;
-   const status={upload:'파일 전송',verify:'영상 검사',captions:'자막 인식',separate:'음성 분리',encode:'영상 압축',uploading:'저장',done:'완료'};
-   while(!stop&&job&&['queued','receiving','running'].includes(job.state)){
-    note(el,job.state==='queued'?'처리 대기 중입니다.':(status[job.step]||'처리')+' 중입니다.');
-    await new Promise(ok=>setTimeout(ok,1800));if(stop||!job)return;
-    job=await request(jobs+'/'+job.id);
+   while(!stop&&['queued','receiving','running'].includes(job.state)){
+    showJob(job,options);
+    if(lastTiming)await new Promise(ok=>setTimeout(ok,1800));
+    if(stop)return;
+    const refresh=!lastTiming||job.state==='queued'&&Date.now()-lastTiming>=10000;
+    if(refresh)lastTiming=Date.now();
+    job=await request(jobs+'/'+job.id+(refresh?'?timing=1':''));
    }
-   btn('cancel').hidden=true;btn('retry').hidden=job.state!=='failed';
+   if(stop)return;
+   btn('retry').hidden=job.state!=='failed';
    if(job.state==='ready')ready(job);else note(el,job.error||'처리가 취소되었습니다.');
   }
   el.onclick=e=>{
    const k=e.target.closest('[data-v]')?.dataset.v;if(!k)return;
    run(el,async()=>{
-    if(k==='cancel'){await request(jobs+'/'+job.id,'DELETE');return;}
-    if(k==='retry'){job=await request(jobs+'/'+job.id+'/retry','POST',{});await watch();return;}
-    if(k==='process'){
-     if(!file||file.size>96000000||!input(el,'rights').checked)throw Error('영상 파일과 이용 허락을 확인해 주세요.');
-     btn(k).disabled=true;
+    if(k==='cancel'){
+     btn('cancel').disabled=true;
+     try{await request(jobs+'/'+job.id,'DELETE');}finally{btn('cancel').disabled=false;}
+     return;
+    }
+    if(k==='retry'||k==='process'){
+     if(btn(k).disabled)return;
+     if(k==='process'&&(!file||!input(el,'rights').checked))throw Error('영상 파일과 이용 허락을 확인해 주세요.');
+     if(k==='process'&&file.size>96000000)throw Error('96MB 이하의 영상을 선택해 주세요.');
+     working(true);
      try{
-      const sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(n=>n.toString(16).padStart(2,'0')).join('');
-      job=await request(jobs,'POST',{sha256,from:Math.round(text(el,'from')*1000),ms:Math.round(text(el,'ms')*1000),rights:true,guide:input(el,'guide').checked,mr:input(el,'mr').checked,stt:input(el,'stt').checked});
-      if(job.state==='upload'){note(el,'파일을 전송하고 있습니다.');job=await request(jobs+'/'+job.id+'/source','PUT',file);}
+      if(k==='retry'){
+       showTime('다시 시도 중','','처리 순서를 확인하고 있습니다.');
+       job=await request(jobs+'/'+job.id+'/retry','POST',{});
+      }else{
+       showTime('영상 확인 중',plan?.wait!=null?'전송 후 '+timeRange(plan.wait+plan.seconds,plan.measured):'','동일한 영상이 등록되어 있는지 확인하고 있습니다.');
+       const sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(n=>n.toString(16).padStart(2,'0')).join('');
+       if(stop)return;
+       job=await request(jobs,'POST',{sha256,from:Math.round(text(el,'from')*1000),rights:true,...settings()});
+       if(job.state==='upload'){
+        transfer(0,file.size,0);
+        job=await sendVideo(jobs+'/'+job.id+'/source',file,transfer);
+       }
+      }
       await watch();
-     }finally{btn(k).disabled=false;}return;
+     }finally{if(!stop)working(false);}
+     return;
     }
     roles=tiles();lines=cues();const ri=roles.findIndex(r=>r.id===e.target.closest('.vd-character')?.dataset.key),i=lines.findIndex(l=>l.id===e.target.closest('.vd-cue')?.dataset.key),l=lines[i],at=Math.round(v.currentTime*1000);
     if(k==='addRole'&&roles.length<8)roles.push(newRole());
@@ -293,7 +408,12 @@ const VideoDubbing=(()=>{
   const taken=new Set(p.tracks.map(t=>t.role)),free=p.roles.filter(r=>!taken.has(r.id)),chosen=new Set();
   const join=p.kind==='open';
   const can=p.enabled&&free.length&&p.lines.length&&p.visibility==='public';
-  el.innerHTML=title(p.title)+`<div class="vd-columns"><section><div class="vd-screen">${video(p)}<div class="vd-caption"></div></div>
+  const ref=new URLSearchParams(location.hash.split('?')[1]);
+  const fromBrowse=p.kind==='complete'&&p.visibility==='public'&&ref.has('browse');
+  const backTab=['recommended','following','popular','latest'].includes(ref.get('browse'))?ref.get('browse'):'recommended';
+  const back=playHref('browse',backTab,ref.get('type')==='all'?'all':'dubbing');
+  const header=fromBrowse?`<div class="vd-heading"><a class="vd-back" href="${esc(back)}">${icon('chevron-left')}<span>둘러보기</span></a><h1>${esc(p.title)}</h1></div>`:title(p.title);
+  el.innerHTML=header+`<div class="vd-columns"><section><div class="vd-screen">${video(p)}<div class="vd-caption"></div></div>
    <div class="vd-row"><b>${kind(p)} · ${memberProfile(p.owner,p.name)}</b><small>${fmt(p.ms)} · 배역 ${p.roles.length}명 · 대사 ${p.lines.length}개</small></div>
    <p>${esc(p.description)}</p><small>출처 · ${esc(p.credit)}　${esc(p.genre)} ${esc(p.tags)}</small>
    <div class="vd-row">${p.kind!=='source'?link(p.version,'원본 영상') : link('rooms','더빙룸')}
@@ -357,9 +477,9 @@ const VideoDubbing=(()=>{
     }
    });
   };
-  if(p.kind==='source')for(const type of ['open','complete']){
-   const {items}=await request(posts+'?version='+p.id+'&kind='+type);
-   one(el,'.vd-siblings')?.insertAdjacentHTML('beforeend',`<h2>${type==='open'?'배역 모집':'완성작'}</h2><div class="vd-grid">${items.map(card).join('')||'<small>아직 등록된 작품이 없습니다.</small>'}</div>`);
+  if(p.kind==='source'){
+   const {items}=await request(posts+'?version='+p.id+'&kind=open');
+   one(el,'.vd-siblings')?.insertAdjacentHTML('beforeend',`<h2>배역 모집</h2><div class="vd-grid">${items.map(card).join('')||'<small>아직 등록된 작품이 없습니다.</small>'}</div>`);
   }
  }
  async function faces(el,p){
@@ -409,7 +529,7 @@ const VideoDubbing=(()=>{
     <div class="vd-actions">${tag('listen',icon('headphones')+' 원본 듣기')}${tag('rec',icon('mic')+' 녹음 시작','class="vd-main"')}${tag('redo',mark('redo')+' 재녹음')}</div>
     <div class="vd-row vd-review">${tag('check','내 목소리 듣기')}${tag('accept','이 녹음 사용','class="vd-main"')}${tag('discard','삭제')}${tag('preview','전체 듣기')}</div>
     <div class="vd-signal"><span>마이크 입력</span><meter min="0" max="1" value="0" aria-label="마이크 입력 크기"></meter></div>${alerts}<section class="vd-mix" hidden></section>
-   </section><aside><div class="vd-transcript"><h2>내 대사 <small>${lines.length}개</small></h2><div class="vd-lines"></div></div>
+   </section><aside><div class="vd-transcript"><h2>내 대사 <small>${lines.length}개</small></h2><div class="vd-lines" role="group" aria-label="내 대사 목록"></div></div>
     <h2>녹음 설정</h2>${p.guide?checked('guide','원본 음성 가이드',true)+range('guideVol','가이드 음량',.3):'<small>원본 음성이 없는 장면입니다.</small>'}
     ${p.tracks.length?range('partner','상대 배역 음량'):''}
     ${checked('repeat','원본 반복 재생')}<label class="vd-check">연습 속도<select name="speed"><option value=".75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option></select></label>
@@ -444,20 +564,27 @@ const VideoDubbing=(()=>{
   const release=p.isScript?readingTimeline(v,p):null;
   const followReading=p.isScript?readingPanel(el,p,lines[0].role):null;
   if(p.isScript)one(el,'.vd-face').hidden=true;
-  const close=()=>{destroyed=true;token++;clock.close();release?.();mic?.destroy();};
+  const transcript=one(el,'.vd-lines');
+  function revealCue(){
+   const selected=one(transcript,'[aria-pressed=true]');
+   if(!selected)return;
+   const box=transcript.getBoundingClientRect(),line=selected.getBoundingClientRect();
+   if(line.top<box.top||line.bottom>box.bottom)transcript.scrollTop+=line.top-box.top-Math.max(0,(box.height-line.height)/2);
+  }
+  const cueResize=new ResizeObserver(revealCue);
+  cueResize.observe(transcript);
+  const close=()=>{destroyed=true;cueResize.disconnect();token++;clock.close();release?.();mic?.destroy();};
   if(!room)registerRouteCleanup(close);
   function show(l){
    followReading?.(l);
    visibleLine=l;const role=byId(l.role);
    const pos=lines.indexOf(l);
    one(el,'[data-cue]').textContent=(pos+1)+' / '+lines.length;
-   const transcript=one(el,'.vd-lines');
    const selected=transcript.children[pos];
    if(selected){
     const prior=one(transcript,'[aria-pressed=true]');
     prior?.setAttribute('aria-pressed','false');selected.setAttribute('aria-pressed','true');
-    const box=transcript.getBoundingClientRect(),line=selected.getBoundingClientRect();
-    if(line.top<box.top||line.bottom>box.bottom)transcript.scrollTop+=line.top-box.top-8;
+    revealCue();
    }
    for(const c of all(el,'canvas[data-role]'))c.hidden=c.dataset.role!==l.role;
    const b=one(el,'.vd-script b');b.textContent=role.name;b.style.color=role.color;
@@ -493,7 +620,6 @@ const VideoDubbing=(()=>{
    btn('accept').hidden=btn('discard').hidden=!candidate;
    btn('check').hidden=!candidate&&!takes.has(l.id);
    btn('preview').hidden=!complete()||!!candidate;one(el,'.vd-mix').hidden=!complete()||!!candidate;
-   const transcript=one(el,'.vd-lines');
    if(!transcript.childElementCount)transcript.innerHTML=lines.map((x,i)=>tag('jump',
     `<small>${fmt(x.start).split('.')[0]}</small><span>${esc(x.text||'자유 연기')}</span><i></i>`,`data-i="${i}"`)).join('');
    for(const b of transcript.children){
@@ -755,7 +881,7 @@ const VideoDubbing=(()=>{
   const display=one(el,'.vd-display'),ctrl=one(el,'.vd-controls');
   const send=async(op,body={})=>{
    const result=await request(base+'/'+op,'POST',{session:d.session,generation:s.generation,...body});
-   if(result.dub)c.acceptState(result);else if(result.id)note(el,'완성작을 게시했습니다. 내 작업에서 확인해 주세요.');
+   if(result.dub)c.acceptState(result);else if(result.id){invalidateVideoBrowse();note(el,'완성작을 게시했습니다. 둘러보기에서 확인해 주세요.');}
   };
   const name=uid=>esc(c.state.members.find(m=>m.id===uid)?.name||'퇴장');
   const key=JSON.stringify([d,s.self,s.generation,s.room.visibility,s.members.map(m=>[m.id,m.name,m.profile_id,m.image_version,m.muted]),s.room.host_id,host]);
@@ -1029,7 +1155,7 @@ const VideoDubbing=(()=>{
    if(key==='new')return studio(el);
    if(key==='rooms')return lobby(el);
    if(key==='home')return portal(el);
-   if(['clips','open','mine','saved','complete'].includes(key))return browse(el,key);
+   if(['clips','open','mine','saved'].includes(key))return browse(el,key);
    const p=await request(url(encodeURIComponent(key)));if(el.isConnected)await detail(el,p);
   });
  }

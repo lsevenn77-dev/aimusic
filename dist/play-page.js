@@ -53,6 +53,7 @@ function dubTabs(s,raw){
 }
 function playAlias(hash){
  const [route,query='']=hash.replace(/^#/,'').split('?'),q=new URLSearchParams(query);
+ if(route==='video-dubbing/complete')return playHref('browse','recommended','dubbing');
  if((route==='dubbing'||route==='karaoke/dubbing')&&!query)return '#video-dubbing/home';
  if(route==='karaoke/dubbing'&&q.get('tab')!=='mine'&&!q.has('project')){
   if(q.get('section')==='rank')return communityRankingHref({category:'dubbing',period:'week'});
@@ -149,7 +150,12 @@ function playMusicCard(t,action){
   html=html.replace('</article>',`<a class="small-button play-record-link" href="${esc(href)}">${icon('mic')}${action==='duet'?'듀엣 참여':'노래하기'}</a></article>`);}
  return html;
 }
-function playDubbingCard(p){
+function playDubbingCard(p,selection){
+ if(p.format==='video'){
+  const id=encodeURIComponent(p.id),back=new URLSearchParams({browse:selection.tab,type:selection.type});
+  const href='#video-dubbing/'+id+'?'+esc(back.toString());
+  return `<article class="album-card"><div class="album-art-wrap"><a href="${href}" aria-label="${esc(p.title)} 영상 더빙 보기"><img class="album-art cover play-dubbing-art" src="/api/video/posts/${id}/media/poster" alt="" width="640" height="640" loading="lazy" decoding="async"><span class="play-video-label">영상 더빙</span></a></div><div class="album-title-row"><a class="album-title play-work-title" href="${href}">${playTypeIcon('dubbing')}<span>${esc(p.title)}</span></a></div><span class="album-artist">${userNickname(p.ownerName,{userId:p.ownerId})}</span></article>`;
+ }
  const href='#dubbing/'+encodeURIComponent(p.id);
  return `<article class="album-card"><div class="album-art-wrap"><a href="${href}" aria-label="${esc(p.title)} 작품 보기"><img class="album-art cover play-dubbing-art" src="${esc(p.posterUrl||AifectDubbing.dubbingGenreArtwork(p.genres))}" alt="" width="640" height="640" loading="lazy" decoding="async"></a><button type="button" class="card-play" data-mp-dubbing-play="${esc(p.id)}" aria-label="${esc(p.title)} 더빙 듣기">${icon('ui-play-action',36)}</button></div><div class="album-title-row"><a class="album-title play-work-title" href="${href}">${playTypeIcon('dubbing')}<span>${esc(p.title)}</span></a></div><span class="album-artist">${userNickname(p.ownerName,{userId:p.ownerId})}</span></article>`;
 }
@@ -216,7 +222,7 @@ function playResults(view){
  if(!items.length)return playEmpty(s.tab==='following'?'팔로잉한 창작자의 완성작을 기다립니다':'아직 표시할 작품이 없습니다',s.mode==='browse'?'공개 완료된 솔로·듀엣·더빙이 여기에 모입니다.':s.mode==='dubbing'?'공개된 극본을 둘러보거나 내 이야기를 시작해 보세요.':'MR이 준비된 곡과 참여할 수 있는 듀엣이 여기에 모입니다.',s.mode==='dubbing'?'#dubbing/new':undefined,'더빙 만들기');
  if(s.mode==='dubbing')return s.tab==='mine'?playProjectRows(items,s.tab):dubbingCastingHTML(view);
  if(s.mode==='song')return `<div class="play-song-unified">${playSongRows(items,s.tab)}</div>`;
- return `<div class="home-music-grid play-grid">${items.map(t=>t.type==='dubbing'?playDubbingCard(t):playMusicCard(t,s.mode==='song'?(s.tab==='duets'?'duet':'song'):null)).join('')}</div>`;
+ return `<div class="home-music-grid play-grid">${items.map(t=>t.type==='dubbing'?playDubbingCard(t,s):playMusicCard(t,s.mode==='song'?(s.tab==='duets'?'duet':'song'):null)).join('')}</div>`;
 }
 const playNavigationCache=new Map();
 const playCacheAccount=()=>typeof me==='undefined'?'guest':me?.id||'guest';
@@ -229,6 +235,9 @@ function cachedPlayView(raw){
  if(!entry)return null;
  if(entry.revision!==playCacheRevision()||entry.until<=Date.now()){playNavigationCache.delete(key);return null;}
  return {...entry.view,play:{...entry.view.play},items:[...entry.view.items],tracks:[...entry.view.tracks]};
+}
+function invalidateVideoBrowse(){
+ for(const [key,{view}] of playNavigationCache)if(view.play.mode==='browse'&&['all','dubbing'].includes(view.play.type))playNavigationCache.delete(key);
 }
 function cachePlayView(view){
  if(view.query||view.pending||view.error||view.gated||view.play.mode==='song'&&view.play.tab==='drafts'||view.account!==playCacheAccount()||view.revision!==playCacheRevision())return;
