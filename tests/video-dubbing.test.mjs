@@ -448,7 +448,7 @@ test('video | lift a quiet performance once across cues, exclude preroll and sav
  const corrected=await capturedVideoClock(input).finish(lines,true);
  const manual=await capturedVideoClock(input).finish(lines,false);
  const gain=corrected[0].level.gain;
- assert.ok(gain>2.8&&gain<3.4);
+ assert.ok(gain>3.8&&gain<4.3);
  for(const [i,take] of corrected.entries()){
   assert.equal(take.level.gain,gain);
   assert.equal(take.volume,1);
@@ -463,19 +463,23 @@ test('video | lift a quiet performance once across cues, exclude preroll and sav
 
 test('video | voice lift respects the sensitivity control, headroom, noise floor and sample rate',()=>{
  const code=readFileSync(new URL('../dist/video-audio.js',import.meta.url),'utf8');
- const measure=vm.runInNewContext(code+';videoVoiceLevel');
+ const {measure,apply}=vm.runInNewContext(code+';({measure:videoVoiceLevel,apply:videoApplyLevel})');
  for(const rate of [44100,48000]){
   const tone=amp=>Float32Array.from({length:rate},(_,i)=>amp*Math.sin(2*Math.PI*300*i/rate));
   const level=(samples,sensitivity=1)=>measure([samples],rate,sensitivity);
   assert.equal(level(tone(.4)).gain,1);
-  assert.equal(level(tone(.008)).gain,8);
+  assert.equal(level(tone(.008)).gain,24);
   assert.equal(level(tone(.001)).gain,1);
   assert.equal(level(new Float32Array(rate)).weak,true);
   assert.equal(level(new Float32Array(rate).fill(.25)).gain,1);
   const click=new Float32Array(rate);click[20]=.4;
   assert.equal(level(click).gain,1);
   const hot=tone(.03);hot[rate/2]=1.25;
-  assert.ok(level(hot).gain*1.25<=.891);
+  const gain=level(hot).gain;
+  assert.ok(gain>6);
+  apply(hot,rate,gain);
+  assert.ok(hot.every(x=>Math.abs(x)<.891));
+  assert.ok(hot.slice(-rate/5).some(x=>Math.abs(x)>.18));
   assert.ok(Math.abs(level(tone(.05)).gain-level(tone(.10),2).gain)<.001);
  }
 });
@@ -498,4 +502,111 @@ test('video | recording guide starts at half the former 30 percent, independent 
  assert.deepEqual(Array.from(select('listen',false,initial)),[1]);
  assert.deepEqual(Array.from(select('check',true,initial)),[.65]);
  assert.deepEqual(Array.from(select('preview',true,initial)),[.7,.9]);
+});
+
+
+const videoClockCode=readFileSync(new URL('../dist/video-audio.js',import.meta.url),'utf8');
+test('video | reference gain uses only my exact speaking windows, with fallback and an independent manual mode',async()=>{
+ const target=[{id:'a',start:500,end:1500}],rate=48000;
+ const sig=(amp,i)=>amp*Math.sin(i*2*Math.PI*400/rate);
+ const pcm=Float32Array.from({length:rate*2},(_,i)=>sig(.018,i));
+ const ref=Float32Array.from(pcm,(_,i)=>sig((i<24000||i>=72000) ? .98 : .29,i));
+ const guide={sampleRate:rate,getChannelData:()=>ref};
+ const [t]=await capturedVideoClock(pcm).finish(target,true,guide);
+ const [noGuide]=await capturedVideoClock(pcm).finish(target,true);
+ const [manual]=await capturedVideoClock(pcm).finish(target,false,guide);
+ assert.ok(Math.abs(t.level.gain-.29/.018)<.01);
+ assert.ok(t.level.gain>noGuide.level.gain&&noGuide.level.gain>8);
+ assert.ok(Math.abs(t.buffer.samples[30]-.29)<.0001);
+ assert.equal(manual.level,null);
+ assert.equal(Buffer.compare(t.bytes,encodeWav([t.buffer.samples],rate)),0);
+ assert.ok(ref[30]>.97);
+});
+
+test('video | keep early speech and exact final samples with or without a pause, never copy unrelated countdown audio',async()=>{
+ const rate=48000,tone=(i,hz)=>.075*Math.sin(i*2*Math.PI*hz/rate);
+ for(const pause of [true,false]){
+  const src=Float32Array.from({length:2*rate},(_,i)=>{
+   const ms=i/48;
+   if(ms<310)return tone(i,110);
+   if(ms<380||pause&&ms>=690&&ms<950)return 0;
+   return tone(i,ms<500?440:220);
+  });
+  const [audio]=await capturedVideoClock(src).finish([{id:'line',start:500,end:1500}],false);
+  const out=audio.buffer.samples;
+  assert.equal(out.length,rate);
+  assert.equal(audio.bytes.byteLength,44+2*rate);
+  assert.ok(out.slice(0,480).every(x=>x===0));
+  assert.deepEqual(out.slice(480,480*7),src.slice(380*48,440*48));
+  assert.deepEqual(out.slice(-960),src.slice(1480*48,1500*48));
+  if(pause)assert.deepEqual(out.slice(-rate/2),src.slice(rate,rate*1.5));
+ }
+});
+
+test('video | retain an early attack at film zero, exclude stopped sounds, constant noise and other joined lines',async()=>{
+ const {recover,append}=vm.runInNewContext(videoClockCode+';({recover:videoRecoverOnset,append:videoAppendChunk})');
+ for(const rate of [44100,48000]){
+  const frame=rate/100,sine=i=>.03*Math.sin(2*Math.PI*440*i/rate);
+  const cap={started:false,chunks:[],rate};
+  for(let i=-300;i<0;i++)append(cap,{t:5+i/100,d:Float32Array.from({length:frame},(_,j)=>i<-9?0:sine(j))});
+  assert.ok(cap.chunks.length<=37);
+  const before=placeChunks(cap.chunks,5-.22,rate,22*frame);
+  const raw=Float32Array.from({length:rate},(_,i)=>i<frame*4?sine(i)*2:0);
+  const samples=raw.slice();recover(samples,before,rate);
+  assert.notDeepEqual(samples,raw);
+  assert.deepEqual(samples.slice(frame,2*frame),before.slice(-9*frame,-8*frame));
+  const stopped=before.slice();stopped.fill(0,-2*frame);
+  for(const other of [stopped,Float32Array.from(before,(_,i)=>sine(i)),new Float32Array(before.length)]){
+   const keep=raw.slice();recover(keep,other,rate);assert.deepEqual(keep,raw);
+  }
+  const n=cap.chunks.length;cap.prior=[];append(cap,{t:1,d:raw});
+  cap.started=true;cap.windows=[{start:-Infinity,end:2,shift:0}];append(cap,{t:2,d:raw});
+  assert.equal(cap.chunks.length,n);
+ }
+ const lines=videoRecordingWindows([videoTurns(turnFixture().lines)[0]]);
+ const raw=Float32Array.from({length:48000*4},(_,i)=>i<1.4*48000?0:.08*Math.sin(i/42));
+ const takes=await capturedVideoClock(raw).finish(lines,false);
+ assert.deepEqual(takes[1].buffer.samples,raw.slice(1500*48,2500*48));
+});
+
+test('video | isolate voice check and restore mute state, both room modes use levelled recordings',()=>{
+ const code=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
+ const start=code.slice(code.indexOf('  let activity='),code.indexOf('  const complete='));
+ const mute=code.match(/if\(which==='check'\)\{restoreReview=[^}]+\}/)[0];
+ for(const muted of [false,true]){
+  const v={muted};
+  const actions=vm.runInNewContext(start+";({check(which){"+mute+"},endReview})",{v});
+  actions.check('check');assert.equal(v.muted,true);
+  actions.endReview();actions.endReview();assert.equal(v.muted,muted);
+  actions.check('listen');assert.equal(v.muted,muted);
+ }
+ assert.match(code,/clock\.stop\(\);endReview\(\)/);
+ assert.match(code,/playing=recording=false;endReview\(\)/);
+ assert.match(code,/clock\.finish\(list,is\('autoLevel'\),guide\?\.buffer\)/);
+ assert.match(code,/clock\.finish\(p\.lines\.filter\(l=>l\.role===role\),autoLevel\(\),reference\)/);
+ assert.match(code,/c\.videoDispose=recorder\(inner,p,new Set\(\[role\]\)/);
+ assert.match(code,/const capture=!blind&&role&&d\.record&&d\.phase==='playing'/);
+});
+
+test('video | short buffering at the cue boundary never drops a full recorder message',()=>{
+ const {Clock,append}=vm.runInNewContext(videoClockCode+';({Clock:VideoDubClock,append:videoAppendChunk})',{
+  AbortController,document:new EventTarget(),window:new EventTarget(),requestAnimationFrame:()=>0
+ });
+ const rate=48000;
+ const video=Object.assign(new EventTarget(),{paused:false,seeking:false,currentTime:.02,readyState:4,playbackRate:1});
+ const clock=new Clock(video);
+ const cap=clock.capture={started:true,zero:5,rate,chunks:[]};
+ clock.ctx={currentTime:5.02};clock.until=1000;
+ video.dispatchEvent(new Event('waiting'));
+ video.dispatchEvent(new Event('waiting'));
+ clock.ctx.currentTime=5.03;
+ video.dispatchEvent(new Event('playing'));
+ const data=Float32Array.from({length:4096},(_,i)=>i<960 ? .1 : i<1440 ? .95 : .2);
+ append(cap,{t:5,d:data});
+ append(cap,{t:5+4096/rate,d:new Float32Array(4096).fill(.35)});
+ const actual=placeChunks(cap.chunks,5,rate,4096*2-480);
+ assert.equal(actual.length,7712);
+ assert.ok(actual.subarray(0,960).every(x=>Math.abs(x-.1)<1e-6));
+ assert.ok(actual.subarray(960,3616).every(x=>Math.abs(x-.2)<1e-6));
+ assert.ok(actual.subarray(3616).every(x=>Math.abs(x-.35)<1e-6));
 });
