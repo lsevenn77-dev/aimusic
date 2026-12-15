@@ -588,7 +588,14 @@ const VideoDubbing=(()=>{
     const l=lines.find(l=>t<l.end)||lines.at(-1);if(visibleLine!==l)show(l);
    }
    const l=visibleLine,remain=l.start-t;
-   one(el,'.vd-count').textContent=recording&&remain>0&&remain<=preroll?Math.ceil(remain/1000):'';
+   const count=one(el,'.vd-count');
+   if(recording&&clock.capture?.started){
+    const label=remain>0&&remain<=preroll?String(Math.ceil(remain/1000)):remain<=0&&remain> -430?'시작':'';
+    if(count.textContent!==label){
+     count.textContent=label;
+     if(label==='시작')note(el,'녹음 중입니다. 중단하면 이번 녹음은 저장되지 않습니다.');
+    }
+   }else if(!recording)count.textContent='';
    if(t-prevDraw>45||prevDraw>t){draw(t);prevDraw=t;}
   });
   const release=p.isScript?readingTimeline(v,p):null;
@@ -706,17 +713,20 @@ const VideoDubbing=(()=>{
     one(el,'.vd-screen').scrollIntoView({block:'center',behavior:'instant'});
    }
    try{
+    const from=full?0:rec?Math.max(0,l.start-preroll):l.start,end=full?p.ms:l.end;
     if(rec){
-     await clock.arm(mic,{device:text(el,'device'),noise:is('noise'),gain:+text(el,'gain')});
+     note(el,'마이크 준비 중입니다.');
+     await clock.arm(mic,{device:text(el,'device'),noise:is('noise'),gain:+text(el,'gain'),waitForInput:true});
+     if(destroyed||turn!==token)return;
+     await clock.seek(from);
      void devices();
     }else await clock.unlock();
     if(destroyed||turn!==token)return;
-    // Start the picture a fraction early so a seek cannot skip the attack.
-    const from=full?0:Math.max(0,l.start-(rec?preroll:which==='check'?180:0)),end=full?p.ms:l.end;
     const layers=which==='listen'?[{...guide,volume:1}]:which==='check'?playback(l):
      which==='preview'?[...partner,...takes.values()]:[...partner,...(guide?[guide]:[])];
     if(rec){
      // The off-video wait and on-video lead-in share one countdown.
+     note(el,'숫자 1부터 첫소리를 보호합니다. ‘시작’에 맞춰 말해 주세요.');
      const lead=(full?lines[0]:l).start-from;
      for(let left=preroll;left>lead;left-=1000){
       one(el,'.vd-count').textContent=Math.ceil(left/1000);
@@ -727,7 +737,7 @@ const VideoDubbing=(()=>{
     // The video contains MR, while the microphone plays on the audio clock.
     // Isolate the voice only for this check and restore the user's mute state.
     if(which==='check'){restoreReview=v.muted;v.muted=true;}
-    preparing=false;playing=true;recording=rec;update();note(el,rec?'녹음 중입니다. 중단하면 이번 녹음은 저장되지 않습니다.':which==='check'?'내 목소리만 재생 중입니다.':'');
+    preparing=false;playing=true;recording=rec;update();note(el,rec?'숫자 1부터 첫소리를 보호합니다. ‘시작’에 맞춰 말해 주세요.':which==='check'?'내 목소리만 재생 중입니다.':'');
     await clock.play(from,end,layers,which==='listen'?+text(el,'speed'):1,()=>run(el,async()=>{
      playing=recording=false;endReview();clock.silence();clock.layers=[];
      if(which==='check')note(el,'');
@@ -745,7 +755,7 @@ const VideoDubbing=(()=>{
       }
       if(which==='listen'&&is('repeat')&&!destroyed)return perform('listen');
      }finally{if(!destroyed)update();}
-    }));
+    }),which==='check');
    }catch(e){await cancel();throw e;}
   }
   function mixer(){

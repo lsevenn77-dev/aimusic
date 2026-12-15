@@ -549,7 +549,7 @@ test('video | retain an early attack at film zero, exclude stopped sounds, const
   const frame=rate/100,sine=i=>.03*Math.sin(2*Math.PI*440*i/rate);
   const cap={started:false,chunks:[],rate};
   for(let i=-300;i<0;i++)append(cap,{t:5+i/100,d:Float32Array.from({length:frame},(_,j)=>i<-9?0:sine(j))});
-  assert.ok(cap.chunks.length<=37);
+  assert.ok(cap.chunks.length>=110&&cap.chunks.length<=122);
   const before=placeChunks(cap.chunks,5-.22,rate,22*frame);
   const raw=Float32Array.from({length:rate},(_,i)=>i<frame*4?sine(i)*2:0);
   const samples=raw.slice();recover(samples,before,rate);
@@ -609,4 +609,80 @@ test('video | short buffering at the cue boundary never drops a full recorder me
  assert.ok(actual.subarray(0,960).every(x=>Math.abs(x-.1)<1e-6));
  assert.ok(actual.subarray(960,3616).every(x=>Math.abs(x-.2)<1e-6));
  assert.ok(actual.subarray(3616).every(x=>Math.abs(x-.35)<1e-6));
+});
+
+
+test('video | onset keeps the leading count-in consonant across a pause, even on short lines',async()=>{
+ for(const early of [120,350,650,950,1000]){
+  const rate=48000,ms=1200;
+  const signal=Float32Array.from({length:rate*3},(_,i)=>{
+   const at=i/48-ms;
+   if(at< -early||at>700||at>=-40&&at<20)return 0;
+   return .04*Math.sin(2*Math.PI*(at< -early+60?730:250)*at/1000);
+  });
+  const [take]=await capturedVideoClock(signal).finish([{id:'early',start:ms,end:ms+950}],false);
+  const offset=early===1000?0:10;
+  const attack=take.buffer.samples.slice(offset*48,(offset+30)*48);
+  assert.deepEqual(attack,signal.slice((ms-early)*48,(ms-early+30)*48));
+  assert.equal(take.bytes.length,44+950*96);
+ }
+});
+
+test('video | onset ignores isolated taps, steady noise and the count before one',()=>{
+ const recover=vm.runInNewContext(videoClockCode+';videoRecoverOnset');
+ for(const rate of [44100,48000]){
+  const frame=rate/100,before=new Float32Array(110*frame);
+  for(let i=0;i<6*frame;i++)before[i]=.2*Math.sin(i/20);
+  before[100*frame]=.9;
+  const out=Float32Array.from({length:rate},(_,i)=>.06*Math.sin(i/15));
+  const original=out.slice();recover(out,before,rate);assert.deepEqual(out,original);
+  before.set(Float32Array.from(before,(_,i)=>.012*Math.sin(i/15)));
+  recover(out,before,rate);assert.deepEqual(out,original);
+ }
+});
+
+function auditionClock(){
+ const {Clock}=vm.runInNewContext(videoClockCode+';({Clock:VideoDubClock})',{
+  AbortController,document:new EventTarget(),window:new EventTarget(),requestAnimationFrame:()=>0,setTimeout,clearTimeout
+ });
+ const video=Object.assign(new EventTarget(),{
+  paused:true,seeking:false,currentTime:0,duration:10,readyState:4,playbackRate:1,
+  play(){this.paused=false;return Promise.resolve();},pause(){this.paused=true;}
+ });
+ const clock=new Clock(video),starts=[];
+ clock.ctx={state:'running',currentTime:10,sampleRate:48000,createBuffer:()=>({warm:true}),
+  createBufferSource(){return {connect(x){return x;},stop(){this.stopped=true;},disconnect(){},
+   start(time,offset){if(!this.buffer.warm)starts.push({time,offset,src:this});}};},
+  createGain(){return {gain:{},connect(){},disconnect(){}};}
+ };
+ return {clock,video,starts};
+}
+test('video | audition schedules every sample from zero despite video delay, seek, stall and early end',async()=>{
+ const {clock,video,starts}=auditionClock();
+ let done=0;
+ const layers=[{start:300,buffer:{duration:.55}},{start:850,buffer:{duration:.75}}];
+ await clock.play(300,1600,layers,1,()=>done++,true);
+ assert.equal(starts.length,2);
+ assert.deepEqual(starts.map(x=>x.offset),[0,0]);
+ assert.ok(Math.abs(starts[1].time-starts[0].time-.55)<1e-6);
+ clock.ctx.currentTime=starts[0].time+.2;clock.advanceAudition();
+ video.currentTime=.76;
+ for(const k of ['playing','waiting','seeked','playing','ended'])video.dispatchEvent(new Event(k));
+ assert.equal(starts.length,2);
+ assert.ok(starts.every(x=>!x.src.stopped));assert.equal(done,0);
+ clock.ctx.currentTime=starts[1].time+.74;clock.advanceAudition();assert.equal(done,0);
+ clock.ctx.currentTime=starts[1].time+.80;clock.advanceAudition();
+ assert.equal(done,1);assert.equal(clock.audition,null);assert.equal(video.paused,true);
+});
+
+test('video | audition cancelled during seek or warm-up cannot start or leak audio later',async()=>{
+ const {clock,video,starts}=auditionClock();
+ const layers=[{start:0,buffer:{duration:.45}}];
+ video.seeking=true;
+ const pending=clock.play(0,450,layers,1,()=>assert.fail('cancelled'),true);
+ await Promise.resolve();clock.stop();video.seeking=false;video.dispatchEvent(new Event('seeked'));await pending;
+ assert.equal(starts.length,0);
+ await clock.play(0,450,layers,1,()=>assert.fail('stopped'),true);
+ assert.equal(starts[0].offset,0);clock.stop();
+ assert.equal(starts[0].src.stopped,true);assert.equal(clock.audition,null);
 });

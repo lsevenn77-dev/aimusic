@@ -60,37 +60,58 @@ function videoAppendChunk(cap,data){
   }
  }else cap.chunks.push({t:data.t,d:data.d});
  if(!cap.started){
-  const first=data.t-.35;
+  const first=data.t-1.2;
   while(cap.chunks.length&&cap.chunks[0].t+cap.chunks[0].d.length/cap.rate<first)cap.chunks.shift();
  }
 }
-// Protect an attack that crosses the cue boundary. Require a recent, distinct
-// onset and sustained sound on both sides. Never copy a full countdown.
+// A user can start as soon as "1" appears. Look back across a short
+// articulation gap at zero, not just at the two frames touching the cue.
 function videoRecoverOnset(samples,before,rate){
  const step=Math.round(rate*.01),frames=Math.floor(before.length/step);
  if(frames<5||samples.length<step*10)return;
- const at=i=>videoFrameLevel(before,i*step,(i+1)*step);
- const body=videoFrameLevel(samples,0,step*3);
- if(body<.003||at(frames-1)<.003||at(frames-2)<.003)return;
- const quiet=Math.max(.0015,Math.min(body,at(frames-1),at(frames-2))*.12);
- let i=frames-3;
- while(i>0&&(at(i)>quiet||at(i-1)>quiet))i--;
- if(!i)return; // Continuous room noise or the end of a different line.
- const extra=Math.min(frames-i,20)*step;
- if(extra>samples.length*.25)return;
- // Catch up in the first pause. If there is none, use short waveform-matched
- // overlaps, preserving pitch and the exact tail, duration and subtitle times.
- const length=Math.min(samples.length,rate),src=new Float32Array(extra+length);
- src.set(before.subarray(before.length-extra));src.set(samples.subarray(0,length),extra);
- let still=0;
- for(let j=extra+3*step;j+step<=src.length;j+=step){
-  still=videoFrameLevel(src,j,j+step)<=quiet?still+step:0;
-  if(still>=extra+step){
-   const cut=j-extra;
-   samples.set(src.subarray(0,cut));
-   return;
+ const levels=Array.from({length:frames},(_,i)=>videoFrameLevel(before,i*step,(i+1)*step));
+ // Require an identifiable onset above the local floor, not a continuous
+ // sound, an isolated click or a previous phrase that has already ended.
+ let floor=Infinity;
+ for(let i=1;i<frames;i++)floor=Math.min(floor,Math.max(levels[i-1],levels[i]));
+ const quiet=Math.max(.0015,floor*2.5);
+ // Search forward from the final count. Korean consonants and syllable
+ // breaks can leave several unvoiced frames before the next vowel.
+ let start=-1;
+ for(let i=Math.max(2,frames-105);i<frames;i++){
+  if(levels[i]<=quiet||levels[i-1]>quiet||levels[i-2]>quiet)continue;
+  let voiced=0,last=i;
+  for(let j=i;j<frames&&j-last<=6;j++){
+   if(levels[j]>quiet){voiced++;last=j;}
   }
+  const gap=frames-last-1;
+  const minimum=gap===0?2:gap<=16?8:14;
+  if(voiced>=minimum){start=i;break;}
  }
+ if(start<0)return;
+ let extra=Math.min(100,frames-start+1)*step;
+ const length=Math.min(samples.length,Math.max(rate,extra*4));
+ const src=new Float32Array(length+extra);
+ src.set(before.subarray(before.length-extra));src.set(samples.subarray(0,length),extra);
+ // Spend silence first, including any unused tail on a short line. Keep
+ // the full first syllable and preserve the exact audio after catch-up.
+ let still=0;
+ for(let j=3*step;j+step<=length+extra;j+=step){
+  if(videoFrameLevel(src,j,j+step)<=quiet){
+   still+=step;
+   if(j+2*step<=length+extra)continue;
+  }
+  if(still>=3*step){
+   const trim=Math.min(extra,still-2*step),cut=j-trim-step;
+   src.copyWithin(cut,cut+trim,length+extra);
+   extra-=trim;
+   if(!extra){samples.set(src.subarray(0,length));return;}
+   j-=trim;
+  }
+  still=0;
+ }
+ // With no spare pause, use waveform-matched overlaps so that the file
+ // stays on its original video clock and the last syllable is not lost.
  const fade=step,margin=step*3,span=length-2*margin-fade;
  const cuts=Math.max(1,Math.min(Math.ceil(extra/(1.4*step)),Math.floor(span/(2*fade))));
  let written=0,skip=0;
@@ -112,12 +133,16 @@ function videoRecoverOnset(samples,before,rate){
   }
   written=pos+fade;skip=best;
  }
+ samples.set(src.subarray(written+extra,length+extra),written);
 }
 class VideoDubClock {
  constructor(video,tick=()=>{}){
   this.video=video;this.tick=tick;this.layers=[];this.voices=[];this.aborter=new AbortController();
   const on=(el,k,f)=>el.addEventListener(k,f,{signal:this.aborter.signal});
   for(const k of ['waiting','seeking','pause','ended'])on(video,k,()=>{
+   // Audition uses the recorded PCM clock. A late video frame, early
+   // video end or a buffered seek cannot truncate or restart the sound.
+   if(this.audition)return;
    this.silence();
    // During a stalled download discard microphone frames until the film
    // advances again. A seek, interruption or user pause still cancels.
@@ -143,6 +168,10 @@ class VideoDubClock {
   on(video,'play',()=>{void this.ctx?.resume();});
   const frame=()=>{
    if(this.closed)return;
+   if(this.audition){
+    this.advanceAudition();
+    this.frame=requestAnimationFrame(frame);return;
+   }
    const time=video.currentTime*1000;
    if(this.anchor&&!video.paused&&!video.seeking&&video.readyState>=3){
     const delta=(this.ctx.currentTime-this.anchor.wall)*video.playbackRate-(time-this.anchor.time)/1000;
@@ -169,6 +198,7 @@ class VideoDubClock {
   this.anchor=null;for(const {src,gain} of this.voices){src.stop();src.disconnect();gain.disconnect();}this.voices=[];
  }
  align(){
+  if(this.audition)return;
   this.silence();
   const v=this.video,ctx=this.ctx;
   if(!ctx||v.paused||v.seeking||this.closed)return;
@@ -202,20 +232,71 @@ class VideoDubClock {
  volume(layer,value){
   layer.volume=value;for(const v of this.voices)if(v.layer===layer)v.gain.gain.setTargetAtTime(value,this.ctx.currentTime,.015);
  }
- async play(from,end,layers,speed,done){
+ async seek(from){
   const v=this.video;
-  await this.unlock();
-  if(this.closed)return;
-  this.silence();this.layers=layers;this.until=end;this.onDone=done;
-  v.playbackRate=speed;
-  if(Math.abs(v.currentTime-from/1000)>.001){
-   v.currentTime=from/1000;
-   if(v.seeking)await new Promise((ok,bad)=>{
-    const timer=setTimeout(()=>bad(Error('영상 위치를 이동할 수 없습니다.')),8000);
-    v.addEventListener('seeked',()=>{clearTimeout(timer);ok();},{once:true});
-   });
+  if(Math.abs(v.currentTime-from/1000)>.001)v.currentTime=from/1000;
+  if(!v.seeking)return;
+  await new Promise((ok,bad)=>{
+   const signal=this.aborter.signal;
+   const finish=()=>{
+    clearTimeout(timer);v.removeEventListener('seeked',finish);
+    signal.removeEventListener('abort',finish);ok();
+   };
+   const timer=setTimeout(()=>{
+    v.removeEventListener('seeked',finish);signal.removeEventListener('abort',finish);
+    bad(Error('영상 위치를 이동할 수 없습니다.'));
+   },8000);
+   v.addEventListener('seeked',finish,{once:true});
+   signal.addEventListener('abort',finish,{once:true});
+  });
+ }
+ // Schedule the full chosen take from sample zero, exactly once. Video is
+ // muted by the caller and follows the audio, even for a cue at movie time 0.
+ beginAudition(from,end,layers,done){
+  const ctx=this.ctx,at=ctx.currentTime+.3;
+  const starts=layers.map(x=>x.start+(x.offset||0));
+  const first=Math.min(from,...starts);
+  const review=this.audition={at,first,end,done,started:false};
+  // Run the output graph during the brief lead-in while the device wakes.
+  const warm=ctx.createBufferSource();
+  warm.buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.3),ctx.sampleRate);
+  warm.connect(ctx.destination);warm.start();
+  review.warm=warm;
+  for(const [i,layer] of layers.entries()){
+   const src=ctx.createBufferSource(),gain=ctx.createGain();
+   src.buffer=layer.buffer;gain.gain.value=layer.volume??1;
+   src.connect(gain).connect(ctx.destination);
+   src.start(at+(starts[i]-first)/1000,0);
+   this.voices.push({src,gain,layer});
+   review.end=Math.max(review.end,starts[i]+layer.buffer.duration*1000);
   }
-  if(!this.closed){await v.play();if(!this.anchor&&!this.closed)this.align();}
+ }
+ advanceAudition(){
+  const r=this.audition,v=this.video;
+  const elapsed=(this.ctx.currentTime-r.at)*1000;
+  if(elapsed<0)return;
+  const t=r.first+elapsed;
+  if(t>=r.end+35){
+   this.stop();r.done();return;
+  }
+  if(t>=0&&!r.started){
+   r.started=true;
+   // Continue the voice check even if the muted picture cannot autoplay.
+   void v.play().catch(()=>{});
+  }
+  if(r.started&&!v.paused&&!v.seeking&&!v.ended&&Math.abs(v.currentTime*1000-t)>120&&t<v.duration*1000)v.currentTime=t/1000;
+  this.tick(Math.max(0,Math.min(t,r.end)));
+ }
+ async play(from,end,layers,speed,done,check=false){
+  const v=this.video,epoch=this.playEpoch=(this.playEpoch||0)+1;
+  await this.unlock();
+  if(this.closed||epoch!==this.playEpoch)return;
+  this.silence();v.playbackRate=speed;
+  await this.seek(from);
+  if(this.closed||epoch!==this.playEpoch)return;
+  if(check){this.beginAudition(from,end,layers,done);return;}
+  this.layers=layers;this.until=end;this.onDone=done;
+  await v.play();if(epoch===this.playEpoch&&!this.anchor&&!this.closed)this.align();
  }
  async arm(check,settings={}){
   const ready=this.unlock();check?.prepare();
@@ -231,11 +312,17 @@ class VideoDubClock {
    mic.connect(inputGain).connect(node).connect(mute).connect(ctx.destination);check?.attach(stream,ctx);
    const cap=this.capture={stream,node,mic,mute,inputGain,check,chunks:[],started:false,rate:ctx.sampleRate};
    node.port.onmessage=({data})=>{
-    if(data.d)cap.peak=data.peak||0;
+    if(data.d){cap.peak=data.peak||0;cap.ready?.();}
     if(data==='done')cap.done?.();
     else if(data.d)videoAppendChunk(cap,data);
    };
    stream.getTracks().forEach(t=>t.onended=()=>this.interrupt?.());
+   // A granted permission does not guarantee the device has delivered
+   // its first frame. A silent frame is enough, speaking is not required.
+   if(settings.waitForInput)await new Promise((ok,bad)=>{
+    const timer=setTimeout(()=>bad(Error('마이크 입력을 시작할 수 없습니다. 입력 장치를 확인해 주세요.')),3500);
+    cap.ready=()=>{clearTimeout(timer);cap.ready=null;ok();};
+   });
   }catch(e){stream.getTracks().forEach(t=>t.stop());throw e;}
  }
  // Keep a paused live performance only in the actor's memory. Use media
@@ -247,7 +334,7 @@ class VideoDubClock {
  }
  async finish(lines=[],autoLevel=false,guide=null){
   const cap=this.capture;if(!cap)return [];
-  this.capture=null;const {node,stream,mic,mute,check}=cap;
+  this.capture=null;cap.ready?.();const {node,stream,mic,mute,check}=cap;
   if(lines.length)await new Promise(ok=>{cap.done=ok;node.port.postMessage('stop');setTimeout(ok,400);});
   check?.detach(stream);stream.getTracks().forEach(t=>t.stop());mic.disconnect();cap.inputGain.disconnect();node.disconnect();mute.disconnect();
   if(!lines.length)return [];
@@ -257,9 +344,11 @@ class VideoDubClock {
   for(let i=0;i<lines.length;i++){
    const l=lines[i],gap=i?l.start-lines[i-1].end:Infinity;
    // A joined take already contains the audio up to its next cue.
-   const frames=Math.min(22,Math.floor(gap/10));
+   const start=cap.zero+l.start/1000,step=Math.round(rate*.01);
+   const available=Math.floor((start-cap.chunks[0].t)*rate/step+1e-6);
+   const frames=Math.min(110,Math.floor(gap/10),available);
    if(frames<5)continue;
-   const size=frames*Math.round(rate*.01),start=cap.zero+l.start/1000;
+   const size=frames*step;
    const before=AifectKaraoke.placeChunks(cap.chunks,start-size/rate,rate,size);
    videoRecoverOnset(parts[i],before,rate);
   }
@@ -279,6 +368,8 @@ class VideoDubClock {
   }));
  }
  stop(){
+  this.playEpoch=(this.playEpoch||0)+1;
+  if(this.audition){this.audition.warm.disconnect();this.audition=null;}
   this.until=0;this.onDone=null;this.layers=[];this.silence();this.video.pause();this.video.playbackRate=1;
  }
  close(){
