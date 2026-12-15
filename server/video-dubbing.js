@@ -32,10 +32,24 @@ async function publish(env,uid,b){
  return json({id:pid},201);
 }
 
+// Empty subtitles still have a recording timeline. Keep these windows out of
+// the saved script and use the same immutable media duration for reads, uploads
+// and publication. Balance the windows to avoid a sub-100ms last WAV.
+function recordingLines(script,ms){
+ if(script.lines.length||!Number.isInteger(ms)||ms<300||ms>150000)return script.lines;
+ const count=Math.ceil(ms/48000);
+ return script.roles.flatMap(({id:role},r)=>Array.from({length:count},(_,i)=>({
+  id:`full_${r}_${i}`,role,start:Math.floor(ms*i/count),end:Math.floor(ms*(i+1)/count),
+  text:'',protectPrevious:true
+ })));
+}
+
 async function uploadTake(req,env,user,p,lineId,params){
  const uid=user.id;
  if(p.kind!=='source'||p.visibility!=='public'||!p.enabled)fail(403,'녹음할 수 없는 소재입니다.');
- const {lines}=JSON.parse(p.timeline),index=lines.findIndex(l=>l.id===lineId),cue=lines[index];
+ const script=JSON.parse(p.timeline);
+ const lines=p.isScript?script.lines:recordingLines(script,JSON.parse(p.info).ms);
+ const index=lines.findIndex(l=>l.id===lineId),cue=lines[index];
  if(!cue)fail(400,'선택한 대사를 찾을 수 없습니다.');
  // The server derives the only valid extension from the published script.
  // Single-cue and existing client uploads keep their original duration.
@@ -43,8 +57,9 @@ async function uploadTake(req,env,user,p,lineId,params){
  const end=joined&&!p.isScript?videoCueEnd(cue,lines[index+1]):cue.end;
  if(joined&&end===cue.end)fail(400,'같은 배역의 다음 대사까지 녹음할 수 있는 구간이 아닙니다.');
  const session=params.has('room')?await checkRoomTake(env,user,p,cue,params):null;
- const countIn=params.get('countIn')==='1';
- const lead=countIn&&!session&&!p.isScript?videoCountInMs(lines,index,end):0;
+ const countIn=params.get('countIn');
+ if(countIn&&countIn!=='1'&&countIn!=='2')fail(400,'녹음 준비 구간을 확인해 주세요.');
+ const lead=countIn&&!session&&!p.isScript?videoCountInMs(lines,index,end,countIn==='1'):0;
  if(countIn&&!lead)fail(400,'이 대사에서는 앞부분을 추가로 녹음할 수 없습니다.');
  const duration=end-cue.start+lead;
  const size=Number(req.headers.get('content-length'));
@@ -54,7 +69,7 @@ async function uploadTake(req,env,user,p,lineId,params){
  let ms;
  try{ms=Math.round(validateDubbingTake(bytes,duration/1000).duration*1000);}
  catch(e){fail(400,e.message);}
- if(lead?bytes.length!==44+duration*96:Math.abs(ms-duration)>80)fail(400,'녹음이 중단되었습니다. 다시 녹음해 주세요.');
+ if(lead||!script.lines.length?bytes.length!==44+duration*96:Math.abs(ms-duration)>80)fail(400,'녹음이 중단되었습니다. 다시 녹음해 주세요.');
  // Tag the immutable draft with the server-calculated lead. An untagged
  // joined take may have the very same length, so duration alone is ambiguous.
  const tid=id(),key='vd/takes/'+(lead?'count-in/'+lead+'/':'')+tid+'.wav';
@@ -70,12 +85,14 @@ export async function makeWork(env,uid,p,b,room=null){
  if(!p.enabled||!['source','open'].includes(p.kind)||p.visibility!=='public')fail(409,'합작을 모집 중인 작품을 선택해 주세요.');
  const parent=p.kind==='open'?p.id:null,pid=id();
  const inherited=parent?await tracks(env,parent):[],taken=new Set(inherited.map(t=>t.role));
- const {lines,roles}=JSON.parse(p.timeline);
+ const script=JSON.parse(p.timeline),{roles}=script;
+ const lines=recordingLines(script,JSON.parse(p.info).ms);
  if(!Array.isArray(b.takes)||!b.takes.length||b.takes.length>lines.length||new Set(b.takes).size!==b.takes.length||b.takes.some(t=>typeof t!=='string'))fail(400,'채택할 녹음을 확인해 주세요.');
  const mine=await rows(env,`SELECT id,role,line,owner,session,object_key FROM video_takes WHERE version=? AND origin IS NULL AND blocked=0
   AND id IN (SELECT value FROM json_each(?))`,p.version,JSON.stringify(b.takes));
  if(mine.length!==b.takes.length||mine.some(t=>room?room.cast[t.role]!==t.owner||room.session!==t.session:t.owner!==uid||t.session!==null))fail(403,'본인이 녹음하고 동의한 대사만 게시할 수 있습니다.');
  const filled=new Set(mine.map(t=>t.role));
+ if(!script.lines.length&&(filled.size!==1||mine.length!==lines.filter(l=>filled.has(l.role)).length))fail(409,'한 배역의 전체 녹음을 선택해 주세요.');
  if([...filled].some(r=>taken.has(r))||new Set(mine.map(t=>t.line)).size!==mine.length||lines.some(l=>filled.has(l.role)&&!mine.some(t=>t.line===l.id)))fail(409,'빈 배역의 대사를 모두 녹음해 주세요.');
  const kind=taken.size+filled.size===roles.length?'complete':'open';
  const visibility=b.publish===true?'public':'private';
@@ -99,7 +116,8 @@ export async function makeWork(env,uid,p,b,room=null){
   SELECT ?1,x.value->>'line',t.id,x.value->>'volume',x.value->>'offset' FROM json_each(?2) x
   LEFT JOIN video_takes t ON t.id=(x.value->>'take') AND t.blocked=0 AND
   (t.origin=?1 OR (t.scope='reuse' AND EXISTS(SELECT 1 FROM video_cast a JOIN video_posts o ON o.id=t.origin
-    WHERE a.post=?3 AND a.take=t.id AND o.blocked=0 AND o.visibility='public')))`,pid,JSON.stringify(items.map(({line,take,volume,offset})=>({line,take,volume,offset}))),parent));
+    WHERE a.post=?3 AND a.take=t.id AND o.blocked=0 AND o.visibility IN ('public','removed')
+     AND EXISTS(SELECT 1 FROM video_posts parent WHERE parent.id=?3 AND parent.visibility='public'))))`,pid,JSON.stringify(items.map(({line,take,volume,offset})=>({line,take,volume,offset}))),parent));
  try{await env.DB.batch(batch);}catch(e){if(/constraint/i.test(e.message))fail(409,'이미 사용했거나 동의가 변경된 녹음입니다.');throw e;}
  return json({id:pid,kind,visibility},201);
 }
@@ -190,7 +208,9 @@ export async function videoRoute(req,env,path,user){
   const comments=await rows(env,`SELECT e.id,${publicNameSQL('u')} name,e.actor,e.detail,e.created FROM video_events e JOIN users u ON e.actor=u.id
    WHERE e.target=?1 AND e.action='comment' AND u.provider!='deleted' AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
     (b.user_id=?2 AND b.blocked_id=e.actor) OR (b.user_id=e.actor AND b.blocked_id=?2)) ORDER BY e.rowid DESC LIMIT 100`,pid,uid);
-  return json({...postView(p),...(p.owner===uid&&p.kind==='source'?{jobId:p.job}:{}),tracks:await tracks(env,pid),comments:comments.map(c=>({...c,...JSON.parse(c.detail)})),mine:p.owner===uid});
+  const view=postView(p);
+  if(!view.lines.length)view.recordingLines=recordingLines(view,view.ms);
+  return json({...view,...(p.owner===uid&&p.kind==='source'?{jobId:p.job}:{}),tracks:await tracks(env,pid),comments:comments.map(c=>({...c,...JSON.parse(c.detail)})),mine:p.owner===uid});
  }
  if(op==='media'&&['GET','HEAD'].includes(method)){
   if(sub==='movie'||sub==='poster'||(sub==='guide'&&p.kind==='source'&&p.enabled&&JSON.parse(p.info).guide))return media(req,env,p.job,sub);
@@ -200,19 +220,30 @@ export async function videoRoute(req,env,path,user){
  }
  if(op==='takes'&&method==='PUT')return uploadTake(req,env,user,p,sub,q);
  if(op==='works'&&method==='POST')return makeWork(env,uid,p,await req.json());
+ // Remove only the casting call. Existing collaborators retain their
+ // consented tracks. Removing an already private post must not revive them.
+ if(op==='recruitment'&&method==='DELETE'){
+  if(p.owner!==uid||p.kind!=='open')fail(403,'내가 등록한 배역 모집 작품만 삭제할 수 있습니다.');
+  await env.DB.batch([
+   query(env,`UPDATE video_posts SET visibility=CASE WHEN visibility='public' THEN 'removed' ELSE 'removed_private' END
+    WHERE id=? AND owner=? AND kind='open' AND visibility IN ('private','public')`,pid,uid),
+   event(env,pid,uid,'remove_recruitment')
+  ]);
+  return json({ok:true});
+ }
  if(op==='publish'&&method==='POST'&&p.owner===uid&&p.visibility==='private'){
   const scope=p.kind==='source'?'rights':p.kind==='open'?'reuse':'public';
   if((await req.json()).consent!==scope)fail(403,'공개 범위에 동의해 주세요.');
   if(p.kind==='source')await canUpload(env,uid);
   // Room recordings with several owners can never be re-released unilaterally.
   if(await one(env,"SELECT 1 FROM video_takes WHERE origin=? AND (owner!=? OR scope='revoked' OR blocked=1)",pid,uid))fail(403,'모든 출연자의 동의가 필요합니다.');
-  await env.DB.batch([query(env,"UPDATE video_posts SET visibility='public' WHERE id=? AND owner=?",pid,uid),
+  await env.DB.batch([query(env,"UPDATE video_posts SET visibility='public' WHERE id=? AND owner=? AND visibility='private'",pid,uid),
    query(env,"UPDATE video_takes SET scope=? WHERE origin=? AND owner=? AND scope='private'",scope,pid,uid),
    event(env,pid,uid,'consent',{scope,version:p.version})]);
   return json({ok:true});
  }
  if(op==='private'&&method==='POST'&&p.owner===uid){
-  await env.DB.batch([query(env,"UPDATE video_posts SET visibility='private' WHERE id=?",pid),event(env,pid,uid,'private')]);return json({ok:true});
+  await env.DB.batch([query(env,"UPDATE video_posts SET visibility='private' WHERE id=? AND visibility='public'",pid),event(env,pid,uid,'private')]);return json({ok:true});
  }
  if(p.visibility!=='public')fail(403,'공개 작품에서만 이용할 수 있습니다.');
  if(['like','save'].includes(op)&&['PUT','DELETE'].includes(method)){

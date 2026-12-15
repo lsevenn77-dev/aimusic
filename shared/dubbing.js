@@ -169,14 +169,15 @@ export function videoRecordingWindows(turns){
 }
 
 // A count-in extends the *front* of a personal take on the video timeline.
-// Keep the old end (including a joined gap), never overlap a previous take
-// of this character, and respect the existing 48-second WAV limit.
-export function videoCountInMs(lines,index,end){
+// All previous roles matter. An earlier speaker may still be talking after
+// a short interjection. Only already-open v1 clients use the old file length.
+export function videoCountInMs(lines,index,end,legacy=false){
  const cue=lines[index];
  let left=0;
  for(let i=index-1;i>=0;i--){
-  if(lines[i].role!==cue.role)continue;
-  left=videoCueEnd(lines[i],lines[i+1]);break;
+  if(legacy&&lines[i].role!==cue.role)continue;
+  left=Math.max(left,videoCueEnd(lines[i],lines[i+1]));
+  if(legacy||left>=cue.start)break;
  }
  return Math.max(0,Math.min(1000,cue.start-left,48000-(end-cue.start)));
 }

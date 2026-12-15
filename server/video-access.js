@@ -16,7 +16,7 @@ export const visible=`(p.visibility='public' OR (p.visibility='private' AND p.ow
  AND ${unrestricted('src')} AND ${unrestricted('root')} AND ${safeOwner('src')})
  AND NOT EXISTS(SELECT 1 FROM video_cast vc JOIN video_takes t ON t.id=vc.take JOIN video_posts orig ON orig.id=t.origin
  WHERE vc.post=p.id AND (t.blocked=1 OR t.scope='revoked' OR NOT (${unrestricted('orig')}) OR NOT (${safeOwner('t')})
- OR (orig.id!=p.id AND (orig.visibility!='public' OR t.scope!='reuse'))))`;
+ OR (orig.id!=p.id AND (orig.visibility NOT IN ('public','removed') OR t.scope!='reuse'))))`;
 export const baseSQL=`SELECT p.*,${publicNameSQL('u')} name,j.info,v.script AS timeline,v.allows AS enabled,v.title AS sourceTitle,
  (SELECT COUNT(*) FROM video_events WHERE target=p.id AND action='like') likes,
  EXISTS(SELECT 1 FROM video_events WHERE target=p.id AND actor=?1 AND action='like') liked,
@@ -35,6 +35,7 @@ export const postView=p=>{
 };
 export async function tracks(env,pid){
  return rows(env,`SELECT vc.take,vc.line,vc.volume,vc.offset,t.role,t.owner,${publicNameSQL('u')} name,t.ms,
+ CASE WHEN t.object_key LIKE 'vd/takes/count-in/%' THEN CAST(substr(t.object_key,length('vd/takes/count-in/')+1) AS INTEGER) ELSE 0 END leadMs,
  (SELECT id FROM producers WHERE user_id=t.owner) profile
  FROM video_cast vc JOIN video_takes t ON t.id=vc.take JOIN users u ON u.id=t.owner WHERE vc.post=?`,pid);
 }

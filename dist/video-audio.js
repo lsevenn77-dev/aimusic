@@ -189,8 +189,8 @@ class VideoDubClock {
   return this.ctx;
  }
  unlock(){const c=this.context();return c.state==='running'?Promise.resolve():c.resume();}
- async decode(url){
-  const r=await fetch(url,{signal:this.aborter.signal,cache:'no-store'});
+ async decode(url,signal=this.aborter.signal){
+  const r=await fetch(url,{signal,cache:'no-store'});
   if(!r.ok)throw Error('음성 파일을 이용할 수 없습니다.');
   return this.context().decodeAudioData(await r.arrayBuffer());
  }
@@ -224,8 +224,11 @@ class VideoDubClock {
    src.buffer=layer.buffer;src.playbackRate.value=rate;gain.gain.value=layer.volume??1;
    src.connect(gain).connect(ctx.destination);
    // Do not seek past a line at time zero on the first video paint.
-   const offset=!this.capture&&start===0&&t<.06?0:Math.max(0,elapsed);
-   src.start(wall+Math.max(0,-elapsed)/rate,offset);
+   // If an older count-in crosses another speaker, skip only its
+   // overlapping samples. Keep the word at its original video timestamp.
+   const skip=(layer.skipMs||0)/1000;
+   const offset=!skip&&!this.capture&&start===0&&t<.06?0:Math.max(skip,elapsed);
+   src.start(wall+Math.max(0,skip-elapsed)/rate,offset);
    this.voices.push({src,gain,layer});
   }
  }
@@ -351,7 +354,7 @@ class VideoDubClock {
   const starts=lines.map(l=>l.start-(l.leadMs||0));
   const parts=lines.map((l,i)=>AifectKaraoke.placeChunks(cap.chunks,cap.zero+starts[i]/1000,rate,Math.round((l.end-starts[i])*rate/1000)));
   for(let i=0;i<lines.length;i++){
-   if(lines[i].leadMs)continue;
+   if(lines[i].leadMs||lines[i].protectPrevious)continue;
    const l=lines[i],gap=i?l.start-lines[i-1].end:Infinity;
    // A joined take already contains the audio up to its next cue.
    const start=cap.zero+l.start/1000,step=Math.round(rate*.01);
