@@ -522,6 +522,7 @@ const VideoDubbing=(()=>{
   g.fillStyle='#fff';g.fillRect(pct*w,0,2,h);
  }
  function recorder(el,p,chosen,room=null){
+  const personal=!room&&!p.isScript&&p.kind==='source';
   const selected=turn=>chosen.has(turn.role);
   const singles=AifectDubbing.videoTurns(p.lines,false).filter(selected);
   const grouped=p.isScript?singles:AifectDubbing.videoTurns(p.lines).filter(selected);
@@ -545,17 +546,32 @@ const VideoDubbing=(()=>{
    </section><aside><div class="vd-transcript"><h2>내 대사 <small data-total></small></h2>
     ${canGroup?checked('group','같은 배역 대사 묶기',true):''}
     <div class="vd-lines" role="group" aria-label="내 대사 목록"></div></div>
-    <h2>녹음 설정</h2>${p.guide?checked('guide','원본 음성 가이드',true)+range('guideVol','녹음 중 가이드 음량',.15):'<small>원본 음성이 없는 장면입니다.</small>'}
+    <h2>녹음 설정</h2>
+    ${personal?`<label class="vd-check">녹음 방식<select name="captureMode"><option value="raw" selected>마이크 원음</option><option value="guide">가이드 녹음</option></select></label>
+    <small data-raw-info>녹음 중에는 영상 소리와 가이드가 꺼집니다.${p.guide?' ‘원본 듣기’로 먼저 연습해 보세요.':''}</small>
+    <small data-mic-processing role="status" hidden>이 기기에서는 일부 마이크 필터가 계속 적용됩니다.</small>`:''}
+    <div data-guide-options>${p.guide?checked('guide','원본 음성 가이드',true)+range('guideVol','녹음 중 가이드 음량',.15):'<small>원본 음성이 없는 장면입니다.</small>'}</div>
     ${checked('autoLevel','작은 목소리 자동 보정',true)}${range('gain','마이크 감도',1,3)}
     ${p.tracks.length?range('partner','상대 배역 음량'):''}
     ${checked('repeat','원본 반복 재생')}<label class="vd-check">연습 속도<select name="speed"><option value=".75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option></select></label>
     ${checked('auto','다음 대사 자동 이동',true)}${checked('continuous',canGroup?'영상 전체 연속 녹음':'연속 녹음')}
     <details class="vd-mic"><summary>마이크와 배경음</summary>
     <label>입력 장치<select name="device"><option value="">시스템 기본값</option></select></label>
-    ${checked('noise','소음 억제')}${range('bg','배경음',.3)}${window.AifectMicrophoneCheck?.html()||''}<small>가이드 소리가 마이크로 들어가지 않도록 이어폰을 사용해 주세요.</small></details>
+    ${checked('noise','소음 억제')}${range('bg','배경음',.3)}${window.AifectMicrophoneCheck?.html()||''}<small data-guide-options>가이드 소리가 마이크로 들어가지 않도록 이어폰을 사용해 주세요.</small></details>
     </aside></div>`;
   const v=one(el,'video'),btn=k=>one(el,'[data-v="'+k+'"]'),is=k=>input(el,k)?.checked;
   const mic=window.AifectMicrophoneCheck?.bind(one(el,'.microphone-check'));v.volume=+text(el,'bg');v.preload='auto';
+  const captureMode=personal?input(el,'captureMode'):null;
+  const rawMode=()=>captureMode?.value==='raw';
+  function syncCaptureMode(){
+   if(!captureMode)return;
+   const raw=rawMode();
+   one(el,'[data-raw-info]').hidden=!raw;
+   one(el,'[data-mic-processing]').hidden=true;
+   for(const box of all(el,'[data-guide-options]'))box.hidden=raw;
+   input(el,'noise').closest('label').hidden=raw;
+  }
+  syncCaptureMode();
   const guideLevel=()=>is('guide')?+text(el,'guideVol'):0;
   async function devices(){
    const picker=input(el,'device'),selected=picker.value;
@@ -566,9 +582,12 @@ const VideoDubbing=(()=>{
    if(audio.some(x=>x.deviceId===selected))picker.value=selected;
   }
   void devices();
-  let activity='',restoreReview,countInMs=0;
-  function endReview(){
-   if(restoreReview!==undefined){v.muted=restoreReview;restoreReview=undefined;}
+  let activity='',priorMute,countInMs=0;
+  function muteVideo(){
+   priorMute=v.muted;v.muted=true;
+  }
+  function restoreVideoMute(){
+   if(priorMute!==undefined){v.muted=priorMute;priorMute=undefined;}
   }
   const complete=()=>takes.size===singles.length,focused=()=>lines[index];
   const done=l=>l.parts.every(cue=>takes.has(cue.id));
@@ -611,7 +630,7 @@ const VideoDubbing=(()=>{
   }
   const cueResize=new ResizeObserver(revealCue);
   cueResize.observe(transcript);
-  const close=()=>{destroyed=true;cueResize.disconnect();token++;endReview();clock.close();release?.();mic?.destroy();};
+  const close=()=>{destroyed=true;cueResize.disconnect();token++;restoreVideoMute();clock.close();release?.();mic?.destroy();};
   if(!room)registerRouteCleanup(close);
   function show(l){
    followReading?.(l.parts[0]);
@@ -673,6 +692,7 @@ const VideoDubbing=(()=>{
    input(el,'continuous').disabled=busy||!!candidate;
    for(const item of all(el,'[data-v]'))item.disabled=busy;
    v.controls=!busy;
+   if(captureMode)captureMode.disabled=busy;
    input(el,'device').disabled=input(el,'noise').disabled=input(el,'autoLevel').disabled=busy;
    if(!recording){one(el,'meter').value=0;one(el,'meter').style.setProperty('--power','0%');}
    const state=recording?'mic':playing?'listen':candidate?'check':'idle';
@@ -700,7 +720,7 @@ const VideoDubbing=(()=>{
    if(!busy){one(el,'.vd-count').textContent='';show(l);}
   }
   async function cancel(){
-   token++;const was=recording;recording=playing=preparing=false;clock.stop();endReview();await clock.finish();
+   token++;const was=recording;recording=playing=preparing=false;clock.stop();restoreVideoMute();await clock.finish();
    if(destroyed)return;note(el,was?'중단한 녹음은 버렸습니다. 이전에 선택한 녹음은 유지됩니다.':'');update();
   }
   clock.interrupt=()=>{if(recording||playing||preparing&&clock.capture)void cancel();};
@@ -708,7 +728,8 @@ const VideoDubbing=(()=>{
    const turn=++token,rec=['rec','redo'].includes(which),cont=which==='rec'&&is('continuous'),full=cont||which==='preview';
    const l=focused(),list=AifectDubbing.videoRecordingWindows(cont?lines:[l]);
    // The first uploaded cue alone owns the count-in, including on retakes.
-   countInMs=rec&&!cont&&!room&&!p.isScript&&p.kind==='source'?
+   const raw=rec&&rawMode();
+   countInMs=rec&&!cont&&personal?
     AifectDubbing.videoCountInMs(p.lines,p.lines.findIndex(cue=>cue.id===list[0].id),list[0].end):0;
    if(countInMs)list[0]={...list[0],leadMs:countInMs};
    const recordingNote=countInMs===1000?'숫자 1부터 녹음합니다. ‘시작’에 맞춰 말해 주세요.':
@@ -725,10 +746,15 @@ const VideoDubbing=(()=>{
    try{
     const reviewLead=which==='check'?playback(l)[0]?.leadMs||0:0;
     const from=full?0:rec?Math.max(0,l.start-preroll):l.start-reviewLead,end=full?p.ms:l.end;
+    if(raw||which==='check')muteVideo();
     if(rec){
      note(el,'마이크 준비 중입니다.');
-     await clock.arm(mic,{device:text(el,'device'),noise:is('noise'),gain:+text(el,'gain'),waitForInput:true});
+     await clock.arm(mic,{device:text(el,'device'),raw,noise:is('noise'),gain:+text(el,'gain'),waitForInput:true});
      if(destroyed||turn!==token)return;
+     if(raw){
+      const actual=clock.capture.stream.getAudioTracks()[0]?.getSettings?.();
+      one(el,'[data-mic-processing]').hidden=!(actual?.echoCancellation||actual?.noiseSuppression||actual?.autoGainControl);
+     }
      await clock.seek(from);
      void devices();
     }else await clock.unlock();
@@ -745,12 +771,11 @@ const VideoDubbing=(()=>{
       if(destroyed||turn!==token)return;
      }
     }
-    // The video contains MR, while the microphone plays on the audio clock.
-    // Isolate the voice only for this check and restore the user's mute state.
-    if(which==='check'){restoreReview=v.muted;v.muted=true;}
+    // Muting the video handles the backing track. The guide is scheduled
+    // separately, so don't connect any playback layer during raw capture.
     preparing=false;playing=true;recording=rec;update();note(el,rec?recordingNote:which==='check'?'내 목소리만 재생 중입니다.':'');
-    await clock.play(from,end,layers,which==='listen'?+text(el,'speed'):1,()=>run(el,async()=>{
-     playing=recording=false;endReview();clock.silence();clock.layers=[];
+    await clock.play(from,end,raw?[]:layers,which==='listen'?+text(el,'speed'):1,()=>run(el,async()=>{
+     playing=recording=false;restoreVideoMute();clock.silence();clock.layers=[];
      if(which==='check')note(el,'');
      try{
       if(rec){
@@ -809,6 +834,7 @@ const VideoDubbing=(()=>{
    }
    if(e.target.name==='partner')partner.forEach((x,i)=>clock.volume(x,p.tracks[i].volume*+e.target.value));
    if(e.target.name==='group')regroup();
+   if(e.target.name==='captureMode')syncCaptureMode();
    if(e.target.name==='continuous')update();
   };
   el.onclick=e=>{

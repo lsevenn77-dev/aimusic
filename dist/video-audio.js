@@ -301,10 +301,11 @@ class VideoDubClock {
  async arm(check,settings={}){
   const ready=this.unlock();check?.prepare();
   if(!navigator.mediaDevices?.getUserMedia)throw Error('보안 연결에서 마이크를 허용해 주세요.');
-  // Keep speaker echo cancellation. Noise suppression can remove quiet
-  // consonants and breath, so request it only when the actor opts in.
+  // Solo raw takes silence all playback before opening the mic. Keep echo
+  // cancellation for guide takes and every room path.
+  const raw=settings.raw===true;
   const stream=await navigator.mediaDevices.getUserMedia({audio:{
-   echoCancellation:true,noiseSuppression:settings.noise===true,autoGainControl:false,
+   echoCancellation:!raw,noiseSuppression:!raw&&settings.noise===true,autoGainControl:false,
    ...(settings.device?{deviceId:{exact:settings.device}}:{})
   }});
   try{

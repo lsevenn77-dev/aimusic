@@ -572,16 +572,18 @@ test('video | retain an early attack at film zero, exclude stopped sounds, const
 test('video | isolate voice check and restore mute state, both room modes use levelled recordings',()=>{
  const code=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
  const start=code.slice(code.indexOf('  let activity='),code.indexOf('  const complete='));
- const mute=code.match(/if\(which==='check'\)\{restoreReview=[^}]+\}/)[0];
+ const mute=code.match(/if\(raw\|\|which==='check'\)muteVideo\(\);/)[0];
  for(const muted of [false,true]){
   const v={muted};
-  const actions=vm.runInNewContext(start+";({check(which){"+mute+"},endReview})",{v});
+  const actions=vm.runInNewContext(start+";({check(which,raw=false){"+mute+"},restoreVideoMute})",{v});
   actions.check('check');assert.equal(v.muted,true);
-  actions.endReview();actions.endReview();assert.equal(v.muted,muted);
+  actions.restoreVideoMute();actions.restoreVideoMute();assert.equal(v.muted,muted);
   actions.check('listen');assert.equal(v.muted,muted);
+  actions.check('rec',true);assert.equal(v.muted,true);
+  actions.restoreVideoMute();assert.equal(v.muted,muted);
  }
- assert.match(code,/clock\.stop\(\);endReview\(\)/);
- assert.match(code,/playing=recording=false;endReview\(\)/);
+ assert.match(code,/clock\.stop\(\);restoreVideoMute\(\)/);
+ assert.match(code,/playing=recording=false;restoreVideoMute\(\)/);
  assert.match(code,/clock\.finish\(list,is\('autoLevel'\),guide\?\.buffer\)/);
  assert.match(code,/clock\.finish\(p\.lines\.filter\(l=>l\.role===role\),autoLevel\(\),reference\)/);
  assert.match(code,/c\.videoDispose=recorder\(inner,p,new Set\(\[role\]\)/);
@@ -795,4 +797,77 @@ test('video | count-in uploads and existing casts use the same clock across priv
  const completed=await f.call(open+'/works','POST',{takes:[partner],title:'함께',publish:true,consent:'public'},'other');
  assert.equal(completed.status,201);
  await offsets(video+'/'+completed.body.id,'owner');
+});
+
+
+test('video | raw mic requests unprocessed audio even with a previous noise preference',async()=>{
+ const requests=[],stop=Error('synthetic only');
+ const Clock=vm.runInNewContext(videoClockCode+';VideoDubClock',{
+  navigator:{mediaDevices:{getUserMedia:async({audio})=>{requests.push(audio);throw stop;}}}
+ });
+ const clock=Object.create(Clock.prototype);
+ clock.unlock=()=>Promise.resolve();
+ for(const raw of [true,false,true]){
+  await assert.rejects(clock.arm(null,{raw,noise:true,device:'desk'}),stop);
+ }
+ assert.deepEqual(requests.map(a=>[a.echoCancellation,a.noiseSuppression,a.autoGainControl,a.deviceId.exact]),[
+  [false,false,false,'desk'],[true,true,false,'desk'],[false,false,false,'desk']
+ ]);
+});
+
+test('video | personal raw mode silences both sources before arming and restores playback on cancel, error and success',async()=>{
+ const code=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
+ const between=(a,b)=>code.slice(code.indexOf(a),code.indexOf(b,code.indexOf(a)));
+ assert.match(code,/personal\?`<label [^>]+>녹음 방식<select name="captureMode"><option value="raw" selected>마이크 원음/);
+ const definitions=between('  const personal=','  const selected=turn')+
+  between('  const captureMode=','  function syncCaptureMode()')+
+  between('  let activity=','  const complete=')+
+  between('  async function cancel(){','  function mixer(){');
+ const line={id:'a',start:6900,end:10100},guide={volume:.15,buffer:{}},take={volume:.9};
+ async function attempt(which,{room=null,kind='source',isScript=false,value='raw',muted=false,denied=false,cancel=false,forced=false,continuous=false}={}){
+  const v={muted,pause(){}},events=[],warning={hidden:true};
+  const clock={
+   async arm(mic,settings){
+    events.push(['arm',settings.raw,v.muted]);
+    if(denied)throw Error('denied');
+    this.capture={stream:{getAudioTracks:()=>[forced?{getSettings:()=>({echoCancellation:true})}:{}]}};
+   },
+   async seek(){},async unlock(){},stop(){},silence(){},
+   async play(from,end,layers,speed,done){
+    events.push(['play',v.muted,...layers.map(item=>item.volume)]);
+    if(!cancel)await done();
+   },
+   async finish(list,autoLevel,reference){
+    if(!list)return [];
+    assert.equal(reference,guide.buffer);assert.equal(autoLevel,true);
+    return [{line:'a'}];
+   }
+  };
+  const context={room,p:{kind,isScript,ms:12000,lines:[line]},v,clock,el:{closest:()=>null},mic:null,guide,lines:[line],
+   input:()=>({value}),is:k=>k==='autoLevel'||k==='continuous'&&continuous,text:()=>1,
+   AifectDubbing:{videoRecordingWindows:l=>l,videoCountInMs:()=>1000},
+   one:(el,q)=>q==='[data-mic-processing]'?warning:{getBoundingClientRect:()=>({top:0})},
+   preroll:3000,focused:()=>line,btn:()=>({}),playback:()=>[take],takes:new Map([['a',take]]),partner:[],
+   run:(el,fn)=>fn(),devices(){},note(){},update(){},token:0,destroyed:false,playing:false,recording:false,preparing:false,mode:'',candidate:null
+  };
+  const actions=vm.runInNewContext(definitions+';({perform,cancel})',context);
+  if(denied)await assert.rejects(actions.perform(which),/denied/);
+  else await actions.perform(which);
+  if(cancel)await actions.cancel();
+  assert.equal(v.muted,muted);
+  assert.equal(warning.hidden,!forced);
+  return events;
+ }
+ const silent=[['arm',true,true],['play',true]];
+ assert.deepEqual(await attempt('rec'),silent);
+ assert.deepEqual(await attempt('rec',{cancel:true}),silent);
+ assert.deepEqual(await attempt('redo',{forced:true}),silent);
+ assert.deepEqual(await attempt('rec',{continuous:true,muted:true}),silent);
+ assert.deepEqual(await attempt('rec',{denied:true}),[silent[0]]);
+ for(const options of [{value:'guide'},{room:{}},{kind:'open'},{isScript:true}]){
+  assert.deepEqual(await attempt('rec',options),[['arm',false,false],['play',false,.15]]);
+ }
+ assert.deepEqual(await attempt('listen'),[['play',false,1]]);
+ assert.deepEqual(await attempt('check'),[['play',true,.9]]);
+ assert.deepEqual(await attempt('preview'),[['play',false,.9]]);
 });
