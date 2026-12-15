@@ -52,12 +52,12 @@ const uploadGuideSteps = [
  {
   title:'등록 동의',intro:'필수 동의와 선택 항목을 확인하고 음원을 등록해 주세요.',
   groups:[{images:'consent',actions:[
-   ['음원 이용허락 및 등록 동의 (필수)','동의 내용을 펼쳐 확인하고, 동의하는 경우 체크하세요.'],
-   ['내 음악을 더 많은 사람에게 알리기 (선택)','아이팩트 공식 SNS 홍보에 동의하는 경우에만 체크하세요.'],
-   ['음원 이용허락 (선택)','제작자 허락 후 무료 상업적 이용을 허용하려면 체크하세요. 사용 전 허락이 필요해요.'],
-   ['음원 등록','필수 항목을 완료한 후 맨 아래 음원 등록 버튼을 누르세요.']
+   ['음원 이용허락 및 등록 동의 (필수)','상세보기를 눌러 동의 내용을 확인한 후 체크하세요.'],
+   ['내 음악을 더 많은 사람에게 알리기 (선택)','공식 SNS를 통한 음악 홍보를 원하는 경우 체크하세요.'],
+   ['상업적 이용 가능 (선택)','제작자의 별도 허락을 조건으로 무료 상업적 이용을 허용하는 경우 체크하세요.'],
+   ['음원 등록','필수 항목을 완료한 후 음원 등록 버튼을 누르세요.']
   ]}],
-  tip:'등록 후 스튜디오에서 음원 변환과 가사 · 반주 준비 상태를 확인할 수 있습니다.'
+  tip:'각 항목의 상세보기를 통해 자세한 내용을 확인할 수 있습니다.'
  }
 ];
 
@@ -73,12 +73,14 @@ const uploadGuideScreens = {
  classification:{name:'03-genres-tags',width:943,height:1878,alt:'등록 장르, 기분 · 활동, 태그 입력과 추천 태그',marks:[[1,4.6],[2,33],[3,64.8],[4,80.5]]},
  artist:{name:'04-artists',width:1180,height:883,alt:'가상 제작자 Melody와 예시 아티스트 LUMI, NOVA의 선택 카드',marks:[[1,7.4],[2,39.7],[3,82]]},
  credits:{name:'05-production',width:943,height:1055,alt:'사용한 AI 도구와 사람이 참여한 제작 항목 선택란',marks:[[1,5.9],[2,85.4]]},
- consent:{name:'06-consent',width:943,height:1875,alt:'미체크 상태의 필수 등록 동의, 선택 SNS 홍보 및 음원 이용허락과 음원 등록 버튼',marks:[[1,4.3],[2,30.7],[3,52.7],[4,95.5]]}
+ consent:{name:'06-consent',width:925,height:915,version:'compact-consent-promo-name',
+  alt:'음원 이용허락 및 등록 동의, 내 음악을 더 많은 사람에게 알리기, 상업적 이용 가능 모두 미체크. 닫힌 상세보기와 하단 음원 등록 버튼.',
+  marks:[[1,23.3],[2,38.1],[3,52.9],[4,89.3]]}
 };
 
 function uploadGuideGroup({images,actions,start=1,caption}){
- const {name,width,height,alt,marks,wide}=uploadGuideScreens[images];
- const image=`<img src="/assets/upload-guide/${name}.webp" alt="${esc(alt)}" width="${width}" height="${height}" decoding="async">`;
+ const {name,width,height,alt,marks,wide,version}=uploadGuideScreens[images];
+ const image=`<img src="/assets/upload-guide/${name}.webp${version?'?v='+version:''}" alt="${esc(alt)}" width="${width}" height="${height}" decoding="async">`;
  return `<div class="upload-guide-detail">
   <figure class="upload-guide-shots"><div class="upload-guide-shot">
    <div class="upload-guide-rail" aria-hidden="true">${marks.map(([number,y],i)=>`<span style="--mark-mobile-y:${y}%${wide?`;--mark-wide-y:${wide.marks[i][1]}%`:''}">${number}</span>`).join('')}</div>

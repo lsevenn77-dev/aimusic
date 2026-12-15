@@ -67,23 +67,8 @@
 #promo-consent-dialog .promo-foot, #promo-consent-dialog .promo-feedback { margin: 10px 0 0; font-size: 14px; line-height: 1.45; text-align: center; color: #d7e0ed; word-break: keep-all; }
 #promo-consent-dialog .promo-foot span { color: #aebdd1; }
 #promo-consent-dialog .promo-feedback { color: #ffd3de; }
-#promo-consent-dialog .promo-feedback:empty, .promo-studio [data-promo-feedback]:empty { display: none; }
+#promo-consent-dialog .promo-feedback:empty { display: none; }
 
-.promo-option { margin: 14px 0; padding: 14px 16px; background: var(--surface,#17212e); border: 1px solid var(--line,#344252); border-radius: 12px; }
-.promo-upload .checkbox-line { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
-.promo-upload .checkbox-line strong, .promo-studio label strong { color: var(--text,#f5f5fc); font-size: 16px; }
-.promo-upload .checkbox-line small { color: var(--aqua,#aeebdf); font-size: 13px; }
-.promo-upload #upload-promo-copy p { margin: 5px 0; color: var(--muted,#bdc8d6); font-size: 15px; line-height: 1.55; }
-.promo-studio label { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 54px; cursor: pointer; }
-.promo-studio label > span { display: grid; gap: 4px; }
-.promo-studio #studio-promo-copy, .promo-studio [data-promo-feedback] { color: var(--muted,#bdc8d6); font-size: 14px; line-height: 1.5; }
-.promo-studio [data-promo-feedback] { margin: 6px 0 0; color: var(--aqua,#aeebdf); }
-.promo-studio input[data-studio-promo] { appearance: none; flex: 0 0 46px; width: 46px; height: 26px; min-height: 26px; padding: 3px; margin: 0; border-radius: 99px; border: 1px solid #758097; background: #263244; cursor: pointer; }
-.promo-studio input[data-studio-promo]::before { content: ""; display: block; width: 18px; height: 18px; border-radius: 50%; background: #d1d7e0; }
-.promo-studio input[data-studio-promo]:checked { border-color: #8eddd2; background: #8eddd2; }
-.promo-studio input[data-studio-promo]:checked::before { transform: translateX(19px); background: #182b35; }
-.promo-studio input:focus-visible { outline: 2px solid #8eddd2; outline-offset: 4px; }
-.promo-studio input:disabled { opacity: .65; cursor: wait; }
 .promo-review-line { margin: 7px 0; color: var(--muted,#bac4d4); font-size: 13px; overflow-wrap: anywhere; }
 .promo-review-line strong { color: var(--aqua,#aeebdf); }
 .promo-review-line code { font-size: .92em; }
@@ -107,5 +92,4 @@
 }
 @media (forced-colors: active) {
   #promo-title em { -webkit-text-fill-color: CanvasText; }
-  .promo-studio input[data-studio-promo] { appearance: auto; }
 }

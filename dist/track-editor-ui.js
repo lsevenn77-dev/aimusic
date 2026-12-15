@@ -10,6 +10,15 @@ function trackEditorSection(index,title,body,summary=null){
  if(summary!==null)return `<details class="track-editor-section" id="${id}" data-editor-section${index===1?' open':''}><summary><span class="track-section-title">${heading}</span><small data-editor-summary>${esc(summary)}</small></summary><div class="track-section-body">${body}</div></details>`;
  return `<section class="track-editor-section" id="${id}" data-editor-section><h2 tabindex="-1">${heading}</h2>${body}</section>`;
 }
+function trackConsentSettingHTML({id,title,checkbox,details,required=false}){
+ return `<div class="track-consent-setting">
+  <label class="track-consent-label">${checkbox}<span><strong id="${id}-label">${title}</strong> <small class="track-consent-kind${required?' track-consent-required':''}">(${required?'필수':'선택'})</small></span></label>
+  <button type="button" class="track-consent-toggle" aria-expanded="false" aria-controls="${id}" aria-labelledby="${id}-toggle ${id}-label">
+   <span id="${id}-toggle">상세보기</span>${icon('chevron',12)}
+  </button>
+  <div class="track-consent-details" id="${id}" hidden>${details}</div>
+ </div>`;
+}
 function trackEditorActions(upload){
  return `<footer class="track-editor-actions" data-editor-actions>
   <p class="track-action-state" role="status" data-editor-state></p>
@@ -201,6 +210,14 @@ function revealTrackEditorField(field){
 }
 function bindTrackEditorUI(form){
  const rail=form.querySelector('.track-editor-rail'),footer=form.querySelector('[data-editor-actions]');
+ for(const button of form.querySelectorAll('.track-consent-toggle')){
+  const panel=form.querySelector('#'+button.getAttribute('aria-controls'));
+  button.addEventListener('click',()=>{
+   const expanded=panel.hidden;
+   panel.hidden=!expanded;
+   button.setAttribute('aria-expanded',String(expanded));
+  });
+ }
  const upload=form.id==='upload-form';
  const nav=[...rail.querySelectorAll('[data-editor-jump]')],sections=nav.map(button=>form.querySelector('#track-section-'+button.dataset.editorJump));
  const jump=rail.querySelector('.track-editor-jump'),mobile=matchMedia('(max-width:800px)');

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {mkdir,open} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {ORIGINAL_UPLOAD_TERMS_TEXT,ORIGINAL_UPLOAD_TERMS_VERSION} from '../shared/site-info.js';
+import {AI_UPLOAD_RIGHTS_NOTE,ORIGINAL_UPLOAD_TERMS_TEXT,ORIGINAL_UPLOAD_TERMS_VERSION} from '../shared/site-info.js';
+import {commercialUseHelp,commercialUseLabel} from '../shared/commercial-use.js';
 
 const {chromium,webkit,devices}=await import(process.env.TRACK_EDITOR_PLAYWRIGHT||'playwright');
 const base=process.env.TRACK_EDITOR_TEST_URL||'http://127.0.0.1:4336';
@@ -81,6 +82,36 @@ async function crop(page,name='cover',image){
  if(page.viewportSize().width<=800)await save.tap();else await save.click();
  await dialog.waitFor({state:'detached'});
  await page.waitForFunction(name=>!!document.querySelector('[name="'+name+'"]').files[0]&&!document.querySelector('.album-cover-field').hasAttribute('data-file-pending'),name);
+}
+
+async function verifyConsentGuide(page){
+ const labels=await page.locator('#upload-form .track-consent-label').allTextContents();
+ const step=page.locator('#upload-guide-step-6'),image=step.locator('.upload-guide-shot img');
+ assert.deepEqual(await step.locator('.upload-guide-actions strong').allTextContents(),[...labels,await submit(page).textContent()]);
+ assert.deepEqual(await step.locator('.upload-guide-actions p').allTextContents(),[
+  '상세보기를 눌러 동의 내용을 확인한 후 체크하세요.',
+  '공식 SNS를 통한 음악 홍보를 원하는 경우 체크하세요.',
+  '제작자의 별도 허락을 조건으로 무료 상업적 이용을 허용하는 경우 체크하세요.',
+  '필수 항목을 완료한 후 음원 등록 버튼을 누르세요.'
+ ]);
+ assert.equal(await step.locator('.upload-guide-tip p').textContent(),'각 항목의 상세보기를 통해 자세한 내용을 확인할 수 있습니다.');
+ assert.match(await image.getAttribute('src'),/\/06-consent\.webp\?v=compact-consent-promo-name/);
+ assert.match(await image.getAttribute('alt'),/미체크.*상세보기.*음원 등록 버튼/);
+ const markers=await step.locator('.upload-guide-shot').evaluate(async shot=>{
+  const image=shot.querySelector('img');
+  await image.decode();
+  const bounds=image.getBoundingClientRect();
+  return {height:image.naturalHeight,width:image.naturalWidth,imageHeight:bounds.height,marks:[...shot.querySelectorAll('.upload-guide-rail span')].map(mark=>{
+   const rect=mark.getBoundingClientRect();
+   return [mark.textContent,((rect.top+rect.bottom)/2-bounds.top)/bounds.height];
+  })};
+ });
+ assert.deepEqual([markers.width,markers.height],[925,915]);
+ assert.deepEqual(markers.marks.map(([number])=>number),['1','2','3','4']);
+ // The target centers were measured from the captured controls.
+ [0.233,0.381,0.529,0.893].forEach((expected,i)=>{
+  assert.ok(Math.abs(markers.marks[i][1]-expected)*markers.imageHeight<2,JSON.stringify(markers.marks));
+ });
 }
 
 test('viewport geometry and mobile crop on Chromium and iPhone WebKit',async t=>{
@@ -162,6 +193,42 @@ test('viewport geometry and mobile crop on Chromium and iPhone WebKit',async t=>
      const target=page.locator('#track-section-6').locator('h2,summary').first();
      assert.equal(await target.isVisible(),true);
      assert.equal(await page.evaluate(()=>document.activeElement.closest('[data-editor-section]')?.id),'track-section-6');
+     const consents=page.locator('#track-section-6 .track-consents');
+     const rows=consents.locator('.track-consent-setting');
+     assert.equal(await rows.count(),route==='upload'?3:2);
+     const layout=await consents.evaluate(group=>{
+      const bounds=group.getBoundingClientRect();
+      return {gap:Number.parseFloat(getComputedStyle(group).rowGap),rows:[...group.children].map(row=>{
+       const label=row.querySelector('label').getBoundingClientRect(),toggle=row.querySelector('button');
+       const button=toggle.getBoundingClientRect(),checkbox=row.querySelector('input').getBoundingClientRect();
+       return {hidden:row.querySelector('.track-consent-details').hidden,height:toggle.offsetHeight,
+        fits:label.left>=bounds.left-1&&label.right<=button.left+1&&button.right<=bounds.right+1,
+        aligned:Math.abs((checkbox.top+checkbox.bottom)-(button.top+button.bottom))<2};
+      })};
+     });
+     assert.ok(layout.gap>=8&&layout.gap<=12,`Consent row gap: ${layout.gap}px`);
+     for(const row of layout.rows){
+      assert.ok(row.hidden&&row.height>=44&&row.fits&&row.aligned,JSON.stringify(row));
+     }
+     if(width===390||width===430){
+      for(const row of await rows.all()){
+       const toggle=row.getByRole('button',{name:/상세보기/}),check=row.getByRole('checkbox'),detail=row.locator('.track-consent-details');
+       const checked=await check.isChecked();
+       await toggle.tap();
+       assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+       assert.equal(await detail.isVisible(),true);
+       await toggle.tap();
+       assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+       assert.equal(await detail.isVisible(),false);
+       assert.equal(await check.isChecked(),checked);
+      }
+     }
+     if(route==='upload'&&(width===390||width===430)){
+      await page.locator('[data-upload-guide]').tap();
+      await page.locator('.upload-guide-nav button').last().tap();
+      await verifyConsentGuide(page);
+      await page.locator('[data-guide-return]').tap();
+     }
      await page.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
      await page.waitForFunction(()=>{
       const up=document.querySelector('#page-scroll-top'),button=document.querySelector('.track-editor-actions button[type=submit]').getBoundingClientRect();
@@ -191,14 +258,28 @@ test('original track workspace in the actual client and local API',async t=>{
   await submit(page).click();
   await waitText(errors(page),/음원 파일/);
   assert.equal(await page.evaluate(()=>document.activeElement.name),'audio');
-  const terms=await page.locator('.rights-check').evaluate(el=>[el.querySelector('input').value,el.querySelector('#upload-rights-note p').textContent]);
-  assert.deepEqual(terms,[ORIGINAL_UPLOAD_TERMS_VERSION,ORIGINAL_UPLOAD_TERMS_TEXT]);
-  assert.equal(await page.locator('#upload-rights-note').isVisible(),false);
-  await page.locator('.rights-check summary').click();assert.equal(await page.locator('#upload-rights-note').isVisible(),true);
-  await page.locator('.rights-check summary').click();assert.equal(await input(page,'upload_consent_version').isChecked(),false);
-  assert.equal(await input(page,'promo_consent').isChecked(),false);
-  await page.locator('.promo-upload summary').click();await waitText(page.locator('#upload-promo-copy'),/제3자에게 이용권을 제공하지 않습니다/);
-  await page.locator('.promo-upload summary').click();assert.equal(await input(page,'promo_consent').isChecked(),false);
+  const required=input(page,'upload_consent_version'),terms=page.locator('#upload-rights-note');
+  const requiredDetails=page.getByRole('button',{name:'상세보기 음원 이용허락 및 등록 동의'});
+  const termsLink=page.getByRole('link',{name:'음원 이용허락 약관 보기'});
+  assert.equal(await required.inputValue(),ORIGINAL_UPLOAD_TERMS_VERSION);
+  assert.equal(await terms.isVisible(),false);
+  assert.equal(await termsLink.count(),0);
+  await requiredDetails.press('Enter');
+  assert.equal(await requiredDetails.getAttribute('aria-expanded'),'true');
+  assert.deepEqual(await terms.locator('p').allTextContents(),[ORIGINAL_UPLOAD_TERMS_TEXT,AI_UPLOAD_RIGHTS_NOTE]);
+  const [popup]=await Promise.all([page.waitForEvent('popup'),termsLink.click()]);
+  await popup.waitForURL(base+'/terms#original-upload');
+  await popup.close();
+  await requiredDetails.press('Space');
+  assert.equal(await requiredDetails.getAttribute('aria-expanded'),'false');
+  assert.equal(await required.isChecked(),false);
+  const promoDetails=page.getByRole('button',{name:'상세보기 내 음악을 더 많은 사람에게 알리기'});
+  await promoDetails.click();await waitText(page.locator('#upload-promo-copy'),/제3자에게 이용권을 제공하지 않습니다/);
+  await promoDetails.click();assert.equal(await input(page,'promo_consent').isChecked(),false);
+  const commercialDetails=page.getByRole('button',{name:'상세보기 상업적 이용 가능'});
+  await commercialDetails.click();
+  assert.deepEqual(await page.locator('#commercial-use-details p').allTextContents(),[commercialUseLabel,...commercialUseHelp]);
+  await commercialDetails.click();assert.equal(await input(page,'allow_commercial_use').isChecked(),false);
   await waitText(fieldState(page),/필수 입력이 남은 섹션 5개/);
   await page.locator('[data-upload-guide]').click();
   await page.locator('.upload-guide-scroll').waitFor();
@@ -215,6 +296,7 @@ test('original track workspace in the actual client and local API',async t=>{
   await waitText(guideProgress,/01 \/ 06 · 음원과 기본 정보/);
   await page.locator('.upload-guide-nav button').last().click();
   await waitText(currentGuideStep,/06/);await waitText(guideProgress,/06 \/ 06 · 등록 동의/);
+  await verifyConsentGuide(page);
   await page.locator('.upload-guide-scroll').evaluate(el=>{el.scrollTop=0;});
   await waitText(currentGuideStep,/01/);
   await page.keyboard.press('Escape');
@@ -645,4 +727,61 @@ test('licensing controls and inquiry use the saved state on desktop and mobile',
  assert.equal(await publicPage.locator('#search-result-items').getByText(expectedTitle,{exact:true}).count(),0);
  assert.deepEqual(owner.errors,[]);
  assert.deepEqual(listener.errors,[]);
+});
+
+test('mobile registration validates consent and saves the optional settings',async t=>{
+ const desktop=await chromium.launch(chromiumOptions),iphone=await webkit.launch();
+ t.after(async()=>{await Promise.all([desktop.close(),iphone.close()]);});
+ const mobile=await session(desktop,{...devices['Pixel 7'],viewport:{width:390,height:844},reducedMotion:'reduce'});
+ const editor=await session(iphone,{...devices['iPhone 13'],reducedMotion:'reduce'});
+ t.after(async()=>{await Promise.all([mobile.context.close(),editor.context.close()]);});
+ const page=mobile.page;
+ await goto(page,'upload');
+ await chooseAudio(page);await crop(page);
+ const title='모바일 등록 동의 검증곡';
+ await input(page,'title').fill(title);
+ await page.locator('#lyrics-mode').selectOption('no_lyrics');
+ await page.locator('[data-classification="genre"] summary').tap();
+ await page.locator('[data-recommend="Pop"]').tap();
+ await page.locator('label:has([data-ai-none])').tap();
+
+ await fixture({clearCalls:true});
+ await submit(page).tap();await waitText(errors(page),/동의/);
+ assert.equal(await page.evaluate(()=>document.activeElement.name),'upload_consent_version');
+ assert.equal((await fixture()).calls.some(call=>call.path==='/api/uploads'),false);
+ const rights=page.getByRole('checkbox',{name:'음원 이용허락 및 등록 동의 (필수)'});
+ const promo=page.getByRole('checkbox',{name:'내 음악을 더 많은 사람에게 알리기 (선택)'});
+ const commercial=page.getByRole('checkbox',{name:'상업적 이용 가능 (선택)'});
+ assert.equal(await promo.isChecked(),false);
+ assert.equal(await commercial.isChecked(),false);
+ await rights.check();await promo.check();await commercial.check();
+ const toggle=page.getByRole('button',{name:'상세보기 상업적 이용 가능'});
+ await toggle.tap();await toggle.tap();
+ assert.equal(await commercial.isChecked(),true);
+ await submit(page).tap();await page.waitForURL('**/#studio');
+ let snapshot=await fixture();
+ const track=snapshot.tracks.find(row=>row.title===title);
+ assert.equal(track.status,'queued');
+ assert.equal(track.karaoke_terms,ORIGINAL_UPLOAD_TERMS_VERSION);
+ assert.equal(track.allow_commercial_use,1);
+ const event=snapshot.promo.find(row=>row.track_id===track.id);
+ assert.equal(event.promo_consent,1);
+
+ const edit=editor.page;
+ await goto(edit,'manage/'+track.id);await openSection(edit,6);
+ assert.equal(await input(edit,'upload_consent_version').count(),0);
+ assert.equal(await edit.locator('[data-studio-promo]').isChecked(),true);
+ assert.equal(await input(edit,'allow_commercial_use').isChecked(),true);
+ const editToggle=edit.getByRole('button',{name:'상세보기 내 음악을 더 많은 사람에게 알리기'});
+ await editToggle.tap();await editToggle.tap();
+ assert.equal(await submit(edit).isDisabled(),true);
+ await input(edit,'allow_commercial_use').uncheck();
+ await submit(edit).tap();await waitText(fieldState(edit),/저장했습니다/);
+ await edit.reload();await edit.locator('#track-edit-form').waitFor();
+ assert.equal(await input(edit,'allow_commercial_use').isChecked(),false);
+ assert.equal(await edit.locator('[data-studio-promo]').isChecked(),true);
+ snapshot=await fixture();
+ assert.deepEqual(snapshot.promo.filter(row=>row.track_id===track.id),[event]);
+ assert.deepEqual(mobile.errors,[]);
+ assert.deepEqual(editor.errors,[]);
 });

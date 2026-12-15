@@ -601,8 +601,6 @@ html:has(#dialog[open] .upload-qa),body:has(#dialog[open] .upload-qa) {overflow:
 .track-editor-workspace .form-field :is(input:not([type=file],[type=checkbox],[type=range]),select) {min-height:44px}
 .track-editor-workspace .track-genre-list {margin-top:3px}
 .track-editor-workspace .track-genre-list summary {min-height:44px;padding-block:12px}
-.track-editor-workspace .promo-studio a {display:inline-flex;align-items:center;min-height:44px;color:var(--ds-selected)}
-.track-editor-workspace .promo-studio p {margin-block:4px 0}
 .track-editor-workspace > .form-error {grid-column:1/-1;margin:0;white-space:pre-line}
 .track-editor-workspace > .form-error:empty {display:none}
 .track-editor-workspace :is(input,textarea,select,button) {
@@ -703,18 +701,32 @@ html:has(#dialog[open] .upload-qa),body:has(#dialog[open] .upload-qa) {overflow:
 .upload-artist-cards button[aria-pressed=true] .upload-artist-check {visibility:visible}
 .upload-artist-scroll {display:flex;gap:4px}
 .upload-artist-scroll button {width:44px;min-height:44px;padding:0;display:grid;place-items:center}
-#upload-form .upload-consent {padding:0;background:none;border:0;border-radius:0}
-#upload-form .upload-consent + .upload-consent {margin-top:14px;padding-top:12px;border-top:1px solid var(--upload-line)}
-#upload-form .upload-consent :is(summary,a) {color:var(--upload-purple)}
-#upload-form .upload-consent summary {min-height:44px;padding-block:10px;cursor:pointer}
-#upload-form .upload-consent a {display:inline-flex;align-items:center;min-height:44px}
-#upload-form .upload-consent details p {color:var(--ds-body);font-size:14px;line-height:1.7}
-.track-editor-workspace .commercial-use-setting {margin-top:14px;padding-top:12px;border-top:1px solid var(--upload-line)}
-.track-editor-workspace .commercial-use-setting h3 {margin:0;color:var(--ds-text)}
-.track-editor-workspace .commercial-use-setting .checkbox-line {min-height:44px;margin:0;color:var(--ds-text)}
-.track-editor-workspace .commercial-use-setting .field-help {margin:0 0 6px;color:var(--ds-body)}
-.upload-consent-required {color:var(--upload-pink);font-size:13px;margin-inline-start:4px}
-#upload-form .upload-consent details:not([open]) [data-consent-collapse],#upload-form .upload-consent details[open] [data-consent-expand] {display:none}
+.track-consents {display:grid;gap:10px}
+.track-consent-setting {
+  display:grid;grid-template-columns:minmax(0,max-content) auto minmax(0,1fr);align-items:center;column-gap:8px;min-width:0;
+}
+.track-consent-label {
+  display:flex;align-items:center;gap:8px;justify-self:start;min-width:0;min-height:44px;
+  color:var(--ds-text);font-size:var(--pc-font-body,14px);line-height:1.4;word-break:keep-all;overflow-wrap:anywhere;cursor:pointer;
+}
+.track-consent-label input {flex:none;width:16px;height:16px;margin:0}
+.track-consent-kind {color:var(--ds-muted);font-size:var(--pc-font-meta,12px);white-space:nowrap}
+.track-consent-required {color:var(--upload-pink)}
+.track-editor-workspace .track-consent-toggle {
+  display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0;border:0;background:none;
+  color:var(--upload-purple);font:inherit;font-size:var(--pc-font-meta,12px);white-space:nowrap;cursor:pointer;
+}
+.track-consent-toggle svg {flex:none;transform:rotate(90deg)}
+.track-consent-toggle[aria-expanded="true"] svg {transform:rotate(-90deg)}
+.track-consent-toggle:hover {text-decoration:underline}
+.track-consent-toggle:focus-visible {outline:2px solid var(--upload-purple);outline-offset:2px}
+.track-consent-details {
+  grid-column:1/-1;min-width:0;padding-inline-start:24px;color:var(--ds-body);
+  font-size:var(--pc-font-body,14px);line-height:1.65;word-break:keep-all;overflow-wrap:anywhere;
+}
+.track-consent-details p {margin:0 0 6px}
+.track-consent-details a {display:inline-flex;align-items:center;min-height:44px;color:var(--upload-purple)}
+.track-consent-details [data-promo-feedback] {color:var(--ds-selected)}
 #upload-form .track-editor-actions {
   display:grid;grid-template-columns:minmax(0,1fr) auto;
   padding:14px 0 0;gap:8px;margin-top:14px;border:0;border-top:1px solid var(--upload-line);border-radius:0;background:none;

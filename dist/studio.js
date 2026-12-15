@@ -150,8 +150,8 @@ function uploadHTML(d){
   ${trackEditorSection(5,titles[4],`
    <p class="upload-section-help">AI를 사용하지 않은 곡도 환영합니다. 사용한 도구와 제작에 참여한 부분은 곡 이야기의 곡 정보에 표시됩니다.</p>
    ${productionCreditsFieldsHTML('',true)}${participationFields()}`)}
-  ${trackEditorSection(6,titles[5],`<div data-upload-consents>${originalUploadConsentHTML()}${promoUploadHTML()}${commercialUseSettingsHTML()}
-   <p class="field-help upload-submit-help">등록 후 음원 변환과 가사·반주 준비 상태는 스튜디오에서 확인할 수 있습니다.</p></div>
+  ${trackEditorSection(6,titles[5],`<div class="track-consents" data-upload-consents>${originalUploadConsentHTML()}${promoUploadHTML()}${commercialUseSettingsHTML()}</div>
+   <p class="field-help upload-submit-help">등록 후 음원 변환과 가사·반주 준비 상태는 스튜디오에서 확인할 수 있습니다.</p>
    <p class="form-error" data-upload-error role="alert"></p>${trackEditorActions(true)}`)}
   </div>
  </form></div>`;
@@ -177,20 +177,21 @@ function bindUploadEditorState(form){
 function participationFields(value=''){return `<div class="participation">제작 참여 ${['작사','작곡','편곡','보컬','믹싱'].map(v=>`<label><input type="checkbox" name="participation" value="${v}" ${value.split(',').map(s=>s.trim()).includes(v)?'checked':''}>${v}</label>`).join('')}</div>`;}
 function studioHTML(d){return heading('스튜디오','음악, 이미지, 프로필을 한곳에서 관리하세요.')+'<a class="small-button" href="#video-dubbing/new">더빙 영상 등록</a>'+uploadQuotaHTML(d.upload_quota)+`<div class="stats-grid"><div class="stat-card"><span>공개한 음악</span><strong>${d.tracks.filter(t=>t.status==='published').length}</strong></div><div class="stat-card"><span>업로드 · 변환 중</span><strong>${d.tracks.filter(t=>['queued','processing','uploading'].includes(t.status)).length}</strong></div><div class="stat-card"><span>AI 아티스트</span><strong>${d.artists.length}</strong></div></div><div class="section-heading"><h2>내 음원 · 앨범 커버</h2><a class="primary-button" href="#upload">음원 업로드 ${icon('plus')}</a></div><div class="surface">${d.tracks.length?d.tracks.map(t=>`<div class="studio-track"><div class="studio-track-title">${cover(t,'mini-cover')}<div><strong>${esc(t.title)}${t.kind==='cover'?' <b class="ai-mini cover-mini">COVER</b>':''}</strong><p>${{uploading:'파일 전송 대기',queued:'변환 대기',processing:'음원 변환 중',published:'공개됨',hidden:'비공개',failed:'변환 실패'}[t.status]}</p>${alignmentBadge(t.alignment_state)}<small class="classification-summary">${t.classification_source==='ai'?'AI · '+esc(AifectGenres.parseList(t.genres_json).join(' · '))+' / '+esc(AifectGenres.parseList(t.moods_json).map(id=>AifectGenres.MOODS.find(m=>m.id===id)?.name||id).join(' · ')):t.classification_state==='failed'?'AI 분류를 완료하지 못했습니다. 곡 정보에서 다시 요청할 수 있습니다.':['queued','processing'].includes(t.classification_state)?'AI가 장르와 기분을 분석하고 있습니다.':''}</small>${t.error?`<small class="form-error">${esc(t.error)}</small>`:''}</div></div><div class="inline-actions studio-track-actions"><a class="small-button" href="#manage/${t.id}">수정</a><button type="button" class="small-button danger-button" data-delete-track="${t.id}" data-track-title="${esc(t.title)}" data-track-kind="${t.kind}">삭제</button>${t.status==='published'?`<a class="small-button" href="#song/${t.id}">곡 보기</a><button class="small-button" data-hide-track="${t.id}">비공개</button>`:['failed','hidden'].includes(t.status)?`<button class="small-button" data-retry-track="${t.id}">${t.status==='hidden'?'다시 공개':'다시 변환'}</button>`:''}</div></div>`).join(''):'아직 업로드한 곡이 없습니다.'}</div>${section('내 프로필')}<a class="small-button" href="#profile/edit">프로필 수정</a>${section('AI 가수 · 아티스트 프로필')}<div class="artist-editors">${d.artists.length?d.artists.map(a=>`<details class="surface artist-editor"><summary>${portrait(a,'artist')}<div><strong>${userNickname(a.name,{artistId:a.id,entityType:'artist'})}</strong><span>${esc(a.genre)} · 사진과 소개 수정</span></div>${icon('chevron')}</summary><button type="button" class="small-button" data-directory-edit="${esc(a.id)}">프로필 수정</button></details>`).join(''):'<p class="quiet">음원 업로드에서 첫 AI 아티스트를 등록해 보세요.</p>'}</div>`;}
 function originalUploadConsentHTML(){
- return `<div class="rights-check upload-consent"><label class="checkbox-line"><input name="upload_consent_version" value="${esc(AifectSite.ORIGINAL_UPLOAD_TERMS_VERSION)}" type="checkbox" required aria-describedby="upload-rights-summary upload-rights-note"><strong>음원 이용허락 및 등록에 동의합니다. <small class="upload-consent-required">필수</small></strong></label>
- <p class="field-help" id="upload-rights-summary">음원 권리 확인, MR 제작, 커버 및 서비스 내 이용허락</p>
- <details><summary><span data-consent-expand>동의 내용 펼쳐보기</span><span data-consent-collapse>동의 내용 접기</span></summary><div id="upload-rights-note"><p>${esc(AifectSite.ORIGINAL_UPLOAD_TERMS_TEXT)}</p><p>${esc(AifectSite.AI_UPLOAD_RIGHTS_NOTE)}</p></div></details>
- <a href="/terms#original-upload" target="_blank" rel="noopener">음원 이용허락 약관 보기</a></div>`;
+ return trackConsentSettingHTML({
+  id:'upload-rights-details',title:'음원 이용허락 및 등록 동의',required:true,
+  checkbox:`<input name="upload_consent_version" value="${esc(AifectSite.ORIGINAL_UPLOAD_TERMS_VERSION)}" type="checkbox" required>`,
+  details:`<p>음원 권리 확인, MR 제작, 커버 및 서비스 내 이용허락</p>
+   <div id="upload-rights-note"><p>${esc(AifectSite.ORIGINAL_UPLOAD_TERMS_TEXT)}</p><p>${esc(AifectSite.AI_UPLOAD_RIGHTS_NOTE)}</p></div>
+   <a href="/terms#original-upload" target="_blank" rel="noopener">음원 이용허락 약관 보기</a>`
+ });
 }
 function commercialUseSettingsHTML(enabled=false){
  const [search,visibility,permission]=AifectCommercialUse.commercialUseHelp;
- return `<section class="commercial-use-setting">
-  <h3>음원 이용허락 <small class="upload-optional">(선택)</small></h3>
-  <label class="checkbox-line"><input type="checkbox" name="allow_commercial_use" aria-describedby="commercial-use-purpose commercial-use-visibility commercial-use-rights" ${enabled===true?'checked':''}><strong>${AifectCommercialUse.commercialUseLabel}</strong></label>
-  <p class="field-help" id="commercial-use-purpose">${search}</p>
-  <p class="field-help" id="commercial-use-visibility">${visibility}</p>
-  <p class="field-help" id="commercial-use-rights">${permission}</p>
- </section>`;
+ return trackConsentSettingHTML({
+  id:'commercial-use-details',title:'상업적 이용 가능',
+  checkbox:`<input type="checkbox" name="allow_commercial_use"${enabled===true?' checked':''}>`,
+  details:`<p>${AifectCommercialUse.commercialUseLabel}</p><p>${search}</p><p>${visibility}</p><p>${permission}</p>`
+ });
 }
 function karaokeStatusHTML(t){if(t.karaoke_at)return karaokePanelHTML(t);return `<div class="rights-check karaoke-optin"><p>이 곡은 노래방 MR 제공 · 커버 허락 조항이 생기기 전에 올라왔습니다. 동의하면 노래방과 커버곡 기능에 포함됩니다.</p><label class="checkbox-line"><input type="checkbox" id="karaoke-accept"> <span>${esc(AifectSite.KARAOKE_TERMS_TEXT)} <a href="/terms#karaoke" target="_blank" rel="noopener">약관 보기</a></span></label><button type="button" class="small-button" data-karaoke-track="${t.id}">동의하고 노래방에 포함하기</button></div>`;}
 function karaokePanelHTML(t){
@@ -303,7 +304,7 @@ function trackEditHTML(t,fromWorks=false){
    ${trackEditorSection(3,titles[2],uploadGenresHTML(t)+songTagFieldHTML(t.tags),[...(t.genres||[]),(t.moods?.length?t.moods.length+'개 기분·활동':''),(t.tags?'태그 등록됨':'')].filter(Boolean).join(' · ')||'미등록')}
    ${trackEditorSection(4,titles[3],uploadArtistHTML(t.artist_id),t.artist||'')}
    ${trackEditorSection(5,titles[4],productionCreditsFieldsHTML(t.ai_tool)+participationFields(t.participation||''),AifectProductionCredits.productionCreditLabel(t.ai_tool)||'미등록')}
-   ${trackEditorSection(6,titles[5],promoStudioHTML(t)+commercialUseSettingsHTML(t.allow_commercial_use),'')}
+   ${trackEditorSection(6,titles[5],`<div class="track-consents">${promoStudioHTML(t)}${commercialUseSettingsHTML(t.allow_commercial_use)}</div>`,'')}
   </div><p class="form-error" role="alert"></p>${trackEditorActions(false)}</form></div>`;
 }
 
