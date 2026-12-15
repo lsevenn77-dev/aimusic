@@ -5,8 +5,6 @@
 .gift-rank-pair .section-heading .gift-total{display:inline!important}
 .diamond-wallet{padding:24px;margin:16px 0}.diamond-wallet-head{display:flex;align-items:center;justify-content:space-between;gap:16px}.diamond-wallet h2{font-size:30px;margin:8px 0}.diamond-wallet h2 small{font-size:14px}.diamond-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:20px}.diamond-actions form{min-width:0}.diamond-preview{color:var(--ds-body)}.partner-badge{display:inline-flex;align-items:center;font-size:12px;padding:5px 9px;border-radius:20px;color:var(--ds-body);background:#203b3e;margin-left:8px;white-space:nowrap}.diamond-reverse-form{padding:16px 0;border-bottom:1px solid #ffffff12}@media(max-width:600px){.diamond-actions{grid-template-columns:1fr}.diamond-wallet-head{align-items:flex-start}.diamond-wallet{padding:18px}.diamond-wallet h2{font-size:25px}}
 
-body.chat-active .player{display:none!important}
-
 /* Compact private gold, silver and toolbox shortcuts, kept outside public profile cards. */
 .my-balance-summary{margin:0 0 24px}
 .my-balance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}

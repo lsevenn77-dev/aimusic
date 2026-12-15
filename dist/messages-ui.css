@@ -142,6 +142,7 @@ html[data-message-route] #main{min-height:0;padding-bottom:12px!important}
 @media(max-width:800px),(max-width:1100px) and (pointer:coarse){
  html[data-message-route],html[data-message-route] body{overflow:hidden;overscroll-behavior:none}
  html[data-message-route] :is(.topbar,#mobile-topbar-toggle,.player){visibility:hidden;pointer-events:none}
+ body.chat-active .player{display:none!important}
  html[data-message-route] #main{margin:0!important;padding:0!important}
  #main > .message-workspace,body.chat-active #main > .message-workspace.has-thread,body.chat-keyboard #main > .message-workspace.has-thread{
   --dm-title:20px;--dm-thread-title:16px;--dm-name:15px;--dm-preview:13px;--dm-time:11px;
