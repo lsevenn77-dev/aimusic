@@ -1,4 +1,5 @@
 import {query,one,rows,run,now,id,fail,json,rate} from './db.js';
+import {reportVisibleSQL} from './support-visibility.js';
 import {videoTiming} from './video-timing.js';
 import {hash} from './auth.js';
 import {put,objectResponse} from './storage.js';
@@ -12,11 +13,33 @@ export async function canUpload(env,uid){
  if(last?.action==='suspend')fail(403,'영상 등록이 제한되어 있습니다.');
 }
 const view=j=>({id:j.id,state:j.state,step:j.step,error:j.error,info:j.state==='ready'?JSON.parse(j.info):null});
+// Only the uploader may reuse a retired source. A private listing is still
+// active. A moderation removal must never turn into a reusable draft.
+const retired=`s.visibility IN ('removed','removed_private') AND EXISTS(
+ SELECT 1 FROM video_events ev WHERE ev.target=s.id AND ev.actor=s.owner AND ev.action='remove_source')`;
+const clearSource=`s.blocked=0 AND ${reportVisibleSQL('video','s.id')}
+ AND EXISTS(SELECT 1 FROM video_posts root WHERE root.id=s.family AND root.blocked=0
+ AND ${reportVisibleSQL('video','root.id')})`;
+// Also used as an INSERT guard, so two submitters cannot both create a new
+// public root, or publish a draft after a moderator has restricted its source.
+export const sourceConflictSQL=`SELECT 1 FROM video_posts s WHERE s.job=? AND s.kind='source'
+ AND NOT (s.owner=? AND (${clearSource}) AND ((${retired}) OR s.family=?))`;
+async function draftStatus(env,j){
+ const row=await one(env,`SELECT count(*) n,coalesce(max(CASE
+  WHEN s.owner!=? OR NOT (${clearSource}) THEN 2 WHEN ${retired} THEN 0 ELSE 1 END),0) deny
+  FROM video_posts s WHERE s.job=? AND s.kind='source'`,j.owner,j.id);
+ return row.deny===2?'restricted':row.deny===1?'registered':row.n?'retired':'new';
+}
 async function inspect(env,j){
  const result=view(j);
- if(j.state==='ready'&&await one(env,'SELECT id FROM video_posts WHERE job=?',j.id)){
-  // Draft STT output must not be a second access path after publication.
+ if(j.state!=='ready')return result;
+ const state=await draftStatus(env,j);
+ if(state==='registered'||state==='restricted'){
   result.info={...result.info,captions:[]};
+  result.draft=state;
+ }else if(state==='retired'){
+  await canUpload(env,j.owner);
+  result.draft=state;
  }
  return result;
 }
@@ -37,7 +60,7 @@ export async function jobs(req,env,uid,jid,op){
   if(previous)return json(await inspect(env,previous));
   await rate(env,'vd:upload:'+uid,20,86400);
   await run(env,"INSERT OR IGNORE INTO video_jobs(id,owner,fingerprint,options,state,created,updated) VALUES(?,?,?,?,'upload',?,?)",id(),uid,fingerprint,options,now(),now());
-  return json(view(await one(env,'SELECT * FROM video_jobs WHERE owner=? AND fingerprint=?',uid,fingerprint)),201);
+  return json(await inspect(env,await one(env,'SELECT * FROM video_jobs WHERE owner=? AND fingerprint=?',uid,fingerprint)),201);
  }
  const j=await one(env,'SELECT * FROM video_jobs WHERE id=? AND owner=?',jid||'',uid);
  if(!j)fail(404,'등록 작업을 찾을 수 없습니다.');
@@ -50,7 +73,12 @@ export async function jobs(req,env,uid,jid,op){
   }
   return json(result);
  }
- if(req.method==='GET'&&j.state==='ready'&&op==='movie'&&!await one(env,'SELECT id FROM video_posts WHERE job=?',jid))return media(req,env,jid,op);
+ if(['GET','HEAD'].includes(req.method)&&j.state==='ready'&&op==='movie'){
+  const state=await draftStatus(env,j);
+  if(state==='registered'||state==='restricted')fail(404,'미리보기를 사용할 수 없습니다.');
+  if(state==='retired')await canUpload(env,uid);
+  return media(req,env,jid,op);
+ }
  if(req.method==='PUT'&&op==='source'){
   await canUpload(env,uid);
   if(!/^video\/(mp4|webm|quicktime|x-m4v)(;|$)/i.test(req.headers.get('content-type')||''))fail(415,'MP4, MOV 또는 WebM 파일을 선택해 주세요.');

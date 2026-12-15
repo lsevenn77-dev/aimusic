@@ -408,9 +408,19 @@ const VideoDubbing=(()=>{
   }
   const newRole=()=>({id:crypto.randomUUID(),name:'배역 '+(roles.length+1),color:['#8eddd2','#cbaafb','#fab7d6'][roles.length%3]});
   function ready(j){
+   if(j.draft==='registered'||j.draft==='restricted'){
+    edit.hidden=true;job=null;
+    note(el,j.draft==='registered'?'이미 등록한 영상입니다. 내 작업에서 원본 영상을 열어 새 버전을 만들어 주세요.':'등록이 제한된 영상입니다.');
+    return;
+   }
    job=j;roles=[newRole()];lines=(job.info.captions||[]).map(c=>({...c,id:crypto.randomUUID(),role:roles[0].id}));
    v.src=jobs+'/'+job.id+'/movie';redraw();
-   note(el,(job.info.mr?'배경음 분리 완료.':'배경음은 음소거됩니다.')+(lines.length?' 자동 자막의 배역과 시간을 확인해 주세요.':' 필요한 대사를 직접 추가해 주세요.'));
+   const reuse=job.draft==='retired'?'이전 처리 결과를 불러왔습니다. 게시하면 새 작품으로 등록됩니다. ':'';
+   const script=lines.length?`자동 자막 ${lines.length}개를 불러왔습니다. 배역과 시간을 확인해 주세요.`:
+    job.info.stt==='no-dialogue'?'인식된 대사가 없습니다. 대사를 직접 추가하거나 전체 이어서 녹음할 수 있습니다.':
+    input(el,'stt').checked?'자동 자막을 생성하지 못했습니다. 대사를 직접 추가하거나 전체 이어서 녹음할 수 있습니다.':
+    '대사를 직접 추가하거나 전체 이어서 녹음할 수 있습니다.';
+   note(el,reuse+(job.info.mr?'배경음 분리 완료. ':'배경음은 음소거됩니다. ')+script);
   }
   if(origin){
    job={id:origin.jobId,state:'ready',info:origin};roles=origin.roles;lines=origin.lines;

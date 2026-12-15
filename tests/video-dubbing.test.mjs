@@ -1140,3 +1140,89 @@ test('video | removing a private source never revives its derivatives, and priva
  }
  assert.equal((await f.call(src+'/publish','POST',{consent:'rights'})).status,404);
 });
+
+async function reissueFixture(t){
+ const f=await httpFixture(t),jobs='/api/video/jobs';
+ const options={sha256:'7'.repeat(64),from:0,ms:90720,guide:true,stt:true,mr:true,rights:true};
+ const register=()=>f.call(jobs,'POST',options);
+ const job=(await register()).body.id,api=jobs+'/'+job;
+ const captions=[{text:'자동 자막',start:60,end:980,words:[{text:'자동',start:60,end:308},{text:' 자막',start:320,end:980}]}];
+ const base=f.origin+'/internal/video/',auth={Authorization:'Bearer local-transcoder-test'};
+ f.sql.prepare("UPDATE video_jobs SET state='queued' WHERE id=?").run(job);
+ const claim=await fetch(base+'claim',{method:'POST',headers:auth}).then(r=>r.json());
+ const headers={...auth,'X-Job-Token':claim.job.lease_token};
+ for(const [part,type] of [['movie','video/mp4'],['guide','audio/mp4'],['poster','image/webp']]){
+  const r=await fetch(base+job+'/'+part,{method:'PUT',headers:{...headers,'Content-Type':type},body:new Uint8Array([1,2,3,4,5,6])});
+  assert.equal(r.status,200);
+ }
+ const finish=await fetch(base+job+'/finish',{method:'POST',headers,body:JSON.stringify({
+  ms:90720,video:'h264',audio:'aac',fps:25,width:640,height:480,guide:true,mr:true,captions
+ })});
+ assert.equal(finish.status,200);
+ const publish=(previous)=>f.call(video,'POST',{...data(2),job,previous});
+ const first=(await publish()).body.id,source=video+'/'+first;
+ const movie=(who='owner',method='GET')=>fetch(f.origin+api+'/movie',{method,headers:{Cookie:'aifect_session='+who,Range:'bytes=1-2'}});
+ const remove=(visibility='public')=>f.call(source+'/remove?kind=source&visibility='+visibility,'DELETE');
+ return {f,api,first,job,source,options,captions,register,movie,remove,publish};
+}
+test('video | identical reupload after owner deletion reuses captions and movie without reopening any cast',async t=>{
+ const {f,api,source,first,job,options,captions,register,movie,remove,publish}=await reissueFixture(t);
+ const a=await upload(f,first,0);
+ const part=(await f.call(source+'/works','POST',{takes:[a],title:'첫 합작',publish:true,consent:'reuse'})).body;
+ assert.equal((await register()).body.draft,'registered');
+ assert.deepEqual((await f.call(api)).body.info.captions,[]);
+ assert.equal((await movie()).status,404);
+ assert.equal((await publish()).status,409);
+ assert.equal((await remove()).status,200);
+ const reused=(await register()).body;
+ assert.equal(reused.draft,'retired');assert.equal(reused.id,job);
+ assert.deepEqual(reused.info.captions,captions);
+ assert.equal((await f.call(api,'GET',null,'other')).status,404);
+ assert.equal((await movie('other')).status,404);
+ const preview=await movie();assert.equal(preview.status,206);
+ assert.deepEqual([...new Uint8Array(await preview.arrayBuffer())],[2,3]);
+ assert.equal((await movie('owner','HEAD')).status,206);
+ assert.equal((await f.call('/api/video/jobs','POST',{...options,rights:false})).status,400);
+ const results=await Promise.all([publish(),publish()]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
+ const fresh=results.find(r=>r.status===201).body.id;
+ assert.notEqual(first,fresh);
+ assert.equal((await f.call(source)).status,404);
+ const item=(await f.call(video+'/'+fresh)).body;
+ assert.equal(item.family,fresh);assert.equal(item.jobId,job);assert.equal(item.tracks.length,0);
+ const old=(await f.call(video+'/'+part.id)).body;
+ assert.equal(old.sourceRemoved,1);assert.equal(old.tracks[0].take,a);assert.equal(old.enabled,0);
+ assert.equal((await movie()).status,404);
+ assert.equal((await register()).body.draft,'registered');
+ assert.deepEqual((await register()).body.info.captions,[]);
+ assert.equal(f.sql.prepare("SELECT count(*) n FROM video_events WHERE action='rights'").get().n,2);
+ assert.equal(f.sql.prepare('SELECT count(*) n FROM video_jobs').get().n,1);
+ assert.equal((await publish(fresh)).status,201);
+});
+test('video | private sources stay protected and existing sibling versions prevent duplicate reissues',async t=>{
+ const {f,source,first,remove,register,movie,publish}=await reissueFixture(t);
+ assert.equal((await publish(first)).status,201);
+ assert.equal((await f.call(source+'/private','POST',{})).status,200);
+ assert.equal((await register()).body.draft,'registered');
+ assert.equal((await movie()).status,404);
+ assert.equal((await remove('private')).status,200);
+ assert.equal((await publish()).status,409);assert.equal((await movie()).status,404);
+ assert.equal((await f.call(source)).status,404);
+});
+test('video | owner reissue never overrides restrictions or upload suspension',async t=>{
+ const {f,api,first,source,remove,register,movie,publish,captions}=await reissueFixture(t);
+ await f.call(source+'/private','POST',{});
+ assert.equal((await remove('private')).status,200);
+ assert.deepEqual((await register()).body.info.captions,captions);
+ f.sql.prepare("INSERT INTO video_events VALUES('sus','owner','owner','suspend','{}',0)").run();
+ assert.equal((await register()).status,403);assert.equal((await movie()).status,403);
+ assert.equal((await publish()).status,403);
+ f.sql.prepare("INSERT INTO video_events VALUES('ok','owner','owner','resume','{}',1)").run();
+ f.sql.prepare('UPDATE video_posts SET blocked=1 WHERE id=?').run(first);
+ assert.equal((await register()).body.draft,'restricted');
+ assert.equal((await movie()).status,404);assert.equal((await publish()).status,409);
+ f.sql.prepare('UPDATE video_posts SET blocked=0 WHERE id=?').run(first);
+ f.sql.prepare("INSERT INTO support_reports(id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,request_hash,status,created) VALUES('r','video',?,'owner','other','other','','','{}','h','upheld',0)").run(first);
+ assert.equal((await register()).body.draft,'restricted');assert.deepEqual((await f.call(api)).body.info.captions,[]);
+ assert.equal((await movie('owner','HEAD')).status,404);assert.equal((await publish()).status,409);
+});

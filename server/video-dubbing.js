@@ -2,7 +2,7 @@ import {one,rows,run,query,json,fail,id,now,rate,str} from './db.js';
 import {requireUser,isAdmin} from './auth.js';
 import {objectResponse} from './storage.js';
 import {publicNameSQL} from './identity.js';
-import {jobs,canUpload,media} from './video-jobs.js';
+import {jobs,canUpload,media,sourceConflictSQL} from './video-jobs.js';
 import {baseSQL,readPost,tracks,event,postView,validateScript} from './video-access.js';
 import {videoCueEnd,videoCountInMs} from '../shared/dubbing.js';
 import {validateDubbingTake} from '../shared/dubbing-recording.js';
@@ -11,8 +11,10 @@ import {roomAction,checkRoomTake,roomScript} from './video-room.js';
 const bounded=(n,min,max)=>{if(!Number.isFinite(n)||n<min||n>max)fail(400,'음량과 싱크 값을 확인해 주세요.');return n;};
 const postQuery=(env,p)=>query(env,`INSERT INTO video_posts
  (id,owner,family,version,job,parent,kind,visibility,title,description,script,allows,created)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,p.id,p.owner,p.family,p.version,p.job,p.parent||null,p.kind,p.visibility,
- str(p.title,100),str(p.description||'',800,false),JSON.stringify(p.timeline||{}),p.allows===false?0:1,now());
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?${p.kind==='source'?` WHERE NOT EXISTS(${sourceConflictSQL})`:''}`,
+ p.id,p.owner,p.family,p.version,p.job,p.parent||null,p.kind,p.visibility,
+ str(p.title,100),str(p.description||'',800,false),JSON.stringify(p.timeline||{}),p.allows===false?0:1,now(),
+ ...(p.kind==='source'?[p.job,p.owner,p.family]:[]));
 
 async function publish(env,uid,b){
  await canUpload(env,uid);
@@ -25,10 +27,12 @@ async function publish(env,uid,b){
   if(prev.kind!=='source'||prev.visibility!=='public'||prev.owner!==uid)fail(403,'등록자만 새 버전을 만들 수 있습니다.');
   family=prev.family;
  }
- const prior=await one(env,"SELECT family FROM video_posts WHERE job=? AND kind='source' LIMIT 1",job.id);
- if(prior&&prior.family!==family)fail(409,'이미 게시한 파일입니다. 기존 소재에서 새 버전을 만들어 주세요.');
- await env.DB.batch([postQuery(env,{...b,id:pid,owner:uid,kind:'source',visibility:'public',family,job:job.id,parent:null,version:pid,timeline}),
- event(env,pid,uid,'rights',{job:job.id,guide:JSON.parse(job.info).guide,credit:timeline.credit,allows:b.allows!==false})]);
+ const rights=JSON.stringify({job:job.id,guide:JSON.parse(job.info).guide,credit:timeline.credit,allows:b.allows!==false});
+ const [created]=await env.DB.batch([
+  postQuery(env,{...b,id:pid,owner:uid,kind:'source',visibility:'public',family,job:job.id,parent:null,version:pid,timeline}),
+  query(env,`INSERT INTO video_events SELECT ?,id,owner,'rights',?,? FROM video_posts WHERE id=?`,id(),rights,now(),pid)
+ ]);
+ if(created.meta?.changes===0)fail(409,'이미 게시했거나 등록이 제한된 영상입니다. 내 작업을 확인해 주세요.');
  return json({id:pid},201);
 }
 
