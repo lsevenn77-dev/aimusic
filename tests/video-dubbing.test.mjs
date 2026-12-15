@@ -1165,6 +1165,70 @@ async function reissueFixture(t){
  const remove=(visibility='public')=>f.call(source+'/remove?kind=source&visibility='+visibility,'DELETE');
  return {f,api,first,job,source,options,captions,register,movie,remove,publish};
 }
+function sourcePlayer(){
+ const js=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
+ const parts=js.slice(js.indexOf(' async function audioRequest('),js.indexOf(' function memberProfile('))+
+  js.slice(js.indexOf(' function hasSourceVoice('),js.indexOf(' function relatedWorks('));
+ return vm.runInNewContext(parts+';({hasSourceVoice,sourceVoice})',{
+  media:(p,key)=>video+'/'+p.id+'/media/'+key,setTimeout,clearTimeout,AbortController,DOMException
+ });
+}
+test('video | source without captions plays the permitted voice from zero with movie volume and mute',async t=>{
+ const {f,source}=await reissueFixture(t);
+ const {hasSourceVoice,sourceVoice}=sourcePlayer();
+ const p=(await f.call(source,'GET',null,'other')).body;
+ assert.ok(hasSourceVoice(p));
+ p.lines=[];assert.ok(hasSourceVoice(p));
+ for(const patch of [{guide:false},{enabled:0},{kind:'open'},{kind:'complete'},{tracks:[{}]},{isScript:true}]){
+  assert.equal(hasSourceVoice({...p,...patch}),false);
+ }
+ const player=Object.assign(new EventTarget(),{volume:1,muted:false});
+ const levels=[],aborter=new AbortController();
+ const [layer]=await sourceVoice(p,{video:player,aborter,volume:(track,level)=>levels.push([track,level]),
+  async decode(path,signal){
+   assert.equal(path,source+'/media/guide');
+   const res=await fetch(f.origin+path,{signal,headers:{Cookie:'aifect_session=other'}});
+   assert.equal(res.status,200);
+   assert.equal(res.headers.get('content-type'),'audio/mp4');
+   return new Uint8Array(await res.arrayBuffer());
+  }});
+ assert.deepEqual([...layer.buffer],[1,2,3,4,5,6]);
+ assert.equal(layer.start,0);assert.equal(layer.volume,1);
+ const change=()=>player.dispatchEvent(new Event('volumechange'));
+ player.volume=.62;change();player.muted=true;change();player.volume=.1;change();
+ player.muted=false;change();aborter.abort();change();
+ assert.deepEqual(levels,[[layer,.62],[layer,0],[layer,0],[layer,.1]]);
+});
+test('video | leaving during source decode never attaches a late voice to another screen',async()=>{
+ const {sourceVoice}=sourcePlayer(),aborter=new AbortController();
+ const pending=sourceVoice({id:'x'},{aborter,decode:async()=>({})});
+ aborter.abort();
+ assert.equal(await pending,undefined);
+});
+test('video | source shelves isolate the exact version and return visible works and open roles independently',async t=>{
+ const {f,first,source,publish}=await reissueFixture(t);
+ const post=async(parent,takes,who,consent)=>{
+  const r=await f.call(parent+'/works','POST',{title:'참여 작품',takes,publish:consent!=='private',consent},who);
+  assert.equal(r.status,201,JSON.stringify(r.body));return r.body.id;
+ };
+ const open=await post(source,[await upload(f,first,0)],'owner','reuse');
+ const done=await post(video+'/'+open,[await upload(f,first,1,'other')],'other','public');
+ await post(source,[await upload(f,first,0)],'owner','private');
+ const alt=(await publish(first)).body.id;
+ await post(video+'/'+alt,[await upload(f,alt,0)],'owner','reuse');
+ const list=async(kind,ids,who='owner')=>{
+  const r=await f.call(video+'?kind='+kind+'&stats=1&version='+first+'&offset=0','GET',null,who);
+  assert.equal(r.status,200);assert.equal(r.body.total,ids.length);
+  assert.deepEqual(r.body.items.map(x=>x.id),ids);
+ };
+ await list('open',[open]);await list('complete',[done]);
+ f.sql.prepare('UPDATE video_posts SET blocked=1 WHERE id=?').run(done);
+ await list('complete',[]);await list('open',[open]);
+ f.sql.prepare("UPDATE video_posts SET blocked=0,visibility='private' WHERE id=?").run(done);
+ await list('complete',[],'other');
+ f.sql.prepare("UPDATE video_posts SET visibility='removed' WHERE id=?").run(open);
+ await list('open',[]);
+});
 test('video | identical reupload after owner deletion reuses captions and movie without reopening any cast',async t=>{
  const {f,api,source,first,job,options,captions,register,movie,remove,publish}=await reissueFixture(t);
  const a=await upload(f,first,0);
