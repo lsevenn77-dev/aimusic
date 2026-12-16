@@ -74,7 +74,7 @@ export function mountRacingLobby(startPractice) {
     practice.type = 'button';
     practice.setAttribute('aria-label', '연습 주행 시작 · 횟수 무제한');
     practice.addEventListener('click', startPractice);
-    practiceValue.replaceChildren(practice);
+    practiceValue.textContent='';practiceValue.append(practice);
   }
 
   const instructions = [
@@ -89,7 +89,7 @@ export function mountRacingLobby(startPractice) {
     const [symbol, tip] = instructions[i];
     const icon = element('span', 'race-control-icon', symbol);
     icon.setAttribute('aria-hidden', 'true');
-    tile.replaceChildren(icon, label, element('span', '', tip));
+    tile.textContent='';tile.append(icon, label, element('span', '', tip));
   });
 
   const sheet = element('link');

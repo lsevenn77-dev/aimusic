@@ -1,3 +1,4 @@
+import {crewRequestId} from './crew-request-id.js';
 import {stageRenderer} from './crew-jump-art/stage.js';
 import {gameSounds} from './crew-jump-art/sounds.js';
 import {start,step,VERSION,LIMIT,HZ,speedBand,multiplier,FLOOR,WIDTH,HEIGHT,RUNNER_X} from './crew-jump-core.js';
@@ -141,7 +142,7 @@ export function mount(root,{crew,viewer,api,esc}){
    if(game.jumped===game.tick)jumpSound=game.jumps===2?'double':'jump';
    if(game.jellies>previousJellies){
     if(game.combo>0&&game.combo%5===0)rewardSound='combo';
-    else rewardSound??='star';
+    else if(rewardSound==null)rewardSound='star';
    }
   }
   if(game.finished)sounds.play(game.finished==='survived'?'finish':'collision');
@@ -159,12 +160,12 @@ export function mount(root,{crew,viewer,api,esc}){
   sounds.unlock();enterWide();
   waiting.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-   scene??=stageRenderer(ctx);
+   if(scene==null)scene=stageRenderer(ctx);
    const wardrobe=await outfitShop.refresh();
    if(dead)return;
    await scene.ready(wardrobe.equipped);
    if(dead||document.hidden){if(!dead)await refresh();return}
-   round=official?await api(url+'/start','POST',{requestId:requestId??=crypto.randomUUID()}):null;
+   round=official?await api(url+'/start','POST',{requestId:requestId??(requestId=crewRequestId())}):null;
    if(dead||document.hidden){if(round)abandon();if(!dead)await refresh();return}
    if((round?.version??info.version)!==VERSION)throw Error('규칙이 바뀌었습니다. 새로고침해 주세요.');
    wasOfficial=official;requestId=null;game=start(round?.seed??info.seed);taps=[];queued=0;pressed=null;

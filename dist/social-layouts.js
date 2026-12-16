@@ -12,7 +12,7 @@ function crewNameWithBadgeHTML(c){
 function canManageCrew(membership){
  return ['owner','deputy','manager','operator'].includes(membership?.role);
 }
-function crewHeroHTML(c,m,join=''){
+function crewHeroHTML(c,m,actions='',preview=false){
  const frame=c.level>=10?4:c.level>=8?3:c.level>=5?2:c.level>=3?1:0;
  const description=c.description?.trim();
  const name=usesCrewNameBadges()?crewNameWithBadgeHTML(c):crewNameHTML(c);
@@ -22,13 +22,13 @@ function crewHeroHTML(c,m,join=''){
     ${crewPicture(c,'crew-detail-picture')}
     <div class="crew-identity-copy">
      <div class="crew-name-row"><h1 title="${esc(c.name)}">${name}</h1>
-      <div class="crew-settings-anchor"><button type="button" class="crew-settings-trigger" data-edit-crew="${esc(c.id)}" aria-label="크루 설정" aria-haspopup="menu" aria-expanded="false" aria-controls="crew-settings-menu" title="크루 설정">${icon('settings',22)}</button>
-       <div id="crew-settings-menu" class="fan-settings-menu" role="menu" aria-label="크루 메뉴" hidden></div></div>
+      ${preview?'':`<div class="crew-settings-anchor"><button type="button" class="crew-settings-trigger" data-edit-crew="${esc(c.id)}" aria-label="크루 설정" aria-haspopup="menu" aria-expanded="false" aria-controls="crew-settings-menu" title="크루 설정">${icon('settings',22)}</button>
+       <div id="crew-settings-menu" class="fan-settings-menu" role="menu" aria-label="크루 메뉴" hidden></div></div>`}
      </div>
      <p class="crew-member-count">멤버 ${number(c.members)} / ${number(c.capacity)}명 · Lv.${number(c.level)}</p>
      ${activities?'<p class="crew-activities" title="'+esc(activities)+'">'+esc(activities)+'</p>':''}
      ${description?'<p class="crew-profile-description">'+esc(description)+'</p>':''}
-     ${join}
+     ${actions}
     </div>
    </div>
    ${crewChallengeHTML(c,m)}

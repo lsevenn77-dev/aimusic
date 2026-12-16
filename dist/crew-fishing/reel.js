@@ -13,7 +13,7 @@ export function createReel({initial,request,requestBatch,onChange,onConfirmed=()
         const jobs=[];
         if(requestBatch){for(const j of queue){if(j.input.timeout||jobs.length===24)break;jobs.push(j);}}
         const batch=jobs.length>0;if(!batch)jobs.push(queue[0]);
-        const job=jobs.at(-1);let result;
+        const job=jobs[jobs.length-1];let result;
         try{
           const send=()=>batch?requestBatch(jobs.map(j=>j.input)):request(job.input);
           try{result=(await send()).cast;}catch(e){

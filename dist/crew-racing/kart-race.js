@@ -18,7 +18,7 @@ import {CARS,raceCalendar,SPEED_RULES} from "./catalog.js?v=kart2";
   // 검수용: 주소 끝에 #course=harbor 를 붙이면 그 코스로 열림 (화면에는 선택 메뉴 없음)
   const forced = ((globalThis.location && location.hash) || '').match(/course=(\w+)/);
   // 기준: 2026년 45주(11/2 월요일 시작)가 레이싱 1회차 · 별빛 놀이공원
-  const COURSE_ID = forced && Object.hasOwn(COURSES, forced[1]) ? forced[1] : raceCalendar().course;
+  const COURSE_ID = forced && Object.prototype.hasOwnProperty.call(COURSES, forced[1]) ? forced[1] : raceCalendar().course;
   const COURSE=COURSES[COURSE_ID];
   const {step,segs,segAt,TRACK_LEN,FINISH_SEG}=createRace(COURSE_ID);
   const updateDrivingFeedback = drivingHud(CAR, segAt, PLAYER_Z);
@@ -216,7 +216,7 @@ import {CARS,raceCalendar,SPEED_RULES} from "./catalog.js?v=kart2";
 
     S = newRun(bonus); Object.assign(S,{runCar,session,ticks:0,events:[],mask:0}); ghost = store.get('rc-ghost-' + COURSE_ID, null); paused = false; acc = 0; last = performance.now(); skyOffset = 0;
     boostCamera=0; lastDrawTime=0;
-    scenery??=arcadeScenery();
+    if(scenery==null)scenery=arcadeScenery();
     $('race').classList.add('arcade-view');
     document.body.classList.add('racing');
     $('lobbyView').hidden = true; $('race').hidden = false;
@@ -392,7 +392,7 @@ import {CARS,raceCalendar,SPEED_RULES} from "./catalog.js?v=kart2";
   }
   function garageState(data){
     signedIn=data.signedIn;
-    if(Object.hasOwn(data,'balance')){balance=data.balance;walletPhase='ready';}
+    if(Object.prototype.hasOwnProperty.call(data,'balance')){balance=data.balance;walletPhase='ready';}
     owned=new Set(data.owned);carId=CARS.some(c=>c.id===data.equipped)?data.equipped:'c2';
     renderShop();
   }

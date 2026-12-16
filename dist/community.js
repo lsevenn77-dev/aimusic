@@ -18,7 +18,7 @@ function communityTabSelection(raw){
  if(typeof raw!=='string')return null;
  raw=raw.replace(/^#?\/?/,'');
  const path=raw.split('?')[0],routes={live:'live',voice:'live',community:'live','community/voice':'live',crew:'crews','community/crews':'crews','community/rankings':'rankings'};
- if(!Object.hasOwn(routes,path))return null;
+ if(!Object.prototype.hasOwnProperty.call(routes,path))return null;
  const [base,param]=path.split('/');return {tab:routes[path],base,param,raw};
 }
 function communityTargetId(raw){try{return decodeURIComponent(raw);}catch{return raw;}}

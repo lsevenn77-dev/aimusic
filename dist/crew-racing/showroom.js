@@ -35,13 +35,13 @@ export function createShowroom(cars,changeCar,refresh){
   function paint(){
     if(!state)return;
     const c=cars.find(x=>x.id===selected),on=c.id===state.carId,owned=state.owned.has(c.id);
-    picture.replaceChildren(model(c.id,view));name.textContent=c.name;caption.textContent=on?'장착 중':owned?'보유 차량':'미보유 차량';
+    picture.textContent='';picture.append(model(c.id,view));name.textContent=c.name;caption.textContent=on?'장착 중':owned?'보유 차량':'미보유 차량';
     speed.textContent='최고속도 '+(280+c.speedBonus)+' km/h (+'+c.speedBonus+')';
     for(const [key,b] of viewButtons)b.setAttribute('aria-pressed',String(view===key));
     for(const row of cars){
       const b=controls.get(row.id);b.setAttribute('aria-pressed',String(row.id===c.id));b.classList.toggle('on',row.id===state.carId);
       b.setAttribute('aria-label',row.name+' · 최고속도 '+(280+row.speedBonus)+' km/h, +'+row.speedBonus+(row.id===state.carId?' · 장착 중':''));
-      if(b.dataset.view!==view){b.firstChild.replaceChildren(model(row.id,view));b.dataset.view=view;}
+      if(b.dataset.view!==view){b.firstChild.textContent='';b.firstChild.append(model(row.id,view));b.dataset.view=view;}
     }
     const balance=state.balance;
     if(balance){

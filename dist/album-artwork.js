@@ -67,7 +67,7 @@ function albumContentRect(source,width,height){
 }
 
 (() => {
- const selector=':is(.mini-cover,.album-art,.home-track-art,.chart-feature-art,.mp-track-cover,.work-feed-photo,.collection-tile,.play-song-art,.public-track-art,[data-cover-preview]) > img';
+ const selector='.mini-cover > img,.album-art > img,.home-track-art > img,.chart-feature-art > img,.mp-track-cover > img,.work-feed-photo > img,.collection-tile > img,.play-song-art > img,.public-track-art > img,[data-cover-preview] > img';
  const layouts=new Map(),adjusted=new WeakSet();
  const isAlbum=image=>/^\/media\/[\w-]+\/cover(?:\?|$)/.test(image.getAttribute('src')||'');
  function frameArtwork(image){

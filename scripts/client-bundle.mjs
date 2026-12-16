@@ -7,7 +7,8 @@ export async function bundleClient(html,directory){
  const scripts=[...html.matchAll(/<script\s+defer\s+src="([^"\s]+)"\s*><\/script>/g)];
  const styles=[...html.matchAll(/<link\b(?=[^>]*\brel="stylesheet")[^>]*\bhref="([^"\s]+)"[^>]*>/g)].filter(m=>!/^https?:/.test(m[1]));
  const read=async match=>readFile(new URL(match[1].replace(/^\//,'').split('?')[0],directory),'utf8');
- const js=(await transform((await Promise.all(scripts.map(read))).join('\n;\n'),{loader:'js',target:'es2022',minifyWhitespace:true,minifySyntax:true,minifyIdentifiers:false})).code;
+ // Older Android WebViews parse the bundle but lack Object.hasOwn.
+ const js=(await transform((await Promise.all(scripts.map(read))).join('\n;\n'),{loader:'js',target:'chrome83',define:{'Object.hasOwn':'Object.prototype.hasOwnProperty.call'},minifyWhitespace:true,minifySyntax:true,minifyIdentifiers:false})).code;
  const css=(await transform((await Promise.all(styles.map(read))).join('\n'),{loader:'css',minify:true,target:'es2022'})).code;
  for(const [matches,body,extension] of [[scripts,js,'js'],[styles,css,'css']]){
   if(!matches.length)throw new Error('Missing client '+extension+' inputs');

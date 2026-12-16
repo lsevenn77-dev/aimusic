@@ -147,7 +147,16 @@ async function crewDetail(env,cid,user,webWorks=false){
  ...(webWorks&&user?[query(env,"SELECT 1 FROM crew_applications WHERE crew_id=? AND user_id=? AND state='pending'",cid,user.id)]:[]),
  ...(showReceipt?[receiptQuery(env,user.id,menu,cid)]:[])]);
  const c=result[0].results[0],membership=result[1].results[0]||null,members=result[2].results,tracks=result[3].results.map(trackClassification),ban=result[4].results[0];
- if(!c)fail(404,'크루를 찾을 수 없습니다.');if(c.join_policy==='invite_only'&&!membership)fail(403,'크루 회원만 볼 수 있습니다.');const banned=!!ban;
+ if(!c)fail(404,'크루를 찾을 수 없습니다.');
+ const banned=!!ban;
+ if(c.join_policy==='invite_only'&&!membership){
+  if(!webWorks)fail(403,'크루 회원만 볼 수 있습니다.');
+  // Only directory fields are public. A shared URL never counts as an invitation.
+  const {id,name,description,image_version,level,badge_url,members:count,capacity,recruiting,join_policy,primary_activity,additional_activities}=present(c);
+  const invited=user&&!banned&&await one(env,'SELECT 1 FROM direct_messages WHERE recipient_id=? AND crew_invite_id=? LIMIT 1',user.id,cid);
+  return {preview_only:true,invited:!!invited,banned,other_crew:!!result[7].results[0],membership:null,
+   crew:{id,name,description,image_version,level,badge_url,members:count,capacity,recruiting,join_policy,primary_activity,additional_activities}};
+ }
  const canRecord=webWorks&&env.DUBBING_ENABLED==='true'&&recordingEnabled(env);
  const dubbings=result[5].results.map(({casting_available,...p})=>({...p,
   can_join:!!user&&!!p.recruiting&&!p.viewer_claimed&&(!webWorks||canRecord&&p.owner_id!==user.id&&!!casting_available)

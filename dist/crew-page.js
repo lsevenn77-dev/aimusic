@@ -2,8 +2,46 @@ const crewInternalTabs=[['music','작품'],['members','멤버'],['notice','공�
 const crewFindHref='#community/crews?browse=1';
 let mountedCrewPage=null;
 
+function crewAcceptingMembers(crew){
+ return crew.recruiting&&crew.members<crew.capacity;
+}
+
+function crewInviteButton(crew){
+ const open=crewAcceptingMembers(crew);
+ const reason=crew.recruiting?'정원이 가득 찼습니다.':'멤버 모집이 마감되었습니다.';
+ return `<button type="button" class="small-button" data-crew-page-invite aria-haspopup="dialog"${open?'':' disabled title="'+reason+'"'}>${icon('plus',16)}멤버 초대</button>`;
+}
+
+function crewProfileActions(detail){
+ const {crew,membership,preview_only,invited}=detail;
+ const apply=crew.join_policy==='approval';
+ const unavailable=detail.banned?'가입 불가':detail.other_crew?'다른 크루에 가입 중':detail.application_pending?'가입 승인 대기':
+  !crew.recruiting?'모집 마감':crew.members>=crew.capacity?'정원 마감':'';
+ let action='';
+ if(canManageCrew(membership))action=crewInviteButton(crew);
+ else if(!membership&&(!preview_only||invited||!me)){
+  const label=unavailable||(preview_only&&!me?'로그인':apply?'가입 신청':'크루 가입');
+  action=`<button type="button" class="small-button crew-join-profile" data-join-crew="${esc(crew.id)}"${apply?' data-crew-application data-crew-name="'+esc(crew.name)+'"':''}${unavailable?' disabled':''}>${label}</button>`;
+ }
+ return `<div class="crew-profile-actions">${action}<button type="button" class="small-button" data-crew-share aria-haspopup="dialog" aria-label="크루 페이지 공유">${icon('share',16)}공유</button></div>`;
+}
+
+function shareCrewPage(crew){
+ const url='https://aifect.co.kr/#crew/'+encodeURIComponent(crew.id);
+ const name=crew.name;
+ return openProfileShare({name,body:'「'+name+'」 크루 페이지\n'+url,url,kind:'crew',inviteOnly:crew.join_policy==='invite_only'});
+}
+
 function crewDetailView(detail,id,tab='music'){
  const {crew,membership}=detail,base='crew/'+encodeURIComponent(crew.id);
+ const header=crewHeroHTML(crew,membership,crewProfileActions(detail),detail.preview_only);
+ if(detail.preview_only){
+  const message=detail.invited?'초대를 받았습니다. 가입하면 크루 활동을 볼 수 있습니다.':
+   me?'초대받은 회원만 가입할 수 있습니다.':'초대 메시지를 받은 계정으로 로그인해 주세요.';
+  return {html:communityNavigation('crews')+`<section class="crew-page" data-crew-detail>${header}
+   <section class="crew-about"><h2>초대 전용 크루</h2><p class="crew-description">${message}</p></section></section>`,
+   tracks:[],crew,crewDetail:detail};
+ }
  const internal=crewInternalTabs.some(([key])=>key===tab);
  if(!internal&&tab!=='chat')tab='music';
  const tabs=crewInternalTabs.map(([key,label])=>
@@ -12,15 +50,11 @@ function crewDetailView(detail,id,tab='music'){
  const targets=[base,...crewInternalTabs.map(([key])=>base+'?tab='+key)];
  const tabPanels=crewInternalTabs.map(([key])=>'<section id="crew-panel-'+key+'" data-crew-panel="'+key+
   '" aria-labelledby="crew-tab-'+key+'"'+(tab===key?'':' hidden')+'></section>').join('');
- const canApply=crew.join_policy==='approval',canJoin=!detail.other_crew&&!detail.banned&&!detail.application_pending&&crew.recruiting&&crew.members<crew.capacity;
- const join=!membership?'<button type="button" class="small-button crew-join-profile" data-join-crew="'+esc(crew.id)+'" '+
-  (canApply?'data-crew-application data-crew-name="'+esc(crew.name)+'" ':'')+(canJoin?'':'disabled')+'>'+
-  (detail.other_crew?'다른 크루에 가입 중':detail.application_pending?'가입 승인 대기':canApply?'가입 신청':'크루 가입')+'</button>':'';
  const legacy=tab==='chat'?(membership?chatPanelHTML('크루 채팅'):'<p>크루에 가입하면 채팅에 참여할 수 있습니다.</p>'):'';
  return {html:communityNavigation('crews')+
   '<section class="crew-page" data-crew-detail'+(membership?' data-current-crew="'+esc(crew.id)+'"':'')+'>'+
   '<div hidden aria-hidden="true">'+targets.map(route=>'<span data-crew-route-target id="'+esc(route)+'"></span>').join('')+'</div>'+
-  crewHeroHTML(crew,membership,join)+
+  header+
   '<div class="crew-tabs-bar"><nav class="crew-room-tabs" aria-label="크루 활동">'+tabs+'</nav>'+crewExperienceHTML(crew)+'</div>'+
   '<div id="crew-tab-content">'+tabPanels+legacy+'</div></section>',
   tracks:detail.tracks,crew,crewDetail:detail,crewTab:tab,
@@ -48,6 +82,9 @@ function bindCrewDetailPanels(view){
  if(!view?.crewDetail)return;
  const root=document.querySelector('[data-crew-detail]'),main=root.closest('#main');
  const detail=view.crewDetail,base='crew/'+encodeURIComponent(detail.crew.id),viewRoute=main.dataset.route;
+ root.querySelector('[data-crew-share]').onclick=()=>shareCrewPage(detail.crew);
+ root.querySelector('[data-crew-page-invite]')?.addEventListener('click',()=>openCrewInvitation(detail));
+ if(detail.preview_only)return;
  const homeAlias=['crew','community/crews'].includes(viewRoute)?viewRoute:null;
  const account=me?.id||'guest',controller=new AbortController();
  const panels=[...root.querySelectorAll('[data-crew-panel]')];
@@ -157,10 +194,9 @@ function mountCrewWorks(panel,detail){
 
 function mountCrewMembers(panel,detail){
  const {crew,membership,members}=detail,manage=canManageCrew(membership);
- const open=crew.recruiting&&crew.members<crew.capacity;
  const tools=manage?'<div class="crew-member-tools">'+
   '<button type="button" class="text-link" data-crew-page-action="applications">가입 신청 관리</button>'+
-  '<button type="button" class="small-button" data-crew-page-invite'+(open?'':' disabled title="모집 중이며 정원이 남은 크루만 초대할 수 있습니다."')+'>멤버 초대</button></div>':'';
+  crewInviteButton(crew)+'</div>':'';
  panel.innerHTML='<header class="crew-section-heading"><h2>크루 멤버 <small>'+
   number(crew.members)+' / '+number(crew.capacity)+'명</small></h2>'+tools+'</header>'+
   '<ul class="crew-member-list">'+members.map(person=>crewMemberRow(person,membership)).join('')+'</ul>'+
@@ -184,7 +220,7 @@ function crewMemberRow(person,membership){
 }
 
 function openCrewInvitation({crew,membership,members}){
- if(!canManageCrew(membership))return;
+ if(!canManageCrew(membership)||!crewAcceptingMembers(crew))return;
  const existing=new Set(members.map(person=>person.user_id));
  openMessageRecipientDialog({
   heading:'멤버 초대',formId:'crew-invite-form',sendLabel:'초대 보내기',

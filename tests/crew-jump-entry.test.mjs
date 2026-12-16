@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {crewRequestId} from '../dist/crew-request-id.js';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
@@ -16,7 +17,7 @@ function setup(handler,{wide=false}={}){
  const root=new Node(),document=new Node(),calls=[];document.body=new Node();document.createComment=()=>new Node();
  document.body.append=()=>{detached=true};
  let scheduled=0,rendered=0;
- const context=vm.createContext({...core,document,window:new Node(),AbortController,performance,crypto,
+ const context=vm.createContext({...core,crewRequestId,document,window:new Node(),AbortController,performance,crypto,
   sessionStorage:{getItem(){return null}},matchMedia:query=>({matches:wide&&query.startsWith('(max-width: 1100px)')}),
   requestAnimationFrame(){return ++scheduled},cancelAnimationFrame(){},fetch:async()=>({ok:true}),
   gameSounds:()=>({unlock(){},quiet(){}}),stageRenderer:()=>({async ready(){},draw(){rendered++}}),

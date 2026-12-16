@@ -34,6 +34,6 @@ export const BASE_PRICES=Object.freeze({
 });
 
 export function fishValue(fish,grade,fallback=0){
-  if(!Object.hasOwn(BASE_PRICES,fish)||!Object.hasOwn(SIZES,grade))return fallback;
+  if(!Object.prototype.hasOwnProperty.call(BASE_PRICES,fish)||!Object.prototype.hasOwnProperty.call(SIZES,grade))return fallback;
   return Math.round(BASE_PRICES[fish]*SIZES[grade].percent/100);
 }

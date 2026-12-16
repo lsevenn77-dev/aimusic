@@ -53,10 +53,15 @@ function canCacheApiRead(path){
  if(/^\/api\/artists\/[\w-]+\/fanpage\/posts\?kind=(news|lounge)&offset=0$/.test(path))return true;
  return /^\/api\/(catalog|karaoke|search|playlists|cover-rankings|discovery(?:\/profiles)?|discover(?:\/[^?]+)?|community(?:\/rankings)?|library|history|follows|duets|me\/profile|followers\/[\w-]+|artists\/[\w-]+|producers\/[\w-]+)(?:\?|$)/.test(path);
 }
+// Only decoded API JSON is cached here. Preserve structured cloning elsewhere.
+function cloneApiData(value){
+ if(typeof structuredClone==='function')return structuredClone(value);
+ return value==null?value:JSON.parse(JSON.stringify(value));
+}
 function peekApiRead(path,options={}){
  if(!canCacheApiRead(path))return null;
  const entry=apiReads.get((me?.id||'guest')+':'+path);
- return entry&&!entry.pending&&entry.revision===apiRevision&&(options.display?entry.displayUntil:entry.until)>Date.now()?structuredClone(entry.value):null;
+ return entry&&!entry.pending&&entry.revision===apiRevision&&(options.display?entry.displayUntil:entry.until)>Date.now()?cloneApiData(entry.value):null;
 }
 const walletBalancePath='/api/gold/balance';
 function currentWalletBalance(){return me?apiReads.get(me.id+':'+walletBalancePath)?.value:null;}
@@ -118,7 +123,7 @@ async function api(path,method='GET',body,options={}){
  // Ten seconds, memory only, account scoped. Money, chat, permissions and studio always stay live.
  const reusable=canCacheApiRead(path);
  const prior=apiReads.get(key);
- if(read&&!options.fresh&&prior&&!prior.stale&&prior.revision===revision&&(prior.pending?!prior.signal?.aborted&&prior.signal===options.signal:prior.until>Date.now()))return structuredClone(await prior.promise);
+ if(read&&!options.fresh&&prior&&!prior.stale&&prior.revision===revision&&(prior.pending?!prior.signal?.aborted&&prior.signal===options.signal:prior.until>Date.now()))return cloneApiData(await prior.promise);
  const entry={revision,pending:true,until:0,signal:options.signal};
  if(walletRead)entry.value=prior?.value;
  const multipart=typeof FormData!=='undefined'&&body instanceof FormData;
@@ -127,7 +132,7 @@ async function api(path,method='GET',body,options={}){
   finally{if(mutates)invalidate();}
  })();
  if(read){entry.promise=request;apiReads.set(key,entry);request.then(value=>{
-  entry.pending=false;entry.value=structuredClone(value);
+  entry.pending=false;entry.value=cloneApiData(value);
   const at=Date.now(),expiry=until=>typeof chartReadExpiry==='function'?chartReadExpiry(value,until):until;
   entry.until=reusable?expiry(at+10000):0;entry.displayUntil=reusable?expiry(at+60000):0;
   if(walletRead&&apiReads.get(key)===entry&&!entry.stale&&me?.id===account)paintWalletBalances(value);
@@ -143,7 +148,7 @@ async function api(path,method='GET',body,options={}){
  if(transaction)void request.then(()=>updateAfterShopTransaction(transaction,account,
   body?.profile_id||path.match(/^\/api\/producers\/([\w-]+)\/gifts$/)?.[1],
   body?.track_id||path.match(/^\/api\/tracks\/([\w-]+)\/gifts$/)?.[1],body?.dubbing_id)).catch(()=>{});
- return structuredClone(await request);
+ return cloneApiData(await request);
 }
 function remember(tracks){tracks.forEach(t=>trackMap.set(t.id,t));return tracks;}
 const liked=id=>library.likes.some(t=>t.id===id);

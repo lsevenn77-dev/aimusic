@@ -1,3 +1,4 @@
+import {crewRequestId} from '../crew-request-id.js';
 import {renderGameRankings} from '/crew-game-lobby.js';
 import {VERSION,RULES,CHART,notesFor,computeScore,createRhythmRun,advanceRhythm,inputRhythm,completeRhythm} from "./core.js";
 (() => {
@@ -255,7 +256,7 @@ import {VERSION,RULES,CHART,notesFor,computeScore,createRhythmRun,advanceRhythm,
     $('startReason').hidden = false;
     $('startReason').textContent = '음원을 준비하고 있습니다…';
     try {
-      actx ??= new (window.AudioContext || window.webkitAudioContext)();
+      if(actx==null)actx = new (window.AudioContext || window.webkitAudioContext)();
       await actx.resume();
       if (!decoded) {
         const response = await fetch('/crew-rhythm/double-tap.m4a');
@@ -265,7 +266,7 @@ import {VERSION,RULES,CHART,notesFor,computeScore,createRhythmRun,advanceRhythm,
       let session=null;
       if(official){
         await lobbyReady;
-        session=await api('start',{difficulty:diff,requestId:startKey??=crypto.randomUUID()});
+        session=await api('start',{difficulty:diff,requestId:startKey??(startKey=crewRequestId())});
         if(session.version!==VERSION)throw new Error('게임 규칙이 바뀌었습니다. 새로고침해 주세요.');
         startKey=null;
       }

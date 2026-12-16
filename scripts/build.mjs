@@ -41,7 +41,7 @@ await cp('shared/currency.js','dist/client/shared/currency.js');
 await cp('shared/public-image-client.js', 'dist/client/public-image-client.js');
 await cp('dist/album-artwork.js','dist/client/album-artwork.js');
 await cp('shared/crew-jump.js','dist/client/crew-jump-core.js');
-for(const name of ['crew-game-lobby.js','crew-game-lobby.css','crew-jump-view.js','crew-jump.css','crew-jump-art','crew-rhythm','crew-racing','crew-fishing'])await cp('dist/'+name,'dist/client/'+name,{recursive:true});
+for(const name of ['crew-request-id.js','crew-game-lobby.js','crew-game-lobby.css','crew-jump-view.js','crew-jump.css','crew-jump-art','crew-rhythm','crew-racing','crew-fishing'])await cp('dist/'+name,'dist/client/'+name,{recursive:true});
 await build({entryPoints:['shared/profile-links.js'],outfile:'dist/client/profile-links-core.js',bundle:true,globalName:'AifectProfileLinks',format:'iife',target:'es2022'});
 for(const file of ['artist-fanpage.js','artist-fanpage.css','profile-social.js','youtube-player.js','artist-showcase.js'])await cp('dist/'+file,'dist/client/'+file);
 for(const file of ['mobile-input.js','mobile-input.css','gift-compose.js','gift-compose.css'])await cp('dist/'+file,'dist/client/'+file);

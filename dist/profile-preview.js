@@ -34,14 +34,19 @@ function shareArtistFanpage(id,name){
  const url='https://aifect.co.kr/#artist/'+encodeURIComponent(id);
  return openProfileShare({name,body:name+' 팬페이지\n'+url,url});
 }
-async function openProfileShare({name,body,url},popover){
+async function openProfileShare({name,body,url,kind,inviteOnly},popover){
  if(profilePreviewDialog)closeProfilePreview();
- const object=url?'팬페이지를':'프로필을';
- const link=url?`<div class="form-field fan-share-link"><input type="text" readonly aria-label="팬페이지 링크" value="${esc(url)}"><button type="button" class="small-button" data-copy-fan-link>링크 복사</button></div><p class="profile-share-result" role="status" data-fan-copy-status></p>`:'';
- const html=`<section class="profile-share-panel"><h2>${url?'팬페이지 공유':'프로필 공유'}</h2>
-  <p class="profile-share-summary">${me?`${esc(name)}의 ${object} 보낼 팔로워를 선택해 주세요.`:`${esc(name)} 팬페이지`}</p>${link}
+ const crew=kind==='crew',label=crew?'크루 페이지':url?'팬페이지':'프로필';
+ const object=url?label+'를':label+'을';
+ const nativeShare=crew&&typeof navigator.share==='function';
+ const link=url?`<div class="form-field fan-share-link"><input type="text" readonly aria-label="${label} 링크" value="${esc(url)}"><button type="button" class="small-button" data-copy-fan-link>링크 복사</button></div>
+  ${nativeShare?`<button type="button" class="small-button" data-crew-device-share>${icon('share',18)}다른 앱으로 공유</button>`:''}
+  <p class="profile-share-result" role="status" data-fan-copy-status></p>`:'';
+ const html=`<section class="profile-share-panel${crew?' crew-share-panel':''}"><h2>${label} 공유</h2>
+  <p class="profile-share-summary">${crew?esc(name):me?`${esc(name)}의 ${object} 보낼 팔로워를 선택해 주세요.`:`${esc(name)} 팬페이지`}</p>
+  ${crew&&inviteOnly?'<p class="field-help">초대 전용 크루입니다. 링크를 공유해도 가입 초대는 발송되지 않습니다.</p>':''}${link}
   ${me?`
-  <form id="profile-share-form"><label class="brand-search profile-share-search">${icon('search')}<input type="text" inputmode="search" enterkeyhint="search" name="q" maxlength="100" placeholder="팔로워 검색" aria-label="팔로워 검색"></label>
+  <form id="profile-share-form">${crew?'<h3>팔로워에게 보내기</h3>':''}<label class="brand-search profile-share-search">${icon('search')}<input type="text" inputmode="search" enterkeyhint="search" name="q" maxlength="100" placeholder="팔로워 검색" aria-label="팔로워 검색"></label>
   <div class="profile-share-people" role="group" aria-label="공유할 팔로워 선택"></div>
   <button type="button" class="small-button" data-profile-share-more hidden>더보기</button>
   <p class="profile-share-result" role="status"></p><p class="form-error" role="alert"></p>
@@ -51,8 +56,13 @@ async function openProfileShare({name,body,url},popover){
  if(url){
   const input=panel.querySelector('.fan-share-link input'),status=panel.querySelector('[data-fan-copy-status]');
   panel.querySelector('[data-copy-fan-link]').onclick=async()=>{
-   try{await navigator.clipboard.writeText(url);status.textContent='팬페이지 링크를 복사했습니다.';}
+   try{await navigator.clipboard.writeText(url);status.textContent=label+' 링크를 복사했습니다.';}
    catch{input.focus();input.select();status.textContent='선택된 링크를 복사해 주세요.';}
+  };
+  if(nativeShare)panel.querySelector('[data-crew-device-share]').onclick=async()=>{
+   status.textContent='';
+   try{await navigator.share({title:name+' · AIFECT',text:'「'+name+'」 크루 페이지',url});}
+   catch(error){if(error.name!=='AbortError')status.textContent='공유 메뉴를 열 수 없습니다. 링크를 복사해 주세요.';}
   };
  }
  if(!me){panel.querySelector('[data-fan-share-login]').onclick=()=>{panel.close();askLogin();};return;}

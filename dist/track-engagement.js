@@ -1,7 +1,7 @@
 (() => {
  const endpoint='/api/track-engagement';
  const format=new Intl.NumberFormat('ko-KR');
- const selector='[data-engagement-track], [data-stat-track], [data-like]:has([data-like-count])';
+ const selector='[data-engagement-track], [data-stat-track], [data-like]';
  const keyFor=node=>node.dataset.engagementTrack||node.dataset.statTrack||node.dataset.like;
  const nodes=new Set(),visible=new Set(),counts=new Map();
  let ids=[],key='',generation=0,source,request,timer,scanTimer,timeout,frame;
@@ -81,6 +81,7 @@
  function scan(){
   for(const old of nodes)if(!old.isConnected){observer.unobserve(old);nodes.delete(old);visible.delete(old);}
   for(const node of document.querySelectorAll(selector))if(!nodes.has(node)){
+   if(!node.matches('[data-engagement-track], [data-stat-track]')&&!node.querySelector('[data-like-count]'))continue;
    nodes.add(node);paint(node,counts.get(keyFor(node)));observer.observe(node);
   }
   subscribe();

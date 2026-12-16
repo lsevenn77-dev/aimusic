@@ -72,7 +72,32 @@
  color: var(--ds-body);
  font-size: var(--pc-font-control, 14px);
 }
-#main [data-crew-detail] .crew-join-profile { justify-self: start; margin-top: 3px; }
+#main [data-crew-detail] .crew-profile-actions {
+ display: flex;
+ align-items: center;
+ flex-wrap: wrap;
+ gap: 8px;
+ margin-top: 4px;
+}
+#main [data-crew-detail] .crew-profile-actions .small-button {
+ min-height: 44px;
+ padding: 8px 12px;
+ margin: 0;
+ gap: 6px;
+ font-size: var(--pc-font-control, 14px);
+ white-space: nowrap;
+}
+#main [data-crew-detail] .crew-profile-actions svg { width: 16px; height: 16px; }
+#main [data-crew-detail] .crew-profile-actions button:focus-visible {
+ outline: 2px solid var(--crew-accent);
+ outline-offset: 2px;
+}
+#dialog .crew-share-panel .profile-share-summary { margin-bottom: 12px; }
+#dialog .crew-share-panel .field-help { margin: 0 0 12px; line-height: 1.5; word-break: keep-all; }
+#dialog .crew-share-panel .fan-share-link { display: grid; grid-template-columns: minmax(0,1fr) auto; }
+#dialog .crew-share-panel :is([data-crew-device-share], [data-fan-share-login]) { width: 100%; margin-bottom: 8px; }
+#dialog .crew-share-panel h3 { margin: 12px 0 8px; font-size: 1rem; }
+#dialog .crew-share-panel .profile-share-people { max-height: clamp(72px, 80dvh - 395px, 260px); }
 
 #main [data-crew-detail] .crew-challenge { min-width: 0; }
 #main [data-crew-detail] .crew-challenge-heading {

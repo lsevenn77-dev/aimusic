@@ -9,7 +9,7 @@ export function publicImageObject(request, origin, routes) {
   const url = new URL(request.url);
   if (url.origin !== origin) return null;
   const route = url.pathname + url.search;
-  return Object.hasOwn(routes, route) ? routes[route] : null;
+  return Object.prototype.hasOwnProperty.call(routes, route) ? routes[route] : null;
 }
 
 export async function publicImageResponse(request, base, object, fetcher = fetch) {

@@ -38,7 +38,9 @@ function signalBite(){
 const now=()=>performance.now()+clockOffset;
 function showError(message){errorBox.textContent=message;errorBox.hidden=!message}
 function paint(name,html){
-  clearTimeout(biteTimer);clearTimeout(idleTimer);reel?.dispose();reel=null;cancelAnimationFrame(frame);scene?.destroy();scene=null;screen=name;app.toggleAttribute('data-game-lobby',name==='lobby');app.classList.toggle('fishing-lobby',name==='lobby');app.innerHTML=html;window.scrollTo(0,0);
+  clearTimeout(biteTimer);clearTimeout(idleTimer);reel?.dispose();reel=null;cancelAnimationFrame(frame);scene?.destroy();scene=null;screen=name;
+  document.body.classList.toggle('fishing-on-stage',name==='play');
+  app.toggleAttribute('data-game-lobby',name==='lobby');app.classList.toggle('fishing-lobby',name==='lobby');app.innerHTML=html;window.scrollTo(0,0);
 }
 async function fetchAPI(action,data){
   const before=performance.now();
@@ -149,7 +151,7 @@ async function start(){
   const fresh=!cast||cast.status!=='active';
   if(fresh){
     // Keep one key across retries; quota changes must not reuse an older cast's key.
-    requestId??=createRequestId();
+    if(requestId==null)requestId=createRequestId();
     const result=await api('cast',{requestId});cast=result.cast;requestId=null;
   }
   if(cast.status==='active')play(fresh);else finish();

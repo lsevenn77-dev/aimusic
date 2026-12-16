@@ -197,8 +197,13 @@ html:has(#aifect-mobile-experience) .phone-race .cgl-nav { display: none; } /* B
   #race .mpad button.on { background:#5b4881ee; border-color:#e4cfff; }
   #race .mpad .mb { font-size:18px; color:#102e35; background:linear-gradient(165deg,#baf8f0,#73d8cc); overflow:hidden; }
   #race .mpad .mb i { position:absolute; left:0; bottom:0; height:5px; background:#edfefa; }
-  #race .speed { display:block; right:max(12px,env(safe-area-inset-right)); bottom:calc(clamp(50px,8dvh,68px) + 16px + env(safe-area-inset-bottom)); padding:2px 7px; background:#0e1327c7; border-radius:6px; font-size:17px; }
+  #race .speed { display:block; right:max(12px,env(safe-area-inset-right)); bottom:calc(clamp(50px,8dvh,68px) + 26px + env(safe-area-inset-bottom,0px)); padding:2px 7px; background:#0e1327c7; border-radius:6px; font-size:17px; }
   #race .speed small { font-size:11px; }
+  /* Without dvh the computed speed position can cover the pause button. */
+  @supports not (height: 1dvh) {
+    #race .mpad button { height:clamp(50px,8vh,68px); }
+    #race .speed { top:auto; bottom:calc(clamp(50px,8vh,68px) + 26px + env(safe-area-inset-bottom,0px)); }
+  }
   #race .msg { top:29%; font-size:clamp(18px,5vw,27px); }
 }
 @media (max-height:480px) {
