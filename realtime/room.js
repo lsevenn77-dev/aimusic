@@ -95,6 +95,7 @@ export class VoiceRoom {
   this.ctx.waitUntil?.(work);work.catch(()=>{});
  }
  async retire(media) {if(!media?.sessionId)return;this.queueRetire(media);await this.save();this.startCleanup(this.data.cleanup.find(c=>c.sessionId===media.sessionId));}
+ canUseRoomMic(p){return !p.locked&&p.seat!==null;}
  async stopPublish(p) {const old=p.pub;p.pub=null;p.muted=true;await this.retire(old);}
  // The caller holds the DO's serial queue. Membership, permissions and theme
  // are saved together before sockets see the new owner.
@@ -237,7 +238,7 @@ export class VoiceRoom {
    else this.notice(p,p.name+'님이 좌석 초대를 거절했습니다.');
   }
   else if(action==='self-mute'){
-   if(typeof b.muted!=='boolean'||!p.pub?.ready||p.locked||p.seat===null)fault(409,'마이크 연결을 다시 시작해 주세요.');
+   if(typeof b.muted!=='boolean'||!p.pub?.ready||!this.canUseRoomMic(p))fault(409,'마이크 연결을 다시 시작해 주세요.');
    if(b.sequence!==undefined){if(!Number.isSafeInteger(b.sequence)||b.sequence<0)fault(400,'마이크 상태 번호를 확인해 주세요.');if(b.sequence<=(p.micSequence??-1))return this.snapshot(actor);p.micSequence=b.sequence;}
    if(p.muted===b.muted)return this.snapshot(actor);p.muted=b.muted;
   }
@@ -304,7 +305,7 @@ export class VoiceRoom {
    const track=b.track;if(b.operation==='enqueue'&&(!track||typeof track.id!=='string'||!Number.isFinite(track.duration)||track.duration<=0||typeof track.title!=='string'))fault(400,'서버가 확인한 곡이 필요합니다.');
    try{d.music=changeRoomMusic(d.music,b,track);}catch(e){fault(400,e.message);}d.musicRequests.push({id:rid,fingerprint});d.musicRequests=d.musicRequests.slice(-100);
   }
-  else if(action==='published'){if(p.seat===null||p.locked||!p.pub||(!p.pub.ready&&(!p.pub.negotiated||p.pub.deadline<Date.now())))fault(409,'마이크 연결을 다시 시작해 주세요.');if(p.pub.ready)return this.snapshot(actor);p.pub.ready=true;p.pub.deadline=0;p.muted=b.muted===true;p.micSequence=-1;}
+  else if(action==='published'){if(!this.canUseRoomMic(p)||!p.pub||(!p.pub.ready&&(!p.pub.negotiated||p.pub.deadline<Date.now())))fault(409,'마이크 연결을 다시 시작해 주세요.');if(p.pub.ready)return this.snapshot(actor);p.pub.ready=true;p.pub.deadline=0;p.muted=b.muted===true;p.micSequence=-1;}
   else fault(404,'지원하지 않는 토킹룸 요청입니다.');
   d.revision++;this.notify(action==='music'?{type:'music',music:d.music,revision:d.revision,serverNow:Date.now()}:{type:'changed'},(['request-mic','cancel-mic','reject-mic'].includes(action)&&!(action==='request-mic'&&d.config.seating_mode==='free'))?[d.config.host_id,b.target_id||p.id]:null);return this.snapshot(actor);
  }
@@ -315,14 +316,14 @@ export class VoiceRoom {
   const trace=b.request_id?requestId(b.request_id):crypto.randomUUID(),started=Date.now();const generation=p.generation,valid=media=>this.data.config&&!this.data.config.closed&&this.data.members[p.id]?.generation===generation&&this.data.members[p.id][media.kind==='publish'?'pub':'sub']===media;
   const discard=async(media,error)=>{console.warn(JSON.stringify({event:'voice_media_failed',trace,operation:action,status:error?.status||500,elapsed_ms:Date.now()-started}));await this.serial(async()=>{if(error?.sfuUncertain)media.uncertain=true;if(valid(media)){p[media.kind==='publish'?'pub':'sub']=null;if(media.kind==='publish')p.muted=true;}await this.retire(media);await this.save();});throw error;};
   if(action==='publish'){
-   if(p.seat===null||p.locked)fault(403,'승인된 마이크 좌석이 필요합니다.');
+   if(!this.canUseRoomMic(p))fault(403,'승인된 마이크 좌석이 필요합니다.');
    if(this.data.cleanup.some(c=>c.owner===p.id&&c.kind!=='subscribe'))fault(409,'이전 송출 연결을 정리하고 있습니다. 잠시 후 다시 켜 주세요.');
    if(p.pub)fault(409,'이미 연결 중인 마이크입니다.');
    const mid=identifier(b.mid),offer=audioOffer(b.sessionDescription,mid),media=p.pub={owner:p.id,kind:'publish',mids:[mid],trackName:'mic-'+crypto.randomUUID(),ready:false,negotiated:false,uncertain:true,expected:1,deadline:Date.now()+35000};
    return async()=>{try{
-    media.sessionId=await this.sfu.create();await this.serial(async()=>{await this.save();if(!valid(media)||p.locked||p.seat===null)fault(409,'마이크 연결이 변경되었습니다.');});
+    media.sessionId=await this.sfu.create();await this.serial(async()=>{await this.save();if(!valid(media)||!this.canUseRoomMic(p))fault(409,'마이크 연결이 변경되었습니다.');});
     const r=await this.sfu.tracks(media.sessionId,{sessionDescription:offer,tracks:[{location:'local',mid,trackName:media.trackName}]});
-    return await this.serial(async()=>{media.uncertain=false;media.mids=[...new Set([mid,...(r.tracks||[]).map(t=>t.mid).filter(Boolean)])];if(!valid(media)||p.locked||p.seat===null)fault(409,'마이크 연결이 변경되었습니다.');if(!r.sessionDescription||r.tracks?.some(t=>t.errorCode)||r.requiresImmediateRenegotiation)fault(502,'마이크 협상을 다시 시작해 주세요.');console.info(JSON.stringify({event:'voice_publish_negotiated',trace,elapsed_ms:Date.now()-started}));media.negotiated=true;media.deadline=Date.now()+30000;await this.save();return {sessionDescription:r.sessionDescription,trace_id:trace};});
+    return await this.serial(async()=>{media.uncertain=false;media.mids=[...new Set([mid,...(r.tracks||[]).map(t=>t.mid).filter(Boolean)])];if(!valid(media)||!this.canUseRoomMic(p))fault(409,'마이크 연결이 변경되었습니다.');if(!r.sessionDescription||r.tracks?.some(t=>t.errorCode)||r.requiresImmediateRenegotiation)fault(502,'마이크 협상을 다시 시작해 주세요.');console.info(JSON.stringify({event:'voice_publish_negotiated',trace,elapsed_ms:Date.now()-started}));media.negotiated=true;media.deadline=Date.now()+30000;await this.save();return {sessionDescription:r.sessionDescription,trace_id:trace};});
    }catch(e){return discard(media,e);}};
   }
   if(action==='subscribe'){

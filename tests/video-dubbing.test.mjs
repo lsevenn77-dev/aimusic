@@ -716,7 +716,11 @@ test('video | solo and room record locally without live microphone publishing',(
  assert.doesNotMatch(vm.runInNewContext(checkbox+defaults),/\schecked\b/);
  assert.match(ui,/clock\.arm\(mic,\{[^}]*noise:is\('noise'\)/);
  assert.match(ui,/c\.videoDispose=recorder\(inner,p,chosen/);
- assert.doesNotMatch(ui,/clock\.arm\(null|roomNoise|talkVol|toggleMic\(/);
+ assert.doesNotMatch(ui,/clock\.arm\(null|roomNoise|talkVol/);
+ const recording=ui.slice(ui.indexOf('function recorder('),ui.indexOf('async function lobby('));
+ assert.match(recording,/clock\.arm\(mic/);
+ assert.doesNotMatch(recording,/toggleMic\(|enableMic\(|roomVoice|micSender|publishAfterCleanup/);
+ assert.match(ui,/\.vd-room-mic'\)\.onclick=[^;]*[\s\S]*?c\.toggleMic\(\)/);
 });
 
 test('video | count one captures the entire second before a 6.9s grouped cue without altering later syllables',async()=>{
@@ -1352,7 +1356,7 @@ test('video room | voluntary multi-role casting, mix, review barrier and one vot
  assert.deepEqual(f.sql.prepare('SELECT volume,offset FROM video_cast WHERE take=?').get(second.id).offset,-130);
 });
 
-test('video room | host solo, specific requests, reset and former live room never enable live speech',async t=>{
+test('video room | host solo, specific requests, reset and former live room never restore simultaneous acting',async t=>{
  const f=await liveFixture(t),pid=await seed(f,2),r=await f.create({mode:'talk',videoMode:'live'});
  const other=await f.join(r),states={owner:r.state,other};
  const base='/api/video/rooms/'+r.state.room.id;
@@ -1409,4 +1413,135 @@ test('video room | subtitle-free scenes reuse the full personal timeline per rol
  const work=await act('publish'),result=(await f.call(video+'/'+work.id)).body;
  assert.equal(result.version,p.version);assert.equal(result.kind,'complete');
  assert.equal(result.tracks.length,2);assert.deepEqual(result.lines,[]);
+});
+
+// Signed web route + deployed room entry point, with a local media relay double.
+function conversation(f,r,states){
+ const closed=[],offer={type:'offer',sdp:'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendonly\r\n'};
+ r.room.sfu={
+  async create(){return crypto.randomUUID();},
+  async tracks(id,b){
+   return {tracks:b.tracks.map((track,i)=>({...track,mid:String(i)})),sessionDescription:b.sessionDescription?{type:'answer',sdp:'ok'}:offer};
+  },
+  async answer(){},async close(id){closed.push(id);return {resolved:true};}
+ };
+ const call=async (uid,action,extra={},status=200)=>{
+  const res=await f.call(r.root+action,'POST',{generation:states[uid].generation,...extra},uid);
+  assert.equal(res.status,status,action+' '+JSON.stringify(res.body).slice(0,200));
+  return res.body;
+ };
+ const speak=async uid=>{
+  await call(uid,'publish',{mid:'0',sessionDescription:offer});
+  await call(uid,'published',{muted:true});
+  const s=await call(uid,'self-mute',{muted:false,sequence:1});
+  assert.ok(s.members.some(m=>m.id===uid&&!m.muted&&m.publishing&&m.seat==null));
+  return r.room.data.members[uid].pub.sessionId;
+ };
+ const listen=async(uid,speaker)=>{
+  const sub=await call(uid,'subscribe');
+  assert.ok(sub.tracks.some(t=>t.user_id===speaker));
+  const sdp=sub.tracks.map(t=>offer.sdp.slice(5).replace('a=mid:0','a=mid:'+t.mid).replace('sendonly','recvonly')).join('');
+  await call(uid,'answer',{negotiation:sub.negotiation,sessionDescription:{type:'answer',sdp:'v=0\r\n'+sdp}});
+  return r.room.data.members[uid].sub.sessionId;
+ };
+ return {call,speak,listen,closed,offer};
+}
+
+test('video room | conversation follows room phase, not roles, replay or credits',async t=>{
+ const f=await liveFixture(t),pid=await seed(f,1),r=await f.create({mode:'talk',videoMode:'blind'});
+ f.siteEnv.BUCKET=memoryBucket();
+ const states={owner:r.state,other:await f.join(r),third:await f.join(r,'third')};
+ const {speak,listen,call,closed,offer}=conversation(f,r,states);
+ const base='/api/video/rooms/'+r.state.room.id;
+ const action=async(op,extra={})=>{
+  const res=await f.call(base+'/'+op,'POST',{generation:r.state.generation,session:r.room.data.dub.session,...extra});
+  assert.equal(res.status,200,JSON.stringify(res.body).slice(0,160));
+  return res.body.dub;
+ };
+ assert.equal(r.state.dub.voiceChat,true);
+ assert.ok(states.third.members.every(m=>m.muted&&!m.publishing));
+ const pubs=[await speak('owner'),await speak('other')];
+ const subs=[await listen('third','owner'),await listen('owner','other')];
+ await action('select',{version:pid});await action('fill');await action('withdraw');
+ assert.deepEqual(closed,[]);
+ await action('fill');await action('ready',{scope:'room'});
+ const rec=await action('start');
+ assert.equal(rec.voiceChat,false);
+ assert.deepEqual(closed.sort(),[...pubs,...subs].sort());
+ for(const m of Object.values(r.room.data.members))assert.ok(m.muted&&!m.pub&&!m.sub);
+ for(const uid of Object.keys(states)){
+  for(const op of ['publish','published','self-mute','subscribe','answer'])await call(uid,op,{muted:false,mid:'0',sessionDescription:offer},403);
+ }
+ r.room.data.dub.start=Date.now()-100;
+ const take=await upload(f,pid,0,'owner','?room='+r.state.room.id+'&generation='+r.state.generation+'&session='+rec.session);
+ const review=await action('finish',{takes:[take]});
+ assert.equal(review.voiceChat,true);assert.equal(review.takes.length,1);
+ assert.ok(Object.values(r.room.data.members).every(m=>m.muted&&!m.pub));
+ const pub=await speak('other'),sub=await listen('owner','other');
+ for(const op of ['results','replay','reset']){
+  assert.equal((await action(op)).voiceChat,true);
+  assert.equal(r.room.data.members.other.pub.sessionId,pub);
+  assert.equal(r.room.data.members.owner.sub.sessionId,sub);
+ }
+ await call('owner','moderate',{operation:'mute',target_id:'other'});
+ assert.ok(closed.includes(pub));await call('other','publish',{mid:'0',sessionDescription:offer},403);
+ await call('owner','moderate',{operation:'unlock',target_id:'other'});
+ assert.ok(r.room.data.members.other.muted);
+ r.room.data.config.mic_seats=1;
+ await speak('owner');
+ await call('other','publish',{mid:'0',sessionDescription:offer},409);
+ await call('owner','mute');await speak('other');
+});
+
+test('video room | a pending microphone offer cannot resume after a take starts',async t=>{
+ const f=await liveFixture(t),pid=await seed(f,1),r=await f.create({mode:'talk',videoMode:'blind'});
+ const {call,offer,closed}=conversation(f,r,{owner:r.state});
+ const action=async(op,extra={})=>{
+  const res=await f.call('/api/video/rooms/'+r.state.room.id+'/'+op,'POST',{generation:r.state.generation,session:r.room.data.dub.session,...extra});
+  assert.equal(res.status,200);return res.body.dub;
+ };
+ await action('select',{version:pid});await action('fill');await action('ready',{scope:'room'});
+ const started=Promise.withResolvers(),resume=Promise.withResolvers();
+ r.room.sfu.create=()=>{started.resolve();return resume.promise;};
+ const pending=call('owner','publish',{mid:'0',sessionDescription:offer},409);
+ await started.promise;
+ await action('start');await action('reset');
+ resume.resolve('late-test-session');await pending;
+ assert.ok(closed.includes('late-test-session'));
+ assert.equal(r.room.data.members.owner.pub,null);
+ assert.equal(r.room.data.members.owner.muted,true);
+});
+
+
+test('video room | only the opted-in device can resume conversation after recording',async()=>{
+ const source=readFileSync(new URL('../dist/voice-rooms.js',import.meta.url),'utf8');
+ const controls=readFileSync(new URL('../dist/voice-room-controls.js',import.meta.url),'utf8');
+ const micOn=controls.slice(controls.indexOf('function roomMicIsOn('),controls.indexOf('function setRoomAvatarMuted('));
+ const page={hidden:false,addEventListener(){}};
+ const Client=vm.runInNewContext(source+'\n'+micOn+'\nVoiceRoomClient',{clearTimeout,document:page});
+ for(const scenario of ['review','waiting','off','interrupted','locked','cancel','rejoin','hidden','busy']){
+  const closed=[],resumed=[];
+  const user={id:'actor',muted:true},track={enabled:scenario!=='busy',readyState:'live'};
+  const c=Object.assign(Object.create(Client.prototype),{
+   joined:true,generation:'a',micIntentRevision:3,micDesired:scenario!=='off',micSender:{track},
+   publisher:{connectionState:'connected',close(){closed.push('publisher');}},
+   receiver:{close(){closed.push('receiver');}},meters:new Map(),audios:new Map(),
+   stream:{getTracks(){return [{stop(){closed.push('capture');}}];}},
+   state:{self:user.id,members:[user],dub:{phase:'recording',voiceChat:false}},
+   roomAudio:{updateType(){}},safe(fn){return fn();},enableMic(manual){resumed.push(manual);}
+  });
+  c.syncDubbingChat(user);c.syncDubbingChat(user);
+  assert.deepEqual(closed,['capture','publisher','receiver']);
+  assert.equal(c.micDesired,false);assert.equal(c.micSender,null);assert.equal(c.receiver,null);
+  await c.receive();c.toggleMic();assert.equal(c.micDesired,false);
+  if(scenario==='locked')user.locked=true;
+  if(scenario==='interrupted')c.roomAudio.micNeedsGesture=true;
+  if(scenario==='rejoin')c.generation='b';
+  if(scenario==='cancel')c.resumeDubMic=null;
+  page.hidden=scenario==='hidden';
+  c.state.dub={phase:scenario==='waiting'?'waiting':'review',voiceChat:true};
+  c.syncDubbingChat(user);c.syncDubbingChat(user);
+  assert.deepEqual(resumed,['review','waiting'].includes(scenario)?[false]:[],scenario);
+  assert.equal(c.resumeDubMic,null);
+ }
 });

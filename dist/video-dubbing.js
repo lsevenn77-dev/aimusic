@@ -1222,7 +1222,7 @@ const VideoDubbing=(()=>{
 
  async function lobby(el){
   el.innerHTML=title('더빙룸')+nav('rooms')+`<div class="vd-columns vd-lobby"><section><h2>열린 더빙룸</h2><div class="vd-rooms vd-rows"></div></section><aside><h2>새 더빙룸</h2><label>방 이름<input name="name" maxlength="60" placeholder="함께 더빙해요"></label>
-  <div class="vd-room-guide"><strong>함께 더빙</strong><span>배역을 나눠 각자 녹음하고, 모두 제출하면 완성된 장면을 함께 감상합니다.</span></div>
+  <div class="vd-room-guide"><strong>함께 더빙</strong><span>배역을 나눠 각자 녹음하고, 모두 제출하면 완성된 장면을 함께 감상합니다. 녹음 중에만 음성 대화가 잠시 멈춥니다.</span></div>
   <label>입장 범위<select name="visibility"><option value="public">공개방</option><option value="private">초대 전용</option></select></label>
   ${tag('create','방 만들기','class="vd-main"')}${alerts}</aside></div>`;
   centerTab(el);
@@ -1255,8 +1255,8 @@ const VideoDubbing=(()=>{
     !d.done[uid]&&d.activity?.[uid]==='mic'?'rec':'';
    const progress=d.phase==='recording'&&d.progress?.[uid];
    return `<button type="button" class="vd-actor${mine?' is-me':''}${signal==='rec'?' on-mic':''}" ${parts.length?'data-actor="'+esc(uid)+'"':''}
-    data-voice="talk-profile" aria-haspopup="dialog" data-target="${esc(uid)}" data-signal="${signal}" style="--role:${parts[0]?.color||'#8b96ae'}" title="${name(uid)} · ${esc(label)}">
-    <span class="vd-avatar">${photo(uid)}</span><span class="vd-person"><b>${lead?'<i aria-label="방장">'+voiceGlyph('crown')+'</i>':''}${name(uid)}${mine?'<em>나</em>':''}</b>
+    data-level-user="${esc(uid)}" data-voice="talk-profile" aria-haspopup="dialog" data-target="${esc(uid)}" data-signal="${signal}" style="--role:${parts[0]?.color||'#8b96ae'}" title="${name(uid)} · ${esc(label)}">
+    <span class="vd-avatar">${photo(uid)}</span><span class="vd-person"><b><i class="vd-voice-on" aria-label="마이크 켜짐" role="img" hidden>${voiceGlyph('talkMic')}</i>${lead?'<i aria-label="방장">'+voiceGlyph('crown')+'</i>':''}${name(uid)}${mine?'<em>나</em>':''}</b>
     <small>${esc(label)}</small></span>${state?`<span class="vd-state">${state}${progress&&!d.done[uid]?`<small>${progress.completed} / ${progress.total}</small>`:''}</span>`:''}</button>`;
   }).join('');
   const list=one(roster,'.vd-talent'),parts=one(roster,'.vd-role-list');
@@ -1345,6 +1345,31 @@ const VideoDubbing=(()=>{
  }
 
 
+ // Keep the conversation control mounted while roles, takes and votes change.
+ function paintConversation(el,c){
+  const s=c.state,me=s.members.find(m=>m.id===s.self);
+  const button=one(el,'.vd-room-mic'),allowed=c.dubbingChatOpen();
+  const active=allowed&&roomMicIsOn(c,me),resume=!!c.resumeDubMic;
+  const busy=allowed&&(c.micBusy||c.dubMutePending||c.micDesired&&!active);
+  const label=me?.locked?'마이크 제한':!allowed?(resume?'녹음 후 켜짐':'대화 일시정지'):
+   busy?'연결 중…':active?'마이크 끄기':'마이크 켜기';
+  button.hidden=s.dub.voiceChat===undefined;
+  button.disabled=!!(me?.locked||busy||!allowed&&!resume);
+  button.setAttribute('aria-pressed',String(active));
+  button.setAttribute('aria-busy',String(!!busy));
+  button.title=resume?'녹음 후 마이크 자동 켜기 취소':!allowed?'모두 제출하면 음성 대화가 다시 시작됩니다.':label;
+  button.setAttribute('aria-label',button.title);
+  if(button.dataset.label!==label){
+   button.dataset.label=label;
+   button.innerHTML=voiceGlyph(active?'talkMic':'talkMicOff')+label;
+  }
+  const talking=new Set(s.members.filter(m=>m.publishing&&!m.muted&&!m.locked).map(m=>m.id));
+  for(const item of all(el,'.vd-actor[data-level-user]')){
+   const id=item.dataset.levelUser;
+   one(item,'.vd-voice-on').hidden=!allowed||!(id===s.self?active:talking.has(id));
+  }
+ }
+
  function roomPanel(c){
   const s=c.state,d=s?.dub;if(!d||!c.host?.isConnected||c.closed)return;
   if(!c.host.classList.contains('vd-live'))c.host.classList.add('vd-live');
@@ -1358,7 +1383,7 @@ const VideoDubbing=(()=>{
    c.host.classList.add('vd-live','vd-blind');
    el=document.createElement('div');el.className='vd vd-room';root.prepend(el);
    el.innerHTML=`<section class="vd-actors" aria-label="참여자와 배역">
-     <div class="vd-members"><div class="vd-rail-title"><h2>참여자 <span class="vd-member-count"></span></h2>${tag('invite',icon('plus')+' 초대하기')}</div>
+     <div class="vd-members"><div class="vd-rail-title"><h2>참여자 <span class="vd-member-count"></span></h2><button type="button" class="vd-room-mic" hidden></button>${tag('invite',icon('plus')+' 초대하기')}</div>
       <div class="vd-talent" aria-live="polite"></div></div>
      <div class="vd-role-list" hidden></div><div class="vd-suggestions"></div>
     </section>
@@ -1370,6 +1395,10 @@ const VideoDubbing=(()=>{
     heading.innerHTML=icon('message')+'<b>채팅</b>';chat.prepend(heading);
    }
    c.onViewport?.();
+   one(el,'.vd-room-mic').onclick=()=>{
+    if(c.resumeDubMic){c.resumeDubMic=null;paintConversation(el,c);return;}
+    c.toggleMic();
+   };
    one(el,'[data-v=invite]').onclick=()=>run(el,()=>c.openRoomShare());
    const poll=setInterval(async()=>{
     if(c.closed||!el.isConnected){clearInterval(poll);c.videoDispose?.();return;}
@@ -1386,7 +1415,8 @@ const VideoDubbing=(()=>{
    if(result.dub)c.acceptState(result);else if(result.id){invalidateVideoBrowse();note(el,'완성작을 게시했습니다. 둘러보기에서 확인해 주세요.');}
   };
   const name=uid=>esc(c.state.members.find(m=>m.id===uid)?.name||'퇴장');
-  const key=JSON.stringify([d,s.self,s.generation,s.room.visibility,s.members.map(m=>[m.id,m.name,m.profile_id,m.image_version,m.muted]),s.room.host_id,host]);
+  paintConversation(el,c);
+  const key=JSON.stringify([d,s.self,s.generation,s.room.visibility,s.members.map(m=>[m.id,m.name,m.profile_id,m.image_version,m.locked]),s.room.host_id,host]);
   if(el.signature===key)return;
   el.signature=key;
   const update=async()=>{
@@ -1426,6 +1456,7 @@ const VideoDubbing=(()=>{
     `<button type="button" class="vd-member-link" data-voice="talk-profile" data-target="${esc(uid)}" title="${name(uid)} 프로필" aria-haspopup="dialog">${content}</button>`:
     `<span class="vd-member-link">${content}</span>`;
    paintCast(el,s,d,p,{name,status,photo,profile,waiting,host,actors,stats,finished});
+   paintConversation(el,c);
    const enjoy=review;
    const reactions={clap:'박수',heart:'좋아요',laugh:'재밌어요',fire:'멋져요',wow:'놀라워요'};
    const actions=one(el,'.vd-react');
@@ -1621,8 +1652,9 @@ const VideoDubbing=(()=>{
     }
    }
    if(el.signature!==key)return;
-   if(!d.results&&p&&d.phase!=='recording'&&(!p.isScript||review))html+=`<details class="vd-audio" ${one(ctrl,'.vd-audio')?.open?'open':''}><summary>${icon('headphones')}소리 조절</summary><div class="vd-sounds">`+(!p.isScript?range('roomMusic','영상 음량',filmVolume):'')+
-    (review?range('actorVol','녹음 음량',+(el.dataset.actors??1)):'')+'</div></details>';
+   if(d.voiceChat||!d.results&&p&&d.phase!=='recording'&&(!p.isScript||review))html+=`<details class="vd-audio" ${one(ctrl,'.vd-audio')?.open?'open':''}><summary>${icon('headphones')}소리 조절</summary><div class="vd-sounds">`+(p&&!p.isScript&&!d.results?range('roomMusic','영상 음량',filmVolume):'')+
+    (review&&!d.results?range('actorVol','녹음 음량',+(el.dataset.actors??1)):'')+
+    (d.voiceChat?range('roomVoice','대화 음량',c.preferences.voice):'')+'</div></details>';
    const roleKey=JSON.stringify([...chosen].sort());
    const prevScope=ctrl.dataset.session===d.session&&ctrl.dataset.roles===roleKey&&input(ctrl,'scope')?.value;
    ctrl.innerHTML=html;ctrl.dataset.session=d.session;ctrl.dataset.roles=roleKey;
@@ -1650,6 +1682,7 @@ const VideoDubbing=(()=>{
      slider(e);el.dataset.actors=e.target.value;
      for(const layer of display.reviewClock.layers)display.reviewClock.volume(layer,(layer.gain??1)*+e.target.value);
     }
+    if(e.target.name==='roomVoice'){slider(e);c.preferences.voice=+e.target.value;c.applyListenVolumes();}
     if(e.target.name==='roomMusic'&&movie){slider(e);el.dataset.bg=e.target.value;movie.volume=+e.target.value;}};
    ctrl.onclick=roster.onclick=one(el,'.vd-casting').onclick=e=>{
     const b=e.target.closest('[data-v]');if(!b||b.dataset.v==='invite'||b.disabled)return;

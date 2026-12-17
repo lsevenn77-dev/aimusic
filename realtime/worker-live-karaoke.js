@@ -305,6 +305,7 @@ var VoiceRoom = class {
     await this.save();
     this.startCleanup(this.data.cleanup.find((c) => c.sessionId === media.sessionId));
   }
+  canUseRoomMic(p) { return !p.locked && p.seat !== null; }
   async stopPublish(p) {
     const old = p.pub;
     p.pub = null;
@@ -568,7 +569,7 @@ var VoiceRoom = class {
         this.notice(p, p.name + "\uB2D8\uC774 \uC88C\uC11D \uCD08\uB300\uB97C \uC218\uB77D\uD588\uC5B4\uC694.");
       } else this.notice(p, p.name + "\uB2D8\uC774 \uC88C\uC11D \uCD08\uB300\uB97C \uAC70\uC808\uD588\uC5B4\uC694.");
     } else if (action === "self-mute") {
-      if (typeof b.muted !== "boolean" || !p.pub?.ready || p.locked || p.seat === null) fault(409, "\uB9C8\uC774\uD06C \uC5F0\uACB0\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD574\uC8FC\uC138\uC694.");
+      if (typeof b.muted !== "boolean" || !p.pub?.ready || !this.canUseRoomMic(p)) fault(409, "\uB9C8\uC774\uD06C \uC5F0\uACB0\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD574\uC8FC\uC138\uC694.");
       if (b.sequence !== void 0) {
         if (!Number.isSafeInteger(b.sequence) || b.sequence < 0) fault(400, "\uB9C8\uC774\uD06C \uC0C1\uD0DC \uBC88\uD638\uB97C \uD655\uC778\uD574\uC8FC\uC138\uC694.");
         if (b.sequence <= (p.micSequence ?? -1)) return this.snapshot(actor);
@@ -731,7 +732,7 @@ var VoiceRoom = class {
       d.musicRequests.push({ id: rid, fingerprint });
       d.musicRequests = d.musicRequests.slice(-100);
     } else if (action === "published") {
-      if (p.seat === null || p.locked || !p.pub || !p.pub.ready && (!p.pub.negotiated || p.pub.deadline < Date.now())) fault(409, "\uB9C8\uC774\uD06C \uC5F0\uACB0\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD574\uC8FC\uC138\uC694.");
+      if (!this.canUseRoomMic(p) || !p.pub || !p.pub.ready && (!p.pub.negotiated || p.pub.deadline < Date.now())) fault(409, "\uB9C8\uC774\uD06C \uC5F0\uACB0\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD574\uC8FC\uC138\uC694.");
       if (p.pub.ready) return this.snapshot(actor);
       p.pub.ready = true;
       p.pub.deadline = 0;
@@ -763,7 +764,7 @@ var VoiceRoom = class {
       throw error;
     }, "discard");
     if (action === "publish") {
-      if (p.seat === null || p.locked) fault(403, "\uC2B9\uC778\uB41C \uB9C8\uC774\uD06C \uC88C\uC11D\uC774 \uD544\uC694\uD574\uC694.");
+      if (!this.canUseRoomMic(p)) fault(403, "\uC2B9\uC778\uB41C \uB9C8\uC774\uD06C \uC88C\uC11D\uC774 \uD544\uC694\uD574\uC694.");
       if (this.data.cleanup.some((c) => c.owner === p.id && c.kind !== "subscribe")) fault(409, "\uC774\uC804 \uC1A1\uCD9C \uC5F0\uACB0\uC744 \uC815\uB9AC\uD558\uACE0 \uC788\uC5B4\uC694. \uC7A0\uC2DC \uD6C4 \uB2E4\uC2DC \uCF1C\uC8FC\uC138\uC694.");
       if (p.pub) fault(409, "\uC774\uBBF8 \uC5F0\uACB0 \uC911\uC778 \uB9C8\uC774\uD06C\uC608\uC694.");
       const mid = identifier(b.mid), offer = audioOffer(b.sessionDescription, mid), media = p.pub = { owner: p.id, kind: "publish", mids: [mid], trackName: "mic-" + crypto.randomUUID(), ready: false, negotiated: false, uncertain: true, expected: 1, deadline: Date.now() + 35e3 };
@@ -772,13 +773,13 @@ var VoiceRoom = class {
           media.sessionId = await this.sfu.create();
           await this.serial(async () => {
             await this.save();
-            if (!valid(media) || p.locked || p.seat === null) fault(409, "\uB9C8\uC774\uD06C \uC5F0\uACB0\uC774 \uBCC0\uACBD\uB410\uC5B4\uC694.");
+            if (!valid(media) || !this.canUseRoomMic(p)) fault(409, "\uB9C8\uC774\uD06C \uC5F0\uACB0\uC774 \uBCC0\uACBD\uB410\uC5B4\uC694.");
           });
           const r = await this.sfu.tracks(media.sessionId, { sessionDescription: offer, tracks: [{ location: "local", mid, trackName: media.trackName }] });
           return await this.serial(async () => {
             media.uncertain = false;
             media.mids = [.../* @__PURE__ */ new Set([mid, ...(r.tracks || []).map((t) => t.mid).filter(Boolean)])];
-            if (!valid(media) || p.locked || p.seat === null) fault(409, "\uB9C8\uC774\uD06C \uC5F0\uACB0\uC774 \uBCC0\uACBD\uB410\uC5B4\uC694.");
+            if (!valid(media) || !this.canUseRoomMic(p)) fault(409, "\uB9C8\uC774\uD06C \uC5F0\uACB0\uC774 \uBCC0\uACBD\uB410\uC5B4\uC694.");
             if (!r.sessionDescription || r.tracks?.some((t) => t.errorCode) || r.requiresImmediateRenegotiation) fault(502, "\uB9C8\uC774\uD06C \uD611\uC0C1\uC744 \uB2E4\uC2DC \uC2DC\uC791\uD574\uC8FC\uC138\uC694.");
             console.info(JSON.stringify({ event: "voice_publish_negotiated", trace, elapsed_ms: Date.now() - started }));
             media.negotiated = true;

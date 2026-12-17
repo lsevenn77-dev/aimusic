@@ -173,6 +173,7 @@ class VoiceRoomClient {
  paint(){if(!this.host?.isConnected||!this.state)return;const s=this.state,self=s.members.find(p=>p.id===s.self);if(!self){this.leave(false);return;}$('#voice-entry').hidden=true;$('#voice-content').hidden=false;$('#voice-title').textContent=s.room.title;$('#voice-title').title=s.room.title;
   const occupancy=this.host.querySelector('[data-room-occupancy]');
   if(occupancy)occupancy.textContent=s.members.length+' / '+(s.room.max_members??'–');
+  if(s.dub)this.syncDubbingChat(self);
   const micOn=roomMicIsOn(this,self);
   const seated=Array.from({length:8},(_,i)=>s.members.find(p=>(this.optimisticSeat&&p.id===s.self?this.optimisticSeat.seat:p.seat)===i));
   const seatEntries=seated.map((p,i)=>({key:String(i),html:'<div class="voice-seat">'+(p?`<div class="voice-seat-occupant"><button type="button" class="voice-person" data-voice="talk-profile" data-target="${esc(p.id)}" data-level-user="${esc(p.id)}" aria-label="${esc(p.name)} 프로필">${roomMemberAvatar(p,false,!this.liveMode)}<strong title="${esc(p.name)}">${p.role==='host'?'<span class="room-host-crown" aria-label="방장">'+voiceGlyph('crown')+'</span>':''}<span>${userNickname(p.name,{profileId:p.profile_id,userId:p.id})}</span></strong></button>${roomRelationButton(p,s.self,true)}</div>`:'<button type="button" class="voice-seat-empty" data-voice="request-mic" data-target="'+i+'" aria-label="'+(i+1)+'번 좌석 참여 신청"><span class="seat-disc">'+voiceGlyph('plus')+'</span></button>')+'</div>'}));
@@ -197,7 +198,7 @@ class VoiceRoomClient {
   for(const button of this.host.querySelectorAll('.voice-seat-empty'))button.disabled=self.role!=='host'&&(self.requested||self.locked||!!this.seatCommandPending);
   for(const button of this.host.querySelectorAll('.voice-seat-mic[data-voice]')){button.disabled=self.locked;button.setAttribute('aria-busy',String(!!this.micBusy));}
   this.paintMicNote(self);
-  if(self.locked||self.seat===null){if(this.stream||this.pendingStream||this.preparingMic||this.micBusy){this.micDesired=false;this.micAttempt=(this.micAttempt||0)+1;this.micBusy=false;this.stopMicrophone();}this.warmSeat=null;}else this.warmMicrophone();
+  if(self.locked||(!s.dub&&self.seat===null)){if(this.stream||this.pendingStream||this.preparingMic||this.micBusy){this.micDesired=false;this.micAttempt=(this.micAttempt||0)+1;this.micBusy=false;this.stopMicrophone();}this.warmSeat=null;}else if(!s.dub)this.warmMicrophone();
   const requests=s.members.filter(p=>p.requested&&(self.role==='host'||(!this.liveMode&&p.id===self.id)));
   const log=$('#voice-chat'),chatKey=JSON.stringify([s.self,this.liveMode,s.chat,s.notices,requests.map(p=>[p.id,p.name])]);
   if(this.chatLog!==log||this.chatPaintKey!==chatKey){
@@ -733,7 +734,34 @@ class VoiceRoomClient {
    this.preparedPublisher ||= this.pc();await this.captureMicrophone();
   }).catch(()=>{/* A browser without permission queries uses the explicit mic button. */});
  }
+ dubbingChatOpen(){
+  const d=this.state?.dub;
+  return d?.voiceChat===true&&['waiting','review'].includes(d.phase);
+ }
+ syncDubbingChat(self){
+  // The room mic is always opt-in. Only carry an actually audible mic
+  // across a take on this device, never across a reconnect or interruption.
+  if(self.locked||this.roomAudio?.blocked||this.roomAudio?.micNeedsGesture)this.resumeDubMic=null;
+  if(!this.dubbingChatOpen()){
+   if(!this.dubChatPaused){
+    // The new snapshot already marks every member muted. Inspect the
+    // outgoing track before closing it, not the new roster's muted flag.
+    const resume=this.state.dub.phase==='recording'&&!self.locked&&this.micDesired&&roomMicIsOn(this);
+    this.dubChatPaused=true;
+    this.stopMedia();
+    if(resume)this.resumeDubMic={generation:this.generation,intent:this.micIntentRevision};
+   }
+   return;
+  }
+  if(!this.dubChatPaused)return;
+  this.dubChatPaused=false;
+  const resume=this.resumeDubMic;this.resumeDubMic=null;
+  if(!resume||resume.generation!==this.generation||resume.intent!==this.micIntentRevision||document.hidden||!this.joined)return;
+  this.micDesired=true;
+  void this.safe(()=>this.enableMic(false));
+ }
  toggleMic(){
+  if(this.state?.dub&&!this.dubbingChatOpen())return;
   this.micIntentRevision=(this.micIntentRevision||0)+1;
   const active=this.micDesired??(!!this.stream&&!this.state?.members.find(p=>p.id===this.state.self)?.muted);
   this.micDesired=!active;
@@ -779,7 +807,8 @@ class VoiceRoomClient {
   if(this.micBusy)return;
   if(this.stream&&this.publisher?.connectionState==='connected')return this.syncMicIntent();
   this.stopMicTest?.();this.micClicked=performance.now();const self=this.state?.members?.find(p=>p.id===this.state.self);
-  if(self&&(self.seat===null||self.locked))throw new Error('승인된 좌석에서 마이크를 켜 주세요.');
+  if(this.state?.dub&&(!this.dubbingChatOpen()||!self||self.locked)){this.micDesired=false;return;}
+  if(self&&!this.state?.dub&&(self.seat===null||self.locked))throw new Error('승인된 좌석에서 마이크를 켜 주세요.');
   this.micBusy=true;
   // A pre-warmed capture belongs to the current attempt. Do not invalidate it when enabling.
   const attempt=this.micAttempt=this.micAttempt||1,epoch=this.epoch,generation=this.generation,stale=()=>this.closed||epoch!==this.epoch||attempt!==this.micAttempt;
@@ -828,12 +857,22 @@ class VoiceRoomClient {
  async output(){const id=$('#voice-output').value;if(this.levelContext?.setSinkId)await this.levelContext.setSinkId(id);await Promise.all([...this.audios.values(),...(this.musicAudio?[this.musicAudio]:[])].map(a=>a.setSinkId?a.setSinkId(id):Promise.resolve()));}
  async monitor(){if(this.roomAudio?.blocked)return;const ticket=this.monitorTicket=(this.monitorTicket||0)+1,old=this.monitorContext;this.monitorContext=null;if(old)await old.close().catch(()=>{});if(ticket!==this.monitorTicket||this.closed||!this.stream||!$('#voice-monitor').checked)return;const ctx=this.monitorContext=new AudioContext();await ctx.resume();if(ticket!==this.monitorTicket||this.closed||!this.stream||!$('#voice-monitor').checked){await ctx.close().catch(()=>{});return;}ctx.createMediaStreamSource(this.processing?.stream||this.stream).connect(ctx.destination);}
  stopMicrophone(){this.monitorTicket=(this.monitorTicket||0)+1;this.micSync=null;this.preparedPublisher?.close();this.preparedPublisher=null;this.preparingMic=null;this.pendingStream?.getTracks().forEach(t=>t.stop());this.pendingStream=null;if(this.micSender?.track)this.micSender.track.onended=null;this.processing?.close();this.processing=null;this.micSender=null;if(this.stream){this.stream.getTracks().forEach(t=>{t.onended=null;t.stop();});this.stream=null;}this.publisher?.close();this.publisher=null;this.monitorContext?.close().catch(()=>{});this.monitorContext=null;this.roomAudio?.updateType();}
- async mute(){this.micIntentRevision=(this.micIntentRevision||0)+1;this.micDesired=false;this.setCaptureEnabled(false);if(this.publisher?.connectionState==='connected'&&this.micSender?.track)return this.syncMicIntent();this.micState='muted';this.micAttempt=(this.micAttempt||0)+1;this.micBusy=false;this.stopMicrophone();const state=await this.command('mute');this.acceptState(state);this.paint();}
+ async mute(){
+  this.micIntentRevision=(this.micIntentRevision||0)+1;this.micDesired=false;this.setCaptureEnabled(false);
+  if(!this.state?.dub&&this.publisher?.connectionState==='connected'&&this.micSender?.track)return this.syncMicIntent();
+  this.micState='muted';this.micAttempt=(this.micAttempt||0)+1;this.micBusy=false;this.stopMicrophone();
+  // Dubbing uses shared capacity. Return the slot on OFF and finish retiring
+  // this publisher before the next click can start a new one.
+  const pending=this.command('mute');
+  if(this.state?.dub){this.dubMutePending=pending;this.paint();}
+  try{this.acceptState(await pending);}
+  finally{if(this.dubMutePending===pending)this.dubMutePending=null;this.paint();}
+ }
  receive(){
-  // A blind room never negotiates a receiver. Asking the SFU would also
-  // incorrectly turn its deliberate 403 into a failed room join.
-  if(this.state?.dub||this.state?.room?.videoMode)return Promise.resolve();
+  const dubbing=!!(this.state?.dub||this.state?.room?.videoMode);
+  if(dubbing&&!this.dubbingChatOpen())return Promise.resolve();
   const members=this.state?.members||[],key=members.filter(p=>p.id!==this.state?.self&&p.publishing).map(p=>p.id+':'+p.mediaKey).sort().join('|');
+  if(dubbing&&!key&&this.receiveKey===null&&!this.receiver)return Promise.resolve();
   if(key===this.receiveKey||this.closed)return this.mediaQueue;this.receiveKey=key;const version=this.receiveVersion=(this.receiveVersion||0)+1;
   const epoch=this.epoch,generation=this.generation,stale=()=>this.closed||epoch!==this.epoch||version!==this.receiveVersion;
   if(this.receiver&&this.receiver.connectionState!=='connected')this.receiver.close();
@@ -856,12 +895,20 @@ class VoiceRoomClient {
     // An unavailable output device must not recreate an otherwise healthy SFU session.
     try{await this.output();}catch{if(!stale())this.status('출력 장치를 확인해 주세요. 소리 설정에서 기본 출력을 선택할 수 있습니다.');}
    }else{pc.close();if(this.receiver===pc)this.receiver=null;}
-  }).catch(e=>{if(stale()||version!==this.receiveVersion)return;this.receiveKey=null;this.status(e.message);if([401,403,404,409].includes(e.status))this.connectionError(e);else{clearTimeout(this.receiveRetry);this.receiveRetry=setTimeout(()=>{if(!stale())this.receive();},1500);}});
+  }).catch(e=>{if(stale()||version!==this.receiveVersion)return;this.receiveKey=null;this.status(e.message);
+   // The room can enter recording while an SFU answer is in flight.
+   // Refresh the phase instead of treating that race as a lost membership.
+   if(dubbing&&[403,409].includes(e.status)){
+    void this.refresh().catch(error=>this.connectionError(error));
+   }else if([401,403,404,409].includes(e.status))this.connectionError(e);else{clearTimeout(this.receiveRetry);this.receiveRetry=setTimeout(()=>{if(!stale())this.receive();},1500);}});
   return this.mediaQueue;
  }
  scheduleReconnect(){if(this.reconnectTimer||this.closed)return;this.reconnectTimer=setTimeout(()=>{this.reconnectTimer=null;this.reconnect();},Math.min(30000,1000*2**Math.min(this.retries++,5)));}
  async reconnect(){if(this.closed||this.reconnecting)return;const reconnectStarted=performance.now();this.reconnecting=true;this.status('연결이 끊겼습니다. 다시 연결하는 중…');try{await this.join();}catch(e){this.status(e.message);if([401,403,404,409].includes(e.status))this.leave(false);else this.scheduleReconnect();}finally{this.reconnecting=false;this.diagnostics?.record('reconnectMs',performance.now()-reconnectStarted);}}
- stopMedia(){this.micDesired=false;this.micState='disconnected';this.warmSeat=null;this.micAttempt=(this.micAttempt||0)+1;this.micBusy=false;this.pendingStream?.getTracks().forEach(t=>t.stop());this.pendingStream=null;this.stopMicrophone();this.clearRemoteMeters();this.receiver?.close();this.receiver=null;for(const a of this.audios.values())this.releaseRemote(a);this.audios.clear();this.receiveKey=null;}
+ stopMedia(){
+  this.resumeDubMic=null;this.dubMutePending=null;
+  this.receiveVersion=(this.receiveVersion||0)+1;clearTimeout(this.receiveRetry);
+  this.micDesired=false;this.micState='disconnected';this.warmSeat=null;this.micAttempt=(this.micAttempt||0)+1;this.micBusy=false;this.pendingStream?.getTracks().forEach(t=>t.stop());this.pendingStream=null;this.stopMicrophone();this.clearRemoteMeters();this.receiver?.close();this.receiver=null;for(const a of this.audios.values())this.releaseRemote(a);this.audios.clear();this.receiveKey=null;}
  leave(send=true){if(this.closed)return;this.chatEditor?.destroy();document.documentElement?.style.removeProperty('--room-toast-bottom');this.roomLayoutEvents?.abort();this.roomResizeObserver?.disconnect();if(this.roomLayoutFrame)cancelAnimationFrame(this.roomLayoutFrame);clearTimeout(this.roomNoticeTimer);document.querySelector?.('#main')?.style?.removeProperty('--voice-top');clearInterval(this.roomClock);this.roomDM?.destroy();this.roomDMUnreadStop?.();document.documentElement?.removeAttribute('data-room-popup');this.roomTitleObserver?.disconnect();this.talkViewEvents?.abort();this.controlEvents?.abort();this.roomShareAbort?.abort();clearTimeout(this.roomShareTimer);this.releaseRoomExternal?.();const leaving=send&&this.joined?fetch('/api/voice/'+this.path('leave'),{method:'POST',credentials:'same-origin',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({generation:this.generation}),signal:AbortSignal.timeout(8000)}).catch(()=>{}):Promise.resolve();this.closed=true;this.talkGiftQueue.length=0;this.finishTalkGift();setVoiceFocus(false);this.joined=false;this.stopMicTest?.();this.diagnostics?.stop();clearInterval(this.levelTimer);clearInterval(this.musicTimer);clearTimeout(this.volumeTimer);clearTimeout(this.searchTimer);this.searchAbort?.abort();window.removeEventListener('resize',this.onViewport);clearTimeout(this.receiveRetry);clearTimeout(this.seatInviteTimer);this.musicAudio?.pause();if(this.musicAudio){this.musicAudio.removeAttribute('src');this.musicAudio.load();}this.levelContext?.close().catch(()=>{});this.levelContext=null;clearInterval(this.heartbeat);clearTimeout(this.socketRetry);clearTimeout(this.reconnectTimer);clearTimeout(this.animationTimer);this.ws?.close();this.stopMedia();this.roomAudio?.dispose();if(this.host?.isConnected){$('#voice-content').hidden=true;$('#voice-entry').hidden=false;}window.removeEventListener('online',this.onOnline);window.removeEventListener('pagehide',this.onPageHide);document.removeEventListener('visibilitychange',this.onVisibility);window.removeEventListener('pageshow',this.onVisibility);window.removeEventListener('focus',this.onVisibility);window.visualViewport?.removeEventListener('resize',this.onViewport);window.visualViewport?.removeEventListener('scroll',this.onViewport);return leaving;}
  animateGift(event){
   if(this.closed||!event.gift?.id||this.seenGifts.has(event.gift.id))return;

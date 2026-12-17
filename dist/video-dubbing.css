@@ -811,3 +811,24 @@ dialog.profile-preview [data-dubbing-profile] .vd-profile-more{color:var(--ds-mi
  .vd-room .vd-stage .vd-controls{padding-bottom:2px}
  .vd-room .vd-stage .vd-casting .vd-cast-actions button{min-height:44px}
 }
+
+/* Room conversation is independent of casting. */
+.vd-room .vd-stage .vd-controls>.vd-picker{flex-basis:210px}
+.vd-room .vd-members .vd-rail-title .vd-room-mic{
+ min-height:44px;gap:6px;padding:6px 10px;border:1px solid var(--edge);
+ border-radius:11px;background:var(--panel);color:inherit;font-size:14px;
+}
+.vd-room .vd-members .vd-rail-title .vd-room-mic[aria-pressed=true]:enabled{
+ border-color:var(--vd-accent);background:var(--vd-soft);color:var(--vd-accent)
+}
+.vd-room .vd-actor .vd-person .vd-voice-on{color:var(--vd-accent)}
+.vd-room .vd-actor .vd-person .vd-voice-on[hidden]{display:none}
+@media(min-width:801px){
+ .vd-room .vd-members .vd-rail-title{flex-wrap:wrap;row-gap:5px;padding-block:6px 10px}
+ .vd-room .vd-rail-title .vd-room-mic{order:1;width:100%}
+}
+@media(max-width:800px){
+ .vd-room .vd-members .vd-rail-title{gap:6px;margin-bottom:4px}
+ .vd-room .vd-members .vd-rail-title .vd-room-mic{font-size:13px;padding:4px 7px;gap:4px}
+ .vd-room.vd-recording .vd-members .vd-rail-title:has(.vd-room-mic:enabled){display:flex}
+}

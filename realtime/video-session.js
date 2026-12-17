@@ -1,13 +1,27 @@
 // Kept in the existing room Durable Object. Only the signed Site bridge can
-// send video-session commands. Video dubbing never uses the live audio transport.
+// send video-session commands. Room conversation and submitted takes are separate.
 export function installVideoSessions(Room,fault){
- const proto=Room.prototype,{command,snapshot,prepareMedia,remove}=proto;
+ const proto=Room.prototype,{command,snapshot,prepareMedia,remove,canUseRoomMic}=proto;
  const mode=r=>r.data.config?.videoMode;
+ const chatOpen=r=>mode(r)==='blind'&&['waiting','review'].includes(r.data.dub?.phase);
+ // Release every reservation, including listeners and pending offers, before
+ // the countdown. Late SFU replies must fail the room's identity checks.
+ async function pauseConversation(r){
+  const jobs=new Set();
+  for(const m of Object.values(r.data.members)){
+   for(const media of [m.pub,m.sub]){
+    if(media?.sessionId){r.queueRetire(media);jobs.add(media.sessionId);}
+   }
+   m.pub=null;m.sub=null;m.muted=true;m.seat=null;
+  }
+  if(!jobs.size)return;
+  await r.save();
+  for(const job of r.data.cleanup)if(jobs.has(job.sessionId))r.startCleanup(job);
+ }
  const performer=(r,uid)=>Object.values(r.data.dub?.cast||{}).includes(uid);
  const empty=()=>({session:crypto.randomUUID(),phase:'waiting',cast:{},requests:{},volunteers:{},ready:{},progress:{},done:{},submissions:{},votes:{},activity:{},reactions:{},queue:[],position:0,start:0});
  async function release(r,uid){
-  const d=r.data.dub,m=r.data.members[uid];
-  if(m){await r.stopPublish(m);m.seat=null;m.muted=true;}
+  const d=r.data.dub;
   if(!d)return;
   for(const role in d.cast)if(d.cast[role]===uid)delete d.cast[role];
   for(const field of ['requests','volunteers','ready','done','submissions','activity','progress'])if(d[field])delete d[field][uid];
@@ -48,7 +62,6 @@ export function installVideoSessions(Room,fault){
  }
  async function reset(r,keep=true){
   const old=r.data.dub;
-  for(const m of Object.values(r.data.members)){await r.stopPublish(m);m.muted=true;if(!keep)m.seat=null;}
   const cast=Object.fromEntries(Object.entries(old?.cast||{}).filter(([,uid])=>r.data.members[uid]));
   r.data.dub={...empty(),...(keep&&old?{material:old.material,cast,queue:old.queue}:{})};
  }
@@ -58,11 +71,21 @@ export function installVideoSessions(Room,fault){
   const {submissions,votes,ready,...pub}=d;
   if(pub.loaded&&Date.now()>=pub.start)delete pub.loaded;
   const totals={};for(const target of Object.values(votes))totals[target]=(totals[target]||0)+1;
-  return {...s,dub:{...pub,ready:Object.keys(ready),scope:ready[actor.id],myVote:votes[actor.id],totals,canPublish:!d.material?.script&&d.phase==='review'&&Object.values(ready).every(x=>x==='public'),
+  return {...s,dub:{...pub,voiceChat:chatOpen(this),ready:Object.keys(ready),scope:ready[actor.id],myVote:votes[actor.id],totals,canPublish:!d.material?.script&&d.phase==='review'&&Object.values(ready).every(x=>x==='public'),
    ...(d.phase==='review'?{takes:Object.values(submissions).flat()}:{} )}};
  };
+ // Cast and talk permissions are independent. The same publisher limit
+ // applies to members without a role and performers, with no reserved seats.
+ proto.canUseRoomMic=function(p){
+  return mode(this)?chatOpen(this)&&!p.locked:canUseRoomMic.call(this,p);
+ };
  proto.prepareMedia=function(action,actor,...args){
-  if(mode(this))fault(403,'더빙룸은 녹음한 대사만 함께 재생합니다.');
+  if(mode(this)){
+   if(!chatOpen(this))fault(403,'각자 녹음 중에는 음성 대화가 중지됩니다.');
+   const limit=this.data.config.mic_seats||8;
+   if(action==='publish'&&Object.values(this.data.members).filter(m=>m.pub).length>=limit)
+    fault(409,'마이크 '+limit+'개가 모두 사용 중입니다. 잠시 후 다시 켜 주세요.');
+  }
   return prepareMedia.call(this,action,actor,...args);
  };
  proto.remove=async function(p,...rest){
@@ -86,17 +109,14 @@ export function installVideoSessions(Room,fault){
   if(mode(this)!=='blind'){
    // Retire old microphone seats. Never convert consent to speak into consent to record.
    if(data.dub?.phase!=='review')await reset(this);
-   for(const m of Object.values(data.members)){
-    if(m.pub)await this.stopPublish(m);
-    m.seat=null;m.muted=true;
-   }
+   await pauseConversation(this);
    data.config.videoMode='blind';data.revision++;this.notify();
   }
   if(action==='presence')return {...await command.call(this,action,actor,b,roomId),videoMode:'blind'};
   if(action==='settings'&&b.mode&&b.mode!=='talk')fault(409,'더빙룸 진행 방식을 변경할 수 없습니다.');
   if(['request-mic','approve-mic','release-mic','seat-invite','seat-answer','music','karaoke'].includes(action)
     ||action==='moderate'&&['move-seat','remove-seat'].includes(b.operation))fault(409,'더빙 배역에서 변경해 주세요.');
-  if(action==='published'||action==='self-mute'&&!b.muted)fault(403,'더빙룸에서는 마이크를 송출할 수 없습니다.');
+  if(!chatOpen(this)&&['published','self-mute'].includes(action))fault(403,'각자 녹음 중에는 음성 대화가 중지됩니다.');
   if(action!=='video-session'){
    const result=await command.call(this,action,actor,b,roomId);
    if(action==='join'&&data.members[uid]){data.members[uid].seat=null;return this.snapshot(actor);}
@@ -157,6 +177,7 @@ export function installVideoSessions(Room,fault){
    if(!d.material?.roles.length||!d.material.roles.every(r=>data.members[d.cast[r]]&&['room','public'].includes(d.ready[d.cast[r]])))fault(409,'모든 배역이 준비되어야 합니다.');
    d.start=now+3000;d.phase='recording';d.record=true;
    d.buffered=b.buffered===true;
+   await pauseConversation(this);
   }else if(op==='activity'){
    if(d.phase!=='recording'||!performer(this,uid)||d.done[uid]||!['mic','listen','idle','check','upload'].includes(b.activity))fault(409,'녹음 상태를 확인해 주세요.');
    (d.activity||={})[uid]=b.activity;
@@ -170,7 +191,6 @@ export function installVideoSessions(Room,fault){
    if(roster.every(x=>d.done[x])){
     d.phase='review';d.position=0;d.start=now+(d.buffered?45000:3000);
     if(d.buffered)d.loaded={};
-    for(const x of roster)await this.stopPublish(data.members[x]);
    }
   }else if(op==='loaded'){
    if(d.phase!=='review'||!d.loaded||!performer(this,uid)||d.results||now>=d.start)return this.snapshot(actor);
