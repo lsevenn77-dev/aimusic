@@ -1295,8 +1295,13 @@ const VideoDubbing=(()=>{
      <div class="vd-holder">${uid?profile(uid,`<span class="vd-avatar">${photo(uid)}</span>${name(uid)}`):applied?'신청 중':'빈 배역'}${uid&&d.ready.includes(uid)?'<span aria-label="준비 완료">✓ 준비</span>':mine?'<span>나</span>':''}</div>
      <div class="vd-cast-actions">${action}</div></article>`;
    }).join('');
+   const mine=actors.includes(s.self),full=taken===roles.length;
+   const hint=mine&&!d.ready.includes(s.self)?'감상 범위를 선택하고 준비해 주세요.':
+    full&&d.ready.length===actors.length?(host?'녹음 시작을 눌러 주세요.':'방장의 시작을 기다립니다.'):
+    full?'모두 준비하면 시작할 수 있습니다.':d.requests[s.self]?'방장이 신청을 확인하고 있습니다.':
+    joined||host?'자동 배정 · '+(eligible||'참여자 없음'):mine?'다른 배역도 맡을 수 있습니다.':'원하는 배역에 직접 신청하세요.';
    const markup=`<div class="vd-cast-title"><h2>배역 <small>${taken} / ${roles.length}</small></h2>${toolbar}</div>
-    <div class="vd-cast-grid">${cards}</div><div class="vd-cast-summary"><span title="${eligible}">${joined||host?'자동 배정 · '+(eligible||'참여자 없음'):'원하는 배역에 직접 신청하세요.'}</span><b>${stats}</b></div>`;
+    <div class="vd-cast-grid">${cards}</div><div class="vd-cast-summary"><span title="${hint}">${hint}</span><b>${stats}</b></div>`;
    if(board.html!==markup||board.session!==d.session){
     const old=one(board,'.vd-cast-grid'),left=old?.scrollLeft||0;
     const frames=board.session===d.session?all(board,'canvas'):[];
@@ -1396,7 +1401,7 @@ const VideoDubbing=(()=>{
    el.classList.toggle('vd-recording',recording);
    const observing=d.phase==='recording'&&!recording;
    const current=d.results?'엔딩 크레딧':review?(d.loaded?'상영 준비':'함께 감상'):waiting?(p?'배역 정하기':'작품 고르기'):
-    observing?'제출 현황':'녹음 중';
+    observing?'제출 현황':'각자 녹음';
    const nowLabel=one(el,'.vd-now');
    one(el,'.vd-room-head>small').textContent=s.room.visibility==='public'?'공개방':'초대 전용';
    if(nowLabel.dataset.phase!==current){
@@ -1453,7 +1458,7 @@ const VideoDubbing=(()=>{
       const inner=document.createElement('div');display.append(inner);
       const start=()=>{
        if(display.stage!==stage)return;
-       if(remaining()>0){inner.innerHTML='<div class="vd-count-in"><small>녹음 준비</small><b>'+Math.ceil(remaining()/1000)+'</b></div>';return;}
+       if(remaining()>0){inner.innerHTML='<div class="vd-count-in"><small>잠시 후 내 대사가 열립니다.</small><b>'+Math.ceil(remaining()/1000)+'</b></div>';return;}
        clearInterval(wait);
        c.videoDispose=recorder(inner,p,chosen,{query:params,
         activity:(activity,completed,total)=>{void send('activity',{activity,completed,total}).catch(()=>{});},
