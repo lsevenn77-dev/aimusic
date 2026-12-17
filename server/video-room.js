@@ -47,10 +47,16 @@ async function connection(env,user,rid,generation){
 export async function checkRoomTake(env,user,p,cue,q){
  const {d}=await connection(env,user,q.get('room'),q.get('generation'));
  if(d.session!==q.get('session')||d.material?.id!==p.id||d.cast[cue.role]!==user.id||d.done[user.id]||!d.record||
- !['recording','playing'].includes(d.phase)||Date.now()<d.start)fail(403,'지금 이 배역을 녹음할 수 없습니다.');
+ d.phase!=='recording'||Date.now()<d.start)fail(403,'지금 이 배역을 녹음할 수 없습니다.');
  return d.session;
 }
-export async function roomAction(req,env,user,rid,op,sub,makeWork){
+export async function roomAction(req,env,user,rid,op,sub,makeWork,recordingLines){
+ // Use the same full-length recording windows as the personal editor for
+ // videos without captions. Script-only projects have no video duration.
+ const timeline=p=>{
+  const script=JSON.parse(p.timeline);
+  return p.isScript?script:{...script,lines:recordingLines(script,JSON.parse(p.info).ms)};
+ };
  const read=['GET','HEAD'].includes(req.method);
  if(!read&&req.method!=='POST')fail(405,'잘못된 요청입니다.');
  const b=read?Object.fromEntries(new URL(req.url).searchParams):await req.json();
@@ -68,28 +74,40 @@ export async function roomAction(req,env,user,rid,op,sub,makeWork){
   }
  }
  if(read)fail(403,'모든 출연자가 완료한 뒤 감상할 수 있습니다.');
- if(!['select','queue','request','assign','withdraw','ready','start','pause','resume','reset','finish','replay','vote','poll','publish','activity','react','results'].includes(op))fail(400,'더빙 동작을 확인해 주세요.');
+ if(!['select','queue','request','assign','withdraw','ready','start','volunteer','fill','shuffle','loaded','reset','finish','replay','vote','poll','publish','activity','react','results'].includes(op))fail(400,'더빙 동작을 확인해 주세요.');
  await rate(env,'video-room:'+user.id,90,60);
  const input={op,role:b.role,target:b.target,scope:b.scope,activity:b.activity,reaction:b.reaction};
+ if(op==='volunteer')input.join=b.join===true;
+ if(op==='activity'){input.completed=b.completed;input.total=b.total;}
+ if(op==='start')input.buffered=b.buffered===true;
+ if(op==='ready'&&b.roles!==undefined)input.roles=b.roles;
  if(op==='select'||op==='queue'){
   const p=await source(env,user,b.version||'');
-  const script=JSON.parse(p.timeline);
+  const script=timeline(p);
   if(p.kind!=='source'||p.visibility!=='public'||!p.enabled||!script.lines.length)fail(400,'배역 대사가 있는 소재를 선택해 주세요.');
-  input.material={id:p.id,roles:script.roles.map(r=>r.id),...(p.isScript?{script:true,revision:p.revision}:{})};
+  const counts=Object.fromEntries(script.roles.map(r=>[r.id,script.lines.filter(l=>l.role===r.id).length]));
+  if(Object.values(counts).includes(0))fail(400,'대사가 있는 배역으로 구성된 작품을 선택해 주세요.');
+  input.material={id:p.id,roles:script.roles.map(r=>r.id),counts,...(p.isScript?{script:true,revision:p.revision}:{})};
  }
  if(op==='finish'){
   if(!d.material||!Array.isArray(b.takes)||b.takes.length>200||!b.takes.length)fail(400,'출연 대사를 녹음해 주세요.');
   const v=await source(env,user,d.material.id);
-  const needed=JSON.parse(v.timeline).lines.filter(l=>d.cast[l.role]===user.id);
-  const recorded=await rows(env,`SELECT id,line FROM video_takes WHERE session=? AND owner=? AND COALESCE(version,room_script)=? AND origin IS NULL AND blocked=0
+  const needed=timeline(v).lines.filter(l=>d.cast[l.role]===user.id);
+  const recorded=await rows(env,`SELECT id,line,object_key FROM video_takes WHERE session=? AND owner=? AND COALESCE(version,room_script)=? AND origin IS NULL AND blocked=0
     AND id IN (SELECT value FROM json_each(?))`,d.session,user.id,v.id,JSON.stringify(b.takes));
   if(!needed.length||recorded.length!==needed.length||!needed.every(l=>recorded.some(t=>t.line===l.id)))fail(409,'모든 대사의 녹음을 확인해 주세요.');
-  input.takes=needed.map(l=>({id:recorded.find(t=>t.line===l.id).id,line:l.id,role:l.role}));
+  input.takes=needed.map(l=>{
+   const t=recorded.find(t=>t.line===l.id);
+   const mix=b.mix?.[l.role],volume=mix?.volume??1,offset=mix?.offset??0;
+   if(!Number.isFinite(volume)||volume<0||volume>2||!Number.isFinite(offset)||Math.abs(offset)>1000)fail(400,'음량과 싱크 보정을 확인해 주세요.');
+   const lead=Number(t.object_key.match(/^vd\/takes\/count-in\/(\d{1,4})\//)?.[1]||0);
+   return {id:t.id,line:l.id,role:l.role,volume,offset:Math.round(offset),lead};
+  });
  }
  if(op==='publish'){
   if(d.material?.script||!d.canPublish||s.room.host_id!==user.id||d.phase!=='review')fail(403,'모든 출연자의 게시 동의가 필요합니다.');
   const v=await readPost(env,user.id,d.material.id);
-  return makeWork(env,user.id,v,{title:v.title,publish:true,consent:'public',takes:d.takes.map(t=>t.id)},d);
+  return makeWork(env,user.id,v,{title:v.title,publish:true,consent:'public',takes:d.takes.map(t=>t.id),mix:Object.fromEntries(d.takes.map(t=>[t.role,{volume:t.volume,offset:t.offset}]))},d);
  }
  return json(await command(input));
 }

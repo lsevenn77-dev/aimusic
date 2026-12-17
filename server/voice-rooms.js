@@ -92,10 +92,11 @@ export async function voiceRoomsRoute(req,env,path,user,ctx) {
   if(receipt||await one(env,'SELECT room_id FROM room_decorations WHERE room_id=? AND host_id=?',roomId,user.id))return json(await decorateRoomResult(env,await result(await voiceCall(env,actor,roomId,'state'))),201);
   const preferred=b.theme_sku||b.background||(await roomThemeChoices(env,user.id)).find(t=>t.paid&&t.status==='ACTIVE')?.sku||DEFAULT_ROOM_THEME;
   const selected=await selectRoomEntitlement(env,user.id,preferred,b.inventory_id,b.activate_theme===true);
+  if(b.videoMode!=null&&!['live','blind'].includes(b.videoMode))fail(400,'더빙룸 유형을 확인해 주세요.');
   const title=str(b.title??'',60,false)||suggestedRoomTitle(b.mode,roomId);
   // Voice transport needs only a free base skin. Site D1 owns paid artwork and
   // the catalog, so adding a product cannot depend on a second Worker's catalog.
-  const data=await applyVoiceSettings(env,actor,roomId,'create',{title,visibility:b.visibility,crew_id,max_members:b.max_members,theme_sku:selected.transport,announcement:b.announcement,seating_mode:b.seating_mode,mode:b.mode,videoMode:b.videoMode});
+  const data=await applyVoiceSettings(env,actor,roomId,'create',{title,visibility:b.visibility,crew_id,max_members:b.max_members,theme_sku:selected.transport,announcement:b.announcement,seating_mode:b.seating_mode,mode:b.mode,videoMode:b.videoMode==null?undefined:'blind'});
   await commitRoomTheme(env,user.id,data.room,selected,{key:roomId,action:'create',fingerprint});return json(await decorateRoomResult(env,data),201);
  }
  const m=path.match(/^\/api\/voice\/rooms\/([\w-]+)\/([a-z-]+)$/);if(!m)fail(404,'토킹룸을 찾을 수 없습니다.');

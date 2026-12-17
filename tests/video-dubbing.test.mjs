@@ -123,14 +123,16 @@ for(const mode of ['blind','live'])test('video room | '+mode+' | signed bridge, 
  await call('ready',{scope:'public'},'other');await call('start');
  assert.ok(d.start>Date.now()+2300);
  const sf=await f.call(r.root+'publish','POST',{generation:watch.generation},'third');assert.equal(sf.status,403);
- if(mode==='blind'){
+ assert.equal(r.state.room.videoMode,'blind');
+ assert.equal(d.phase,'recording');
+ {
   await call('activity',{activity:'mic'});assert.equal(d.activity.owner,'mic');
   await call('activity',{activity:'mic'},'third',409);
   await call('react',{reaction:'fire'},'third',409);
   for(const route of ['publish','subscribe','answer'])assert.equal((await f.call(r.root+route,'POST',{generation:r.state.generation})).status,403);
- }else{
-  await call('pause');await call('resume');
  }
+ await call('pause',{},'owner',400);await call('resume',{},'owner',400);
+ assert.equal((await f.call(r.root+'self-mute','POST',{generation:r.state.generation,muted:false})).status,403);
  assert.ok((await f.call(r.root+'chat','POST',{generation:watch.generation,body:'응원해요',request_id:crypto.randomUUID()},'third')).status<300);
  r.room.data.dub.start=Date.now()-100;
  const params=uid=>'?room='+r.state.room.id+'&generation='+states[uid].generation+'&session='+d.session;
@@ -569,7 +571,7 @@ test('video | retain an early attack at film zero, exclude stopped sounds, const
  assert.deepEqual(takes[1].buffer.samples,raw.slice(1500*48,2500*48));
 });
 
-test('video | isolate voice check and restore mute state, both room modes use levelled recordings',()=>{
+test('video | isolate voice check and restore mute state, room and personal use the same levelled recorder',()=>{
  const code=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
  const start=code.slice(code.indexOf('  let activity='),code.indexOf('  const complete='));
  for(const muted of [false,true]){
@@ -586,9 +588,9 @@ test('video | isolate voice check and restore mute state, both room modes use le
  assert.match(code,/clock\.stop\(\);restoreVideoMute\(\)/);
  assert.match(code,/playing=recording=false;restoreVideoMute\(\)/);
  assert.match(code,/clock\.finish\(list,is\('autoLevel'\),guide\?\.buffer\)/);
- assert.match(code,/clock\.finish\(p\.lines\.filter\(l=>l\.role===role\),autoLevel\(\),reference\)/);
- assert.match(code,/c\.videoDispose=recorder\(inner,p,new Set\(\[role\]\)/);
- assert.match(code,/const capture=!blind&&role&&d\.record&&d\.phase==='playing'/);
+ assert.match(code,/c\.videoDispose=recorder\(inner,p,chosen/);
+ assert.doesNotMatch(code,/const capture=!blind|동시 연기|실시간만 · 저장 안 함/);
+ assert.match(code,/videoMode:'blind'/);
 });
 
 test('video | short buffering at the cue boundary never drops a full recorder message',()=>{
@@ -707,23 +709,14 @@ test('video | opt-in noise suppression retains speaker echo cancellation, select
  assert.equal(requests[3].deviceId,undefined);
 });
 
-test('video | solo, separate and simultaneous acting keep microphone cleanup separate from voice chat',()=>{
+test('video | solo and room record locally without live microphone publishing',()=>{
  const ui=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
  const checkbox=ui.match(/const checked=.*;/)[0];
  const defaults=ui.match(/checked\('noise','소음 억제'[^)]*\)/)[0];
  assert.doesNotMatch(vm.runInNewContext(checkbox+defaults),/\schecked\b/);
  assert.match(ui,/clock\.arm\(mic,\{[^}]*noise:is\('noise'\)/);
- assert.match(ui,/c\.videoDispose=recorder\(inner,p,new Set\(\[role\]\)/);
- const state=ui.match(/const recordNoise=.*;/)[0],update=ui.match(/if\(e\.target\.name==='roomNoise'\).*;/)[0];
- const el={dataset:{}};
- const noise=vm.runInNewContext(state+';recordNoise',{el});
- assert.equal(noise(),false);
- for(const [name,checked,expected] of [['roomNoise',true,true],['roomLevel',false,true],['roomNoise',false,false]]){
-  vm.runInNewContext(update,{el,e:{target:{name,checked}}});
-  assert.equal(noise(),expected);
- }
- assert.match(ui,/!blind&&role&&waiting\?checked\('roomNoise','녹음 소음 억제',recordNoise\(\)\)/);
- assert.match(ui,/clock\.arm\(null,\{[^}]*noise:recordNoise\(\)/);
+ assert.match(ui,/c\.videoDispose=recorder\(inner,p,chosen/);
+ assert.doesNotMatch(ui,/clock\.arm\(null|roomNoise|talkVol|toggleMic\(/);
 });
 
 test('video | count one captures the entire second before a 6.9s grouped cue without altering later syllables',async()=>{
@@ -881,7 +874,9 @@ test('video | personal raw mode keeps only the optional separated backing, resto
  assert.deepEqual(await attempt('redo',{forced:true}),silent);
  assert.deepEqual(await attempt('rec',{continuous:true,muted:true}),silent);
  assert.deepEqual(await attempt('rec',{denied:true}),[silent[0]]);
- for(const options of [{value:'guide'},{room:{}},{kind:'open'},{isScript:true}]){
+ assert.deepEqual(await attempt('rec',{room:{}}),silent);
+ assert.deepEqual(await attempt('rec',{room:{},mr:true}),mrOnly);
+ for(const options of [{value:'guide'},{room:{},value:'guide'},{kind:'open'},{isScript:true}]){
   assert.deepEqual(await attempt('rec',options),[['arm',false,false],['play',false,.15]]);
  }
  assert.deepEqual(await attempt('listen'),[['play',false,1]]);
@@ -1289,4 +1284,129 @@ test('video | owner reissue never overrides restrictions or upload suspension',a
  f.sql.prepare("INSERT INTO support_reports(id,target_kind,target_id,owner_id,reporter_id,reason,title,body,snapshot,request_hash,status,created) VALUES('r','video',?,'owner','other','other','','','{}','h','upheld',0)").run(first);
  assert.equal((await register()).body.draft,'restricted');assert.deepEqual((await f.call(api)).body.info.captions,[]);
  assert.equal((await movie('owner','HEAD')).status,404);assert.equal((await publish()).status,409);
+});
+
+
+test('video room | voluntary multi-role casting, mix, review barrier and one vote per performer',async t=>{
+ const f=await liveFixture(t),pid=await seed(f,3);
+ f.siteEnv.BUCKET=memoryBucket();
+ const r=await f.create({mode:'talk',videoMode:'blind'});
+ const states={owner:r.state,other:await f.join(r),third:await f.join(r,'third')};
+ const base='/api/video/rooms/'+r.state.room.id;
+ let d=r.state.dub;
+ async function act(op,more={},uid='owner',status=200){
+  const res=await f.call(base+'/'+op,'POST',{session:d.session,generation:states[uid].generation,...more},uid);
+  assert.equal(res.status,status,op+JSON.stringify(res.body).slice(0,180));
+  if(res.body.dub)d=res.body.dub;
+ }
+ await act('select',{version:pid});
+ await act('assign',{target:'other',role:'r1'},'owner',403);
+ await act('fill',{},'third',403);
+ await act('volunteer',{join:true},'other');
+ await act('fill');
+ assert.equal(Object.keys(d.cast).length,3);
+ assert.deepEqual(new Set(Object.values(d.cast)),new Set(['owner','other']));
+ const before={...d.cast};
+ const mine=uid=>Object.keys(d.cast).filter(key=>d.cast[key]===uid);
+ const both=['owner','other'];
+ for(const uid of both)await act('ready',{scope:'room',roles:mine(uid)},uid);
+ await act('shuffle');
+ assert.notDeepEqual(d.cast,before);
+ assert.deepEqual(d.ready,[]);
+ const multi=both.find(id=>mine(id).length===2);
+ await act('ready',{scope:'public',roles:mine(multi).slice(0,1)},multi,409);
+ await act('ready',{scope:'live',roles:mine(multi)},multi,403);
+ await act('withdraw',{role:mine(multi)[0]},'third',409);
+ await act('start',{},'owner',409);
+ for(const uid of both)await act('ready',{scope:'public',roles:mine(uid)},uid);
+ await act('start',{buffered:true});
+ r.room.data.dub.start=Date.now()-100;
+ await act('shuffle',{},'owner',409);
+ await act('activity',{activity:'mic',completed:1,total:2},multi);
+ assert.deepEqual(d.progress[multi],{completed:1,total:2});
+ const params=uid=>'?room='+r.state.room.id+'&generation='+states[uid].generation+'&session='+d.session;
+ const takes={owner:[],other:[]};
+ for(let i=0;i<3;i++){
+  const uid=d.cast['r'+i];
+  await upload(f,pid,i,'third',params('third'),403);
+  takes[uid].push(await upload(f,pid,i,uid,params(uid)+(i===1?'&countIn=2':''),201,i===1?1000:850));
+ }
+ await act('finish',{takes:takes[multi].slice(0,1)},multi,409);
+ await act('finish',{takes:takes[multi],mix:Object.fromEntries(mine(multi).map(r=>[r,{volume:5}]))},multi,400);
+ const mix={r1:{volume:1.25,offset:20}};
+ await act('finish',{takes:takes.owner,mix});
+ assert.equal(d.takes,undefined);
+ await act('loaded',{},'other');
+ assert.equal(d.takes,undefined);
+ await act('finish',{takes:takes.other,mix},'other');
+ assert.equal(d.phase,'review');assert.equal(d.takes.length,3);
+ const second=d.takes.find(x=>x.role==='r1');
+ assert.deepEqual([second.volume,second.offset,second.lead],[1.25,20,150]);
+ const deadline=d.start;
+ await act('loaded',{},'third');assert.deepEqual(d.loaded,{});
+ await act('loaded');assert.equal(d.start,deadline);
+ await act('loaded',{},'other');assert.ok(d.start<deadline);assert.equal(d.loaded,undefined);
+ await act('poll');await act('vote',{target:multi},'third');
+ assert.deepEqual(d.totals,{[multi]:1});
+ await act('publish',{},'owner',201);
+ assert.deepEqual(f.sql.prepare('SELECT volume,offset FROM video_cast WHERE take=?').get(second.id).offset,-130);
+});
+
+test('video room | host solo, specific requests, reset and former live room never enable live speech',async t=>{
+ const f=await liveFixture(t),pid=await seed(f,2),r=await f.create({mode:'talk',videoMode:'live'});
+ const other=await f.join(r),states={owner:r.state,other};
+ const base='/api/video/rooms/'+r.state.room.id;
+ let d=r.state.dub;
+ async function act(op,more={},uid='owner',status=200){
+  const a=await f.call(base+'/'+op,'POST',{session:d.session,generation:states[uid].generation,...more},uid);
+  assert.equal(a.status,status,op+JSON.stringify(a.body).slice(0,150));if(a.body.dub)d=a.body.dub;
+ }
+ await act('select',{version:pid});await act('fill');
+ assert.deepEqual(d.cast,{r0:'owner',r1:'owner'});
+ await act('ready',{roles:['r0','r1'],scope:'room'});
+ await act('withdraw',{role:'r1'});assert.deepEqual(d.cast,{r0:'owner'});assert.deepEqual(d.ready,[]);
+ await act('request',{role:'r1'},'other');await act('request',{role:'r1'},'other');
+ await act('assign',{role:'r1',target:'other'},'owner',403);
+ await act('request',{role:'r1'},'other');await act('assign',{role:'r1',target:'other'});
+ await act('withdraw',{role:'r0'},'other',403);await act('shuffle');assert.equal(d.cast.r1,'other');
+ const session=d.session;
+ r.room.data.config.videoMode='live';r.room.data.dub.phase='playing';r.room.data.dub.ready.owner='live';
+ const fresh=(await f.call(r.root+'state','GET')).body;
+ assert.equal(fresh.room.videoMode,'blind');assert.equal(fresh.dub.phase,'waiting');
+ assert.notEqual(fresh.dub.session,session);assert.deepEqual(fresh.dub.ready,[]);
+ assert.ok(fresh.members.every(m=>m.seat==null));
+});
+
+test('video room | subtitle-free scenes reuse the full personal timeline per role without duplicating video',async t=>{
+ const f=await liveFixture(t),previous=await seed(f,2);
+ f.siteEnv.BUCKET=memoryBucket();
+ const created=await f.call(video,'POST',{...data(2),previous,lines:[]});
+ assert.equal(created.status,201);
+ const pid=created.body.id,src=video+'/'+pid;
+ const r=await f.create({mode:'talk',videoMode:'blind'});
+ const base='/api/video/rooms/'+r.state.room.id,generation=r.state.generation;
+ let d=r.state.dub;
+ async function act(op,extra={}){
+  const res=await f.call(base+'/'+op,'POST',{generation,session:d.session,...extra});
+  assert.equal(res.status,op==='publish'?201:200,op+JSON.stringify(res.body).slice(0,160));
+  if(res.body.dub)d=res.body.dub;
+  return res.body;
+ }
+ await act('select',{version:pid});await act('fill');
+ await act('ready',{scope:'public',roles:['r0','r1']});await act('start');
+ r.room.data.dub.start=Date.now()-1;
+ const takes=[],p=(await f.call(src)).body;
+ assert.equal(p.recordingLines.length,2);
+ for(const cue of p.recordingLines){
+  const body=wav(cue.end-cue.start);
+  const res=await worker.fetch(new Request('https://aifect.test'+src+'/takes/'+cue.id+'?'+new URLSearchParams({room:r.state.room.id,generation,session:d.session}),{
+   method:'PUT',headers:{'Content-type':'audio/wav','Content-Length':body.length,Cookie:'aifect_session=owner',Origin:'https://aifect.test'},body
+  }),f.siteEnv,{waitUntil(p){p.catch(()=>{});}});
+  assert.equal(res.status,201);takes.push((await res.json()).id);
+ }
+ await act('finish',{takes});
+ assert.equal(d.phase,'review');assert.equal(d.takes.length,2);
+ const work=await act('publish'),result=(await f.call(video+'/'+work.id)).body;
+ assert.equal(result.version,p.version);assert.equal(result.kind,'complete');
+ assert.equal(result.tracks.length,2);assert.deepEqual(result.lines,[]);
 });

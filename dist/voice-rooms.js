@@ -832,9 +832,8 @@ class VoiceRoomClient {
  receive(){
   // A blind room never negotiates a receiver. Asking the SFU would also
   // incorrectly turn its deliberate 403 into a failed room join.
-  if(this.state?.room?.videoMode==='blind')return Promise.resolve();
+  if(this.state?.dub||this.state?.room?.videoMode)return Promise.resolve();
   const members=this.state?.members||[],key=members.filter(p=>p.id!==this.state?.self&&p.publishing).map(p=>p.id+':'+p.mediaKey).sort().join('|');
-  if(this.state?.dub&&!key&&!this.receiver&&!this.audios.size)return this.mediaQueue;
   if(key===this.receiveKey||this.closed)return this.mediaQueue;this.receiveKey=key;const version=this.receiveVersion=(this.receiveVersion||0)+1;
   const epoch=this.epoch,generation=this.generation,stale=()=>this.closed||epoch!==this.epoch||version!==this.receiveVersion;
   if(this.receiver&&this.receiver.connectionState!=='connected')this.receiver.close();

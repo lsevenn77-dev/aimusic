@@ -739,3 +739,75 @@ dialog.profile-preview [data-dubbing-profile] .vd-profile-more{color:var(--ds-mi
  & .profile-preview-actions [data-follow]:not(:disabled){background:var(--room-field);color:var(--room-text);border-color:var(--room-stroke)}
  & .profile-preview-actions [data-follow][aria-pressed=true]{color:var(--ds-mint,#8eddd2)}
 }
+
+
+/* The same scene stays on screen while the cast chooses their parts. */
+.vd .vd-room-guide{display:grid;gap:5px;padding:14px 16px;margin:12px 0 18px;border-radius:14px;background:var(--vd-soft);font-size:14px;line-height:1.55;word-break:keep-all}
+.vd .vd-room-guide strong,.vd-room .vd-cast-title small,.vd-room .vd-cast-summary b{color:var(--vd-accent)}
+.vd-room .vd-stage .vd-casting{flex:none;display:grid;gap:10px;min-width:0}
+.vd-room .vd-casting[hidden],.vd-room .vd-role-list[hidden],.vd-room .vd-suggestions[hidden]{display:none!important}
+.vd-room .vd-cast-title,.vd-room .vd-cast-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vd-room .vd-cast-title h2{display:flex;align-items:center;gap:4px;margin:0 auto 0 0!important;line-height:1.3}
+.vd-room .vd-cast-title small{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:5px}
+.vd-room .vd-cast-summary{font-size:14px;line-height:1.4;color:var(--sub)}
+.vd-room .vd-cast-summary span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.vd-room .vd-cast-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:10px;min-width:0}
+.vd-room .vd-part-card{min-width:0;display:flex;flex-direction:column;gap:6px;align-items:stretch;justify-content:flex-start;border:1px solid var(--edge);background:var(--panel);border-radius:16px;padding:12px}
+.vd-room .vd-part-card.is-mine{border-color:var(--role);background:color-mix(in srgb,var(--role) 8%,var(--panel))}
+.vd-room .vd-part-id,.vd-room .vd-holder{display:flex;align-items:center;min-width:0;gap:9px}
+.vd-room .vd-part-id .vd-face{height:54px;width:54px;flex:none;display:grid;place-content:center;color:var(--role);font-weight:700;font-size:18px;background:var(--vd-soft)}
+.vd-room .vd-part-id .vd-face canvas{display:block;width:54px;height:54px}
+.vd-room .vd-part-id>div{display:grid;min-width:0;gap:3px}
+.vd-room .vd-part-id b{color:var(--role);font-size:16px;overflow-wrap:anywhere;line-height:1.3}
+.vd-room .vd-part-id small{font-size:13px}
+.vd-room .vd-holder{color:var(--sub);font-size:14px;min-height:38px;justify-content:space-between}
+.vd-room .vd-holder .vd-member-link{font-size:14px;min-width:0;display:flex;overflow-wrap:anywhere;gap:5px;padding:0 1px}
+.vd-room .vd-holder .vd-avatar{height:25px;width:25px}
+.vd-room .vd-holder>span{color:var(--vd-accent);flex:none}
+.vd-room .vd-cast-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+.vd-room .vd-cast-actions:empty{display:none}
+.vd-room .vd-cast-actions>button{flex:1 1 90px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.vd-room .vd-stage .vd-casting button:not(.vd-member-link){min-height:44px;font-size:14px;padding:8px 12px}
+.vd-room .vd-stage .vd-casting :is(button.vd-grant,button[aria-pressed=true]){background:var(--vd-soft);border-color:var(--vd-accent);color:var(--vd-accent)}
+.vd-room .vd-state small{display:block;color:inherit;font-size:12px;text-align:right;white-space:nowrap}
+.vd-room .vd-stage .vd-controls{position:sticky;bottom:0;z-index:4;background:#090d14;padding-bottom:5px}
+.vd-room.vd-recording .vd-stage .vd-controls{position:relative}
+.vd-room .vd-stage .vd-controls .vd-main,.vd-room .vd-stage .vd-mix [data-v=finish]{min-height:44px;background:var(--ds-gradient)}
+#main .vd-room .vd-stage :is(.vd-mix [data-v=finish],.vd-actions .vd-main:not(.vd-red),.vd-controls .vd-main):enabled{background:var(--ds-gradient);color:#0d1929;-webkit-text-fill-color:#0d1929;font-weight:800}
+.vd-room .vd-agree>span{font-size:13px;color:var(--sub);white-space:nowrap}
+.vd-room .vd-stage .vd-controls .vd-main:disabled{background:var(--panel);color:var(--sub)}
+.vd-room .vd-stage .vd-mix [data-v=finish]{width:100%}
+.vd-room .vd-stage .vd-agree{flex:1 1 260px}
+.vd-room .vd-stage .vd-agree select{min-width:0;flex:1;width:auto}
+.vd-room .vd-stage .vd-agree button{white-space:nowrap}
+@media(min-width:801px) and (max-width:1179px){
+ .vd-room .vd-stage .vd-controls .vd-agree{flex-basis:100%}
+}
+@media(max-height:800px) and (min-width:801px){
+ .vd-room.vd-waiting.with-cast .vd-stage .vd-controls{position:relative}
+}
+@media(max-width:800px){
+ .vd-room .vd-stage .vd-casting{gap:6px}
+ .vd-room .vd-stage .vd-cast-title{gap:5px}
+ .vd-room .vd-cast-title h2{font-size:15px!important}
+ .vd-room .vd-cast-title small{font-size:12px;margin-left:1px}
+ .vd-room .vd-stage .vd-casting button:not(.vd-member-link){padding:6px 9px;font-size:13px}
+ .vd-room .vd-cast-grid{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin}
+ .vd-room .vd-part-card{padding:9px;flex:1 0 min(155px,46%);box-sizing:border-box;scroll-snap-align:start;gap:3px;border-radius:12px}
+ .vd-room .vd-part-id .vd-face,.vd-room .vd-part-id .vd-face canvas{width:34px;height:34px}
+ .vd-room .vd-part-id b{font-size:14px}
+ .vd-room .vd-part-id small,.vd-room .vd-cast-summary{font-size:12px}
+ .vd-room .vd-holder{min-height:32px;font-size:13px}
+ .vd-room .vd-holder .vd-member-link{min-height:34px;font-size:13px}
+ .vd-room .vd-stage .vd-controls :is(button,select,summary){min-height:44px}
+ .vd-room .vd-stage .vd-controls .vd-agree{order:-1;flex:1 0 100%;width:100%}
+ .vd-room .vd-stage .vd-controls .vd-agree select{padding-inline:7px;flex:1 1 130px}
+ .vd-room .vd-stage .vd-controls .vd-agree button{flex:1 0 auto}
+ .vd-room.vd-waiting.with-cast .vd-stage .vd-controls{position:relative}
+ .vd-room .vd-stage .vd-controls [data-v=start]{order:2}
+ .vd-room .vd-stage .vd-controls .vd-audio{margin-left:auto}
+ .vd-room .vd-stage .vd-controls [data-v=start]~.vd-audio{margin-left:0}
+ .vd-room .vd-stage .vd-controls .vd-agree:has(.vd-ready) button{color:#9de8db}
+ .vd-room .vd-stage .vd-controls{padding-bottom:2px}
+ .vd-room .vd-stage .vd-casting .vd-cast-actions button{min-height:44px}
+}

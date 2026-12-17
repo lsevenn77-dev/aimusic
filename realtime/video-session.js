@@ -1,16 +1,50 @@
 // Kept in the existing room Durable Object. Only the signed Site bridge can
-// send video-session commands. A blind room has no SFU sessions at any time.
+// send video-session commands. Video dubbing never uses the live audio transport.
 export function installVideoSessions(Room,fault){
  const proto=Room.prototype,{command,snapshot,prepareMedia,remove}=proto;
  const mode=r=>r.data.config?.videoMode;
  const performer=(r,uid)=>Object.values(r.data.dub?.cast||{}).includes(uid);
- const empty=()=>({session:crypto.randomUUID(),phase:'waiting',cast:{},requests:{},ready:{},done:{},submissions:{},votes:{},activity:{},reactions:{},queue:[],position:0,start:0});
+ const empty=()=>({session:crypto.randomUUID(),phase:'waiting',cast:{},requests:{},volunteers:{},ready:{},progress:{},done:{},submissions:{},votes:{},activity:{},reactions:{},queue:[],position:0,start:0});
  async function release(r,uid){
   const d=r.data.dub,m=r.data.members[uid];
   if(m){await r.stopPublish(m);m.seat=null;m.muted=true;}
   if(!d)return;
   for(const role in d.cast)if(d.cast[role]===uid)delete d.cast[role];
-  for(const field of ['requests','ready','done','submissions','activity'])if(d[field])delete d[field][uid];
+  for(const field of ['requests','volunteers','ready','done','submissions','activity','progress'])if(d[field])delete d[field][uid];
+ }
+ function castRole(d,role,uid){
+  const old=d.cast[role];
+  if(old===uid)return;
+  if(old)delete d.ready[old];
+  if(uid){
+   d.cast[role]=uid;
+   delete d.ready[uid];
+  }else delete d.cast[role];
+  for(const id of Object.keys(d.requests))if(id===uid||d.requests[id]===role)delete d.requests[id];
+ }
+ // Keep manually assigned actors who have not opted into a shuffle. Give
+ // unfilled roles to the lightest load first, counting lines, not seats.
+ function distribute(d,members,host,shuffle){
+  const pool=Object.values(members).filter(m=>!m.locked&&(m.id===host||d.volunteers[m.id])).map(m=>m.id);
+  if(!pool.length)fault(409,'자동 배정에 참여할 사람이 없습니다.');
+  const weight=r=>d.material.counts?.[r]||1;
+  const load=new Map(pool.map(uid=>[uid,0]));
+  const available=[];
+  for(const r of d.material.roles){
+   const uid=d.cast[r];
+   if(!uid||shuffle&&load.has(uid))available.push(r);
+   else if(load.has(uid))load.set(uid,load.get(uid)+weight(r));
+  }
+  if(!available.length)fault(409,'배정할 배역이 없습니다.');
+  const before={...d.cast};
+  for(const r of available.sort((a,b)=>weight(b)-weight(a))){
+   const least=Math.min(...load.values());
+   const possible=pool.filter(id=>load.get(id)===least);
+   const changed=shuffle?possible.filter(id=>id!==before[r]):[];
+   const next=changed.length?changed:possible;
+   const id=next[Math.floor(Math.random()*next.length)];
+   castRole(d,r,id);load.set(id,least+weight(r));
+  }
  }
  async function reset(r,keep=true){
   const old=r.data.dub;
@@ -22,12 +56,13 @@ export function installVideoSessions(Room,fault){
   const s=snapshot.call(this,actor),d=this.data.dub;
   if(!d||!s.self)return s;
   const {submissions,votes,ready,...pub}=d;
+  if(pub.loaded&&Date.now()>=pub.start)delete pub.loaded;
   const totals={};for(const target of Object.values(votes))totals[target]=(totals[target]||0)+1;
   return {...s,dub:{...pub,ready:Object.keys(ready),scope:ready[actor.id],myVote:votes[actor.id],totals,canPublish:!d.material?.script&&d.phase==='review'&&Object.values(ready).every(x=>x==='public'),
    ...(d.phase==='review'?{takes:Object.values(submissions).flat()}:{} )}};
  };
  proto.prepareMedia=function(action,actor,...args){
-  if(mode(this)==='blind'||mode(this)&&action==='publish'&&(!performer(this,actor.id)||this.data.dub.phase==='review'))fault(403,'이 방에서는 음성을 송출할 수 없습니다.');
+  if(mode(this))fault(403,'더빙룸은 녹음한 대사만 함께 재생합니다.');
   return prepareMedia.call(this,action,actor,...args);
  };
  proto.remove=async function(p,...rest){
@@ -40,22 +75,31 @@ export function installVideoSessions(Room,fault){
  };
  proto.command=async function(action,actor,b,roomId){
   const data=this.data,uid=actor.id;
-  if(action==='presence'&&mode(this))return {...await command.call(this,action,actor,b,roomId),videoMode:mode(this)};
-  if(action==='create'&&!data.config&&['live','blind'].includes(b.videoMode)){
-   if(b.mode!=='talk')fault(400,'더빙룸 유형을 확인해 주세요.');
-   const result=await command.call(this,action,actor,b,roomId);
-   data.config.videoMode=b.videoMode;data.dub=empty();data.members[uid].seat=null;
+  // Older clients may still send 'live'. Always create an isolated room.
+  if(action==='create'&&!data.config&&b.videoMode!=null){
+   if(b.mode!=='talk'||!['blind','live'].includes(b.videoMode))fault(400,'더빙룸 유형을 확인해 주세요.');
+   const result=await command.call(this,action,actor,{...b,videoMode:'blind'},roomId);
+   data.config.videoMode='blind';data.dub=empty();data.members[uid].seat=null;
    return {...result,room:data.config};
   }
   if(!mode(this))return command.call(this,action,actor,b,roomId);
-  const blind=mode(this)==='blind';
+  if(mode(this)!=='blind'){
+   // Retire old microphone seats. Never convert consent to speak into consent to record.
+   if(data.dub?.phase!=='review')await reset(this);
+   for(const m of Object.values(data.members)){
+    if(m.pub)await this.stopPublish(m);
+    m.seat=null;m.muted=true;
+   }
+   data.config.videoMode='blind';data.revision++;this.notify();
+  }
+  if(action==='presence')return {...await command.call(this,action,actor,b,roomId),videoMode:'blind'};
   if(action==='settings'&&b.mode&&b.mode!=='talk')fault(409,'더빙룸 진행 방식을 변경할 수 없습니다.');
   if(['request-mic','approve-mic','release-mic','seat-invite','seat-answer','music','karaoke'].includes(action)
     ||action==='moderate'&&['move-seat','remove-seat'].includes(b.operation))fault(409,'더빙 배역에서 변경해 주세요.');
-  if((action==='published'||action==='self-mute'&&!b.muted)&&(blind||data.dub.phase==='review'||!performer(this,uid)))fault(403,'배정된 실시간 출연자만 송출할 수 있습니다.');
+  if(action==='published'||action==='self-mute'&&!b.muted)fault(403,'더빙룸에서는 마이크를 송출할 수 없습니다.');
   if(action!=='video-session'){
    const result=await command.call(this,action,actor,b,roomId);
-   if(action==='join'&&data.members[uid]&&(!performer(this,uid)||blind)){data.members[uid].seat=null;return this.snapshot(actor);}
+   if(action==='join'&&data.members[uid]){data.members[uid].seat=null;return this.snapshot(actor);}
    return result;
   }
   this.access(actor,true);
@@ -63,9 +107,10 @@ export function installVideoSessions(Room,fault){
   this.member(actor,b.generation);this.limited(actor,'requests',180);
   const d=data.dub,op=b.op,now=Date.now();
   if(!d||d.session!==b.session)fault(409,'회차가 변경되었습니다.');
-  if(!['request','queue','ready','finish','vote','blocked','withdraw','react','activity'].includes(op))this.moderator(actor);
+  if(!['request','volunteer','loaded','queue','ready','finish','vote','blocked','withdraw','react','activity'].includes(op))this.moderator(actor);
   const waiting=()=>{if(d.phase!=='waiting')fault(409,'진행을 취소한 후 변경해 주세요.');};
-  const role=b.role,roster=Object.values(d.cast);
+  d.volunteers??={};d.progress??={};
+  const role=b.role,roster=[...new Set(Object.values(d.cast))];
   const requireRole=()=>{if(!d.material?.roles.includes(role))fault(400,'배역을 확인해 주세요.');};
   if(op==='select'){
    waiting();await reset(this,false);data.dub.material=b.material;
@@ -74,44 +119,67 @@ export function installVideoSessions(Room,fault){
    if(d.queue.length>=10)fault(409,'대기열이 가득 찼습니다.');
    if(!d.queue.some(x=>x.id===b.material.id))d.queue.push({id:b.material.id,by:uid});
   }else if(op==='request'){
-   requireRole();d.requests[uid]=role;
+   waiting();requireRole();
+   if(d.cast[role]||data.members[uid].locked)fault(409,'빈 배역에 신청해 주세요.');
+   if(d.requests[uid]===role)delete d.requests[uid];else d.requests[uid]=role;
+  }else if(op==='volunteer'){
+   waiting();
+   if(!d.material||data.members[uid].locked)fault(409,'작품과 참여 상태를 확인해 주세요.');
+   if(b.join===true)d.volunteers[uid]=true;else delete d.volunteers[uid];
+  }else if(op==='fill'||op==='shuffle'){
+   waiting();
+   if(!d.material)fault(409,'작품을 먼저 선택해 주세요.');
+   distribute(d,data.members,uid,op==='shuffle');
   }else if(op==='assign'){
    waiting();requireRole();
    const m=data.members[b.target];
    if(!m||m.locked||!(b.target===uid||d.requests[b.target]===role))fault(403,'참여 의사를 확인해 주세요.');
-   if(d.cast[role])await release(this,d.cast[role]);
-   await release(this,m.id);d.cast[role]=m.id;m.seat=blind?null:d.material.roles.indexOf(role);
+   if(d.cast[role])fault(409,'이미 맡은 사람이 있습니다.');
+   castRole(d,role,m.id);
   }else if(op==='withdraw'){
    if(!performer(this,uid)||d.phase==='review')fault(409,'현재 배역을 확인해 주세요.');
-   if(d.phase!=='waiting')await reset(this);
-   await release(this,uid);
+   if(role!=null){
+    waiting();requireRole();
+    if(d.cast[role]!==uid)fault(403,'내 배역만 내려놓을 수 있습니다.');
+    castRole(d,role,null);
+   }else{
+    if(d.phase!=='waiting')await reset(this);
+    await release(this,uid);
+   }
   }else if(op==='ready'){
    waiting();
-   if(d.material?.script&&b.scope==='public'||!performer(this,uid)||!(blind?['room','public']:['live','room','public']).includes(b.scope))fault(403,'배역과 녹음 동의를 확인해 주세요.');
+   if(d.material?.script&&b.scope==='public'||!performer(this,uid)||!['room','public'].includes(b.scope))fault(403,'배역과 녹음 동의를 확인해 주세요.');
+   const mine=d.material.roles.filter(r=>d.cast[r]===uid);
+   if((mine.length>1||b.roles!==undefined)&&(!Array.isArray(b.roles)||mine.length!==b.roles.length||!mine.every(r=>b.roles.includes(r))))fault(409,'바뀐 배역을 확인한 뒤 다시 준비해 주세요.');
    d.ready[uid]=b.scope;
   }else if(op==='start'){
    waiting();
-   if(!d.material||!roster.length||roster.length!==d.material.roles.length||!roster.every(x=>data.members[x]&&d.ready[x]))fault(409,'모든 배역이 준비되어야 합니다.');
-   d.start=now+3000;d.phase=blind?'recording':'playing';d.record=roster.every(x=>d.ready[x]!=='live');
-  }else if(op==='pause'||op==='resume'){
-   if(blind||Object.keys(d.done).length||d.phase!==(op==='pause'?'playing':'paused'))fault(409,'재생 상태를 확인해 주세요.');
-   if(op==='pause'){d.position+=Math.max(0,now-d.start);d.phase='paused';}
-   else{d.start=now+1000;d.phase='playing';}
+   if(!d.material?.roles.length||!d.material.roles.every(r=>data.members[d.cast[r]]&&['room','public'].includes(d.ready[d.cast[r]])))fault(409,'모든 배역이 준비되어야 합니다.');
+   d.start=now+3000;d.phase='recording';d.record=true;
+   d.buffered=b.buffered===true;
   }else if(op==='activity'){
-   if(!blind||d.phase!=='recording'||!performer(this,uid)||d.done[uid]||!['mic','listen','idle','check'].includes(b.activity))fault(409,'녹음 상태를 확인해 주세요.');
+   if(d.phase!=='recording'||!performer(this,uid)||d.done[uid]||!['mic','listen','idle','check','upload'].includes(b.activity))fault(409,'녹음 상태를 확인해 주세요.');
    (d.activity||={})[uid]=b.activity;
+   if(Number.isInteger(b.completed)&&Number.isInteger(b.total)&&b.completed>=0&&b.total>=b.completed&&b.total>0&&b.total<=200)d.progress[uid]={completed:b.completed,total:b.total};
   }else if(op==='react'){
-   if(!['playing','review'].includes(d.phase)||d.results||!['laugh','fire','clap','wow','heart'].includes(b.reaction))fault(409,'감상 중에 반응을 보낼 수 있습니다.');
+   if(d.phase!=='review'||d.results||!['laugh','fire','clap','wow','heart'].includes(b.reaction))fault(409,'감상 중에 반응을 보낼 수 있습니다.');
    d.reactions||={};d.reactions[b.reaction]=(d.reactions[b.reaction]||0)+1;
   }else if(op==='finish'){
-   if(!d.record||!performer(this,uid)||!['playing','recording'].includes(d.phase)||now<d.start||d.done[uid])fault(409,'현재 제출할 수 없습니다.');
+   if(!d.record||!performer(this,uid)||d.phase!=='recording'||now<d.start||d.done[uid])fault(409,'현재 제출할 수 없습니다.');
    d.submissions[uid]=b.takes;d.done[uid]=true;
    if(roster.every(x=>d.done[x])){
-    d.phase='review';d.position=0;d.start=now+3000;
+    d.phase='review';d.position=0;d.start=now+(d.buffered?45000:3000);
+    if(d.buffered)d.loaded={};
     for(const x of roster)await this.stopPublish(data.members[x]);
    }
-  }else if(op==='results'&&d.phase==='review'){d.results=true;d.voting=false;}
-  else if(op==='replay'&&d.phase==='review'){d.start=now+3000;d.results=false;}
+  }else if(op==='loaded'){
+   if(d.phase!=='review'||!d.loaded||!performer(this,uid)||d.results||now>=d.start)return this.snapshot(actor);
+   d.loaded[uid]=true;
+   if(roster.every(id=>d.loaded[id]||!data.members[id])){
+    d.start=Math.min(d.start,now+3000);delete d.loaded;
+   }
+  }else if(op==='results'&&d.phase==='review'){d.results=true;d.voting=false;delete d.loaded;}
+  else if(op==='replay'&&d.phase==='review'){d.start=now+3000;d.results=false;delete d.loaded;d.replay=(d.replay||0)+1;}
   else if(op==='vote'&&d.phase==='review'&&d.voting&&roster.includes(b.target)){d.votes[uid]=b.target;}
   else if(op==='poll'&&d.phase==='review'&&!d.results){d.voting=!d.voting;}
   else if(op==='reset'||op==='blocked'){await reset(this,op==='reset');}

@@ -63,7 +63,7 @@ async function uploadTake(req,env,user,p,lineId,params){
  const session=params.has('room')?await checkRoomTake(env,user,p,cue,params):null;
  const countIn=params.get('countIn');
  if(countIn&&countIn!=='1'&&countIn!=='2')fail(400,'녹음 준비 구간을 확인해 주세요.');
- const lead=countIn&&!session&&!p.isScript?videoCountInMs(lines,index,end,countIn==='1'):0;
+ const lead=countIn&&!p.isScript?videoCountInMs(lines,index,end,!session&&countIn==='1'):0;
  if(countIn&&!lead)fail(400,'이 대사에서는 앞부분을 추가로 녹음할 수 없습니다.');
  const duration=end-cue.start+lead;
  const size=Number(req.headers.get('content-length'));
@@ -96,7 +96,7 @@ export async function makeWork(env,uid,p,b,room=null){
   AND id IN (SELECT value FROM json_each(?))`,p.version,JSON.stringify(b.takes));
  if(mine.length!==b.takes.length||mine.some(t=>room?room.cast[t.role]!==t.owner||room.session!==t.session:t.owner!==uid||t.session!==null))fail(403,'본인이 녹음하고 동의한 대사만 게시할 수 있습니다.');
  const filled=new Set(mine.map(t=>t.role));
- if(!script.lines.length&&(filled.size!==1||mine.length!==lines.filter(l=>filled.has(l.role)).length))fail(409,'한 배역의 전체 녹음을 선택해 주세요.');
+ if(!room&&!script.lines.length&&(filled.size!==1||mine.length!==lines.filter(l=>filled.has(l.role)).length))fail(409,'한 배역의 전체 녹음을 선택해 주세요.');
  if([...filled].some(r=>taken.has(r))||new Set(mine.map(t=>t.line)).size!==mine.length||lines.some(l=>filled.has(l.role)&&!mine.some(t=>t.line===l.id)))fail(409,'빈 배역의 대사를 모두 녹음해 주세요.');
  const kind=taken.size+filled.size===roles.length?'complete':'open';
  const visibility=b.publish===true?'public':'private';
@@ -219,7 +219,7 @@ export async function videoRoute(req,env,path,user){
  const [resource,pid,op,sub,...tail]=path.slice(11).split('/'),uid=user.id,q=new URL(req.url).searchParams,method=req.method;
  if(tail.length)fail(404,'경로를 확인해 주세요.');
  if(resource==='jobs')return jobs(req,env,uid,pid,op);
- if(resource==='rooms')return roomAction(req,env,user,pid,op,sub,makeWork);
+ if(resource==='rooms')return roomAction(req,env,user,pid,op,sub,makeWork,recordingLines);
  if(resource!=='posts')fail(404,'경로를 확인해 주세요.');
  if(!pid&&method==='GET')return catalog(env,uid,q);
  if(!pid&&method==='POST')return publish(env,uid,await req.json());
