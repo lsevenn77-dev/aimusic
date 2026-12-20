@@ -49,11 +49,15 @@ def render_mix(job, request):
                     place(audio, stream, part)
                 if stream.read(1):
                     raise ValueError('Unexpected take')
-        np.clip(audio, -1, 1, out=audio)
+        # Limit only hot mixes. Keep overlapping actors in float until after
+        # the look-ahead limiter, with no makeup gain or shift on the film clock.
+        limiter = []
+        if audio.max() > .89 or audio.min() < -.89:
+            limiter = ['-af', 'alimiter=limit=0.89:attack=5:release=80:level=0:latency=1']
         with tempfile.TemporaryDirectory(prefix='aifect-mix-') as folder:
             output = Path(folder) / 'voices.m4a'
             ffmpeg('-f', 'f32le', '-ar', '48000', '-ac', '1', '-i', 'pipe:0',
-                   '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', str(output),
+                   *limiter, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(output),
                    data=memoryview(audio).cast('B'), timeout=120)
             with output.open('rb') as data:
                 request(path + 'audio', 'PUT', data, job, 'audio/mp4').close()

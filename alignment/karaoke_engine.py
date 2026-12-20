@@ -21,12 +21,13 @@ def encode_m4a(pcm,target):
 def to_alignment_wav(source,target):
     ffmpeg('-protocol_whitelist','file,pipe','-threads','1','-i',str(source),'-map','0:a:0','-vn','-sn','-dn','-map_metadata','-1','-t','1200','-ac','1','-ar','16000',str(target),timeout=120)
 
-def separate(root):
+def separate_pcm(source):
+    # The video worker encodes the stems only once, in their delivery formats.
     import numpy as np, torch
     from demucs.pretrained import get_model
     from demucs.apply import apply_model
     torch.set_num_threads(int(os.environ.get('KARAOKE_THREADS','2')))
-    raw=ffmpeg('-i',str(root/'audio.m4a'),'-map','0:a:0','-vn','-f','f32le','-ac','2','-ar',str(RATE),'pipe:1')
+    raw=ffmpeg('-i',str(source),'-map','0:a:0','-vn','-f','f32le','-ac','2','-ar',str(RATE),'pipe:1')
     wav=torch.from_numpy(np.frombuffer(raw,dtype=np.float32).copy().reshape(-1,2).T)
     del raw
     model=get_model('htdemucs');model.eval()
@@ -40,7 +41,10 @@ def separate(root):
     mr=sources.sum(0)-vocals
     del sources
     for name,track in (('mr',mr),('vocals',vocals)):
-        pcm=track.clamp(-1,1).T.contiguous().numpy().astype(np.float32).tobytes()
+        yield name,track.clamp(-1,1).T.contiguous().numpy().astype(np.float32).tobytes()
+
+def separate(root):
+    for name,pcm in separate_pcm(root/'audio.m4a'):
         encode_m4a(pcm,root/f'{name}.m4a')
     to_alignment_wav(root/'vocals.m4a',root/'vocals.wav')
 

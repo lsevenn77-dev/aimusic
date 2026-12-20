@@ -2,7 +2,7 @@
 import hashlib, json, math, os, subprocess, sys, tempfile, time
 from fractions import Fraction
 from pathlib import Path
-from karaoke_engine import ffmpeg, to_alignment_wav
+from karaoke_engine import RATE, ffmpeg, to_alignment_wav, separate_pcm
 
 SAFE=['-protocol_whitelist','file,pipe','-format_whitelist','mov,matroska,webm']
 def probe(path):
@@ -27,6 +27,17 @@ def captions(root):
                 words=[dict(start=round(w.start*1000),end=round(w.end*1000),text=w.word) for w in s.words or []]))
     (root/'captions.json').write_text(json.dumps(result),encoding='utf8')
 
+def encode_guide(root,source,data=None):
+    ffmpeg(*source,'-vn','-ac','1','-c:a','aac','-b:a','128k','-movflags','+faststart',str(root/'guide.m4a'),data=data)
+
+def video_stems(root,guide):
+    source=['-f','f32le','-ar',str(RATE),'-ac','2','-i','pipe:0']
+    for name,pcm in separate_pcm(root/'audio.wav'):
+        if name=='mr':
+            ffmpeg(*source,'-c:a','aac','-b:a','160k',str(root/'mr.m4a'),data=pcm)
+        elif guide:
+            encode_guide(root,source,pcm)
+
 def process(root,opt,previous,progress):
     source=root/'input.bin'
     with source.open('rb') as f:
@@ -40,9 +51,10 @@ def process(root,opt,previous,progress):
     lines=previous.get('captions')
     stt=previous.get('stt','manual')
     if audio:
-        ffmpeg(*clip,*trim,'-vn','-map','0:a:0','-ac','2','-ar','44100','-c:a','aac','-b:a','160k',str(root/'audio.m4a'))
+        # Keep the temporary signal lossless through transcription and separation.
+        ffmpeg(*clip,*trim,'-vn','-map','0:a:0','-ac','2','-ar',str(RATE),'-c:a','pcm_f32le',str(root/'audio.wav'))
         if opt['stt'] and lines is None:
-            to_alignment_wav(root/'audio.m4a',root/'speech.wav')
+            to_alignment_wav(root/'audio.wav',root/'speech.wav')
             try:
                 subprocess.run([sys.executable,__file__,'stt',str(root)],check=True,timeout=480)
                 lines=json.loads((root/'captions.json').read_text(encoding='utf8'))
@@ -53,15 +65,15 @@ def process(root,opt,previous,progress):
     mr=False
     if audio and opt['mr']:
         try:
-            subprocess.run([sys.executable,__file__,'mr',str(root)],check=True,timeout=720)
+            subprocess.run([sys.executable,__file__,'mr',str(root),'1' if opt['guide'] else '0'],check=True,timeout=720)
             mr=True
         except (subprocess.SubprocessError,OSError):
             pass  # Safe fallback never includes the input's mixed audio in a public asset.
     progress('encode')
-    if audio and opt['guide']:
-        ffmpeg('-i',str(root/('vocals.m4a' if mr else 'audio.m4a')),'-vn','-ac','1','-b:a','64k','-c:a','aac','-movflags','+faststart',str(root/'guide.m4a'))
+    if audio and opt['guide'] and not mr:
+        encode_guide(root,['-i',str(root/'audio.wav')])
     video_path=root/'movie.mp4'
-    bg=['-i',str(root/'mr.m4a'),'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','120k'] if mr else ['-map','0:v:0','-an']
+    bg=['-i',str(root/'mr.m4a'),'-map','0:v:0','-map','1:a:0','-c:a','copy'] if mr else ['-map','0:v:0','-an']
     scale="scale=w='min(iw,if(gte(iw,ih),1280,720))':h='min(ih,if(gte(iw,ih),720,1280))':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
     ffmpeg(*clip,*bg,*trim,'-vf',scale,'-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p',
            '-b:v','1450k','-maxrate','1600k','-bufsize','2800k','-fpsmax','30','-movflags','+faststart',str(video_path))
@@ -102,8 +114,7 @@ def run_job(job,request):
 if __name__=='__main__':
     if sys.argv[1]=='stt': captions(Path(sys.argv[2]))
     elif sys.argv[1]=='mr':
-        from karaoke_engine import separate
-        separate(Path(sys.argv[2]))
+        video_stems(Path(sys.argv[2]),sys.argv[3]=='1')
     elif sys.argv[1]=='once':
         from worker import request
         with request('/internal/video/claim','POST',{}) as r: job=json.load(r)['job']

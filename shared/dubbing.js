@@ -179,5 +179,34 @@ export function videoCountInMs(lines,index,end,legacy=false){
   left=Math.max(left,videoCueEnd(lines[i],lines[i+1]));
   if(legacy||left>=cue.start)break;
  }
- return Math.max(0,Math.min(1000,cue.start-left,48000-(end-cue.start)));
+ // Any space already used before the script timestamp is part of the
+ // same one-second lead stored with the take, not a second count-in.
+ const advance=(cue.scriptStart??cue.start)-cue.start;
+ return Math.max(0,Math.min(1000-advance,cue.start-left,48000-(end-cue.start)));
+}
+
+// Use free film time for short cues, never retime the film or stretch a
+// recording. Work backwards on ALL roles: a later cue at the film boundary
+// can use an earlier gap before we allocate the preceding cue's tail.
+// Keep the published timestamps and word markers intact for legacy takes.
+export function videoActingTimeline(lines,ms){
+ const result=lines.slice(),occupied=[];
+ let lastEnd=0;
+ for(const cue of lines){
+  occupied.push(lastEnd);
+  lastEnd=Math.max(lastEnd,cue.end);
+ }
+ let right=ms;
+ for(let i=lines.length-1;i>=0;i--){
+  const cue=lines[i];
+  // Never enlarge a scripted interjection within a longer speaker's line.
+  if(cue.end-cue.start<1000&&occupied[i]<=cue.end){
+   const end=Math.max(cue.end,Math.min(cue.start+1000,right));
+   const missing=1000-(end-cue.start);
+   const advance=missing?Math.min(missing,videoCountInMs(lines,i,end)):0;
+   if(advance||end!==cue.end)result[i]={...cue,scriptStart:cue.start,start:cue.start-advance,end};
+  }
+  right=result[i].start;
+ }
+ return result;
 }

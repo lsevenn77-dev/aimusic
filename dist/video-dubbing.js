@@ -652,8 +652,9 @@ const VideoDubbing=(()=>{
    ${p.kind!=='source'&&!p.sourceRemoved?link(p.version,'이 장면으로 새로 녹음'):''}${alerts}</aside></div>
    ${source?'<div class="vd-siblings vd-community"></div>':''}${p.visibility==='public'?`<section class="vd-comments"><h2>댓글</h2><form class="vd-row"><input name="body" placeholder="감상 남기기" maxlength="1000" required><button>등록</button></form>
     ${p.comments.map(c=>`<div><b>${memberProfile(c.actor,c.name)}</b> ${c.parent?'↳ '+esc(p.comments.find(x=>x.id===c.parent)?.name||'답글')+' ':''}${esc(c.body)} ${tag('reply','답글','data-id="'+esc(c.id)+'"')}</div>`).join('')}</section>`:''}`;
+  const captions=AifectDubbing.videoActingTimeline(p.lines,p.ms);
   const v=one(el,'video'),caption=one(el,'.vd-caption'),clock=new VideoDubClock(v,t=>{
-   const line=p.lines.find(l=>t>=l.start&&t<l.end),s=line?.text||'';if(caption.textContent!==s)caption.textContent=s;
+   const line=captions.find(l=>t>=l.start&&t<l.end),s=line?.text||'';if(caption.textContent!==s)caption.textContent=s;
   });
   let rehearsal=join&&can?joinAudio(p):null;
   const close=registerRouteCleanup(()=>{rehearsal?.close();clock.close();});
@@ -673,7 +674,9 @@ const VideoDubbing=(()=>{
    try{
     const layers=original?await sourceVoice(p,clock):rehearsal?await rehearsal.load(clock,report):await decodeTracks(p,clock,report,decoded);
     if(clock.closed||!el.isConnected)return;
-    clock.layers=layers;ready=true;v.controls=true;progress.stop();
+    clock.layers=layers;
+    if(layers[0]?.take)clock.protectCast(p.ms);
+    ready=true;v.controls=true;progress.stop();
     if(playMine)playMine.disabled=false;
     if(record)record.disabled=!chosen.size;
    }catch(e){
@@ -849,7 +852,7 @@ const VideoDubbing=(()=>{
   const personal=!p.isScript&&p.kind==='source';
   const backing=personal&&!!p.mr;
   const whole=!!p.recordingLines?.length;
-  const timeline=whole?p.recordingLines:p.lines;
+  const timeline=whole?p.recordingLines:p.isScript?p.lines:AifectDubbing.videoActingTimeline(p.lines,p.ms);
   const selected=turn=>chosen.has(turn.role);
   const singles=AifectDubbing.videoTurns(timeline,false).filter(selected);
   const grouped=p.isScript?singles:AifectDubbing.videoTurns(timeline).filter(selected);
@@ -989,7 +992,8 @@ const VideoDubbing=(()=>{
    if(whole)h.textContent=wholePrompt;
    else if(l.parts.length===1&&!l.parts[0].words?.length)h.textContent=l.text||'자유 연기';
    else h.innerHTML=l.parts.map(cue=>`<span data-phrase>${cue.words?.length?cue.words.map(w=>`<span>${esc(w.text)}</span>`).join(''):esc(cue.text||'자유 연기')}</span>`).join(' ');
-   one(el,'[data-time]').textContent=fmt(l.start)+' – '+fmt(l.end)+' · '+((l.end-l.start)/1000).toFixed(1)+'초';
+   const limited=!whole&&!p.isScript&&l.end-l.start<1000;
+   one(el,'[data-time]').textContent=fmt(l.start)+' – '+fmt(l.end)+' · '+((l.end-l.start)/1000).toFixed(1)+'초'+(limited?' · 앞뒤 여백 부족':'');
    draw(l.start);
   }
   function draw(t){
@@ -1179,6 +1183,7 @@ const VideoDubbing=(()=>{
     for(const t of files){
      if(t.id)continue;
      const query=new URLSearchParams(room?.query||'');
+     if(!whole&&!p.isScript)query.set('minCue','1');
      if(t.joined)query.set('joined','1');
      if(t.leadMs)query.set('countIn','2');
      const suffix=query.toString(),path=url(p.version)+'/takes/'+t.line+(suffix?'?'+suffix:'');
@@ -1661,12 +1666,13 @@ const VideoDubbing=(()=>{
       const followReading=p.isScript?readingPanel(display,p,chosen):null;
       v.controls=waiting;v.volume=filmVolume;
       const speaker=one(display,'.vd-speaking'),bar=one(display,'.vd-watch progress'),timeText=one(display,'.vd-watch small'),reveal=one(display,'.vd-reveal');
+      const captions=p.isScript?p.lines:AifectDubbing.videoActingTimeline(p.lines,p.ms);
       let currentRole,currentLine;
       const clock=new VideoDubClock(v,t=>{
        bar.value=t;
        const time=fmt(t).split('.')[0]+' / '+fmt(p.ms).split('.')[0];if(timeText.textContent!==time)timeText.textContent=time;
-       const l=p.lines.find(x=>t>=x.start&&t<x.end);
-       const speaking=p.lines.filter(x=>t>=x.start&&t<x.end&&(c.state.dub?.cast||d.cast)[x.role]);
+       const l=captions.find(x=>t>=x.start&&t<x.end);
+       const speaking=captions.filter(x=>t>=x.start&&t<x.end&&(c.state.dub?.cast||d.cast)[x.role]);
        const active=speaking.map(x=>x.role).join('/');
        if(currentRole!==active){
         currentRole=active;speaker.hidden=!active;
@@ -1725,6 +1731,7 @@ const VideoDubbing=(()=>{
         return {start:cue.start,offset:(take.offset||0)-(take.lead||0),gain:take.volume??1,
          volume:(take.volume??1)*+(el.dataset.actors??1),buffer:buffers.get(take.id)};
        });
+       if(!mixed)clock.protectCast(p.ms);
        prepared=true;syncButton.textContent='재생 맞추기';
        if(d.loaded&&role&&!d.loaded[s.self])void send('loaded').catch(()=>{});
       };

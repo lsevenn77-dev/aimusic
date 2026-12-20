@@ -5,7 +5,8 @@ import {hash} from './auth.js';
 import {put,objectResponse} from './storage.js';
 import {claimMix,mixInternal} from './video-mix.js';
 
-const formats={movie:['video/mp4',80000000],guide:['audio/mp4',3000000],poster:['image/webp',1500000]};
+// Five minutes of 128 kbps mono AAC plus the M4A container and encoder variance.
+const formats={movie:['video/mp4',80000000],guide:['audio/mp4',5*1024*1024],poster:['image/webp',1500000]};
 const input=j=>'vd/tmp/'+j.id+'/source';
 const key=(job,part)=>'vd/media/'+job+'/'+part;
 export const media=(req,env,job,part)=>objectResponse(req,env,key(job,part),formats[part][0],false,{allowMirror:false});

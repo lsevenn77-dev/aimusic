@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {httpFixture} from './http-fixture.mjs';
 import {liveFixture} from './live-karaoke-fixture.mjs';
 import {encodeWav,placeChunks} from '../shared/karaoke-audio.js';
-import {videoTurns,videoRecordingWindows,videoCueEnd,videoCountInMs} from '../shared/dubbing.js';
+import {videoTurns,videoRecordingWindows,videoCueEnd,videoCountInMs,videoActingTimeline} from '../shared/dubbing.js';
 import {hash} from '../server/auth.js';
 import {memoryBucket} from './dubbing-fixtures.mjs';
 import worker from '../server/index.js';
@@ -134,6 +134,10 @@ test('video | upload, duplicate jobs, lease, cancellation, no stale writes',asyn
  const r=await fetch(f.origin+url+'/'+job+'/source',{method:'PUT',headers:{Cookie:'aifect_session=owner',Origin:f.origin,'Content-type':'video/mp4'},body:'temporary bytes'});assert.equal(r.status,200,await r.text());
  const claim=()=>fetch(f.origin+'/internal/video/claim',{method:'POST',headers:{Authorization:'Bearer local-transcoder-test'}}).then(r=>r.json());
  const {job:j}=await claim();assert.equal(j.id,job);assert.equal((await claim()).job,null);
+ const guide=size=>fetch(f.origin+'/internal/video/'+job+'/guide',{method:'PUT',
+  headers:{Authorization:'Bearer local-transcoder-test','X-Job-Token':j.lease_token,'Content-Type':'audio/mp4'},body:Buffer.alloc(size)});
+ assert.equal((await guide(4_900_000)).status,200);
+ assert.equal((await guide(5*1024*1024+1)).status,413);
  assert.equal((await fetch(f.origin+url+'/'+job,{method:'DELETE',headers:{Cookie:'aifect_session=owner',Origin:f.origin}})).status,200);
  const stale=await fetch(f.origin+'/internal/video/'+job+'/source',{headers:{Authorization:'Bearer local-transcoder-test','X-Job-Token':j.lease_token}});assert.equal(stale.status,409);
 });
@@ -572,6 +576,80 @@ function plannedVideoTakes(timeline,{kind='open',role='mine',continuous=false,wh
  return plan(which);
 }
 
+test('video | original, room and cast use free time to give short cues a second without moving word timestamps',()=>{
+ const lines=[
+  {id:'a',role:'a',start:0,end:100},
+  {id:'b',role:'b',start:1500,end:1850,words:[{start:1550,end:1700,text:'네'}]},
+  {id:'c',role:'a',start:3000,end:3499},
+  {id:'d',role:'b',start:3600,end:4400},
+  {id:'e',role:'a',start:4800,end:5800},
+  {id:'f',role:'b',start:5800,end:7100},
+  {id:'g',role:'a',start:8750,end:8990}
+ ];
+ const prior=structuredClone(lines);
+ const expanded=videoActingTimeline(lines,9000);
+ assert.deepEqual(expanded.map(c=>[c.start,c.end]),[[0,1000],[1500,2500],[2600,3600],[3600,4600],[4800,5800],[5800,7100],[8000,9000]]);
+ assert.deepEqual(expanded[1].words,lines[1].words);
+ assert.deepEqual(lines,prior);
+ assert.deepEqual(videoTurns(expanded).map(t=>t.end-t.start),[1000,1000,1000,1000,1000,1300,1000]);
+ assert.equal(videoCountInMs(expanded,6,9000),250);
+ assert.equal(videoCountInMs(expanded,2,3600),100);
+ const dense=[{role:'a',start:0,end:2000},{role:'b',start:1400,end:1700},{role:'c',start:2050,end:2200},{role:'d',start:2300,end:2500}];
+ const short=videoActingTimeline(dense,2520);
+ assert.deepEqual(short.map(x=>[x.start,x.end]),[[0,2000],[1400,1700],[2000,2200],[2200,2520]]);
+ assert.equal(videoCountInMs(short,2,2200),0);
+ assert.deepEqual(videoActingTimeline([],130),[]);
+ const same=videoActingTimeline([{role:'a',start:0,end:150},{role:'a',start:350,end:500},{role:'b',start:1600,end:2100}],3300);
+ assert.deepEqual(videoRecordingWindows(videoTurns(same)).map(c=>[c.start,c.end]),[[0,350],[350,1350],[1600,2600]]);
+ assert.equal(videoTurns(same)[0].end,1350);
+});
+
+test('video | 350 ms cue retains a full second of original-speed samples after the countdown for all capture modes',async()=>{
+ const script=[{id:'a',role:'other',start:0,end:1500},{id:'b',role:'mine',start:2600,end:2950},{id:'c',role:'other',start:3600,end:4800}];
+ const timeline=videoActingTimeline(script,5000);
+ const pcm=Float32Array.from({length:4800*48},(_,i)=>.05*Math.sin(i/11));
+ for(const kind of ['source','open'])for(const which of ['rec','redo'])for(const continuous of [false,true]){
+  const windows=await plannedVideoTakes(timeline,{kind,continuous,which});
+  assert.deepEqual([windows[0].start,windows[0].end,windows[0].leadMs],[2600,3600,1000]);
+  const [take]=await capturedVideoClock(pcm).finish(windows,false);
+  assert.deepEqual(take.buffer.samples,pcm.slice(1600*48,3600*48));
+  assert.equal(take.bytes.length,44+2000*96);
+ }
+});
+
+test('video | one-second takes validate against saved cues and render in place, including an early opening at film end',async t=>{
+ const f=await httpFixture(t),previous=await seed(f,2),script=data(2);
+ script.lines=[
+  {...script.lines[0],start:0,end:200},
+  {...script.lines[1],start:1100,end:1450},
+  {...script.lines[0],id:'l2',start:4700,end:4950},
+  {...script.lines[0],id:'l3',start:6100,end:6500},
+  {...script.lines[1],id:'l4',start:8870,end:9000}
+ ];
+ const pid=(await f.call(video,'POST',{...script,previous})).body.id,flag='?minCue=1';
+ await upload(f,pid,0,'owner','',201,200);
+ await upload(f,pid,0,'owner',flag,400,999);
+ await upload(f,pid,0,'owner',flag,400,1001);
+ await upload(f,pid,0,'owner','?minCue=2',400,1000);
+ await upload(f,pid,1,'owner',flag+'&countIn=2',400,1800);
+ await upload(f,pid,1,'owner',flag+'&countIn=1',400,1100);
+ const takes=[];
+ for(const [i,extra,ms] of [[0,'',1000],[1,'&countIn=2',1100],[2,'&joined=1&countIn=2',2400],[3,'',1000],[4,'&countIn=2',1130]]){
+  takes.push(await upload(f,pid,i,'owner',flag+extra,201,ms));
+ }
+ const work=await f.call(video+'/'+pid+'/works','POST',{takes,publish:true,title:'짧은 대사',consent:'public'});
+ assert.equal(work.status,201,JSON.stringify(work.body));
+ const detail=(await f.call(video+'/'+work.body.id)).body;
+ assert.equal(detail.kind,'complete');
+ assert.deepEqual(detail.lines.map(c=>[c.start,c.end]),script.lines.map(c=>[c.start,c.end]));
+ const last=detail.tracks.find(t=>t.line==='l4');
+ assert.deepEqual([last.ms,last.leadMs,last.offset],[1130,1000,-1000]);
+ const claim=await fetch(f.origin+'/internal/video/claim?mix=1',{method:'POST',headers:{Authorization:'Bearer local-transcoder-test'}});
+ const {job}=await claim.json();
+ assert.equal(job.ms,9000);
+ assert.deepEqual(job.parts.map(p=>[p.at,p.ms,p.skip]).sort((a,b)=>a[0]-b[0]),[[0,1000,0],[1000,1100,0],[3700,2400,0],[6100,1000,0],[7870,1130,0]]);
+});
+
 test('video | keep early speech and exact final samples with or without a pause, never copy unrelated countdown audio',async()=>{
  const rate=48000,tone=(i,hz)=>.075*Math.sin(i*2*Math.PI*hz/rate);
  for(const pause of [true,false]){
@@ -763,6 +841,37 @@ function auditionClock(){
  };
  return {clock,video,starts};
 }
+test('video | a room screening and individual WAV playback protect overlapping voices without changing quiet audio or timing',()=>{
+ const protect=vm.runInNewContext(videoClockCode+';videoCastHeadroom');
+ for(const rate of [44100,48000]){
+  const input=new Float32Array(rate).fill(.05);
+  input.fill(.7,Math.round(.35*rate),Math.round(.4*rate));
+  const copy=input.slice(),buffer={sampleRate:rate,duration:1,getChannelData(){return input;}};
+  const a={start:200,offset:-100,buffer,baseVolume:1},b={start:100,buffer,gain:1,volume:.25};
+  assert.equal(protect([a],1300),null);
+  assert.equal(protect([a,{...b,skipMs:410}],1300),null);
+  assert.equal(protect([a,{...b,offset:420}],1300),null);
+  const curve=protect([a,b],1300);
+  assert.equal(curve[61],1);
+  assert.ok(curve[230]>.999);
+  for(let i=90;i<=100;i++)assert.ok(Math.abs(curve[i]*1.4-.89)<.0001);
+  assert.deepEqual(input,copy);
+  const {clock,video,starts}=auditionClock();
+  const curves=[];
+  let disconnected=0;
+  clock.ctx.createGain=()=>({gain:{setValueCurveAtTime(...args){curves.push(args);}},connect(){},disconnect(){disconnected++;}});
+  clock.layers=[a,b];clock.protectCast(1300);
+  video.paused=false;video.currentTime=.453;
+  clock.align();
+  assert.equal(starts.length,2);
+  assert.ok(Math.abs(starts[0].offset-.353)<1e-6);
+  const [values,wall,duration]=curves[0];
+  assert.equal(wall,10);assert.ok(Math.abs(duration-.85)<1e-6);
+  assert.ok(values[0]<.64&&values[1]<.64);
+  clock.silence();assert.equal(disconnected,3);
+ }
+});
+
 test('video | audition schedules every sample from zero despite video delay, seek, stall and early end',async()=>{
  const {clock,video,starts}=auditionClock();
  let done=0;
@@ -946,7 +1055,7 @@ test('video | personal raw mode keeps only the optional separated backing, resto
   };
   const context={room,p:{kind,isScript,mr,ms:12000,lines:[line]},v,clock,el:{closest:()=>null},mic:null,guide,lines:[line],
    input:()=>({value}),is:k=>k==='autoLevel'||k==='continuous'&&continuous||k==='monitor'&&monitor,text:()=>1,
-   AifectDubbing:{videoRecordingWindows:l=>l,videoCountInMs:()=>1000},
+   AifectDubbing:{videoActingTimeline,videoRecordingWindows:l=>l,videoCountInMs:()=>1000},
    one:(el,q)=>q==='[data-mic-processing]'?warning:{getBoundingClientRect:()=>({top:0})},
    preroll:3000,focused:()=>line,btn:()=>({}),playback:()=>[take],takes:new Map([['a',take]]),partner:[],
    run:(el,fn)=>fn(),devices(){},note(){},update(){},token:0,destroyed:false,playing:false,recording:false,preparing:false,mode:'',candidate:null
@@ -1484,7 +1593,7 @@ test('video room | voluntary multi-role casting, mix, review barrier and one vot
  for(let i=0;i<3;i++){
   const uid=d.cast['r'+i];
   await upload(f,pid,i,'third',params('third'),403);
-  takes[uid].push(await upload(f,pid,i,uid,params(uid)+(i===1?'&countIn=2':''),201,i===1?1000:850));
+  takes[uid].push(await upload(f,pid,i,uid,params(uid)+(i===1?'&countIn=2':i===2?'&minCue=1':''),201,i===0?850:1000));
  }
  await act('finish',{takes:takes[multi].slice(0,1)},multi,409);
  await act('finish',{takes:takes[multi],mix:Object.fromEntries(mine(multi).map(r=>[r,{volume:5}]))},multi,400);
@@ -1518,6 +1627,7 @@ test('video room | voluntary multi-role casting, mix, review barrier and one vot
  const {claimMix,mixInternal}=await import('../server/video-mix.js');
  const job=await claimMix(f.siteEnv);
  assert.equal(job.id,saved.id);assert.equal(job.parts.length,3);
+ assert.equal(job.parts[2].ms,1000);assert.equal(job.parts[2].at,2000);
  assert.equal(job.parts[1].at,870);assert.equal(job.parts[1].volume,1.25);
  const path='/internal/video/mix/'+job.id+'/audio';
  const file=Buffer.concat([Buffer.from('0000ftyp'),Buffer.alloc(256)]);

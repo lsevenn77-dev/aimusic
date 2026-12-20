@@ -4,7 +4,7 @@ import {objectResponse} from './storage.js';
 import {publicNameSQL} from './identity.js';
 import {jobs,canUpload,media,sourceConflictSQL} from './video-jobs.js';
 import {baseSQL,readPost,tracks,event,postView,validateScript} from './video-access.js';
-import {videoCueEnd,videoCountInMs} from '../shared/dubbing.js';
+import {videoCueEnd,videoCountInMs,videoActingTimeline} from '../shared/dubbing.js';
 import {validateDubbingTake} from '../shared/dubbing-recording.js';
 import {roomAction,checkRoomTake,roomScript} from './video-room.js';
 import {queueMix,hasMix,serveMix,recordingLines} from './video-mix.js';
@@ -41,11 +41,14 @@ async function uploadTake(req,env,user,p,lineId,params){
  const uid=user.id;
  if(p.kind!=='source'||p.visibility!=='public'||!p.enabled)fail(403,'녹음할 수 없는 소재입니다.');
  const script=JSON.parse(p.timeline);
- const lines=p.isScript?script.lines:recordingLines(script,JSON.parse(p.info).ms);
+ const minCue=params.get('minCue')==='1';
+ if(params.has('minCue')&&(!minCue||p.isScript||!script.lines.length||params.get('countIn')==='1'))fail(400,'대사 녹음 구간을 확인해 주세요.');
+ const filmMs=p.isScript?0:JSON.parse(p.info).ms;
+ const lines=minCue?videoActingTimeline(script.lines,filmMs):p.isScript?script.lines:recordingLines(script,filmMs);
  const index=lines.findIndex(l=>l.id===lineId),cue=lines[index];
  if(!cue)fail(400,'선택한 대사를 찾을 수 없습니다.');
  // The server derives the only valid extension from the published script.
- // Single-cue and existing client uploads keep their original duration.
+ // Existing clients still submit the unmodified cue lengths.
  const joined=params.get('joined')==='1';
  const end=joined&&!p.isScript?videoCueEnd(cue,lines[index+1]):cue.end;
  if(joined&&end===cue.end)fail(400,'같은 배역의 다음 대사까지 녹음할 수 있는 구간이 아닙니다.');
@@ -62,10 +65,13 @@ async function uploadTake(req,env,user,p,lineId,params){
  let ms;
  try{ms=Math.round(validateDubbingTake(bytes,duration/1000).duration*1000);}
  catch(e){fail(400,e.message);}
- if(lead||!script.lines.length?bytes.length!==44+duration*96:Math.abs(ms-duration)>80)fail(400,'녹음이 중단되었습니다. 다시 녹음해 주세요.');
+ if(minCue||lead||!script.lines.length?bytes.length!==44+duration*96:Math.abs(ms-duration)>80)fail(400,'녹음이 중단되었습니다. 다시 녹음해 주세요.');
  // Tag the immutable draft with the server-calculated lead. An untagged
  // joined take may have the very same length, so duration alone is ambiguous.
- const tid=id(),key='vd/takes/'+(lead?'count-in/'+lead+'/':'')+tid+'.wav';
+ // Consumers position WAVs relative to the original cue, including when
+ // the on-screen start borrowed a little space before that timestamp.
+ const storedLead=lead+(cue.scriptStart??cue.start)-cue.start;
+ const tid=id(),key='vd/takes/'+(storedLead?'count-in/'+storedLead+'/':'')+tid+'.wav';
  await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'audio/wav'}});
  try{await run(env,'INSERT INTO video_takes(id,owner,version,room_script,line,role,object_key,ms,session,created) VALUES(?,?,?,?,?,?,?,?,?,?)',tid,uid,p.isScript?null:p.id,p.isScript?p.id:null,cue.id,cue.role,key,ms,session,now());}
  catch(e){await env.BUCKET.delete(key);throw e;}

@@ -111,6 +111,37 @@ function videoRecoverOnset(samples,before,rate){
  samples.set(head.subarray(offset,offset+samples.length));
  return true;
 }
+// Before a render exists, room screenings and cast playback sum the
+// individual mono WAVs. Bound the sum per 5 ms without allocating a second
+// copy of the film's PCM. Sliders can attenuate these base gains at any time.
+function videoCastHeadroom(layers,ms){
+ const peaks=new Float32Array(Math.ceil(ms/5));
+ let hot=false;
+ for(const layer of layers){
+  const pcm=layer.buffer.getChannelData(0),rate=layer.buffer.sampleRate/1000;
+  const start=layer.start+(layer.offset||0),skip=layer.skipMs||0;
+  const gain=layer.gain??layer.baseVolume??layer.volume??1;
+  if(!gain)continue;
+  let i=Math.round(Math.max(skip,-start)*rate);
+  for(let k=Math.max(0,Math.floor((start+skip)/5));i<pcm.length&&k<peaks.length;k++){
+   const end=Math.min(pcm.length,Math.ceil(((k+1)*5-start)*rate));
+   let peak=0;
+   while(i<end)peak=Math.max(peak,Math.abs(pcm[i++]));
+   peaks[k]+=peak*gain;
+   if(peaks[k]>.89)hot=true;
+  }
+ }
+ if(!hot)return null;
+ // Protect both sides of a peak, including a seek between curve points.
+ const curve=new Float32Array(peaks.length+1).fill(1);
+ for(let i=0;i<peaks.length;i++){
+  const limit=peaks[i]>.89 ? .89/peaks[i] : 1;
+  if(i)curve[i-1]=Math.min(curve[i-1],limit);
+  curve[i]=Math.min(curve[i],limit);
+  curve[i+1]=Math.min(limit,curve[i]+(1-curve[i])*.12);
+ }
+ return curve;
+}
 class VideoDubClock {
  constructor(video,tick=()=>{}){
   this.video=video;this.tick=tick;this.layers=[];this.voices=[];this.aborter=new AbortController();
@@ -175,7 +206,11 @@ class VideoDubClock {
  decode(url,signal=this.aborter.signal){
   return VideoDubClock.decodeBuffer(url,signal,()=>this.context());
  }
+ protectCast(ms){
+  this.castCurve=videoCastHeadroom(this.layers,ms);
+ }
  silence(){
+  this.castBus?.disconnect();this.castBus=null;
   this.anchor=null;for(const {src,gain} of this.voices){src.stop();src.disconnect();gain.disconnect();}this.voices=[];
  }
  align(){
@@ -198,12 +233,18 @@ class VideoDubClock {
     cap.prior=null;
    }
   }
+  const curve=this.castCurve,first=Math.floor(t*200);
+  if(curve&&first<curve.length-1){
+   const bus=this.castBus=ctx.createGain();
+   bus.gain.setValueCurveAtTime(curve.subarray(first),wall,(curve.length-1-first)/200/rate);
+   bus.connect(ctx.destination);
+  }
   for(const layer of this.layers){
    const start=(layer.start+(layer.offset||0))/1000,elapsed=t-start;
    if(!layer.buffer||elapsed>=layer.buffer.duration)continue;
    const src=ctx.createBufferSource(),gain=ctx.createGain();
    src.buffer=layer.buffer;src.playbackRate.value=rate;gain.gain.value=layer.volume??1;
-   src.connect(gain).connect(ctx.destination);
+   src.connect(gain).connect(this.castBus||ctx.destination);
    // Do not seek past a line at time zero on the first video paint.
    // If an older count-in crosses another speaker, skip only its
    // overlapping samples. Keep the word at its original video timestamp.
