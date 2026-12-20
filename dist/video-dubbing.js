@@ -1383,6 +1383,47 @@ const VideoDubbing=(()=>{
   }
  }
 
+ function showPublication(el,session,state){
+  if(!state||el.mixSession!==session)return;
+  if(el.publication==='ready'&&state==='pending')return;
+  el.publication=state;
+  const button=one(el,'[data-v=publish]');
+  if(!button)return;
+  const labels={
+   saving:'게시 중…',pending:'음성 합치는 중…',ready:'저장 완료',
+   failed:'음성 합치기 지연',unavailable:'감상 제한'
+  };
+  if(button.textContent===labels[state])return;
+  button.disabled=true;button.textContent=labels[state];
+  note(el,{
+   saving:'완성작을 게시하고 있습니다.',
+   pending:'완성작을 게시했습니다. 출연자 음성을 한 파일로 합치고 있습니다.',
+   ready:'출연자 음성을 한 파일로 저장했습니다. 다시 상영과 둘러보기에서 들을 수 있습니다.',
+   failed:'작품은 게시됐습니다. 지금은 대사별 녹음으로 재생합니다.',
+   unavailable:'이 회차의 완성작을 감상할 수 없습니다.'
+  }[state]);
+ }
+
+ async function savedRoomAudio(el,d,clock,base,params,ms){
+  // Never interrupt a screening to swap tracks. Select a single layer
+  // when preparing a replay or joining a round that has already started.
+  if(!d.canPublish||d.material?.script||d.loaded)return null;
+  const signal=clock.aborter.signal;
+  try{
+   if(el.publication!=='ready'){
+    const fresh=await audioRequest(signal,s=>request(base+params+'&publication=1','GET',undefined,s),3500);
+    if(fresh.dub?.session!==d.session||signal.aborted)return null;
+    showPublication(el,d.session,fresh.publication);
+   }
+   if(el.publication!=='ready')return null;
+   const buffer=await audioRequest(signal,s=>clock.decode(base+'/media/mix'+params,s));
+   return Math.abs(buffer.duration*1000-ms)<=100?buffer:null;
+  }catch{
+   // The same round and access checks still apply to the original takes.
+   return null;
+  }
+ }
+
  function roomPanel(c){
   const s=c.state,d=s?.dub;if(!d||!c.host?.isConnected||c.closed)return;
   if(!c.host.classList.contains('vd-live'))c.host.classList.add('vd-live');
@@ -1417,15 +1458,36 @@ const VideoDubbing=(()=>{
     if(c.closed||!el.isConnected){clearInterval(poll);c.videoDispose?.();return;}
     if(!c.state.dub?.material)return;
     try{
-     const start=Date.now(),fresh=await request(base+'?generation='+encodeURIComponent(c.generation));c.setMusicClock(fresh.serverNow,start);c.acceptState(fresh);
+     const check=c.state.dub?.canPublish&&c.state.room.host_id===c.state.self&&el.publication!=='ready';
+     const start=Date.now(),fresh=await request(base+'?generation='+encodeURIComponent(c.generation)+(check?'&publication=1':''));
+     c.setMusicClock(fresh.serverNow,start);
+     if(c.acceptState(fresh)&&fresh.publication)showPublication(el,fresh.dub.session,fresh.publication);
     }catch(e){if([403,404,410].includes(e.status)){c.videoDispose?.();one(el,'.vd-display').replaceChildren();note(el,'작품 접근이 제한되었습니다.');}}
    },5000);
    c.videoPoll=poll;
   }
   const display=one(el,'.vd-display'),ctrl=one(el,'.vd-controls');
+  if(el.mixSession!==d.session){
+   if(el.publication)note(el,'');
+   el.mixSession=d.session;el.publication=null;
+  }
   const send=async(op,body={})=>{
-   const result=await request(base+'/'+op,'POST',{session:d.session,generation:s.generation,...body});
-   if(result.dub)c.acceptState(result);else if(result.id){invalidateVideoBrowse();note(el,'완성작을 게시했습니다. 둘러보기에서 확인해 주세요.');}
+   if(op==='publish'){
+    if(el.publication)return;
+    showPublication(el,d.session,'saving');
+   }
+   try{
+    const result=await request(base+'/'+op,'POST',{session:d.session,generation:s.generation,...body});
+    if(result.dub)c.acceptState(result);
+    else if(result.id){invalidateVideoBrowse();showPublication(el,d.session,'pending');}
+   }catch(error){
+    if(op==='publish'&&el.mixSession===d.session&&el.publication==='saving'){
+     el.publication=null;
+     const button=one(ctrl,'[data-v=publish]');
+     if(button){button.textContent='완성작 게시';button.disabled=false;}
+    }
+    throw error;
+   }
   };
   const name=uid=>esc(c.state.members.find(m=>m.id===uid)?.name||'퇴장');
   paintConversation(el,c);
@@ -1568,7 +1630,9 @@ const VideoDubbing=(()=>{
        const title=one(reveal,'h2'),detail=one(reveal,'p');
        title.textContent='함께 감상할 준비 중';syncButton.disabled=true;
        let next=0,error;
-       const pending=d.takes.filter(t=>!buffers.has(t.id));
+       const mixed=await savedRoomAudio(el,d,clock,base,params,p.ms);
+       if(clock.closed)return;
+       const pending=mixed?[]:d.takes.filter(t=>!buffers.has(t.id));
        const load=async()=>{
         while(!error&&!clock.closed&&next<pending.length){
          const take=pending[next++];
@@ -1587,7 +1651,7 @@ const VideoDubbing=(()=>{
         title.textContent='녹음을 불러오지 못했습니다';detail.textContent='아래에서 다시 시도해 주세요.';
         syncButton.textContent='녹음 다시 불러오기';throw error;
        }
-       clock.layers=d.takes.map(take=>{
+       clock.layers=mixed?[{start:0,buffer:mixed,gain:1,volume:+(el.dataset.actors??1)}]:d.takes.map(take=>{
         const cue=(p.recordingLines||p.lines).find(l=>l.id===take.line);
         return {start:cue.start,offset:(take.offset||0)-(take.lead||0),gain:take.volume??1,
          volume:(take.volume??1)*+(el.dataset.actors??1),buffer:buffers.get(take.id)};
@@ -1671,6 +1735,7 @@ const VideoDubbing=(()=>{
    const roleKey=JSON.stringify([...chosen].sort());
    const prevScope=ctrl.dataset.session===d.session&&ctrl.dataset.roles===roleKey&&input(ctrl,'scope')?.value;
    ctrl.innerHTML=html;ctrl.dataset.session=d.session;ctrl.dataset.roles=roleKey;
+   showPublication(el,d.session,el.publication);
    const scope=input(ctrl,'scope'),source=input(ctrl,'source');
    if(!p&&waiting)previewChoices(el,library,source,host);
    if(scope){
@@ -1707,7 +1772,7 @@ const VideoDubbing=(()=>{
     if(op==='volunteer')body.join=!d.volunteers?.[s.self];
     if(op==='start')body.buffered=true;
     b.disabled=true;
-    run(el,async()=>{try{await send(op,body);}finally{if(b.isConnected)b.disabled=false;}});
+    run(el,async()=>{try{await send(op,body);}finally{if(b.isConnected)b.disabled=op==='publish'&&!!el.publication;}});
    };
   };
   void run(el,update);

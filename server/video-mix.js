@@ -15,14 +15,21 @@ export const queueMix=(env,pid)=>query(env,
  "INSERT OR IGNORE INTO video_events(id,target,actor,action,detail,created) VALUES(?,?,?,'mix_pending','{}',?)",
  eventId(pid),pid,actor,now());
 
-export async function hasMix(env,p){
- if(!performance(p))return false;
+export async function mixState(env,p){
+ if(!performance(p))return null;
  // Lazy upgrade for existing open/finished work. Never enqueue a source,
  // inaccessible post, draft or unposted room session.
- const row=await one(env,'SELECT action FROM video_events WHERE id=?',eventId(p.id));
+ const row=await one(env,`SELECT action,detail FROM video_events WHERE id=?`,eventId(p.id));
  if(!row)await queueMix(env,p.id).run();
- return row?.action==='mix_ready';
+ if(row?.action==='mix_ready')return 'ready';
+ if(row?.action==='mix_failed')return 'failed';
+ if(row?.action==='mix_running'){
+  const {attempts,until}=JSON.parse(row.detail);
+  if(attempts>=3&&until<=now())return 'failed';
+ }
+ return 'pending';
 }
+export const hasMix=async(env,p)=>(await mixState(env,p))==='ready';
 
 // Called after readPost for *this viewer* on every GET, Range and HEAD.
 export async function serveMix(req,env,p){

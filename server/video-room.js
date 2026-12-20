@@ -3,6 +3,7 @@ import {voiceCall,roomActorContext} from './voice-rooms.js';
 import {readPost} from './video-access.js';
 import {readDubbingProject} from './dubbing.js';
 import {objectResponse} from './storage.js';
+import {mixState,serveMix} from './video-mix.js';
 
 // Read the public script through the existing checks, including holds, blocks
 // and withdrawals. A reading room never copies legacy recordings or grants
@@ -50,6 +51,19 @@ export async function checkRoomTake(env,user,p,cue,q){
  d.phase!=='recording'||Date.now()<d.start)fail(403,'지금 이 배역을 녹음할 수 없습니다.');
  return d.session;
 }
+// Only the exact, publicly released cast for the current round can be
+// reused. A room-only screening must not create a post or a render job.
+async function roomPublication(env,user,d){
+ if(!d.canPublish||d.phase!=='review'||!d.takes?.length||d.material?.script)return null;
+ const work=await one(env,`SELECT origin FROM video_takes WHERE session=? AND version=? AND origin IS NOT NULL
+  AND id IN (SELECT value FROM json_each(?)) GROUP BY origin HAVING COUNT(*)=?`,
+  d.session,d.material.id,JSON.stringify(d.takes.map(t=>t.id)),d.takes.length);
+ if(!work)return null;
+ const post=await readPost(env,user.id,work.origin);
+ if(post.kind!=='complete'||post.visibility!=='public'||post.version!==d.material.id)fail(404,'감상할 수 없는 작품입니다.');
+ return post;
+}
+
 export async function roomAction(req,env,user,rid,op,sub,makeWork,recordingLines){
  // Use the same full-length recording windows as the personal editor for
  // videos without captions. Script-only projects have no video duration.
@@ -61,8 +75,24 @@ export async function roomAction(req,env,user,rid,op,sub,makeWork,recordingLines
  if(!read&&req.method!=='POST')fail(405,'잘못된 요청입니다.');
  const b=read?Object.fromEntries(new URL(req.url).searchParams):await req.json();
  const {s,d,command}=await connection(env,user,rid,b.generation);
- if(read&&!op)return json(s);
+ if(read&&!op){
+  if(b.publication==='1'&&d.canPublish){
+   try{
+    const post=await roomPublication(env,user,d);
+    if(post)s.publication=await mixState(env,post);
+   }catch(e){
+    if(e.status!==404)throw e;
+    s.publication='unavailable';
+   }
+  }
+  return json(s);
+ }
  if(d.session!==b.session)fail(409,'회차가 변경되었습니다.');
+ if(read&&op==='media'&&sub==='mix'){
+  const post=await roomPublication(env,user,d);
+  if(!post)fail(404,'저장된 완성작이 없습니다.');
+  return serveMix(req,env,post);
+ }
  if(read&&op==='media'&&d.phase==='review'&&d.takes.some(t=>t.id===sub)){
   const t=await one(env,"SELECT object_key,origin FROM video_takes WHERE session=? AND id=? AND blocked=0 AND scope!='revoked'",d.session,sub);
   if(t){

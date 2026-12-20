@@ -1343,6 +1343,7 @@ test('video room | voluntary multi-role casting, mix, review barrier and one vot
   const res=await f.call(base+'/'+op,'POST',{session:d.session,generation:states[uid].generation,...more},uid);
   assert.equal(res.status,status,op+JSON.stringify(res.body).slice(0,180));
   if(res.body.dub)d=res.body.dub;
+  return res.body;
  }
  await act('select',{version:pid});
  await act('assign',{target:'other',role:'r1'},'owner',403);
@@ -1393,8 +1394,60 @@ test('video room | voluntary multi-role casting, mix, review barrier and one vot
  await act('loaded',{},'other');assert.ok(d.start<deadline);assert.equal(d.loaded,undefined);
  await act('poll');await act('vote',{target:multi},'third');
  assert.deepEqual(d.totals,{[multi]:1});
- await act('publish',{},'owner',201);
+ const status=async()=>(await f.call(base+'?generation='+states.owner.generation+'&publication=1')).body.publication;
+ const roomFile=(params,method='GET')=>worker.fetch(new Request('https://aifect.test'+base+'/media/mix'+params,{
+  method,headers:{Cookie:'aifect_session=other',Range:'bytes=0-15'}
+ }),f.siteEnv,{waitUntil(p){p.catch(()=>{});}});
+ const access=params('other');
+ assert.equal(await status(),undefined);
+ assert.equal((await roomFile(access)).status,404);
+ await act('publish',{},'other',403);
+ await act('results');
+ const saved=await act('publish',{},'owner',201);
+ assert.equal(await status(),'pending');
  assert.deepEqual(f.sql.prepare('SELECT volume,offset FROM video_cast WHERE take=?').get(second.id).offset,-130);
+ const {claimMix,mixInternal}=await import('../server/video-mix.js');
+ const job=await claimMix(f.siteEnv);
+ assert.equal(job.id,saved.id);assert.equal(job.parts.length,3);
+ assert.equal(job.parts[1].at,870);assert.equal(job.parts[1].volume,1.25);
+ const path='/internal/video/mix/'+job.id+'/audio';
+ const file=Buffer.concat([Buffer.from('0000ftyp'),Buffer.alloc(256)]);
+ await mixInternal(new Request('https://aifect.test'+path,{method:'PUT',body:file,
+  headers:{'content-type':'audio/mp4','content-length':String(file.length),'x-job-token':job.lease_token}}),f.siteEnv,path);
+ assert.equal(await status(),'ready');
+ await act('replay');
+ const media=await roomFile(access);
+ assert.equal(media.status,206);assert.equal(media.headers.get('content-type'),'audio/mp4');
+ assert.deepEqual(Buffer.from(await media.arrayBuffer()),file.subarray(0,16));
+ assert.equal([...f.siteEnv.BUCKET.objects.keys()].filter(k=>k.startsWith('vd/mixes/')).length,1);
+ assert.equal((await f.call(video+'/'+saved.id+'/withdraw','POST',{},'other')).status,200);
+ assert.equal(await status(),'unavailable');
+ assert.equal((await roomFile(access,'HEAD')).status,404);
+ await act('reset');
+ assert.equal((await roomFile(access)).status,409);
+});
+
+test('video room | only saved replays load one combined voice without reapplying the actor gains',async()=>{
+ const js=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
+ const part=js.slice(js.indexOf(' function showPublication('),js.indexOf(' function roomPanel('));
+ const button={disabled:false},el={mixSession:'round'},d={canPublish:true,session:'round',material:{id:'video'}};
+ const calls=[],buffer={duration:9},clock={aborter:new AbortController(),async decode(url){calls.push(url);return buffer;}};
+ const {savedRoomAudio,showPublication}=vm.runInNewContext(part+';({savedRoomAudio,showPublication})',{
+  one:()=>button,note(){},audioRequest:(signal,fn)=>fn(signal),
+  request:async()=>({dub:d,publication:'ready'})
+ });
+ const load=state=>savedRoomAudio(el,state,clock,'/room','?auth',9000);
+ assert.equal(await load({...d,canPublish:false}),null);
+ assert.equal(await load({...d,loaded:{}}),null);
+ assert.equal(await load({...d,material:{script:true}}),null);
+ assert.equal(calls.length,0);
+ showPublication(el,'round','pending');
+ assert.equal(button.disabled,true);assert.match(button.textContent,/합치는 중/);
+ assert.equal(await load(d),buffer);assert.deepEqual(calls,['/room/media/mix?auth']);
+ assert.equal(button.textContent,'저장 완료');
+ showPublication(el,'previous','failed');assert.equal(button.textContent,'저장 완료');
+ clock.decode=async()=>{throw Error('AAC unavailable');};
+ assert.equal(await load(d),null);
 });
 
 test('video room | host solo, specific requests, reset and former live room never restore simultaneous acting',async t=>{
