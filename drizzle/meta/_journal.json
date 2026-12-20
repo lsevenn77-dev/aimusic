@@ -974,6 +974,13 @@
       "when": 1797243001127,
       "tag": "0138_video_dubbing",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "6",
+      "when": 1797743268874,
+      "tag": "0139_retire_text_dubbing_catalog",
+      "breakpoints": true
     }
   ]
 }

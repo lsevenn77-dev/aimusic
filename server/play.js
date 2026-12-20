@@ -29,6 +29,8 @@ async function dubbings(env,user,{tab='latest',type='all',offset=0,limit=25,q=''
  }
  if(tab==='join'){
   where=`p.visibility='public' AND p.state IN ('recruiting','recording') AND ${count}<p.role_count
+   AND NOT EXISTS(SELECT 1 FROM admin_audit a WHERE a.id=COALESCE(p.root_id,p.id)||':original-retired'
+                  AND a.action='dubbing-catalog-retire-original')
    AND NOT EXISTS(SELECT 1 FROM dubbing_role_claims c WHERE c.project_id=p.id AND c.user_id=?)
    AND EXISTS(SELECT 1 FROM dubbing_sound_jobs j WHERE j.project_id=p.id AND j.script_key=p.script_key AND j.state='ready' AND j.output_key!='')`;
   args.push(uid);
