@@ -40,7 +40,7 @@ async function publish(env,uid,b){
 // the saved script and use the same immutable media duration for reads, uploads
 // and publication. Balance the windows to avoid a sub-100ms last WAV.
 function recordingLines(script,ms){
- if(script.lines.length||!Number.isInteger(ms)||ms<300||ms>150000)return script.lines;
+ if(script.lines.length||!Number.isInteger(ms)||ms<300||ms>300000)return script.lines;
  const count=Math.ceil(ms/48000);
  return script.roles.flatMap(({id:role},r)=>Array.from({length:count},(_,i)=>({
   id:`full_${r}_${i}`,role,start:Math.floor(ms*i/count),end:Math.floor(ms*(i+1)/count),
@@ -143,7 +143,7 @@ async function catalog(env,uid,q){
   ${q.get('guide')==='1'?"AND json_extract(j.info,'$.guide')=1":''}
   ${q.get('bg')==='1'?"AND json_extract(j.info,'$.mr')=1":''}
   ${q.get('favorite')==='1'?'AND '+favorite:''}`;
- const [min,max]=q.get('length')==='short'?[0,30000]:q.get('length')==='mid'?[30001,90000]:q.get('length')==='long'?[90001,150000]:[0,150000];
+ const [min,max]=q.get('length')==='short'?[0,30000]:q.get('length')==='mid'?[30001,90000]:q.get('length')==='long'?[90001,300000]:[0,300000];
  const args=[uid,kind,version,(q.get('q')||'').slice(0,100),(q.get('genre')||'').slice(0,100),(q.get('language')||'').slice(0,20),Math.min(8,Math.max(0,parseInt(q.get('roles'))||0)),min,max];
  const order=q.get('sort')==='popular'?'likes DESC,':q.get('sort')==='shortest'?length+' ASC,':'';
  const items=await rows(env,baseSQL+filter+` ORDER BY ${order}p.created DESC,p.rowid DESC LIMIT 31 OFFSET ?10`,...args,offset);

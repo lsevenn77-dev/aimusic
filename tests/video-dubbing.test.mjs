@@ -92,8 +92,8 @@ test('video | one shared source, immutable branching casting, consent, versionin
 });
 test('video | upload, duplicate jobs, lease, cancellation, no stale writes',async t=>{
  const f=await httpFixture(t),url='/api/video/jobs';
- const spec={sha256:'a'.repeat(64),from:0,ms:150000,guide:true,stt:true,mr:false,rights:true};
- assert.equal((await f.call(url,'POST',{...spec,ms:150001})).status,400);
+ const spec={sha256:'a'.repeat(64),from:0,ms:300000,guide:true,stt:true,mr:false,rights:true};
+ assert.equal((await f.call(url,'POST',{...spec,ms:300001})).status,400);
  const job=(await f.call(url,'POST',spec)).body.id;
  assert.ok(job);assert.equal((await f.call(url,'POST',spec)).body.id,job);
  const r=await fetch(f.origin+url+'/'+job+'/source',{method:'PUT',headers:{Cookie:'aifect_session=owner',Origin:f.origin,'Content-type':'video/mp4'},body:'temporary bytes'});assert.equal(r.status,200,await r.text());
@@ -304,7 +304,7 @@ test('video | estimate separates transfer, queue and measured processing without
  const f=await httpFixture(t),now=Math.floor(Date.now()/1000),api='/api/video/jobs/';
  const url=api+'estimate?ms=90000&stt=1&guide=1';
  assert.equal((await f.call(url,'GET',null,'')).status,401);
- for(const ms of ['','200','150001','Infinity','1.5'])assert.equal((await f.call(api+'estimate?ms='+ms)).status,400);
+ for(const ms of ['','200','300001','Infinity','1.5'])assert.equal((await f.call(api+'estimate?ms='+ms)).status,400);
  const base=(await f.call(url)).body;
  assert.equal(base.ahead,0);assert.equal(base.measured,false);assert.ok(base.wait>0);
  assert.ok((await f.call(url+'&mr=1')).body.seconds>base.seconds);
@@ -1038,7 +1038,7 @@ test('video | a 71.3s subtitle-free recording round-trips every sample as one pe
 test('video | empty scripts have gapless full-length windows per role at WAV boundaries, scripted clips are unchanged',async t=>{
  const f=await httpFixture(t),previous=await seed(f,2);
  assert.equal((await f.call(video+'/'+previous)).body.recordingLines,undefined);
- for(const ms of [300,48000,48001,96001,150000]){
+ for(const ms of [300,48000,48001,96001,150000,300000]){
   f.sql.prepare('UPDATE video_jobs SET info=? WHERE id=?').run(JSON.stringify({ms}),'job');
   const {body}=await f.call(video,'POST',{...data(2),previous,lines:[]});
   const p=(await f.call(video+'/'+body.id)).body;

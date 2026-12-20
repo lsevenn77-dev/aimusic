@@ -4,7 +4,7 @@ import {videoTiming} from './video-timing.js';
 import {hash} from './auth.js';
 import {put,objectResponse} from './storage.js';
 
-const formats={movie:['video/mp4',40000000],guide:['audio/mp4',3000000],poster:['image/webp',1500000]};
+const formats={movie:['video/mp4',80000000],guide:['audio/mp4',3000000],poster:['image/webp',1500000]};
 const input=j=>'vd/tmp/'+j.id+'/source';
 const key=(job,part)=>'vd/media/'+job+'/'+part;
 export const media=(req,env,job,part)=>objectResponse(req,env,key(job,part),formats[part][0],false,{allowMirror:false});
@@ -47,14 +47,14 @@ export async function jobs(req,env,uid,jid,op){
  const params=new URL(req.url).searchParams;
  if(req.method==='GET'&&jid==='estimate'&&!op){
   const ms=Number(params.get('ms'));
-  if(!Number.isInteger(ms)||ms<300||ms>150000)fail(400,'사용 길이는 0.3초에서 150초 사이로 선택해 주세요.');
+  if(!Number.isInteger(ms)||ms<300||ms>300000)fail(400,'사용 길이는 0.3초에서 300초(5분) 사이로 선택해 주세요.');
   return json(await videoTiming(env,{ms,guide:params.get('guide')==='1',stt:params.get('stt')==='1',mr:params.get('mr')==='1'}));
  }
  if(!jid&&req.method==='POST'){
   await canUpload(env,uid);
   const {sha256,from,ms,guide,mr,stt,rights}=await req.json();
-  if(rights!==true||![guide,mr,stt].every(v=>typeof v==='boolean')||!/^[a-f0-9]{64}$/.test(sha256)||!Number.isInteger(from)||from<0||from>86400000||!Number.isInteger(ms)||ms<300||ms>150000)
-   fail(400,'이용 권한과 0.3~150초 사용 구간을 확인해 주세요.');
+  if(rights!==true||![guide,mr,stt].every(v=>typeof v==='boolean')||!/^[a-f0-9]{64}$/.test(sha256)||!Number.isInteger(from)||from<0||from>86400000||!Number.isInteger(ms)||ms<300||ms>300000)
+   fail(400,'이용 권한과 0.3~300초(5분) 사용 구간을 확인해 주세요.');
   const options=JSON.stringify({sha256,from,ms,guide,mr,stt}),fingerprint=await hash(options);
   const previous=await one(env,'SELECT * FROM video_jobs WHERE owner=? AND fingerprint=?',uid,fingerprint);
   if(previous)return json(await inspect(env,previous));
@@ -137,7 +137,7 @@ export async function videoInternal(req,env,path){
  }else if(op==='fail'){
   await run(env,"UPDATE video_jobs SET state='failed',error=?,lease=NULL,updated=? WHERE id=? AND lease=?",String(b.reason||'처리 실패').slice(0,140),now(),jid,token);
  }else if(op==='finish'){
-  if(!Number.isInteger(b.ms)||b.ms<300||b.ms>150000||Math.abs(opt.ms-b.ms)>120||b.video!=='h264'||!['aac','silent'].includes(b.audio)||!(b.fps>0&&b.fps<=30.001)||!(Math.max(b.width,b.height)<=1280&&Math.min(b.width,b.height)<=720&&Math.min(b.width,b.height)>0)||b.guide&&!opt.guide)fail(400,'영상 규격을 확인해 주세요.');
+  if(!Number.isInteger(b.ms)||b.ms<300||b.ms>300000||Math.abs(opt.ms-b.ms)>120||b.video!=='h264'||!['aac','silent'].includes(b.audio)||!(b.fps>0&&b.fps<=30.001)||!(Math.max(b.width,b.height)<=1280&&Math.min(b.width,b.height)<=720&&Math.min(b.width,b.height)>0)||b.guide&&!opt.guide)fail(400,'영상 규격을 확인해 주세요.');
   const sizes={};
   for(const part of ['movie','poster',...(b.guide?['guide']:[])]){
    const obj=await env.BUCKET.head(key(jid,part));if(!obj||!obj.size||obj.size>formats[part][1])fail(400,'처리 결과가 누락되었습니다.');sizes[part]=obj.size;

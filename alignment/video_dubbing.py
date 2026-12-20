@@ -33,7 +33,7 @@ def process(root,opt,previous,progress):
         if hashlib.file_digest(f,'sha256').hexdigest()!=opt['sha256']: raise ValueError('업로드한 파일이 달라졌습니다.')
     video,audio,duration=probe(source)
     length=opt['ms']/1000
-    if not .3<=length<=150 or opt['from']/1000+length>duration+.08: raise ValueError('150초 이내의 유효한 구간을 선택해 주세요.')
+    if not .3<=length<=300 or opt['from']/1000+length>duration+.08: raise ValueError('300초(5분) 이내의 유효한 구간을 선택해 주세요.')
     clip=[*SAFE,'-ss',str(opt['from']/1000),'-i',str(source)]
     trim=['-t',str(length),'-sn','-dn','-map_metadata','-1']
     progress('captions')
@@ -67,7 +67,7 @@ def process(root,opt,previous,progress):
            '-b:v','1450k','-maxrate','1600k','-bufsize','2800k','-fpsmax','30','-movflags','+faststart',str(video_path))
     v,a,seconds=probe(video_path)
     fps=float(Fraction(v['avg_frame_rate']))
-    if video_path.stat().st_size>40000000 or seconds>150.0001 or fps>30.001 or (a and not mr) or v['codec_name']!='h264':
+    if video_path.stat().st_size>80000000 or seconds>300.0001 or fps>30.001 or (a and not mr) or v['codec_name']!='h264':
         raise ValueError('압축 결과가 규격을 벗어났습니다.')
     ffmpeg('-ss',str(min(.2,seconds/3)),'-i',str(video_path),'-frames:v','1','-c:v','libwebp','-quality','80',str(root/'poster.webp'))
     return dict(ms=round(seconds*1000),width=v['width'],height=v['height'],video=v['codec_name'],audio=a['codec_name'] if a else 'silent',

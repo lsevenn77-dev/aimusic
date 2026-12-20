@@ -317,8 +317,8 @@ const VideoDubbing=(()=>{
   registerRouteCleanup(()=>{stop=true;clearTimeout(previewTimer);URL.revokeObjectURL(src);});
   el.innerHTML=title('영상 등록')+`<div class="vd-columns"><section><video playsinline controls></video>
    <label>영상 파일<input type="file" name="file" accept="video/mp4,video/webm,video/quicktime"></label>
-   <div class="vd-row"><label>시작(초)<input type="number" name="from" min="0" step=".01" value="0"></label><label>사용 길이(초)<input type="number" name="ms" min=".3" max="150" step=".01" value="15"></label></div>
-   <small>MP4 · MOV · WebM, 최대 96MB. 사용할 구간은 150초 이내로 선택해 주세요.</small>
+   <div class="vd-row"><label>시작(초)<input type="number" name="from" min="0" step=".01" value="0"></label><label>사용 길이(초)<input type="number" name="ms" min=".3" max="300" step=".01" value="15"></label></div>
+   <small>MP4 · MOV · WebM, 최대 96MB. 사용할 구간은 300초(5분) 이내로 선택해 주세요.</small>
    <div class="vd-row">${checked('stt','자동 자막',true)}${checked('mr','MR로 배경음 유지')}${checked('guide','원본 가이드 제공')}</div>
    ${checked('rights','영상·음악·대사와 더빙, 선택한 가이드의 이용 허락을 받았습니다.')}
    <div class="vd-job-time" hidden><div><strong role="status"></strong><b></b></div><progress aria-label="영상 파일 전송" max="100" hidden></progress><small></small></div>
@@ -348,7 +348,7 @@ const VideoDubbing=(()=>{
    if(stop||btn('process').disabled)return;
    const ticket=++revision,options=settings();
    clearTimeout(previewTimer);plan=null;panel.hidden=true;
-   if(!file||file.size>96000000||!(options.ms>=300&&options.ms<=150000))return;
+   if(!file||file.size>96000000||!(options.ms>=300&&options.ms<=300000))return;
    btn('retry').hidden=true;
    previewTimer=setTimeout(async()=>{
     try{
@@ -430,7 +430,7 @@ const VideoDubbing=(()=>{
   input(el,'file').onchange=()=>{
    file=input(el,'file').files[0];preview();note(el,'');if(!file)return;
    job=null;edit.hidden=true;URL.revokeObjectURL(src);v.src=src=URL.createObjectURL(file);
-   v.onloadedmetadata=()=>{input(el,'ms').value=Math.min(150,Math.floor(v.duration*100)/100);v.onloadedmetadata=null;preview();};
+   v.onloadedmetadata=()=>{input(el,'ms').value=Math.min(300,Math.floor(v.duration*100)/100);v.onloadedmetadata=null;preview();};
   };
   async function watch(){
    const options=settings();
