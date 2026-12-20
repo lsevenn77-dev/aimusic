@@ -142,6 +142,94 @@ function videoCastHeadroom(layers,ms){
  }
  return curve;
 }
+// The timed take contract is mono PCM16 at 48 kHz. Process a copy of those
+// exact frames, not the device-rate monitor, and leave the original intact.
+function videoTakeSamples(bytes){
+ const view=new DataView(bytes.buffer,bytes.byteOffset+44,bytes.byteLength-44);
+ const samples=new Float32Array(view.byteLength/2);
+ for(let i=0;i<samples.length;i++)samples[i]=view.getInt16(i*2,true)/32768;
+ return samples;
+}
+function videoVocalChunk(worker,take,settings,join,signal){
+ const samples=videoTakeSamples(take.bytes);
+ return new Promise((resolve,reject)=>{
+  const fail=()=>end(Error('목소리 효과를 적용하지 못했습니다. 다시 시도하거나 원음을 선택해 주세요.'));
+  const cancel=()=>end(new DOMException('녹음 화면을 닫았습니다.','AbortError'));
+  const timer=setTimeout(fail,30000);
+  function end(error,output){
+   clearTimeout(timer);
+   signal.removeEventListener('abort',cancel);
+   worker.onmessage=worker.onerror=worker.onmessageerror=null;
+   if(error)reject(error);else resolve(output);
+  }
+  worker.onmessage=({data})=>{
+   if(!data?.dubbing||!(data.samples instanceof Float32Array)||data.samples.length*2+44!==take.bytes.length)return fail();
+   end(null,data.samples);
+  };
+  worker.onerror=worker.onmessageerror=fail;
+  signal.addEventListener('abort',cancel,{once:true});
+  try{worker.postMessage({dubbing:true,join,sampleRate:48000,samples,mix:settings},[samples.buffer]);}
+  catch{fail();}
+ });
+}
+class VideoDubVocals {
+ constructor(){this.select('original');}
+ get enabled(){return this.mix.preset!=='original';}
+ select(id,strength){
+  this.base=id;
+  this.mix=AifectKaraoke.recordingPresetMix({tone:0,noise:0},id,strength);
+  this.cache=new WeakMap();
+ }
+ change(key,value){
+  if(key==='strength')return this.select(this.base,value);
+  this.mix=AifectKaraoke.editVocalMix(this.mix,key,value);
+  this.cache=new WeakMap();
+ }
+ // Only the actor's new takes enter here. A continuous take may have been
+ // split for upload. Carry the same processor across those boundaries only.
+ async render(files,signal,context,progress){
+  if(!this.enabled)return files;
+  let worker,previous,first,count=0;
+  const ordered=[...files].sort((a,b)=>a.start-b.start);
+  const runs=[];
+  for(const take of ordered){
+   if(!previous||previous.session!==take.session||previous.role!==take.role||
+     previous.start+(previous.bytes.length-44)/96!==take.start)runs.push([]);
+   runs.at(-1).push(take);
+   previous=take;
+  }
+  try{
+   for(const run of runs){
+    first=run[0];
+    if(run.every(t=>this.cache.get(t)?.first===first)){count+=run.length;continue;}
+    worker??=new Worker('/vocal-render-worker.js?v=20261220-dub');
+    for(const take of run){
+     signal.throwIfAborted();
+     progress?.(count,files.length);
+     const samples=await videoVocalChunk(worker,take,this.mix,take!==first,signal);
+     videoApplyLevel(samples,48000,1);
+     const bytes=AifectKaraoke.encodeWav([samples],48000);
+     // An upload ID belongs to one rendered waveform. Never let an earlier
+     // partial upload stand in for a new effect or a new recording.
+     this.cache.set(take,{first,file:{...take,bytes,buffer:undefined,id:undefined}});
+     count++;
+    }
+   }
+   signal.throwIfAborted();
+   return files.map(take=>{
+    const {file}=this.cache.get(take);
+    if(!context)return file;
+    // Materialize preview buffers only while listening. Decode the exact
+    // saved waveform so even a 44.1 kHz device hears the uploaded take.
+    const samples=videoTakeSamples(file.bytes);
+    const buffer=context.createBuffer(1,samples.length,48000);
+    buffer.copyToChannel(samples,0);
+    return {...take,buffer,bytes:file.bytes,id:file.id};
+   });
+  }finally{worker?.terminate();}
+ }
+}
+
 class VideoDubClock {
  constructor(video,tick=()=>{}){
   this.video=video;this.tick=tick;this.layers=[];this.voices=[];this.aborter=new AbortController();

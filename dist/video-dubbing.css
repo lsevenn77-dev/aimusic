@@ -300,6 +300,29 @@
 .vd .vd-lines button[aria-pressed=true] small,.vd .vd-lines i{color:var(--vd-accent);font-style:normal}
 .vd .vd-lines button:disabled[aria-pressed=true]{opacity:1}
 .vd .vd-review:not(:has(button:not([hidden]))){display:none}
+/* Use the same panel and selected state as the timeline. Keep the presets
+   next to review on phones as well as inside the room's recording stage. */
+.vd .vd-rec .vd-vocals{margin:12px 0;padding:14px 16px 0;background:var(--ds-panel,#151b25);border:1px solid var(--vd-border);border-radius:var(--ds-radius-card,16px)}
+.vd .vd-voice-title{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin-bottom:12px}
+.vd .vd-voice-title h2{margin:0;font-size:16px}
+.vd .vd-voice-title :is(.vd-check,small){margin:0;font-size:13px;gap:7px}
+.vd .vd-voice-presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.vd .vd-voice-presets button{padding:6px 2px;min-height:44px;font-size:14px;white-space:nowrap}
+.vd .vd-voice-presets button[aria-pressed=true]{color:var(--vd-accent);border-color:currentColor;background:color-mix(in srgb,var(--vd-accent) 12%,var(--vd-bg))}
+.vd .vd-voice-hint small{font-size:13px;margin:10px 0}
+.vd .vd-vocals details{padding:0}
+.vd .vd-vocals summary{font-size:14px;padding:12px 0}
+.vd .vd-vocals summary span{color:var(--vd-accent);float:right}
+.vd .vd-voice-knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px 24px;padding-bottom:14px}
+.vd .vd-voice-knobs label{min-width:0;margin:0;gap:4px}
+.vd .vd-voice-knobs label:has(input:disabled){opacity:.55}
+.vd .vd-voice-knobs input{margin:0;width:100%}
+@media(max-width:560px){
+ .vd .vd-rec .vd-vocals{padding:12px 10px 0}
+ .vd .vd-voice-presets{gap:5px}
+ .vd .vd-voice-presets button{font-size:13px}
+}
+@media(max-width:355px){.vd .vd-voice-presets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .vd .vd-mic summary{min-height:44px;line-height:44px}
 .vd .vd-watch progress,.vd .vd-progress progress,.vd .vd-roster-head progress,.vd .vd-finale progress{appearance:none;border:0;border-radius:4px;overflow:hidden;background:#2b3444;height:5px}
 .vd progress::-webkit-progress-bar{background:#2b3444}
