@@ -1,3 +1,4 @@
+import {KaraokeHall} from './karaoke-hall.js';
 import {RoomReverb,roomGain,restoreRoomMix} from './room-reverb.js';
 const thresholds=[0,.004,.008,.016,.032];
 const clamp=(x,a,b)=>Number.isFinite(x)?Math.max(a,Math.min(b,x)):a;
@@ -7,7 +8,7 @@ export const vocalPresets=[
  {id:'studio',name:'스튜디오',description:'또렷한 목소리와 짧고 부드러운 울림'},
  {id:'hall',name:'홀',description:'넓은 공간에서 부르는 듯한 긴 울림'}
 ];
-const customValues=m=>({echo:clamp(m.echo??0,0,.65),room:clamp(m.room??0,0,1),size:clamp(m.size??.5,0,1),tone:clamp(m.tone??0,-1,2),noise:Math.round(clamp(m.noise??0,0,4))});
+const customValues=m=>({roomModel:m.roomModel==='sing-c'?'sing-c':'classic',echo:clamp(m.echo??0,0,.65),room:clamp(m.room??0,0,1),size:clamp(m.size??.5,0,1),tone:clamp(m.tone??0,-1,2),noise:Math.round(clamp(m.noise??0,0,4))});
 export function editVocalMix(mix,key,value){
  const next={...mix,[key]:value};if(['echo','room','size','tone'].includes(key))next.preset='custom';
  if(next.preset==='custom')next.custom=customValues(next);return next;
@@ -17,13 +18,18 @@ export function presetMix(mix,id,strength=.5){
  if(id==='custom'){const custom=customValues(mix.custom||mix);return {...mix,...custom,custom,preset:'custom',roomScaleVersion:2};}
  if(!vocalPresets.some(p=>p.id===id))return {...mix,preset:'custom'};
  const a=clamp(strength,0,1),p={original:[0,0,.5,0],karaoke:[.24,.65,.55,.65],studio:[.025,.3,.15,1],hall:[.07,.9,.95,.7]}[id];
- return {...mix,preset:id,strength:a,echo:p[0]*a,room:p[1]*a,size:p[2],tone:p[3]*a,roomScaleVersion:2};
+ return {...mix,preset:id,roomModel:'classic',strength:a,echo:p[0]*a,room:p[1]*a,size:p[2],tone:p[3]*a,roomScaleVersion:2};
+}
+// Only song recording opts in. Rooms, voice chat and unversioned drafts keep the old sound.
+export function recordingPresetMix(mix,id,strength=id==='karaoke'?.6:.5){
+ const next=presetMix(mix,id,strength);
+ return id==='karaoke'?{...next,roomModel:'sing-c',echo:0,room:next.strength,size:.65,tone:mix.tone??0}:next;
 }
 export const defaultVocalMix=()=>presetMix({offset:80,voice:1,mr:1,partner:1,noise:2,pitchCorrection:0},'studio',.5);
 export function restoreVocalMix(mix={}){
  const m=restoreRoomMix(mix);if(m.custom)m.custom=customValues(m.custom);
  // Existing custom drafts keep their exact effect values, including noise off.
- return {...m,pitchCorrection:0,preset:vocalPresets.some(p=>p.id===m.preset)?m.preset:'custom',strength:clamp(m.strength??.5,0,1),tone:clamp(m.tone??0,-1,2),size:clamp(m.size??.5,0,1),noise:Math.round(clamp(m.noise??0,0,4))};
+ return {...m,roomModel:m.roomModel==='sing-c'?'sing-c':'classic',pitchCorrection:0,preset:vocalPresets.some(p=>p.id===m.preset)?m.preset:'custom',strength:clamp(m.strength??.5,0,1),tone:clamp(m.tone??0,-1,2),size:clamp(m.size??.5,0,1),noise:Math.round(clamp(m.noise??0,0,4))};
 }
 // RBJ Butterworth high-pass, two sections. Coefficients are precomputed off the audio path.
 class HighPass {
@@ -76,13 +82,38 @@ export class VocalTone {
  }
 }
 export class VocalProcessor {
- constructor(rate,mix={}){this.noise=new NoiseCleaner(rate);this.tone=new VocalTone(rate);this.room=new RoomReverb(rate);this.echo=new Float32Array(Math.round(rate*.235));this.at=0;this.echoLevel=0;this.roomLevel=0;this.size=.5;this.ramp=1-Math.exp(-1/(rate*.015));this.update(mix);}
- update(m){this.mix={echo:clamp(m.echo??0,0,.65),room:clamp(m.room??0,0,1),size:clamp(m.size??.5,0,1),tone:clamp(m.tone??0,-1,2),noise:Math.round(clamp(m.noise??0,0,4))};}
+ constructor(rate,mix={}){this.rate=rate;this.side=0;this.hall=null;this.noise=new NoiseCleaner(rate);this.tone=new VocalTone(rate);this.room=new RoomReverb(rate);this.echo=new Float32Array(Math.round(rate*.235));this.at=0;this.echoLevel=0;this.roomLevel=0;this.size=.5;this.ramp=1-Math.exp(-1/(rate*.015));this.update(mix);}
+ update(m){
+  if(m.roomModel==='sing-c'){
+   // 'sing-c' is the persisted singing insert ID. Here the existing
+   // echo slider blends between two room responses, not a delayed copy.
+   const blend=clamp(m.echo??0,0,.65)/.65;
+   if(this.hall)this.hall.update(m.room,m.size,blend);
+   else this.hall=new KaraokeHall(this.rate,m.room,m.size,blend);
+  }else this.hall=null;
+  this.side=0;
+  this.mix={echo:clamp(m.echo??0,0,.65),room:clamp(m.room??0,0,1),size:clamp(m.size??.5,0,1),tone:clamp(m.tone??0,-1,2),noise:Math.round(clamp(m.noise??0,0,4))};}
  process(input){
   const m=this.mix,dry=this.tone.process(this.noise.process(Number.isFinite(input)?clamp(input,-1,1):0,m.noise),m.tone);
   this.echoLevel+=(m.echo-this.echoLevel)*this.ramp;this.roomLevel+=(roomGain(m.room)-this.roomLevel)*this.ramp;this.size+=(m.size-this.size)*this.ramp;
-  const delayed=this.echo[this.at];this.echo[this.at]=dry+delayed*.32;if(++this.at===this.echo.length)this.at=0;
+  const delayed=this.echo[this.at];this.echo[this.at]=this.hall?0:dry+delayed*.32;if(++this.at===this.echo.length)this.at=0;
+  if(this.hall){
+   const mid=this.hall.process(dry);
+   this.side=this.hall.side;
+   return mid;
+  }
   return dry+delayed*this.echoLevel+this.room.process(dry,this.size)*this.roomLevel;
  }
 }
 export function renderVocals(input,rate,mix){const processor=new VocalProcessor(rate,mix),out=new Float32Array(input.length);for(let i=0;i<input.length;i++)out[i]=processor.process(input[i]);return out;}
+
+// A mono dry take is always retained. Widen the monitored/rendered copy only.
+export function renderVocalChannels(input,rate,mix){
+ if(mix.roomModel!=='sing-c')return [renderVocals(input,rate,mix)];
+ const fx=new VocalProcessor(rate,mix),left=new Float32Array(input.length),right=new Float32Array(input.length);
+ for(let i=0;i<input.length;i++){
+  const mid=fx.process(input[i]);
+  left[i]=mid+fx.side;right[i]=mid-fx.side;
+ }
+ return [left,right];
+}

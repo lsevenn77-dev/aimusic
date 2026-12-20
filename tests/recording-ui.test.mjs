@@ -156,8 +156,28 @@ test('live space tiles keep preset IDs, remember adjusted strengths and restore 
  run("sing.mix=spacePreset(sing.mix,'hall',.78);sing.mix=spacePreset(sing.mix,'original');rememberRecordingSpace(control)");
  assert.equal(run("preferredRecordingMix('singer').preset"),'original');
  assert.equal(run("spacePreset(preferredRecordingMix('singer'),'hall').strength"),.78);
- assert.equal(run("preferredRecordingMix('other').preset"),'studio');
- run("sing.mix=K().editVocalMix(spacePreset(sing.mix,'custom'),'room',.64);sing.mix=K().editVocalMix(sing.mix,'tone',.21);sing.mix=spacePreset(sing.mix,'original');rememberRecordingSpace(control)");
+ const fresh=run("preferredRecordingMix('other')");
+ assert.equal(fresh.preset,'karaoke');assert.equal(fresh.roomModel,'sing-c');assert.equal(fresh.room,.6);assert.equal(fresh.echo,0);
+ run("sing.owner='other';sing.mix=preferredRecordingMix('other');sing.mix=K().editVocalMix(sing.mix,'echo',.19);rememberRecordingSpace(control)");
+ assert.equal(run("preferredRecordingMix('other').echo"),.19);assert.equal(run("preferredRecordingMix('other').roomModel"),'sing-c');
+ run("sing.owner='singer';sing.mix=K().editVocalMix(spacePreset(sing.mix,'custom'),'room',.64);sing.mix=K().editVocalMix(sing.mix,'tone',.21);sing.mix=spacePreset(sing.mix,'original');rememberRecordingSpace(control)");
  const custom=run("spacePreset(preferredRecordingMix('singer'),'custom')");
  assert.equal(custom.room,.64);assert.equal(custom.tone,.21);
+});
+
+test('live song settings let the singer blend D and E without recalling an old custom preset',()=>{
+ const slider={hidden:true};
+ const ctx=sandbox({document:{querySelectorAll:key=>key==='[data-live-echo]'?[slider]:[]}});
+ const run=code=>vm.runInContext(code,ctx);
+ run("sing={mix:preferredRecordingMix('fresh')}");
+ const html=run("liveSpaceControlsHTML(sing.mix)");
+ assert.match(html,/max="0.65" step="0.001"[^>]+data-mix="echo"/);
+ run("refreshEffectControls()");
+ assert.equal(slider.hidden,false);
+ run("sing.mix=K().editVocalMix(sing.mix,'echo',.65);refreshEffectControls()");
+ assert.equal(slider.hidden,false);
+ assert.equal(run('sing.mix.roomModel'),'sing-c');
+ assert.equal(run('sing.mix.echo'),.65);
+ run("sing.mix=K().recordingPresetMix(sing.mix,'studio');refreshEffectControls()");
+ assert.equal(slider.hidden,true);
 });

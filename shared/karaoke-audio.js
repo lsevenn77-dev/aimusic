@@ -2,7 +2,7 @@
 export {roomGain,roomImpulse,restoreRoomMix} from './room-reverb.js';
 export {punchLyricLines,punchLyricRange,punchClock,punchCountdown,planPunch,capturedPunch,analyzePunch} from './punch-recording.js';
 export {MIN_COVER_SECONDS} from './recording-window.js';
-export {vocalPresets,presetMix,editVocalMix,defaultVocalMix,restoreVocalMix,VocalProcessor,renderVocals} from './vocal-effects.js';
+export {vocalPresets,presetMix,editVocalMix,defaultVocalMix,restoreVocalMix,VocalProcessor,renderVocals,renderVocalChannels,recordingPresetMix} from './vocal-effects.js';
 import {NoiseCleaner} from './vocal-effects.js';
 
 // Singing, preview and final mixing run at 32 kHz to keep phone memory low.

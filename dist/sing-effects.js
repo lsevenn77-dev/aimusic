@@ -1,6 +1,6 @@
 // Always process the dry take; retired pitch-correction settings cannot alter playback.
 const vocalPlaybackBuffer=s=>s.voice;
-const vocalEffectKey=m=>JSON.stringify([m.noise,m.echo,m.room,m.size,m.tone]);
+const vocalEffectKey=m=>JSON.stringify([m.roomModel,m.noise,m.echo,m.room,m.size,m.tone]);
 function cancelVocalEffects(s){
  clearTimeout(s?.effectTimer);if(!s?.effectJob)return;const job=s.effectJob;s.effectJob=null;job.worker.terminate();job.reject(Object.assign(new Error('효과 설정이 변경되었습니다.'),{cancelled:true}));
 }
@@ -9,14 +9,14 @@ async function prepareVocalEffects(s,source=vocalPlaybackBuffer(s)){
  const key=vocalEffectKey(s.mix);
  if(s.processed?.source===source&&s.processed.key===key)return s.processed.buffer;
  if(s.effectJob?.source===source&&s.effectJob.key===key)return s.effectJob.promise;
- cancelVocalEffects(s);const worker=new Worker('/vocal-render-worker.js?v=20261017-tone-range'),job={worker,source,key};
+ cancelVocalEffects(s);const worker=new Worker('/vocal-render-worker.js?v=20261220-sing-de'),job={worker,source,key};
  s.effectJob=job;
  const result=new Promise((resolve,reject)=>{
   job.reject=reject;worker.onerror=()=>reject(new Error('미리 듣기 효과를 준비하지 못했습니다. 다시 재생해 주세요.'));
   worker.onmessage=({data})=>{try{
    if(data.error){reject(new Error(data.error));return;}
    if(sing!==s||s.effectJob!==job||(vocalPlaybackBuffer(s)!==source&&s.pendingPunch?.voice!==source)||vocalEffectKey(s.mix)!==key){reject(Object.assign(new Error('효과 설정이 변경되었습니다.'),{cancelled:true}));return;}
-   const buffer=s.ctx.createBuffer(1,data.samples.length,source.sampleRate);buffer.copyToChannel(data.samples,0);s.processed={key,source,buffer};resolve(buffer);
+   const buffer=s.ctx.createBuffer(data.right?2:1,data.samples.length,source.sampleRate);buffer.copyToChannel(data.samples,0);if(data.right)buffer.copyToChannel(data.right,1);s.processed={key,source,buffer};resolve(buffer);
   }catch(error){reject(error);}};
   const samples=source.getChannelData(0).slice();worker.postMessage({samples,sampleRate:source.sampleRate,mix:{...s.mix}},[samples.buffer]);
  });

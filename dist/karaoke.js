@@ -243,7 +243,7 @@ function spaceEffectsHTML(m,live=false){
   <div class="studio-space-presets" role="group" aria-label="목소리 효과 선택">${presets.map(([id,name])=>vocalPresetButtonHTML(id,name,m.preset===id)).join('')}</div>
   ${live?liveSpaceControlsHTML(m):`<div class="studio-extra-presets">${vocalPresetButtonHTML('original','원음',m.preset==='original')}</div>${reviewSpaceControlsHTML(m)}`}</section>`;
 }
-function liveSpaceControlsHTML(m){return `<div data-preset-strength>${studioRangeHTML(m,'strength','효과 강도',0,1,.01)}</div><div data-post-custom hidden>${studioRangeHTML(m,'room','잔향감',0,1,.01)}${studioRangeHTML(m,'size','룸 크기',0,1,.01)}${studioRangeHTML(m,'tone','음색 선명도',-1,2,.01)}</div>`;}
+function liveSpaceControlsHTML(m){return `<div data-live-echo hidden>${studioRangeHTML(m,'echo','에코 효과',0,.65,.001)}</div><div data-preset-strength>${studioRangeHTML(m,'strength','효과 강도',0,1,.01)}</div><div data-post-custom hidden>${studioRangeHTML(m,'room','잔향감',0,1,.01)}${studioRangeHTML(m,'size','룸 크기',0,1,.01)}${studioRangeHTML(m,'tone','음색 선명도',-1,2,.01)}</div>`;}
 function reviewSpaceControlsHTML(m){return `<p class="field-help" data-preset-description></p><div data-preset-strength>${studioRangeHTML(m,'strength','효과 강도',0,1,.01)}</div><details class="sing-effect-details" data-custom-controls><summary>사용자 설정</summary>${studioRangeHTML(m,'echo','에코 효과',0,.65,.001)}${studioRangeHTML(m,'size','룸 크기',0,1,.01)}${studioRangeHTML(m,'room','리버브 강도',0,1,.01)}</details>`;}
 const singStartHTML=(message='')=>`${message?`<p class="form-error">${esc(message)}</p>`:''}${nativeSinging()?`<p class="field-help">에코 · 룸 리버브와 실시간 이어폰 청음을 지원합니다.</p><button class="primary-button" data-sing-start>${icon('mic')} 노래방 열기</button>`:''}`;
 
@@ -387,7 +387,7 @@ async function resumeSingContext(s){
 async function prepareVocalContext(s){
  const ctx=await resumeSingContext(s);
  if(!s.vocalWorklet){
-  s.vocalPreparation||=ctx.audioWorklet.addModule('/vocal-worklet.js?v=20261117-space-bypass');
+  s.vocalPreparation||=ctx.audioWorklet.addModule('/vocal-worklet.js?v=20261220-sing-de');
   try{await s.vocalPreparation;s.vocalWorklet=true;}finally{s.vocalPreparation=null;}
  }
  return ctx;
@@ -615,21 +615,22 @@ function renderSingPanel(){
  panel.innerHTML=sing.voice?reviewHTML(sing.mix):singStartHTML();bindMixControls();if(sing.voice){bindReview();bindStudioEditor();}updateTransport();
 }
 function refreshEffectControls(){
- const m=sing.mix;document.querySelectorAll('[data-post-custom]').forEach(v=>v.hidden=m.preset!=='custom');document.querySelectorAll('[data-custom-controls]').forEach(v=>{if(!v.closest('.studio-editor-inspector'))v.open=m.preset==='custom';});document.querySelectorAll('[data-preset-strength]').forEach(v=>v.hidden=m.preset==='custom');document.querySelectorAll('[data-vocal-preset]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.vocalPreset===m.preset)));
+ const m=sing.mix;document.querySelectorAll('[data-live-echo]').forEach(v=>v.hidden=m.preset!=='custom'&&m.roomModel!=='sing-c');document.querySelectorAll('[data-post-custom]').forEach(v=>v.hidden=m.preset!=='custom');document.querySelectorAll('[data-custom-controls]').forEach(v=>{if(!v.closest('.studio-editor-inspector'))v.open=m.preset==='custom';});document.querySelectorAll('[data-preset-strength]').forEach(v=>v.hidden=m.preset==='custom');document.querySelectorAll('[data-vocal-preset]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.vocalPreset===m.preset)));
  document.querySelectorAll('[data-mix]').forEach(input=>{const k=input.dataset.mix;input.value=m[k]??.5;input.style.setProperty('--position',100*(Number(input.value)-Number(input.min))/(Number(input.max)-Number(input.min))+'%');document.querySelectorAll('[data-mix-label="'+k+'"]').forEach(v=>v.textContent=k==='tone'&&v.closest('[data-post-custom]')&&v.closest('#sing-live-settings,.recording-settings')?Math.round((Number(input.value)+1)/3*100)+'%':mixLabel(k,m[k]??.5));input.disabled=singBusy(sing)||k==='tone'&&!canEditPaid()||k==='partner'&&!sing.partnerStem||k==='strength'&&['original','custom'].includes(m.preset);});
  document.querySelectorAll('[data-vocal-tone]').forEach(b=>{b.setAttribute('aria-pressed',String(Number(b.dataset.vocalTone)===m.tone));b.disabled=singBusy(sing)||!canEditPaid();});
  document.querySelectorAll('[data-vocal-noise]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.vocalNoise)===m.noise)));
- document.querySelectorAll('[data-preset-description]').forEach(note=>note.textContent=K().vocalPresets.find(p=>p.id===m.preset)?.description||'사용자 설정 · 직접 조절한 효과를 사용하고 있습니다.');
+ document.querySelectorAll('[data-preset-description]').forEach(note=>note.textContent=m.preset==='karaoke'&&m.roomModel==='sing-c'?'에코를 올리면 또렷한 목소리에 울림이 더해집니다.':K().vocalPresets.find(p=>p.id===m.preset)?.description||'사용자 설정 · 직접 조절한 효과를 사용하고 있습니다.');
 }
 function applyMixChange(key){const s=sing;if(!s.settingsOpen)queueSingDraft(s);if(key==='tone')s.publishRequest=null;s.run?.effects?.update(s.mix);if(s.standbyMonitor){s.standbyMonitor.effects.update?.(s.mix);s.standbyMonitor.gain?.gain.setTargetAtTime(s.mix.voice,s.ctx.currentTime,.015);}if(s.run){s.run.voiceGain.gain.setTargetAtTime(s.mix.voice,s.ctx.currentTime,.015);s.run.gain.gain.setTargetAtTime(s.mix.mr,s.ctx.currentTime,.015);}if(s.state==='backing')s.previewMixUpdate?.(s.mix);if(s.state==='playing'){if(key==='offset'||key==='reset')previewMix(s.ctx.currentTime-s.previewAt,s.previewUntil??Infinity,{fade:s.previewFade});else{s.previewMixUpdate?.(s.mix);if(!['voice','mr','partner'].includes(key))refreshPreviewEffects(s);}}if(key==='offset'){refreshVocalGuide(s);renderDuetGuide();drawTakeWaveform();}refreshEffectControls();}
-const recordingSpaceFields=['preset','strength','presetStrengths','custom','echo','room','size','tone','noise','roomScaleVersion'];
+const recordingSpaceFields=['roomModel','preset','strength','presetStrengths','custom','echo','room','size','tone','noise','roomScaleVersion'];
 function preferredRecordingMix(owner){
- const base=K().defaultVocalMix();
+ const base=K().recordingPresetMix({...K().defaultVocalMix(),tone:0},'karaoke');
  try{
   const saved=JSON.parse(localStorage.getItem('aifect-recording-space:'+owner));
   if(!saved||!['custom',...K().vocalPresets.map(p=>p.id)].includes(saved.preset))return base;
   const space=Object.fromEntries(recordingSpaceFields.filter(key=>key in saved).map(key=>[key,saved[key]]));
-  return {...base,...K().restoreVocalMix({...base,...space})};
+  const restored=K().restoreVocalMix({...K().defaultVocalMix(),...space});
+  return restored.preset==='karaoke'?K().recordingPresetMix(restored,'karaoke',restored.strength):restored;
  }catch{return base;}
 }
 function rememberRecordingSpace(control){
@@ -639,8 +640,8 @@ function rememberRecordingSpace(control){
 }
 function spacePreset(m,id,strength){
  const presetStrengths={...m.presetStrengths,[m.preset]:m.strength};
- const level=strength??presetStrengths[id]??(id==='original'?m.strength:.5);
- const next=K().presetMix(m,id,level);
+ const level=strength??presetStrengths[id]??(id==='original'?m.strength:id==='karaoke'?.6:.5);
+ const next=K().recordingPresetMix(m,id,level);
  return {...next,presetStrengths,tone:canEditPaid()?(id==='custom'?next.tone:m.tone):0};
 }
 function bindMixControls(){
@@ -674,10 +675,12 @@ function voiceBuffer(s){
  const source=vocalPlaybackBuffer(s);
  if(s.mix.preset==='original')return source;
  const key=vocalEffectKey(s.mix);if(s.processed?.key===key&&s.processed.source===source)return s.processed.buffer;
- const buffer=s.ctx.createBuffer(1,source.length,source.sampleRate);buffer.copyToChannel(K().renderVocals(source.getChannelData(0),source.sampleRate,s.mix),0);s.processed={key,source,buffer};return buffer;
+ const channels=K().renderVocalChannels(source.getChannelData(0),source.sampleRate,s.mix);
+ const buffer=s.ctx.createBuffer(channels.length,source.length,source.sampleRate);
+ channels.forEach((data,i)=>buffer.copyToChannel(data,i));s.processed={key,source,buffer};return buffer;
 }
 function connectEffects(ctx,source,destination,m){
- const fx=new AudioWorkletNode(ctx,'aifect-vocal',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit',processorOptions:{mix:m,recording:true}});source.connect(fx).connect(destination);const nodes=[fx];nodes.update=m=>fx.port.postMessage(m);return nodes;
+ const fx=new AudioWorkletNode(ctx,'aifect-vocal',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:1,channelCountMode:'explicit',processorOptions:{mix:m,recording:true}});source.connect(fx).connect(destination);const nodes=[fx];nodes.update=m=>fx.port.postMessage(m);return nodes;
 }
 function protectOutput(ctx,connect=true){const c=ctx.createDynamicsCompressor();c.threshold.value=-3;c.knee.value=0;c.ratio.value=20;c.attack.value=.001;c.release.value=.08;if(connect)c.connect(ctx.destination);return c;}
 function scheduleTakeFade(gain,at,duration){
@@ -750,7 +753,7 @@ async function renderSung(s,onProgress,publicationMode=s.mode){
  const rate=K().MIX_RATE,from=s.crop?.start??0,until=s.crop?.end??(publicationMode==='duet'?s.mr.duration:s.voice.duration);
  const length=Math.round((until-from)*rate),off=new OfflineAudioContext(2,length,rate);
  scheduleMix(off,from,0,{...s,mode:publicationMode},until,!!s.crop);
- const out=await off.startRendering();const channels=[out.getChannelData(0),out.getChannelData(1)],top=K().peak(channels);let highest=top;if(publicationMode==='duet'&&!s.parent){const backing=backingBuffer(s);highest=Math.max(top,K().peak(Array.from({length:backing.numberOfChannels},(_,i)=>backing.getChannelData(i)))*s.mix.mr,K().peak([voiceBuffer(s).getChannelData(0)])*s.mix.voice);}
+ const out=await off.startRendering();const channels=[out.getChannelData(0),out.getChannelData(1)],top=K().peak(channels);let highest=top;if(publicationMode==='duet'&&!s.parent){const backing=backingBuffer(s);highest=Math.max(top,K().peak(Array.from({length:backing.numberOfChannels},(_,i)=>backing.getChannelData(i)))*s.mix.mr,K().peak(Array.from({length:voiceBuffer(s).numberOfChannels},(_,i)=>voiceBuffer(s).getChannelData(i)))*s.mix.voice);}
  s.exportScale=highest>.96?.96/highest:1;if(s.exportScale<1)for(const c of channels)for(let i=0;i<c.length;i++)c[i]*=s.exportScale;return encodeCoverMp3(out,{signal:s.abort?.signal,onProgress});
 }
 async function saveSung(){
