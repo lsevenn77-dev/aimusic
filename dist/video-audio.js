@@ -89,51 +89,27 @@ function videoRecoverOnset(samples,before,rate){
   if(voiced>=minimum){start=i;break;}
  }
  if(start<0)return;
- let extra=Math.min(100,frames-start+1)*step;
- const length=Math.min(samples.length,Math.max(rate,extra*4));
- const src=new Float32Array(length+extra);
- src.set(before.subarray(before.length-extra));src.set(samples.subarray(0,length),extra);
- // Spend silence first, including any unused tail on a short line. Keep
- // the full first syllable and preserve the exact audio after catch-up.
- let still=0;
- for(let j=3*step;j+step<=length+extra;j+=step){
-  if(videoFrameLevel(src,j,j+step)<=quiet){
-   still+=step;
-   if(j+2*step<=length+extra)continue;
+ // A cue at film zero cannot have an earlier timestamp. Only move a
+ // complete phrase into genuinely unused space at its end. Keep every
+ // internal pause and voiced sample, even on a sub-second cue.
+ const extra=Math.min(100,frames-start+1)*step;
+ const head=before.subarray(before.length-extra);
+ const quietTail=(pcm,from)=>{
+  for(let i=from;i<pcm.length;i+=step){
+   if(videoFrameLevel(pcm,i,Math.min(pcm.length,i+step))>quiet)return false;
   }
-  if(still>=3*step){
-   const trim=Math.min(extra,still-2*step),cut=j-trim-step;
-   src.copyWithin(cut,cut+trim,length+extra);
-   extra-=trim;
-   if(!extra){samples.set(src.subarray(0,length));return;}
-   j-=trim;
-  }
-  still=0;
- }
- // With no spare pause, use waveform-matched overlaps so that the file
- // stays on its original video clock and the last syllable is not lost.
- const fade=step,margin=step*3,span=length-2*margin-fade;
- const cuts=Math.max(1,Math.min(Math.ceil(extra/(1.4*step)),Math.floor(span/(2*fade))));
- let written=0,skip=0;
- for(let k=1;k<=cuts;k++){
-  const pos=margin+Math.round(span*k/(cuts+1));
-  const aim=Math.round(extra*k/cuts),radius=k===cuts?0:Math.round(step*.48);
-  let best=aim,error=Infinity;
-  for(let offset=Math.max(skip+1,aim-radius);offset<=Math.min(extra,aim+radius);offset+=2){
-   let sum=0;
-   for(let n=0;n<fade;n+=4){
-    const d=src[pos+skip+n]-src[pos+offset+n];sum+=d*d;
-   }
-   if(sum<error){best=offset;error=sum;}
-  }
-  samples.set(src.subarray(written+skip,pos+skip),written);
-  for(let n=0;n<fade;n++){
-   const fraction=n/(fade-1);
-   samples[pos+n]=src[pos+skip+n]*(1-fraction)+src[pos+best+n]*fraction;
-  }
-  written=pos+fade;skip=best;
- }
- samples.set(src.subarray(written+extra,length+extra),written);
+  return true;
+ };
+ // Prefer the safety frame before the attack, but don't lose a whole
+ // syllable if only that frame would displace the end of the word.
+ const pad=extra>(frames-start)*step?step:0;
+ const shift=extra-pad;
+ if(!quietTail(samples,Math.max(0,samples.length-shift))||!quietTail(head,samples.length+pad))return false;
+ const keepPad=pad&&quietTail(samples,Math.max(0,samples.length-extra))&&quietTail(head,samples.length);
+ const offset=keepPad?0:pad;
+ samples.copyWithin(extra-offset,0);
+ samples.set(head.subarray(offset,offset+samples.length));
+ return true;
 }
 class VideoDubClock {
  constructor(video,tick=()=>{}){
@@ -358,6 +334,7 @@ class VideoDubClock {
   // and pauses. No thresholding, time compression or shift of later cues.
   const starts=lines.map(l=>l.start-(l.leadMs||0));
   const parts=lines.map((l,i)=>AifectKaraoke.placeChunks(cap.chunks,cap.zero+starts[i]/1000,rate,Math.round((l.end-starts[i])*rate/1000)));
+  const earlyOverflow=new Set();
   for(let i=0;i<lines.length;i++){
    if(lines[i].leadMs||lines[i].protectPrevious)continue;
    const l=lines[i],gap=i?l.start-lines[i-1].end:Infinity;
@@ -368,7 +345,7 @@ class VideoDubClock {
    if(frames<5)continue;
    const size=frames*step;
    const before=AifectKaraoke.placeChunks(cap.chunks,start-size/rate,rate,size);
-   videoRecoverOnset(parts[i],before,rate);
+   if(videoRecoverOnset(parts[i],before,rate)===false)earlyOverflow.add(i);
   }
   const ref=autoLevel&&guide?.sampleRate===rate?guide.getChannelData(0):null;
   const reference=ref?lines.map(l=>ref.subarray(Math.round(l.start*rate/1000),Math.round(l.end*rate/1000))):[];
@@ -384,7 +361,7 @@ class VideoDubClock {
     const out=new OfflineAudioContext(1,n*48,48000),src=out.createBufferSource();
     src.buffer=buffer;src.connect(out.destination);src.start();samples=(await out.startRendering()).getChannelData(0);
    }
-   return {line:l.id,role:l.role,start:starts[i],leadMs:l.leadMs||0,level,buffer,bytes:AifectKaraoke.encodeWav([samples],48000),volume:1,offset:0};
+   return {line:l.id,role:l.role,start:starts[i],leadMs:l.leadMs||0,earlyOverflow:earlyOverflow.has(i),level,buffer,bytes:AifectKaraoke.encodeWav([samples],48000),volume:1,offset:0};
   }));
  }
  stop(){

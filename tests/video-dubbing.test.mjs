@@ -560,6 +560,18 @@ test('video | reference gain uses only my exact speaking windows, with fallback 
  assert.ok(ref[30]>.97);
 });
 
+function plannedVideoTakes(timeline,{kind='open',role='mine',continuous=false,which='rec'}={}){
+ const code=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
+ const lines=videoTurns(timeline).filter(l=>l.role===role);
+ const part=code.slice(code.indexOf('  function captureWindows('),code.indexOf('   const recordingNote='));
+ const plan=vm.runInNewContext(part+'return list;}perform',{
+  AifectDubbing:{videoRecordingWindows,videoCountInMs},timeline,lines,p:{kind,lines:timeline},
+  personal:kind==='source',whole:false,token:0,focused:()=>lines[0],countInMs:0,
+  is:k=>k==='continuous'&&continuous,rawMode:()=>kind==='source'
+ });
+ return plan(which);
+}
+
 test('video | keep early speech and exact final samples with or without a pause, never copy unrelated countdown audio',async()=>{
  const rate=48000,tone=(i,hz)=>.075*Math.sin(i*2*Math.PI*hz/rate);
  for(const pause of [true,false]){
@@ -569,10 +581,13 @@ test('video | keep early speech and exact final samples with or without a pause,
    if(ms<380||pause&&ms>=690&&ms<950)return 0;
    return tone(i,ms<500?440:220);
   });
-  const [audio]=await capturedVideoClock(src).finish([{id:'line',start:500,end:1500}],false);
+  const windows=await plannedVideoTakes([{id:'prev',role:'other',start:0,end:370},{id:'line',role:'mine',start:500,end:1500}]);
+  const [audio]=await capturedVideoClock(src).finish(windows,false);
   const out=audio.buffer.samples;
-  assert.equal(out.length,rate);
-  assert.equal(audio.bytes.byteLength,44+2*rate);
+  assert.equal(audio.leadMs,130);
+  assert.equal(out.length,1130*48);
+  assert.equal(audio.bytes.byteLength,44+1130*96);
+  assert.deepEqual(out,src.slice(370*48,1500*48));
   assert.ok(out.slice(0,480).every(x=>x===0));
   assert.deepEqual(out.slice(480,480*7),src.slice(380*48,440*48));
   assert.deepEqual(out.slice(-960),src.slice(1480*48,1500*48));
@@ -660,12 +675,63 @@ test('video | onset keeps the leading count-in consonant across a pause, even on
    if(at< -early||at>700||at>=-40&&at<20)return 0;
    return .04*Math.sin(2*Math.PI*(at< -early+60?730:250)*at/1000);
   });
-  const [take]=await capturedVideoClock(signal).finish([{id:'early',start:ms,end:ms+950}],false);
-  const offset=early===1000?0:10;
+  const windows=await plannedVideoTakes([{id:'early',role:'mine',start:ms,end:ms+950}]);
+  const [take]=await capturedVideoClock(signal).finish(windows,false);
+  const offset=1000-early;
   const attack=take.buffer.samples.slice(offset*48,(offset+30)*48);
   assert.deepEqual(attack,signal.slice((ms-early)*48,(ms-early+30)*48));
-  assert.equal(take.bytes.length,44+950*96);
+  assert.equal(take.bytes.length,44+1950*96);
+  assert.deepEqual(take.buffer.samples,signal.slice((ms-1000)*48,(ms+950)*48));
  }
+});
+
+test('video | a 400 ms early start on an 800 ms cue leaves speech, pauses and the cue end at 1x',async()=>{
+ const timeline=[
+  {id:'a',role:'other',start:0,end:300},
+  {id:'b',role:'mine',start:1500,end:2300},
+  {id:'c',role:'other',start:2300,end:2860},
+  {id:'d',role:'mine',start:3000,end:3600}
+ ];
+ const pcm=Float32Array.from({length:3600*48},(_,i)=>{
+  const ms=i/48;
+  if(ms<1100)return 0;
+  return .07*Math.sin(i*2*Math.PI*(ms>=1300&&ms<1900?900:250)/48000);
+ });
+ for(const kind of ['open','source'])for(const which of ['rec','redo'])for(const continuous of [true,false]){
+  const windows=await plannedVideoTakes(timeline,{kind,which,continuous});
+  const takes=await capturedVideoClock(pcm).finish(windows,false);
+  assert.equal(takes.length,continuous&&which==='rec'?2:1);
+  for(const [i,take] of takes.entries()){
+   const [from,to]=i?[2860,3600]:[500,2300];
+   assert.equal(take.start,from);
+   assert.equal(take.leadMs,i?140:1000);
+   const expected=pcm.slice(from*48,to*48);
+   assert.deepEqual(take.buffer.samples,expected);
+   assert.deepEqual(take.bytes,encodeWav([expected],48000));
+  }
+ }
+});
+
+test('video | film zero may use a silent tail but never shortens a word or the pause inside it',async()=>{
+ for(const rate of [44100,48000]){
+  const frame=rate/100;
+  const recover=vm.runInNewContext(videoClockCode+';videoRecoverOnset');
+  const before=Float32Array.from({length:110*frame},(_,i)=>i<70*frame?0:.07*Math.sin(i/8));
+  const speech=Float32Array.from({length:80*frame},(_,i)=>i>=10*frame&&i<17*frame?0:.06*Math.sin(i/31));
+  const full=speech.slice();
+  assert.equal(recover(full,before,rate),false);
+  assert.deepEqual(full,speech);
+  const fits=speech.slice();fits.fill(0,40*frame);
+  assert.equal(recover(fits,before,rate),true);
+  assert.deepEqual(fits.subarray(0,40*frame),before.subarray(70*frame));
+  assert.deepEqual(fits.subarray(40*frame),speech.subarray(0,40*frame));
+ }
+ const pcm=Float32Array.from({length:2000*48},(_,i)=>i<800*48?0:.05*Math.sin(i/18));
+ const clock=capturedVideoClock(pcm);
+ clock.capture.chunks[0].t-=1.2;
+ const [take]=await clock.finish([{id:'first',start:0,end:800}],false);
+ assert.equal(take.earlyOverflow,true);
+ assert.deepEqual(take.buffer.samples,pcm.slice(1200*48));
 });
 
 test('video | onset ignores isolated taps, steady noise and the count before one',()=>{

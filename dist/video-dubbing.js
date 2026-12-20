@@ -1067,16 +1067,24 @@ const VideoDubbing=(()=>{
    if(destroyed)return;note(el,was?'중단한 녹음은 버렸습니다. 이전에 선택한 녹음은 유지됩니다.':'');update();
   }
   clock.interrupt=()=>{if(recording||playing||preparing&&clock.capture)void cancel();};
+  function captureWindows(turns,rec){
+   const windows=AifectDubbing.videoRecordingWindows(turns);
+   if(!rec||whole||p.isScript)return windows;
+   // Keep early speech at its real time, including on joins and continuous
+   // takes. The server computes the same limit using every role's cues.
+   return windows.map(part=>{
+    const at=timeline.findIndex(cue=>cue.id===part.id);
+    const leadMs=AifectDubbing.videoCountInMs(timeline,at,part.end);
+    return {...part,leadMs,protectPrevious:at>0};
+   });
+  }
   async function perform(which){
    const turn=++token,rec=['rec','redo'].includes(which),cont=whole?rec&&lines.length===1:which==='rec'&&is('continuous'),full=cont||which==='preview';
-   const l=focused(),list=AifectDubbing.videoRecordingWindows(cont?lines:[l]);
-   // The first uploaded cue alone owns the count-in, including on retakes.
+   const l=focused(),list=captureWindows(cont?lines:[l],rec);
    const raw=rec&&rawMode();
-   const first=rec&&!cont&&personal?p.lines.findIndex(cue=>cue.id===list[0].id):-1;
-   countInMs=first>=0?AifectDubbing.videoCountInMs(p.lines,first,list[0].end):0;
-   if(first>=0)list[0]={...list[0],leadMs:countInMs,protectPrevious:first>0};
+   countInMs=list[0].leadMs||0;
    const recordingNote=whole?'‘시작’에 맞춰 영상 끝까지 녹음해 주세요.':countInMs===1000?'숫자 1부터 녹음합니다. ‘시작’에 맞춰 말해 주세요.':
-    countInMs?'대사 시작 전 '+(countInMs/1000).toFixed(1)+'초부터 녹음합니다.':first>0?'앞 대사가 끝난 뒤 ‘시작’에 맞춰 말해 주세요.':'숫자 1부터 첫소리를 보호합니다. ‘시작’에 맞춰 말해 주세요.';
+    countInMs?'대사 시작 전 '+(countInMs/1000).toFixed(1)+'초부터 녹음합니다.':'‘시작’에 맞춰 말해 주세요. 이 대사는 앞에 여유 시간이 없습니다.';
    v.pause();v.ontimeupdate=null;preparing=true;mode=cont?'continuous':which;update();
    // Choosing continuous mode or a line may have scrolled the video out of view.
    const panel=el.closest('.vd-stage');
@@ -1127,7 +1135,8 @@ const VideoDubbing=(()=>{
        if(destroyed||turn!==token)return;
        candidate=next.map((take,i)=>({...take,joined:list[i].joined}));
        const level=next[0]?.level;
-       const hint=level?.weak?'마이크 입력이 작습니다. 마이크 감도를 높이거나 입력 장치를 확인해 주세요.':
+       const hint=next.some(t=>t.earlyOverflow)?'시작 전에 말한 부분이 빠졌을 수 있어요. 첫소리를 확인하고 필요하면 ‘시작’에 맞춰 다시 녹음해 주세요.':
+        level?.weak?'마이크 입력이 작습니다. 마이크 감도를 높이거나 입력 장치를 확인해 주세요.':
         level?.gain>=1.1?`작은 목소리를 최대 ${level.gain.toFixed(1)}배 키웠습니다.`:'';
        note(el,hint||'녹음을 확인한 뒤 사용할지 선택해 주세요.');
       }
