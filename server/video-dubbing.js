@@ -7,6 +7,7 @@ import {baseSQL,readPost,tracks,event,postView,validateScript} from './video-acc
 import {videoCueEnd,videoCountInMs} from '../shared/dubbing.js';
 import {validateDubbingTake} from '../shared/dubbing-recording.js';
 import {roomAction,checkRoomTake,roomScript} from './video-room.js';
+import {queueMix,hasMix,serveMix,recordingLines} from './video-mix.js';
 
 const bounded=(n,min,max)=>{if(!Number.isFinite(n)||n<min||n>max)fail(400,'음량과 싱크 값을 확인해 주세요.');return n;};
 const postQuery=(env,p)=>query(env,`INSERT INTO video_posts
@@ -34,18 +35,6 @@ async function publish(env,uid,b){
  ]);
  if(created.meta?.changes===0)fail(409,'이미 게시했거나 등록이 제한된 영상입니다. 내 작업을 확인해 주세요.');
  return json({id:pid},201);
-}
-
-// Empty subtitles still have a recording timeline. Keep these windows out of
-// the saved script and use the same immutable media duration for reads, uploads
-// and publication. Balance the windows to avoid a sub-100ms last WAV.
-function recordingLines(script,ms){
- if(script.lines.length||!Number.isInteger(ms)||ms<300||ms>300000)return script.lines;
- const count=Math.ceil(ms/48000);
- return script.roles.flatMap(({id:role},r)=>Array.from({length:count},(_,i)=>({
-  id:`full_${r}_${i}`,role,start:Math.floor(ms*i/count),end:Math.floor(ms*(i+1)/count),
-  text:'',protectPrevious:true
- })));
 }
 
 async function uploadTake(req,env,user,p,lineId,params){
@@ -123,6 +112,7 @@ export async function makeWork(env,uid,p,b,room=null){
   (t.origin=?1 OR (t.scope='reuse' AND EXISTS(SELECT 1 FROM video_cast a JOIN video_posts o ON o.id=t.origin
     WHERE a.post=?3 AND a.take=t.id AND o.blocked=0 AND o.visibility IN ('public','removed')
      AND EXISTS(SELECT 1 FROM video_posts parent WHERE parent.id=?3 AND parent.visibility='public'))))`,pid,JSON.stringify(items.map(({line,take,volume,offset})=>({line,take,volume,offset}))),parent,p.version));
+ batch.push(queueMix(env,pid));
  try{await env.DB.batch(batch);}catch(e){if(/constraint/i.test(e.message))fail(409,'이미 사용했거나 동의가 변경된 녹음입니다.');throw e;}
  return json({id:pid,kind,visibility},201);
 }
@@ -245,9 +235,11 @@ export async function videoRoute(req,env,path,user){
     (b.user_id=?2 AND b.blocked_id=e.actor) OR (b.user_id=e.actor AND b.blocked_id=?2)) ORDER BY e.rowid DESC LIMIT 100`,pid,uid);
   const view=postView(p);
   if(!view.lines.length)view.recordingLines=recordingLines(view,view.ms);
+  if(await hasMix(env,p))view.mixReady=true;
   return json({...view,...(p.owner===uid&&p.kind==='source'?{jobId:p.job}:{}),tracks:await tracks(env,pid),comments:comments.map(c=>({...c,...JSON.parse(c.detail)})),mine:p.owner===uid});
  }
  if(op==='media'&&['GET','HEAD'].includes(method)){
+  if(sub==='mix')return serveMix(req,env,p);
   if(sub==='movie'||sub==='poster'||(sub==='guide'&&p.kind==='source'&&p.enabled&&JSON.parse(p.info).guide))return media(req,env,p.job,sub);
   const t=await one(env,'SELECT object_key FROM video_takes t JOIN video_cast c ON c.take=t.id WHERE c.post=? AND t.id=?',pid,sub||'');
   if(!t)fail(404,'파일을 찾을 수 없습니다.');

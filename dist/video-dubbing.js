@@ -667,6 +667,7 @@ const VideoDubbing=(()=>{
    const progress=audioProgress(el,clock.aborter.signal);
    const report=count=>progress.show('출연 음성 불러오는 중','준비가 끝나면 영상과 목소리를 함께 재생할 수 있습니다.',count,p.tracks.length);
    if(original)progress.show('원본 음성 불러오는 중','영상과 원본 음성을 준비하고 있습니다.');
+   else if(p.mixReady)progress.show('출연 음성 불러오는 중','영상에 맞춘 음성을 준비하고 있습니다.');
    else report(decoded.size);
    try{
     const layers=original?await sourceVoice(p,clock):await decodeTracks(p,clock,report,decoded);
@@ -763,6 +764,18 @@ const VideoDubbing=(()=>{
   }catch{}finally{tmp.removeAttribute('src');tmp.load();}
  }
  async function decodeTracks(p,clock,report,decoded=new Map()){
+  if(p.mixReady&&p.kind!=='source'&&!decoded.size){
+   const signal=clock.aborter.signal;
+   try{
+    const buffer=await audioRequest(signal,s=>clock.decode(media(p,'mix'),s));
+    if(Math.abs(buffer.duration*1000-p.ms)>100)throw Error('음성 길이가 맞지 않습니다.');
+    return [{start:0,buffer,volume:1,baseVolume:1}];
+   }catch(error){
+    if(signal.aborted||clock.closed)throw error;
+    // A missing render or unsupported AAC decoder must not strand a work.
+    report?.(0);
+   }
+  }
   // Keep the original layer order. On a retry, reuse only this view's
   // successful decodes. Never attach a partial cast to the video.
   const pending=p.tracks.filter(t=>!decoded.has(t.take));
@@ -773,7 +786,7 @@ const VideoDubbing=(()=>{
     try{
      const buffer=report?await audioRequest(clock.aborter.signal,s=>clock.decode(path,s)):await clock.decode(path);
      if(clock.closed)return;
-     decoded.set(t.take,{...castLayer(p,t),buffer});
+     decoded.set(t.take,{...castLayer(p,t),buffer,baseVolume:t.volume??1});
      report?.(decoded.size);
     }catch(e){failure=e;}
    }
@@ -1179,7 +1192,7 @@ const VideoDubbing=(()=>{
     input(el,'guideVol').disabled=!is('guide');
     if(guide)clock.volume(guide,guideLevel());
    }
-   if(e.target.name==='partner')partner.forEach((x,i)=>clock.volume(x,p.tracks[i].volume*+e.target.value));
+   if(e.target.name==='partner')partner.forEach(x=>clock.volume(x,x.baseVolume*+e.target.value));
    if(e.target.name==='group')regroup();
    if(e.target.name==='captureMode')syncCaptureMode();
    if(e.target.name==='continuous')update();

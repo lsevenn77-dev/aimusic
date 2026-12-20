@@ -90,6 +90,41 @@ test('video | one shared source, immutable branching casting, consent, versionin
  assert.deepEqual(await browse('type=all'),[]);
  assert.equal(f.sql.prepare('select count(*) n from video_takes').get().n,5);
 });
+test('video | a legacy open work and its completed branch render distinct protected voice mixes',async t=>{
+ const f=await httpFixture(t),pid=await seed(f,2),src=video+'/'+pid;
+ const take=await upload(f,pid,0),open=(await f.call(src+'/works','POST',{
+  takes:[take],title:'반곡',publish:true,consent:'reuse',mix:{r0:{volume:1.4,offset:50}}
+ })).body.id;
+ const headers={Authorization:'Bearer local-transcoder-test'};
+ const claim=async(opt='?mix=1')=>(await (await fetch(f.origin+'/internal/video/claim'+opt,{method:'POST',headers})).json()).job;
+ const input=(job,token=job.lease_token)=>fetch(f.origin+'/internal/video/mix/'+job.id+'/parts/0',{headers:{...headers,'x-job-token':token}});
+ const save=job=>fetch(f.origin+'/internal/video/mix/'+job.id+'/audio',{method:'PUT',
+  headers:{...headers,'x-job-token':job.lease_token,'Content-Type':'audio/mp4'},body:Buffer.concat([Buffer.from('0000ftyp'),Buffer.alloc(256)])});
+ const media=(id,method='GET',who='other')=>fetch(f.origin+video+'/'+id+'/media/mix',{method,headers:{Cookie:'aifect_session='+who,Range:'bytes=0-15'}});
+ // Simulate an open cast saved before renders existed.
+ f.sql.prepare("DELETE FROM video_events WHERE target=? AND action='mix_pending'").run(open);
+ assert.equal((await f.call(video+'/'+open)).body.mixReady,undefined);
+ await f.call(video+'/'+open);
+ assert.equal((await media(open)).status,404);
+ assert.equal(await claim(''),null);
+ const a=await claim();assert.equal(a.id,open);assert.equal(await claim(),null);
+ assert.deepEqual(a.parts,[{at:50,skip:0,ms:850,volume:1.4}]);
+ assert.equal((await input(a,'invalid')).status,409);
+ assert.deepEqual(new Uint8Array(await (await input(a)).arrayBuffer()),wav());
+ assert.equal((await save(a)).status,200);assert.equal((await save(a)).status,409);
+ assert.equal((await f.call(video+'/'+open)).body.mixReady,true);
+ const clip=await media(open);assert.equal(clip.status,206);assert.equal(clip.headers.get('cache-control'),'private, no-store');
+ const other=await upload(f,pid,1,'other');
+ const done=(await f.call(video+'/'+open+'/works','POST',{takes:[other],title:'완성',publish:true,consent:'public'},'other')).body.id;
+ const b=await claim();assert.equal(b.id,done);assert.equal(b.parts.length,2);assert.deepEqual(b.parts[0],a.parts[0]);
+ assert.equal((await save(b)).status,200);
+ assert.equal((await media(pid)).status,404);assert.equal((await media(done)).status,206);
+ assert.equal((await f.call(video+'/'+done+'/private','POST',{},'other')).status,200);
+ assert.equal((await media(done,'HEAD','owner')).status,404);assert.equal((await media(done)).status,206);
+ await f.call(video+'/'+open+'/withdraw','POST',{});
+ assert.equal((await media(open)).status,404);assert.equal((await media(done,'HEAD')).status,404);
+ assert.equal(f.sql.prepare('SELECT COUNT(*) n FROM video_takes').get().n,2);
+});
 test('video | upload, duplicate jobs, lease, cancellation, no stale writes',async t=>{
  const f=await httpFixture(t),url='/api/video/jobs';
  const spec={sha256:'a'.repeat(64),from:0,ms:300000,guide:true,stt:true,mr:false,rights:true};
@@ -989,6 +1024,12 @@ test('video | cast loading is bounded, counts decoded files and only retries mis
  const loaded=await decodeTracks(p,clock,n=>progress.push(n),cache);
  assert.equal(highest,4);assert.deepEqual(progress,tracks.map(t=>t.line+1));
  for(const t of tracks){assert.equal(loaded[t.line].buffer,'audio'+t.line);assert.equal(attempts.get(t.take),t.take===2?2:1);}
+ const calls=[],ready={...p,kind:'open',ms:9000,mixReady:true};
+ const both={...clock,async decode(key){calls.push(key);return {duration:9};}};
+ const mix=await decodeTracks(ready,both);
+ assert.equal(mix.length,1);assert.equal(mix[0].baseVolume,1);assert.deepEqual(calls,['mix']);
+ const fallback=await decodeTracks({...ready,ms:12000},both);
+ assert.equal(fallback.length,31);assert.equal(calls.length,33);
  await assert.rejects(audioRequest(clock.aborter.signal,s=>new Promise((resolve,reject)=>s.onabort=()=>reject(Error('stop'))),4),/시간이 초과/);
  clock.aborter.abort();
  await assert.rejects(audioRequest(clock.aborter.signal,()=>assert.fail('closed')),e=>e.name==='AbortError');

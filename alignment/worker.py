@@ -131,14 +131,18 @@ def main():
                 elif os.getenv('VIDEO_DUBBING')=='1':
                     from video_dubbing import run_job
                     kind='video'
-                    with request('/internal/video/claim','POST',{}) as response: job=json.load(response)['job']
-                    if job: run_job(job,request)
+                    with request('/internal/video/claim?mix=1','POST',{}) as response: job=json.load(response)['job']
+                    if job and job.get('kind')=='mix':
+                        from video_mix import render_mix
+                        kind='video_mix'
+                        render_mix(job,request)
+                    elif job: run_job(job,request)
         except KaraokeCancelled:
             print(json.dumps({'event':'karaoke_cancelled','job':job['id'],'track':job['track_id']}),flush=True)
         except Exception as exc:
             detail=(exc.stderr or b'')[-600:].decode('utf-8','replace') if isinstance(exc,subprocess.CalledProcessError) else None
             print(json.dumps({'event':kind+'_error','type':type(exc).__name__,'status':getattr(exc,'code',None),'job':job['id'] if job else None,'detail':detail},ensure_ascii=False),flush=True)
             if job: report_failure(kind,job,exc)
-        time.sleep(5 if job else 15)
+        time.sleep(1 if job and kind=='video_mix' else 5 if job else 15)
 
 if __name__=='__main__': main()

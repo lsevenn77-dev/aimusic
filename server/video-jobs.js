@@ -3,6 +3,7 @@ import {reportVisibleSQL} from './support-visibility.js';
 import {videoTiming} from './video-timing.js';
 import {hash} from './auth.js';
 import {put,objectResponse} from './storage.js';
+import {claimMix,mixInternal} from './video-mix.js';
 
 const formats={movie:['video/mp4',80000000],guide:['audio/mp4',3000000],poster:['image/webp',1500000]};
 const input=j=>'vd/tmp/'+j.id+'/source';
@@ -106,10 +107,13 @@ export async function cleanVideo(env){
 // Mounted after internalRoute's existing TRANSCODER_TOKEN authentication only.
 export async function videoInternal(req,env,path){
  const [, , ,jid,op]=path.split('/');
+ if(jid==='mix')return mixInternal(req,env,path);
  if(jid==='claim'&&req.method==='POST'){
   const j=await one(env,`UPDATE video_jobs SET state='running',lease=?,until=?,attempts=attempts+1,updated=?
    WHERE id=(SELECT id FROM video_jobs WHERE (state='queued' OR (state='running' AND until<?)) AND attempts<4 ORDER BY created LIMIT 1)
    RETURNING id,options,lease AS lease_token,info`,id(),now()+1800,now(),now());
+  // Older processors only know how to handle source videos.
+  if(!j&&new URL(req.url).searchParams.get('mix')==='1')return json({job:await claimMix(env)});
   return json({job:j&&{...j,options:JSON.parse(j.options),info:JSON.parse(j.info)}});
  }
  const token=req.headers.get('x-job-token')||'';
