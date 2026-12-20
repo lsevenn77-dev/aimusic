@@ -189,10 +189,15 @@ class VideoDubClock {
   return this.ctx;
  }
  unlock(){const c=this.context();return c.state==='running'?Promise.resolve():c.resume();}
- async decode(url,signal=this.aborter.signal){
+ static async decodeBuffer(url,signal,context){
   const r=await fetch(url,{signal,cache:'no-store'});
   if(!r.ok)throw Error('음성 파일을 이용할 수 없습니다.');
-  return this.context().decodeAudioData(await r.arrayBuffer());
+  const bytes=await r.arrayBuffer();
+  if(signal.aborted)throw new DOMException('화면이 닫혔습니다.','AbortError');
+  return context().decodeAudioData(bytes);
+ }
+ decode(url,signal=this.aborter.signal){
+  return VideoDubClock.decodeBuffer(url,signal,()=>this.context());
  }
  silence(){
   this.anchor=null;for(const {src,gain} of this.voices){src.stop();src.disconnect();gain.disconnect();}this.voices=[];

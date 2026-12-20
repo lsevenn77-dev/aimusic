@@ -53,7 +53,9 @@
 .vd .vd-face{display:block;overflow:hidden;flex:none;border:2px solid var(--role,var(--vd-accent));border-radius:50%;height:56px;width:56px;background:var(--vd-soft)}
 .vd .vd-face canvas{width:100%;height:100%;display:block}
 .vd .vd-script h2{font-size:clamp(19px,2vw,27px);margin:5px 0;line-height:1.38;word-break:keep-all;overflow-wrap:anywhere}
-.vd .vd-script h2:not(:has(span)){background:linear-gradient(90deg,var(--vd-accent) var(--progress),#f5f6fc var(--progress));background-clip:text;color:transparent}
+@supports (background-clip:text) or (-webkit-background-clip:text){
+ .vd .vd-script h2.vd-progress-text{background:linear-gradient(90deg,var(--vd-accent) var(--progress),#f5f6fc var(--progress));-webkit-background-clip:text;background-clip:text;color:transparent}
+}
 .vd .vd-lit{color:var(--vd-accent)}
 .vd .vd-progress{display:grid;gap:4px;min-width:98px;color:var(--vd-accent);font-size:14px;text-align:right}
 .vd progress{width:100%;height:8px;accent-color:var(--vd-accent)}

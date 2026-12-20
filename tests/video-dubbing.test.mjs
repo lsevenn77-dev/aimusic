@@ -1005,12 +1005,55 @@ test('video | owner can remove an open post, preserving the original and existin
  assert.equal((await f.call(video+'/'+derived.body.id,'GET',null,'other')).status,404);
 });
 
-test('video | cast loading is bounded, counts decoded files and only retries missing files in cue order',async()=>{
+function castAudioHarness(decodeBuffer){
  const js=readFileSync(new URL('../dist/video-dubbing.js',import.meta.url),'utf8');
  const parts=js.slice(js.indexOf(' async function audioRequest('),js.indexOf(' function memberProfile('))+
   js.slice(js.indexOf(' function castLayer('),js.indexOf(' function myRecording('))+
-  js.slice(js.indexOf(' async function decodeTracks('),js.indexOf(' function wave('));
- const {decodeTracks,audioRequest}=vm.runInNewContext(parts+';({decodeTracks,audioRequest})',{media:(p,key)=>key,setTimeout,clearTimeout,AbortController,DOMException});
+  js.slice(js.indexOf(' function joinAudio('),js.indexOf(' function wave('));
+ return vm.runInNewContext(parts+';({joinAudio,decodeTracks,audioRequest})',{
+  media:(p,key)=>key,setTimeout,clearTimeout,AbortController,DOMException,VideoDubClock:{decodeBuffer}
+ });
+}
+
+test('video | joining an open role reuses pending and ready audio with the current recorder context',async()=>{
+ for(const mixReady of [false,true]){
+  const calls=[],progress=[];
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const {joinAudio}=castAudioHarness(async(key,signal,context)=>{
+   calls.push(key);await gate;
+   assert.equal(signal.aborted,false);assert.equal(context(),'recorder');
+   return {duration:9};
+  });
+  const p={kind:'open',ms:9000,mixReady,tracks:[{line:1,take:'a'},{line:2,take:'b'}],lines:[{id:1,start:0},{id:2,start:1000}]};
+  const audio=joinAudio(p),recorder={context:()=>'recorder'};
+  const first=audio.load({context:()=>'detail'},()=>assert.fail('stale detail progress'));
+  const next=audio.load(recorder,n=>progress.push(n));
+  assert.equal(first,next);
+  release();
+  const layers=await next;
+  assert.equal(await audio.load(recorder),layers);
+  assert.equal(layers.length,mixReady?1:2);
+  assert.deepEqual(calls,mixReady?['mix']:['a','b']);
+  assert.deepEqual(progress,mixReady?[]:[1,2]);
+  audio.close();assert.equal(audio.count,0);
+ }
+});
+
+test('video | leaving the recorder aborts pending partner audio without retrying or calling stale UI',async()=>{
+ const calls=[];
+ const {joinAudio}=castAudioHarness((key,signal)=>new Promise((resolve,reject)=>{
+  calls.push(key);signal.onabort=()=>reject(new DOMException('closed','AbortError'));
+ }));
+ const audio=joinAudio({kind:'open',mixReady:true,tracks:[{line:1,take:'a'}]});
+ const pending=audio.load({},()=>assert.fail('closed progress'));
+ audio.close();
+ await assert.rejects(pending,e=>e.name==='AbortError');
+ assert.deepEqual(calls,['mix']);
+});
+
+test('video | cast loading is bounded, counts decoded files and only retries missing files in cue order',async()=>{
+ const {decodeTracks,audioRequest}=castAudioHarness();
  const tracks=Array.from({length:31},(_,i)=>({line:i,take:i})),p={tracks,lines:tracks.map(t=>({id:t.line,start:t.line*300}))};
  const cache=new Map(),progress=[],attempts=new Map();let active=0,highest=0;
  const clock={aborter:new AbortController(),async decode(key){
