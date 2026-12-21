@@ -319,7 +319,7 @@
  & #live-queue .room-host-crown svg {width:1em;height:1em;}
  & #voice-content .voice-chat-panel #voice-emoji-picker.room-emoji-dock[open] {
   position:fixed!important;inset:var(--room-emoji-top) auto auto var(--room-emoji-left)!important;display:flex;z-index:40;
-  width:var(--room-emoji-width)!important;max-width:calc(100vw - 20px)!important;height:var(--room-emoji-height);
+  width:var(--room-emoji-width)!important;max-width:calc(100vw - 20px)!important;height:var(--room-emoji-height)!important;box-sizing:border-box;
   min-height:0;max-height:var(--room-emoji-height)!important;margin:0!important;padding:8px!important;
   translate:none;transform:none;border:1px solid var(--ds-line);border-radius:16px;
   background:var(--ds-panel)!important;box-shadow:none!important;

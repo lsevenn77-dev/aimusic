@@ -109,18 +109,22 @@ test('successful mobile sends dismiss input only when no newer draft has been ty
  context.window.innerWidth=1440;client.finishChatInteraction();assert.equal(blurs,1,'desktop Enter retains focus for the next message');
 });
 
-test('room sticker dock closes on input focus without consuming or clearing the draft',()=>{
+test('mobile sticker dock keeps the keyboard, selection and draft while typing',()=>{
  const input=node(),form=node(),picker=node(),button=node(),host=node(),document={activeElement:input};
  let draft='입력 중 [aifect:cat_basic_laugh]',remembered=0;
  input.blur=()=>{document.activeElement=null;};
- picker.hidden=true;picker.open=false;picker.show=()=>{picker.open=true;};picker.close=()=>{picker.open=false;picker.events.get('close')?.();};picker.querySelector=()=>null;
+ picker.hidden=true;picker.open=false;picker.show=()=>{picker.open=true;document.activeElement=button;};picker.close=()=>{picker.open=false;picker.events.get('close')?.();};picker.querySelector=()=>null;
  button.setAttribute=(k,v)=>button.values.set(k,v);host.querySelector=()=>button;
  const context=vm.createContext({VoiceRoomClient:class{},window:{innerWidth:390},document,$:id=>id==='#voice-message'?input:picker});
  vm.runInContext(controls,context);const client=vm.runInContext('new VoiceRoomClient()',context);
- Object.assign(client,{host,chatEditor:{get:()=>draft,remember(){remembered++;}}});
+ Object.assign(client,{host,chatEditor:{get:()=>draft,remember(){remembered++;},focus(){document.activeElement=input;}}});
  client.bindChatInteraction(form,input,picker,{});client.toggleEmojiPicker(true);
- assert.equal(remembered,1);assert.equal(document.activeElement,null);assert.equal(picker.open,true);assert.equal(host.hasAttribute('data-room-stickers'),true);
- document.activeElement=input;input.events.get('focus')();
+ assert.equal(remembered,1);assert.equal(document.activeElement,input);assert.equal(picker.open,true);assert.equal(host.hasAttribute('data-room-stickers'),true);
+ input.events.get('focus')();input.events.get('pointerdown')();input.events.get('input')();
+ let prevented=false;
+ picker.events.get('pointerdown')({target:{closest:()=>true},preventDefault(){prevented=true;}});
+ assert.ok(prevented);assert.equal(picker.open,true);assert.equal(document.activeElement,input);
+ client.toggleEmojiPicker(false);
  assert.equal(picker.open,false);assert.equal(button.values.get('aria-expanded'),'false');assert.equal(draft,'입력 중 [aifect:cat_basic_laugh]');
  assert.equal(document.activeElement,input);
 });
@@ -131,9 +135,14 @@ test('sticker picker stays above its composer and within the visual viewport',()
  f.header.getBoundingClientRect=()=>({top:57,bottom:132,height:75});
  f.composer.getBoundingClientRect=()=>({left:16,top:790,width:358,height:44});f.resize();
  const value=name=>parseFloat(f.room.values.get(name));
- assert.equal(value('--room-emoji-top')+value('--room-emoji-height'),782);
+ assert.equal(value('--room-emoji-top')+value('--room-emoji-height'),786);
  assert.equal(value('--room-emoji-left'),16);assert.equal(value('--room-emoji-width'),358);
  f.vv.height=420;f.composer.getBoundingClientRect=()=>({left:16,top:366,width:358,height:44});f.resize();
  assert.ok(value('--room-emoji-top')>=140);
- assert.equal(value('--room-emoji-top')+value('--room-emoji-height'),358);
+ assert.equal(value('--room-emoji-top')+value('--room-emoji-height'),362);
+ f.picker.getBoundingClientRect=()=>{
+  const top=value('--room-emoji-top')-54;
+  return {top,height:112,bottom:top+112};
+ };
+ f.resize();assert.equal(f.picker.getBoundingClientRect().bottom,362);
 });

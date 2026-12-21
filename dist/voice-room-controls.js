@@ -176,27 +176,46 @@ Object.assign(VoiceRoomClient.prototype,{
  toggleEmojiPicker(open,focus=false){
   const picker=$('#voice-emoji-picker'),button=this.host.querySelector('[data-voice="emoji"]');
   if(!picker)return;
+  const mobile=typeof window!=='undefined'&&window.innerWidth<=800;
   if(open){
-   this.chatEditor?.remember?.();$('#voice-message')?.blur?.();
+   this.chatEditor?.remember?.();if(!mobile)$('#voice-message')?.blur?.();
    if(this.talkPopup?.open)this.closeRoomPopup(false);
    picker.hidden=false;if(!picker.open)picker.show();
-   picker.querySelector?.('[data-cat-tab][aria-pressed=true]')?.focus({preventScroll:true});
+   // A non-modal dialog still moves focus on show(). Restore the saved caret
+   // within the same tap so the WebView keeps its software keyboard.
+   if(mobile)this.chatEditor?.focus?.();
+   else picker.querySelector?.('[data-cat-tab][aria-pressed=true]')?.focus({preventScroll:true});
   }else if(picker.open)picker.close();
   picker.hidden=!open;button?.setAttribute('aria-expanded',String(open));
   this.host.toggleAttribute?.('data-room-stickers',open);this.onViewport?.();
-  if(focus)button?.focus({preventScroll:true});
+  if(focus&&mobile)this.chatEditor?.focus?.();
+  else if(focus)button?.focus({preventScroll:true});
  },
  bindChatInteraction(form,input,picker,options){
   const refresh=()=>this.onViewport?.();
   const typing=()=>{
    if(typeof window!=='undefined'&&window.innerWidth<=800&&this.talkPopup?.open)this.closeRoomPopup(false);
-   if(!picker.hidden)this.toggleEmojiPicker(false);refresh();
+   if(!picker.hidden&&window.innerWidth>800)this.toggleEmojiPicker(false);
+   refresh();
   };
   input.addEventListener('focus',typing,options);
   input.addEventListener('pointerdown',typing,options);
   input.addEventListener('input',refresh,options);
   const toggle=this.host.querySelector('[data-voice="emoji"]');
-  toggle?.addEventListener?.('pointerdown',()=>this.chatEditor?.remember?.(),options);
+  const keepCaret=event=>{
+   this.chatEditor?.remember?.();
+   if(window.innerWidth<=800&&document.activeElement===input&&!this.chatEditor?.isComposing?.())event.preventDefault();
+  };
+  toggle?.addEventListener?.('pointerdown',keepCaret,options);
+  picker.addEventListener?.('pointerdown',event=>{
+   if(event.target.closest?.('button'))keepCaret(event);
+  },options);
+  // Korean IMEs commit their final character on focus change. Restore the
+  // insertion point before the sticker handler runs, after compositionend.
+  picker.addEventListener?.('click',event=>{
+   if(window.innerWidth<=800&&event.target.closest?.('[data-cat-key],[data-cat-tab]')&&
+      document.activeElement!==input&&!this.chatEditor?.isComposing?.())this.chatEditor?.focus?.();
+  },{...options,capture:true});
   form.querySelector?.('[type=submit]')?.addEventListener('pointerdown',event=>{
    // Let a composing IME commit through the button's normal focus change.
    // Once committed, keep the keyboard and draft until delivery is acknowledged.

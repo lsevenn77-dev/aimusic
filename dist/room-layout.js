@@ -72,10 +72,19 @@ function bindRoomViewport(client){
   write(document.documentElement,'--room-toast-bottom',Math.max(0,innerHeight-composerTop+10)+'px');
   write(room,'--room-visual-top',top+'px');write(room,'--room-visual-height',(bottom-top)+'px');
   if(stickers&&composer){
-   const rect=composer.getBoundingClientRect(),heightLimit=pc&&!client.liveMode?292:256;
-   const height=Math.max(0,Math.min(heightLimit,(bottom-top)*.4,rect.top-popupStart-16));
+   const rect=composer.getBoundingClientRect(),gap=mobile?4:8,heightLimit=mobile?208:pc&&!client.liveMode?292:256;
+   const height=Math.max(0,Math.min(heightLimit,(bottom-top)*.4,rect.top-popupStart-8-gap));
    write(room,'--room-emoji-left',rect.left+'px');write(room,'--room-emoji-width',rect.width+'px');
-   write(room,'--room-emoji-top',Math.max(popupStart+8,rect.top-height-8)+'px');write(room,'--room-emoji-height',height+'px');
+   // Anchor to the rendered bottom edge. A WebView can offset the fixed
+   // containing block while panning to a caret, or cap the dialog's height.
+   write(room,'--room-emoji-height',height+'px');
+   const anchor=Math.max(popupStart+8,rect.top-height-gap);
+   write(room,'--room-emoji-top',anchor+'px');
+   if(mobile){
+    const dock=picker.getBoundingClientRect?.();
+    if(dock?.height&&Number.isFinite(dock.bottom))
+     write(room,'--room-emoji-top',Math.max(anchor+rect.top-gap-dock.bottom,popupStart+8+anchor-dock.top)+'px');
+   }
   }
   // Expose measured geometry for diagnostics and keep reads before writes next frame.
   client.roomBounds={top:start,bottom:end,width:box.width,visualHeight:bottom-top};
