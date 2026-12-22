@@ -48,7 +48,20 @@ export function validateScript(b,ms){
  if(!Array.isArray(roles)||!roles.length||roles.length>8||!Array.isArray(lines)||lines.length>200)fail(400,'배역은 1~8명, 대사는 최대 200개까지 등록할 수 있습니다.');
  const ids=new Set(),last=new Map();
  const key=s=>{if(typeof s!=='string'||!/^[a-zA-Z0-9_-]{1,48}$/.test(s)||s in Object.prototype||ids.has(s))fail(400,'중복되거나 잘못된 식별자입니다.');ids.add(s);return s;};
- const cast=roles.map(r=>({id:key(r.id),name:str(r.name,32),color:/^#[a-fA-F0-9]{6}$/.test(r.color)?r.color:'#8EDDD2',frame:Number.isInteger(r.frame)&&r.frame>=0&&r.frame<ms?r.frame:0}));
+ const cast=roles.map(r=>{
+  if(!r||typeof r!=='object')fail(400,'배역 정보를 확인해 주세요.');
+  const validFrame=Number.isInteger(r.frame)&&r.frame>=0&&r.frame<ms;
+  const role={id:key(r.id),name:str(r.name,32),color:/^#[a-fA-F0-9]{6}$/.test(r.color)?r.color:'#8EDDD2',frame:validFrame?r.frame:0};
+  // Basis points of the short edge and available travel on each axis.
+  // Keep the crop on the immutable script version, never on the shared movie.
+  if(r.crop!=null){
+   const {x,y,size}=r.crop;
+   if(!validFrame||![x,y,size].every(n=>Number.isInteger(n)&&n>=0&&n<=10000)||size<600)
+    fail(400,'배역 사진의 시점과 선택 영역을 확인해 주세요.');
+   role.crop={x,y,size};
+  }
+  return role;
+ });
  const cues=lines.map(l=>{
   const {start,end,role}=l;
   if(!cast.some(r=>r.id===role)||![start,end].every(Number.isInteger)||start<0||end>ms||end-start<100||end-start>48000)fail(400,'배역과 대사 구간을 확인해 주세요. 한 대사는 0.1~48초입니다.');

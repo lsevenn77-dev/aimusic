@@ -312,8 +312,143 @@ const VideoDubbing=(()=>{
    xhr.send(file);
   });
  }
+
+ // The saved square uses the video's natural dimensions, independent of how
+ // much padding or letterboxing surrounds it on the device.
+ const bound=(n,max=10000)=>Math.max(0,Math.min(max,n));
+ function portraitRect(w,h,crop){
+  const {size,x,y}=crop||{size:10000,x:5000,y:5000};
+  const side=Math.min(w,h)*size/10000;
+  return [(w-side)*x/10000,(h-side)*y/10000,side,side];
+ }
+ function drawPortrait(canvas,v,crop){
+  const rect=portraitRect(v.videoWidth||v.width,v.videoHeight||v.height,crop);
+  canvas.getContext('2d').drawImage(v,...rect,0,0,canvas.width,canvas.height);
+ }
+ function faceCanvas(r,frame=r.frame,extra=''){
+  return `<canvas data-face-id="${esc(r.id)}" data-frame="${frame||0}" width="180" height="180" ${extra}></canvas>`;
+ }
+ function cropRole(el,video,role,ms,first,apply){
+  const modal=document.createElement('dialog'),events=new AbortController();
+  const signal=events.signal;
+  modal.className='vd-crop';modal.setAttribute('aria-labelledby','vd-photo-title');
+  const start=Math.min(ms-1,Math.round(video.currentTime*1000));
+  let frame=(role.crop||role.frame)?role.frame:start, crop={...role.crop||{x:5000,y:5000,size:4200}};
+  let drag=null,changed=false;
+  video.pause();video.ontimeupdate=null;
+  modal.innerHTML=`<header><h2 id="vd-photo-title">${esc(role.name||'배역')} · 배역 사진</h2><button type="button" data-photo="cancel" aria-label="닫기">×</button></header>
+   <div class="vd-photo-stage"><canvas tabindex="0" aria-label="얼굴 위치 선택. 방향키로 이동하고 더하기 또는 빼기로 크기를 조절할 수 있습니다."></canvas></div>
+   <div class="vd-photo-time"><button type="button" data-photo="prev" aria-label="0.1초 전">${mark('prev')}</button>
+    <input type="range" name="still" min="0" max="${ms-1}" step="1" aria-label="장면 선택" value="${frame}">
+    <output></output><button type="button" data-photo="next" aria-label="0.1초 후">${mark('next')}</button></div>
+   <div class="vd-photo-size"><canvas width="192" height="192" aria-label="배역 사진 미리보기"></canvas>
+    <div><b>얼굴에 맞춰 영역을 옮겨 주세요.</b>
+    <label>크기<input type="range" name="scale" min="600" max="10000" step="10" value="${crop.size}"></label></div></div>
+   <footer><button type="button" data-photo="now">현재 장면</button>${first==null?'':'<button type="button" data-photo="cue">첫 대사</button>'}
+    <button type="button" class="vd-main" data-photo="save" disabled>사진 지정</button></footer>`;
+  el.append(modal);
+  const canvas=one(modal,'.vd-photo-stage canvas'),thumb=one(modal,'.vd-photo-size canvas');
+  const time=input(modal,'still'),scale=input(modal,'scale'),save=one(modal,'[data-photo=save]');
+  const ctx=canvas.getContext('2d'),label=one(modal,'.vd-photo-size b');
+  // A newly loaded video can have dimensions before the decoder presents its
+  // first frame. Keep one clean still, and draw every selection on top of it.
+  const still=document.createElement('canvas'),image=still.getContext('2d');
+  let captured=-1,retry=0,attempts=0;
+  function paint(){
+   if(!video.videoWidth||!video.videoHeight||video.seeking||video.readyState<2||signal.aborted||Math.abs(video.currentTime*1000-frame)>100)return;
+   const w=video.videoWidth,h=video.videoHeight;
+   if(captured!==frame){
+    still.width=w;still.height=h;
+    image.drawImage(video,0,0,w,h);
+    if(!image.getImageData(w>>1,h>>1,1,1).data[3]){
+     if(!retry&&attempts++<45)retry=requestAnimationFrame(()=>{retry=0;paint();});
+     else if(!retry)failed();
+     return;
+    }
+    captured=frame;
+   }
+   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+   const [x,y,s]=portraitRect(w,h,crop),unit=w/Math.max(1,canvas.getBoundingClientRect().width);
+   ctx.drawImage(still,0,0);
+   ctx.fillStyle='rgba(4,8,16,.62)';ctx.beginPath();ctx.rect(0,0,w,h);ctx.rect(x,y,s,s);ctx.fill('evenodd');
+   ctx.lineWidth=2*unit;ctx.strokeStyle='#8EDDD2';ctx.strokeRect(x,y,s,s);
+   ctx.fillStyle='#8EDDD2';
+   for(const dx of [0,s])for(const dy of [0,s]){ctx.beginPath();ctx.arc(x+dx,y+dy,4*unit,0,2*Math.PI);ctx.fill();}
+   drawPortrait(thumb,still,crop);save.disabled=false;
+   label.textContent='얼굴에 맞춰 영역을 옮겨 주세요.';
+  }
+  function seek(t){
+   frame=Math.round(bound(t,ms-1));time.value=frame;one(modal,'output').textContent=fmt(frame);
+   save.disabled=true;drag=null;attempts=0;
+   if(video.readyState>=1&&(captured<0||Math.abs(video.currentTime*1000-frame)>.5))video.currentTime=frame/1000;
+   paint();
+  }
+  const point=e=>{
+   const r=canvas.getBoundingClientRect();
+   return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height];
+  };
+  function move(cx,cy,sz=crop.size){
+   const w=canvas.width,h=canvas.height;
+   const size=Math.round(Math.max(600,bound(sz))),s=size*Math.min(w,h)/10000;
+   const pos=(c,n)=>n===s?5000:Math.round(bound((c-s/2)*10000/(n-s)));
+   crop={x:pos(cx,w),y:pos(cy,h),size};scale.value=size;paint();
+  }
+  function adjust(dx,dy,size){
+   const [x,y,s]=portraitRect(canvas.width,canvas.height,crop);
+   move(x+s/2+dx,y+s/2+dy,size);
+  }
+  canvas.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0||save.disabled)return;
+   canvas.setPointerCapture(e.pointerId);
+   const [px,py]=point(e),[x,y,s]=portraitRect(canvas.width,canvas.height,crop);
+   const cx=x+s/2,cy=y+s/2,pad=Math.min(s/3,16*canvas.width/canvas.getBoundingClientRect().width);
+   const corner=Math.abs(Math.abs(px-cx)-s/2)<pad&&Math.abs(Math.abs(py-cy)-s/2)<pad;
+   const inside=Math.abs(px-cx)<=s/2&&Math.abs(py-cy)<=s/2;
+   drag={id:e.pointerId,cx,cy,corner,dx:inside?px-cx:0,dy:inside?py-cy:0};
+   if(!inside&&!corner)move(px,py);
+  };
+  canvas.onpointermove=e=>{
+   if(!drag||drag.id!==e.pointerId)return;
+   const [x,y]=point(e);
+   if(drag.corner)move(drag.cx,drag.cy,20000*Math.max(Math.abs(x-drag.cx),Math.abs(y-drag.cy))/Math.min(canvas.width,canvas.height));
+   else move(x-drag.dx,y-drag.dy);
+  };
+  canvas.onlostpointercapture=()=>{drag=null;};
+  canvas.onkeydown=e=>{
+   const d=e.shiftKey?12:2;
+   const step={ArrowLeft:[-d,0],ArrowRight:[d,0],ArrowDown:[0,d],ArrowUp:[0,-d],'+':[0,0,crop.size+200],'-':[0,0,crop.size-200]}[e.key];
+   if(step){e.preventDefault();adjust(...step);}
+  };
+  time.oninput=()=>seek(+time.value);
+  scale.oninput=()=>adjust(0,0,+scale.value);
+  modal.onclick=e=>{
+   const op=e.target.closest('[data-photo]')?.dataset.photo;
+   if(op==='cancel'||(e.target===modal&&!insideDialog(e,modal)))modal.close();
+   if(op==='save'&&!save.disabled){changed=true;apply(frame,crop);modal.close();}
+   if(op==='now')seek(start);
+   if(op==='cue')seek(first);
+   if(op==='prev'||op==='next')seek(frame+(op==='prev'?-100:100));
+  };
+  const close=()=>{
+   events.abort();cancelAnimationFrame(retry);modal.remove();
+   if(!changed&&video.isConnected&&video.readyState>=1)video.currentTime=start/1000;
+  };
+  modal.onclose=close;
+  video.addEventListener('loadedmetadata',()=>seek(frame),{signal});
+  for(const event of ['loadeddata','seeked','canplay'])video.addEventListener(event,paint,{signal});
+  const failed=()=>{label.textContent='장면을 불러오지 못했습니다. 영상을 확인해 주세요.';save.disabled=true;};
+  video.addEventListener('error',failed,{signal});
+  modal.showModal();seek(frame);if(video.error)failed();
+  return ()=>{if(modal.open)modal.close();events.abort();};
+ }
+ function insideDialog(e,dialog){
+  const rect=dialog.getBoundingClientRect();
+  return e.clientX>=rect.left&&e.clientX<=rect.right&&e.clientY>=rect.top&&e.clientY<=rect.bottom;
+ }
+
  async function studio(el,previous){
-  let origin=previous,job,stop=false,src='',file;
+  let origin=previous,job,stop=false,src='',file,closePhoto,photoLoad;
+  registerRouteCleanup(()=>{closePhoto?.();photoLoad?.abort();});
   registerRouteCleanup(()=>{stop=true;clearTimeout(previewTimer);URL.revokeObjectURL(src);});
   el.innerHTML=title('영상 등록')+`<div class="vd-columns"><section><video playsinline controls></video>
    <label>영상 파일<input type="file" name="file" accept="video/mp4,video/webm,video/quicktime"></label>
@@ -393,7 +528,7 @@ const VideoDubbing=(()=>{
    showTime(names[state.step]||'영상 처리 중',left,'현재 단계 '+timeLabel(elapsed)+' 경과 · '+detail);
   }
   let roles=[],lines=[];
-  const tiles=()=>all(edit,'.vd-character').map(row=>({id:row.dataset.key,name:text(row,'name'),color:text(row,'color'),frame:+row.dataset.frame}));
+  const tiles=()=>all(edit,'.vd-character').map(row=>({...roles.find(r=>r.id===row.dataset.key),id:row.dataset.key,name:text(row,'name'),color:text(row,'color'),frame:+row.dataset.frame}));
   const cues=()=>all(edit,'.vd-cue').map(row=>{
    const id=row.dataset.key,old=lines.find(l=>l.id===id);
    const cue={id,role:text(row,'role'),text:text(row,'line'),start:Math.round(text(row,'start')*1000),end:Math.round(text(row,'end')*1000)};
@@ -401,10 +536,26 @@ const VideoDubbing=(()=>{
    return cue;
   });
   function redraw(){
-   edit.hidden=false;edit.innerHTML=`<div class="vd-row"><h2>배역</h2>${tag('addRole','배역 추가')}</div><div class="vd-characters">${roles.map((r,i)=>`<div class="vd-character" data-key="${r.id}" data-frame="${r.frame||0}"><input aria-label="배역 색상" type="color" name="color" value="${r.color}"><input name="name" aria-label="배역 이름" value="${esc(r.name)}"><small>${lines.filter(l=>l.role===r.id).length}개 · ${fmt(r.frame||0)}</small>${tag('frame','이 장면으로 지정')}${tag('removeRole','삭제')}</div>`).join('')}</div>
+   // Reuse only pictures decoded for this movie and the exact same selection.
+   const previous=new Map(all(edit,'canvas[data-face-id]').filter(c=>c.portraitKey).map(c=>[c.portraitKey,c]));
+   edit.hidden=false;edit.innerHTML=`<div class="vd-row"><h2>배역</h2>${tag('addRole','배역 추가',roles.length>=8?'disabled':'')}</div>
+   <small>영상에서 원하는 장면을 멈춘 후 배역마다 얼굴을 지정할 수 있습니다.</small>
+   <div class="vd-characters">${roles.map(r=>`<div class="vd-character" data-key="${r.id}" data-frame="${r.frame||0}" style="--role:${r.color}">
+    <div class="vd-photo-head">
+     <button type="button" class="vd-face" data-v="frame" aria-label="${esc(r.name)} 사진 편집">${r.crop||r.frame?faceCanvas(r):icon('plus')}</button>
+     <div><input name="name" aria-label="배역 이름" value="${esc(r.name)}"><small>대사 ${lines.filter(l=>l.role===r.id).length}개${r.crop||r.frame?' · '+fmt(r.frame):''}</small></div>
+     <input aria-label="배역 색상" type="color" name="color" value="${r.color}">
+    </div><div class="vd-photo-actions">${tag('frame',r.crop?'사진 수정':'얼굴 자르기')}${r.crop||r.frame?tag('clearFace','사진 해제'):''}${tag('removeRole','삭제',roles.length===1?'disabled':'')}</div></div>`).join('')}</div>
    <div class="vd-row"><h2>대사 편집</h2>${tag('addLine','현재 위치에 추가')}</div><small>시간은 초 단위입니다. 같은 배역의 구간이 겹치지 않게 설정해 주세요.</small>
    ${lines.map((l,i)=>`<div class="vd-cue" data-key="${l.id}"><select name="role" aria-label="배역">${roles.map(r=>`<option value="${r.id}" ${l.role===r.id?'selected':''}>${esc(r.name)}</option>`).join('')}</select><input name="start" aria-label="시작" type="number" step=".001" value="${l.start/1000}"><input name="end" aria-label="종료" type="number" step=".001" value="${l.end/1000}"><input name="line" aria-label="대사" value="${esc(l.text)}">${tag('playLine','재생')}${tag('split','분할')}${tag('merge','합치기')}${tag('remove','삭제')}</div>`).join('')}
    ${tag('publish','영상 게시','class="vd-main"')}`;
+   photoLoad?.abort();photoLoad=new AbortController();
+   for(const c of all(edit,'canvas[data-face-id]')){
+    const role=roles.find(r=>r.id===c.dataset.faceId);
+    const saved=previous.get(portraitKey(v.src,role));
+    if(saved)c.replaceWith(saved);
+   }
+   void faces(edit,{roles},photoLoad.signal,v.src);
   }
   const newRole=()=>({id:crypto.randomUUID(),name:'배역 '+(roles.length+1),color:['#8eddd2','#cbaafb','#fab7d6'][roles.length%3]});
   function ready(j){
@@ -429,7 +580,7 @@ const VideoDubbing=(()=>{
   }
   input(el,'file').onchange=()=>{
    file=input(el,'file').files[0];preview();note(el,'');if(!file)return;
-   job=null;edit.hidden=true;URL.revokeObjectURL(src);v.src=src=URL.createObjectURL(file);
+   job=null;edit.hidden=true;photoLoad?.abort();URL.revokeObjectURL(src);v.src=src=URL.createObjectURL(file);
    v.onloadedmetadata=()=>{input(el,'ms').value=Math.min(300,Math.floor(v.duration*100)/100);v.onloadedmetadata=null;preview();};
   };
   async function watch(){
@@ -482,7 +633,16 @@ const VideoDubbing=(()=>{
     }
     roles=tiles();lines=cues();const ri=roles.findIndex(r=>r.id===e.target.closest('.vd-character')?.dataset.key),i=lines.findIndex(l=>l.id===e.target.closest('.vd-cue')?.dataset.key),l=lines[i],at=Math.round(v.currentTime*1000);
     if(k==='addRole'&&roles.length<8)roles.push(newRole());
-    if(k==='frame')roles[ri].frame=at;
+    if(k==='frame'&&ri>=0){
+     const role=roles[ri],first=lines.filter(l=>l.role===role.id).sort((a,b)=>a.start-b.start)[0]?.start;
+     closePhoto=cropRole(el,v,role,job.info.ms,first,(frame,crop)=>{
+      role.frame=frame;role.crop=crop;redraw();
+      one(all(edit,'.vd-character')[ri],'.vd-photo-actions button').focus({preventScroll:true});
+     });
+     return;
+    }
+    if(k==='clearFace'&&ri>=0){delete roles[ri].crop;roles[ri].frame=0;}
+
     if(k==='removeRole'&&roles.length>1){roles.splice(ri,1);for(const x of lines)if(!roles.some(r=>r.id===x.role))x.role=roles[0].id;}
     if(k==='addLine')lines.push({id:crypto.randomUUID(),text:'',start:at,end:Math.min(at+3000,job.info.ms),role:roles[0].id});
     if(k==='remove')lines.splice(i,1);
@@ -642,7 +802,7 @@ const VideoDubbing=(()=>{
    <aside><div class="vd-heading"><h2>${can?(join?'빈 배역 선택':'배역 선택'):'출연 배역'}</h2>${can&&!whole?tag('all','전체 선택'):''}</div>
    <div class="vd-roles">${p.roles.map(r=>{
     const cast=p.tracks.find(t=>t.role===r.id);
-    const content=`<span class="vd-face" style="--role:${r.color}"><canvas data-frame="${r.frame}" width="96" height="96"></canvas></span><span><b>${esc(r.name)}</b><small>${cast?esc(cast.name)+' · ':''}${whole?'전체 영상':`대사 ${p.lines.filter(l=>l.role===r.id).length}개`}</small></span>`;
+    const content=`<span class="vd-face" style="--role:${r.color}">${faceCanvas(r)}</span><span><b>${esc(r.name)}</b><small>${cast?esc(cast.name)+' · ':''}${whole?'전체 영상':`대사 ${p.lines.filter(l=>l.role===r.id).length}개`}</small></span>`;
     const item=cast?`<button type="button" class="vd-cast-profile" data-profile-preview="${esc(cast.profile||'member:'+cast.owner)}" aria-haspopup="dialog" title="${esc(cast.name)} 프로필">${content}</button>`:
      tag('role',content,`data-role="${r.id}" aria-pressed="false" ${can?'':'disabled'}`);
     return `<div>${item}${cast?.profile&&cast.owner!==me?.id?tag('gift','선물','data-id="'+esc(cast.profile)+'"'):''}</div>`;
@@ -763,18 +923,43 @@ const VideoDubbing=(()=>{
   }
   if(source)relatedWorks(one(el,'.vd-siblings'),p.id,clock.aborter.signal);
  }
- async function faces(el,p,signal){
-  const tmp=document.createElement('video');tmp.muted=true;tmp.playsInline=true;tmp.src=media(p,'movie');
-  const stop=()=>{tmp.removeAttribute('src');tmp.load();};
-  signal?.addEventListener('abort',stop,{once:true});
+
+ function portraitKey(source,role){
+  return JSON.stringify([source,role.id,role.frame,role.crop]);
+ }
+ async function faces(el,p,signal,source=media(p,'movie')){
+  const items=all(el,'canvas[data-frame]').filter(c=>!c.portraitKey);
+  if(!items.length||signal?.aborted)return;
+  const tmp=document.createElement('video');tmp.muted=true;tmp.playsInline=true;tmp.preload='auto';
+  const wait=event=>new Promise(resolve=>{
+   const cleanup=ok=>{
+    clearTimeout(timer);tmp.removeEventListener(event,ready);tmp.removeEventListener('error',cancel);
+    signal?.removeEventListener('abort',cancel);resolve(ok);
+   };
+   const ready=()=>cleanup(true),cancel=()=>cleanup(false),timer=setTimeout(cancel,8000);
+   tmp.addEventListener(event,ready);tmp.addEventListener('error',cancel);signal?.addEventListener('abort',cancel,{once:true});
+  });
   try{
-   for(const c of all(el,'canvas[data-frame]')){
+   tmp.src=source;
+   if(tmp.readyState<1&&!await wait('loadedmetadata'))return;
+   let last=-1;
+   for(const c of items.sort((a,b)=>a.dataset.frame-b.dataset.frame)){
     if(!c.isConnected||signal?.aborted)return;
-    await new Promise((ok,no)=>{tmp.onseeked=ok;tmp.onerror=no;tmp.currentTime=Math.max(.001,+c.dataset.frame/1000);setTimeout(ok,1800);});
+    const frame=+c.dataset.frame||0;
+    if(frame!==last){
+     const sought=wait('seeked');
+     tmp.currentTime=Math.min(frame/1000,Math.max(0,tmp.duration-.001));
+     if(!await sought)continue;
+     last=frame;
+    }
     if(!c.isConnected||signal?.aborted)return;
-    const w=tmp.videoWidth,h=tmp.videoHeight,s=Math.min(w,h);if(s)c.getContext('2d').drawImage(tmp,(w-s)/2,(h-s)/2,s,s,0,0,96,96);
+    if(tmp.readyState<2&&!await wait('loadeddata'))continue;
+    const role=p.roles.find(r=>r.id===c.dataset.faceId);
+    drawPortrait(c,tmp,role?.crop);
+    if(role)c.portraitKey=portraitKey(source,role);
    }
-  }catch{}finally{signal?.removeEventListener('abort',stop);stop();}
+  }catch{ /* Keep names and controls available if media loading is interrupted. */ }
+  finally{tmp.removeAttribute('src');tmp.load();}
  }
  // A recruitment detail and its recorder share one in-flight mix or one set of
  // cue decodes. Never retain recordings across routes, posts or accounts.
@@ -877,6 +1062,40 @@ function vocalPanel(whole){
   one(panel,'.vd-voice-hint small').textContent=!fx.enabled?'내 녹음 전체에 적용됩니다. 저장 전까지 바꿔 들어보세요.':
    fx.base==='karaoke'?'노래방은 에코를 올릴수록 울림이 풍성해져요. 내 녹음에만 적용됩니다.':'내 목소리 듣기와 전체 듣기에서 확인한 효과로 저장됩니다.';
  }
+
+ // Move the existing controls without recreating their audio state or inputs.
+ function arrangeBooth(el,whole){
+  const section=one(el,'.vd-rec>section'),aside=one(el,'.vd-rec>aside');
+  const tools=document.createElement('div');
+  tools.className='vd-tools';
+  const fold=(label,node,iconHTML)=>{
+   if(!node)return;
+   const box=document.createElement('details');
+   box.innerHTML=`<summary>${iconHTML}${label}</summary>`;
+   box.append(node);tools.append(box);
+   box.ontoggle=()=>{
+    if(!box.open)return;
+    for(const other of all(tools,':scope>details[open]'))if(other!==box)other.open=false;
+    tools.scrollIntoView({block:'nearest'});
+   };
+  };
+  if(!whole)fold('내 대사',one(aside,'.vd-transcript'),mark('list'));
+  fold('녹음 설정',aside,mark('filters'));
+  fold('목소리 효과',one(section,'.vd-vocals'),mark('open'));
+  tools.style.setProperty('--booth-tabs',tools.childElementCount);
+  section.insertBefore(tools,one(section,'.vd-mix'));
+  tools.addEventListener('click',e=>{
+   if(e.target.closest('[data-v=jump]'))e.target.closest('details').open=false;
+  });
+  el.addEventListener('keydown',e=>{
+   const active=one(tools,':scope>details[open]');
+   if(active&&e.key==='Escape'){active.open=false;one(active,'summary').focus();}
+  });
+  one(section,'.vd-actions').addEventListener('click',()=>{
+   for(const panel of all(tools,':scope>details[open]'))panel.open=false;
+  });
+ }
+
  function recorder(el,p,chosen,room=null,rehearsal=null){
   const personal=!p.isScript&&p.kind==='source';
   const backing=personal&&!!p.mr;
@@ -896,7 +1115,7 @@ function vocalPanel(whole){
   el.innerHTML=`<div class="vd-heading">${!room?tag('back',icon('chevron-left')+' 뒤로','class="vd-back"'):''}<div><h1>${esc(p.title)}</h1><small>${room?'더빙룸':p.kind==='open'?'합작 녹음':'개인 녹음'} · <span data-mode>한 줄씩 녹음</span></small></div><div class="vd-progress"><b></b><progress max="${lines.length}" value="0"></progress></div></div>
    <div class="vd-columns vd-rec"><section><div class="vd-screen">${video(p)}<strong class="vd-count"></strong></div>
     <div class="vd-script">
-     <div class="vd-line-top"><span class="vd-face">${p.roles.map(r=>`<canvas data-role="${r.id}" data-frame="${r.frame}" width="96" height="96" hidden></canvas>`).join('')}</span>
+     <div class="vd-line-top"><span class="vd-face">${p.roles.map(r=>faceCanvas(r,r.frame,`data-role="${r.id}" hidden`)).join('')}</span>
       <div><b></b><small data-time></small></div>
       <div class="vd-turn" ${whole&&lines.length===1?'hidden':''}>${tag('prev',mark('prev'),'aria-label="이전 대사"')}<small data-cue></small>${tag('next',mark('next'),'aria-label="다음 대사"')}</div>
      </div>
@@ -925,6 +1144,7 @@ function vocalPanel(whole){
     ${checked('noise','소음 억제')}${personal?'':range('bg','배경음',.3)}${window.AifectMicrophoneCheck?.html()||''}<small data-guide-options>가이드 소리가 마이크로 들어가지 않도록 이어폰을 사용해 주세요.</small></details>
     </aside></div>`;
   const v=one(el,'video'),btn=k=>one(el,'[data-v="'+k+'"]'),is=k=>input(el,k)?.checked;
+  if(room)arrangeBooth(el,whole);
   const mic=window.AifectMicrophoneCheck?.bind(one(el,'.microphone-check'));v.volume=personal&&!backing?0:+text(el,'bg');v.preload='auto';
   const captureMode=personal?input(el,'captureMode'):null;
   const rawMode=()=>captureMode?.value==='raw';
@@ -1392,8 +1612,91 @@ function vocalPanel(whole){
   one(el,'.vd-rooms').innerHTML=data.rooms.filter(r=>r.videoMode).map(roomEntry).join('')||'<p>열린 더빙룸이 없습니다. 첫 방을 만들어 보세요.</p>';
  }
 
- // Keep the complete room roster visible, including people who haven't picked
- // a role. The actor/room IDs are supplied by the existing voice session.
+ // An audition belongs to this client and this waiting scene only. No room
+ // operation, take or guide voice is carried across to the recording clock.
+ function audition(display,p,clock){
+  const board=one(display.closest('.vd-room'),'.vd-casting'),v=clock.video;
+  const selected=one(display,'.vd-audition'),signal=clock.aborter.signal;
+  let seq=0,track;
+  const draw=(r,first,playing)=>{
+   const title=one(selected,'b'),text=one(selected,'p');
+   selected.style.setProperty('--role',r.color);
+   title.textContent=r.name+(first?' · '+fmt(first.start):' · 전체 영상');
+   text.textContent=first?.text||'자유롭게 연기하는 배역입니다.';
+   for(const btn of all(board,'[data-sample]')){
+    const active=r.id===btn.dataset.sample;
+    btn.setAttribute('aria-pressed',String(active&&playing));
+    btn.closest('article').classList.toggle('vd-selected',active);
+   }
+   board.dataset.selected=r.id;
+  };
+  const reset=()=>{
+   seq++;delete board.dataset.playing;
+   const btn=one(board,'[data-sample][aria-pressed=true]');
+   btn?.setAttribute('aria-pressed','false');
+  };
+  const choose=r=>p.lines.find(l=>l.role===r.id);
+  const initial=p.roles.find(r=>r.id===board.dataset.selected)||p.roles[0];
+  draw(initial,choose(initial),false);
+  const load=async()=>{
+   if(!hasSourceVoice(p))return [];
+   track??=sourceVoice(p,clock).catch(error=>{track=null;throw error;});
+   return track;
+  };
+  // Native controls also play the permitted voice, synchronized to the movie.
+  v.addEventListener('play',()=>run(display,async()=>{
+   if(clock.layers.length||!hasSourceVoice(p))return;
+   await clock.unlock();
+   const layers=await load();
+   if(clock.closed||board.dataset.playing)return;
+   clock.layers=layers;clock.align();
+  }),{signal});
+  v.addEventListener('pause',()=>{
+   if(!v.paused||!clock.until)return;
+   clock.until=0;clock.onDone=null;reset();
+  },{signal});
+  display.sample=async id=>{
+   const r=p.roles.find(r=>r.id===id);
+   if(!r||clock.closed)return;
+   const stop=board.dataset.playing===id;
+   clock.stop();reset();
+   if(stop)return;
+   const first=choose(r),ticket=seq;
+   board.dataset.playing=id;draw(r,first,true);
+   try{
+    await clock.unlock();
+    const layers=await load();
+    if(ticket!==seq||clock.closed)return;
+    const from=first?.start||0,end=first?.end||Math.min(p.ms,5000);
+    await clock.play(from,end,layers,1,reset);
+   }catch(e){
+    if(ticket!==seq||clock.closed)return;
+    reset();throw Error('첫 장면을 재생하지 못했습니다. 다시 시도해 주세요.');
+   }
+  };
+  signal.addEventListener('abort',()=>{reset();display.sample=null;},{once:true});
+ }
+
+ function roomShelves(el,room){
+  const button=one(el,'.vd-social-toggle');
+  const toggle=open=>{
+   room.host.classList.toggle('vd-social-open',open);
+   button.setAttribute('aria-expanded',String(open));
+   button.innerHTML=icon('message')+(open?'닫기':'채팅');
+   if(!open&&one(room.host,'.voice-chat-panel')?.contains(document.activeElement))button.focus();
+   room.onViewport?.();
+  };
+  el.closeChat=()=>{if(room.host.classList.contains('vd-social-open'))toggle(false);};
+  button.onclick=()=>toggle(!room.host.classList.contains('vd-social-open'));
+  const dismiss=e=>{
+   if(!room.host.classList.contains('vd-social-open'))return;
+   if(e.key==='Escape'&&!e.defaultPrevented||e.type==='click'&&e.target.closest('.vd-stage'))toggle(false);
+  };
+  room.host.addEventListener('keydown',dismiss);
+  el.addEventListener('click',dismiss);
+ }
+
+ // Show everyone in the voice session, including guests without a role.
  function paintCast(el,s,d,p,kit){
   const {name,status,photo,profile,waiting,host,stats,actors,finished}=kit;
   const roster=one(el,'.vd-actors'),board=one(el,'.vd-casting');
@@ -1422,11 +1725,11 @@ function vocalPanel(whole){
   }
   const progress=waiting?d.ready.length:finished;
   const summary=`<div class="vd-roster-head"><b>${stats}</b><progress max="${actors.length||1}" value="${progress}" aria-label="${stats}"></progress></div>`;
-  const content=p?summary+roles.map(r=>`<div class="vd-slot" style="--role:${r.color}"><div class="vd-part"><b>${esc(r.name)}</b><small>${p.recordingLines?.length?'전체 영상':p.lines.filter(l=>l.role===r.id).length+'줄'}</small></div>
-    <div class="vd-place">${d.cast[r.id]?profile(d.cast[r.id]):'빈 배역'}</div></div>`).join(''):'';
+  const content=p?summary:'';
   if(content!==parts.html){parts.innerHTML=content;parts.html=content;}
   parts.hidden=!p||waiting;
   board.hidden=!p||!waiting;
+  if(board.session!==d.session){delete board.dataset.selected;delete board.dataset.playing;}
   if(!board.hidden){
    const volunteers=members.filter(m=>!m.locked&&(m.id===s.room.host_id||d.volunteers?.[m.id]));
    const eligible=volunteers.map(m=>name(m.id)).join(', '),joined=!!d.volunteers?.[s.self];
@@ -1443,54 +1746,170 @@ function vocalPanel(whole){
      if(host)action=requests.map(m=>tag('assign',name(m.id)+' 배정',`class="vd-grant" data-target="${esc(m.id)}" data-role="${esc(r.id)}"`)).join('');
      action+=tag(host?'assign':'request',host?'내가 맡기':applied?'신청 취소':'배역 신청',`data-role="${esc(r.id)}" aria-label="${esc(r.name)} ${host?'내가 맡기':applied?'신청 취소':'배역 신청'}"`);
     }else if(mine)action=tag('withdraw','내려놓기',`data-role="${esc(r.id)}" aria-label="${esc(r.name)} 내려놓기"`);
-    const pic=p.isScript?String(i+1):`<canvas data-frame="${Number(r.frame)||lines[0]?.start||0}" height="96" width="96"></canvas>`;
-    return `<article class="vd-part-card${mine?' is-mine':''}" style="--role:${r.color}">
-     <div class="vd-part-id"><span class="vd-face">${pic}</span><div><b>${esc(r.name)}</b><small>${p.recordingLines?.length?'전체 영상':'대사 '+lines.length+'개'}</small></div></div>
-     <div class="vd-holder">${uid?profile(uid,`<span class="vd-avatar">${photo(uid)}</span>${name(uid)}`):applied?'신청 중':'빈 배역'}${uid&&d.ready.includes(uid)?'<span aria-label="준비 완료">✓ 준비</span>':mine?'<span>나</span>':''}</div>
+    const pic=p.isScript?String(i+1):faceCanvas(r,r.crop?r.frame:Number(r.frame)||lines[0]?.start||0);
+
+    const total=p.recordingLines?.length?p.ms:lines.reduce((ms,l)=>ms+l.end-l.start,0);
+    const share=p.recordingLines?.length?'전체 영상':`${lines.length}줄 · ${Math.ceil(total/1000)}초`;
+    const label=esc(r.name)+(p.guide&&lines.length?' 첫 대사 듣기':' 첫 장면 보기');
+    const audition=p.isScript?'':`<button type="button" class="vd-sample" data-sample="${r.id}" aria-label="${label}" title="${label}" aria-pressed="${board.dataset.playing===r.id}">${p.guide?icon('headphones'):mark('complete')}</button>`;
+    return `<article class="vd-part-card${mine?' is-mine':''}${board.dataset.selected===r.id?' vd-selected':''}" style="--role:${r.color}">
+     <div class="vd-part-id"><span class="vd-face">${pic}</span><div><b>${esc(r.name)}</b><small>${share}</small></div></div>
+     ${audition}
+     <div class="vd-holder">${uid?profile(uid,`<span class="vd-avatar">${photo(uid)}</span>${name(uid)}`):applied?'신청 중':requests.length?`${requests.length}명 신청`:'모집 중'}${uid&&d.ready.includes(uid)?'<span aria-label="준비 완료">✓ 준비</span>':mine?'<span>나</span>':''}</div>
      <div class="vd-cast-actions">${action}</div></article>`;
+
    }).join('');
    const mine=actors.includes(s.self),full=taken===roles.length;
    const hint=mine&&!d.ready.includes(s.self)?'감상 범위를 선택하고 준비해 주세요.':
     full&&d.ready.length===actors.length?(host?'녹음 시작을 눌러 주세요.':'방장의 시작을 기다립니다.'):
     full?'모두 준비하면 시작할 수 있습니다.':d.requests[s.self]?'방장이 신청을 확인하고 있습니다.':
     joined||host?'자동 배정 · '+(eligible||'참여자 없음'):mine?'다른 배역도 맡을 수 있습니다.':'원하는 배역에 직접 신청하세요.';
-   const markup=`<div class="vd-cast-title"><h2>배역 <small>${taken} / ${roles.length}</small></h2>${toolbar}</div>
+   const markup=`<div class="vd-cast-title"><h2>배역 선택 <small>${taken} / ${roles.length}</small></h2>${toolbar}</div>
     <div class="vd-cast-grid">${cards}</div><div class="vd-cast-summary"><span title="${hint}">${hint}</span><b>${stats}</b></div>`;
    if(board.html!==markup||board.session!==d.session){
-    const old=one(board,'.vd-cast-grid'),left=old?.scrollLeft||0;
+    const old=one(board,'.vd-cast-grid'),top=old?.scrollTop||0;
     const frames=board.session===d.session?all(board,'canvas'):[];
     board.innerHTML=markup;board.html=markup;board.session=d.session;
-    one(board,'.vd-cast-grid').scrollLeft=left;
+    one(board,'.vd-cast-grid').scrollTop=top;
     if(frames.length)all(board,'canvas').forEach((c,i)=>c.replaceWith(frames[i]));
     else if(!p.isScript)void faces(board,p);
    }
   }
-  one(roster,'.vd-suggestions').hidden=!!p;
+  one(el,'.vd-suggestions').hidden=!!p;
   el.classList.toggle('with-cast',!!p);
   el.classList.toggle('vd-waiting',waiting);
   const phase=waiting?(p?1:0):d.phase==='review'?3:2;
-  const names=['장면 선택','배역 나누기','각자 녹음','함께 감상'];
+  const names=['대기실','배역 선택','각자 녹음','함께 감상'];
   const state=one(el,'.vd-phase');
   if(state.dataset.step!==String(phase)){
    state.dataset.step=String(phase);
    state.innerHTML=names.map((label,k)=>`<span ${phase===k?'aria-current="step"':k<phase?'class="passed"':''}><i>${k<phase?'✓':k+1}</i>${label}</span>`).join('');
   }
  }
- function previewChoices(el,list,select,host){
+
+ const roomSearchButton=()=>`<button type="button" class="vd-find-scene" aria-haspopup="dialog">${icon('search')}영상 검색</button>`;
+ // Look beyond the shelf's first page. Picking a search result is local until
+ // the host confirms it or a guest explicitly proposes it.
+ function findScene(el){
+  if(el.searchDialog?.open)return;
+  const dialog=document.createElement('dialog');
+  dialog.className='vd-scene-search';
+  dialog.setAttribute('aria-labelledby','vd-search-title');
+  dialog.innerHTML=`<header><h2 id="vd-search-title">영상 검색</h2><button type="button" aria-label="닫기" data-close>×</button></header>
+   <form role="search"><label>${icon('search')}<input type="search" data-plain-search autocomplete="off" aria-label="영상 제목, 등록자, 태그 검색" placeholder="제목, 등록자, 태그" maxlength="100" enterkeyhint="search" autofocus></label>
+    <select aria-label="배역 수"><option value="">배역 전체</option>${Array.from({length:8},(_,i)=>`<option value="${i+1}">배역 ${i+1}개</option>`).join('')}</select></form>
+   <div class="vd-result-info"><span role="status"></span><button type="button" data-reset>초기화</button></div>
+   <div class="vd-results"><div></div><button type="button" data-more hidden>더 보기</button></div>`;
+  el.append(dialog);el.searchDialog=dialog;
+  const query=one(dialog,'input'),count=one(dialog,'select'),status=one(dialog,'[role=status]');
+  const results=one(dialog,'.vd-results'),grid=one(results,'div'),more=one(results,'[data-more]');
+  const items=new Map();
+  let timer,controller,offset=0,composing=false;
+  function cancel(){clearTimeout(timer);controller?.abort();}
+  async function load(){
+   cancel();
+   controller=new AbortController();
+   const {signal}=controller;
+   more.disabled=true;status.textContent='영상을 찾고 있습니다.';
+   try{
+    const data=await catalog('source',{room:1,q:query.value.trim(),roles:count.value,offset},signal);
+    if(signal.aborted||!dialog.open)return;
+    const added=data.items.filter(x=>x.enabled&&!items.has(x.id));
+    offset+=data.items.length;
+    for(const item of added)items.set(item.id,item);
+    grid.insertAdjacentHTML('beforeend',added.map(x=>`<button type="button" data-choice="${esc(x.id)}">
+     <img loading="lazy" alt="" src="${media(x,'poster')}"><span><b>${esc(x.title)}</b><small>${esc(x.name)} · 배역 ${x.roleCount}개 · ${fmt(x.ms).split('.')[0]}</small></span></button>`).join(''));
+    more.hidden=!data.more||!data.items.length||offset>10000;
+    more.textContent='더 보기';
+    status.textContent=items.size?`영상 ${data.total}개`:'일치하는 영상이 없습니다.';
+   }catch(e){
+    if(signal.aborted)return;
+    status.textContent='영상을 불러오지 못했습니다.';
+    more.textContent='다시 시도';more.hidden=false;
+   }finally{if(!signal.aborted)more.disabled=false;}
+  }
+  function reset(delay=0){
+   cancel();items.clear();grid.replaceChildren();results.scrollTop=0;offset=0;
+   more.hidden=true;status.textContent='영상을 찾고 있습니다.';
+   timer=setTimeout(load,delay);
+  }
+  query.oncompositionstart=()=>{composing=true;cancel();};
+  query.oncompositionend=()=>{composing=false;reset(220);};
+  query.oninput=()=>reset(220);
+  count.onchange=()=>reset();
+  one(dialog,'form').onsubmit=e=>{e.preventDefault();if(!composing){query.blur();reset();}};
+  more.onclick=load;
+  one(dialog,'[data-reset]').onclick=()=>{query.value=count.value='';composing=false;reset();query.focus();};
+  dialog.onclick=e=>{
+   if(e.target.closest('[data-close]')||(e.target===dialog&&!insideDialog(e,dialog))){dialog.close();return;}
+   const item=items.get(e.target.closest('[data-choice]')?.dataset.choice);
+   if(!item)return;
+   const picker=one(el,'.vd-picker'),select=picker&&input(picker,'source');
+   if(!select){dialog.close();return;}
+   const list=el.library.items;
+   if(!list.some(x=>x.id===item.id)){
+    list.unshift(item);
+    select.add(new Option(`영상 · ${item.title} · 배역 ${item.roleCount}개`,item.id),0);
+   }
+   select.value=item.id;
+   const repick=picker.closest('details');
+   if(repick)repick.open=true;
+   else previewChoices(el,list,select);
+   dialog.close();
+   const confirm=one(picker,'[data-v=select],[data-v=queue]');
+   confirm.disabled=false;
+   confirm.focus({preventScroll:true});
+  };
+  dialog.onclose=()=>{
+   cancel();dialog.remove();
+   if(el.searchDialog===dialog)el.searchDialog=null;
+  };
+  dialog.showModal();reset();
+ }
+
+ function previewChoices(el,list,select){
   const gallery=one(el,'.vd-suggestions'),display=one(el,'.vd-display');
   const pics=list.filter(x=>!x.isScript);
+  gallery.innerHTML=`<div class="vd-rail-title"><h2>장면 고르기</h2>${roomSearchButton()}</div><div class="vd-picks">${pics.map(x=>`<button type="button" data-scene="${esc(x.id)}"><img src="${media(x,'poster')}" alt="" loading="lazy"><span><b>${esc(x.title)}</b><small>배역 ${x.roleCount}개 · ${fmt(x.ms).split('.')[0]}</small></span></button>`).join('')}</div>`;
+  one(gallery,'.vd-find-scene').onclick=()=>findScene(el);
   if(!select||!list.length){
    display.innerHTML='<div class="vd-empty">등록된 장면이 없습니다. '+link('new','영상 등록')+'</div>';return;
   }
+
   const show=()=>{
    const pick=list.find(x=>x.id===select.value);
    if(!pick||el.source)return;
-   const details=pick.isScript?'대본 리딩':[pick.genre,'배역 '+pick.roleCount+'개',fmt(pick.ms).split('.')[0]].filter(Boolean).join(' · ');
-   display.innerHTML=`<div class="vd-stage-poster">${pick.isScript?'':`<img alt="" src="${media(pick,'poster')}">`}
-    <div><small>${host?'선택한 작품':'제안할 작품'}</small><h2>${esc(pick.title)}</h2><p>${esc(details)}</p></div></div>`;
    for(const b of all(gallery,'button'))b.setAttribute('aria-pressed',String(b.dataset.scene===pick.id));
+   if(display.dataset.pick===pick.id&&display.firstElementChild)return;
+   display.closePick?.();display.dataset.pick=pick.id;
+   const details=pick.isScript?'대본 리딩':[pick.genre,'배역 '+pick.roleCount+'개',fmt(pick.ms).split('.')[0]].filter(Boolean).join(' · ');
+   display.innerHTML=`<div class="vd-stage-poster">${pick.isScript?'':`<img alt="" src="${media(pick,'poster')}"><button type="button" class="vd-view-scene" aria-label="원본 미리보기">${mark('complete')}</button>`}</div>
+    <div class="vd-pick-caption"><h2>${esc(pick.title)}</h2><p>${esc(details)}</p></div>`;
+   const play=one(display,'.vd-view-scene');
+   if(play)play.onclick=()=>run(el,async()=>{
+    play.disabled=true;
+    const panel=one(display,'.vd-stage-poster');
+    const player=document.createElement('video');
+    player.playsInline=true;player.preload='metadata';player.poster=media(pick,'poster');
+    player.volume=+(el.dataset.bg??.65);player.src=media(pick,'movie');
+    const clock=new VideoDubClock(player,()=>{});
+    const close=()=>{clock.close();display.closePick=null;};
+    display.closePick=close;
+    try{
+     await clock.unlock();
+     const post=await request(url(pick.id),'GET',undefined,clock.aborter.signal);
+     if(clock.closed)return;
+     if(hasSourceVoice(post))clock.layers=await sourceVoice(post,clock);
+     if(clock.closed||!play.isConnected)return;
+     panel.replaceChildren(player);player.controls=true;
+     await player.play();
+    }catch(err){
+     if(!clock.closed&&play.isConnected){close();play.disabled=false;}
+     if(err.name!=='AbortError')throw Error('영상을 재생할 수 없습니다. 다시 눌러 주세요.');
+    }
+   });
   };
-  gallery.innerHTML='<div class="vd-rail-title"><h2>장면 고르기</h2></div><div class="vd-picks">'+pics.map(x=>`<button type="button" data-scene="${esc(x.id)}"><img src="${media(x,'poster')}" alt="" loading="lazy"><span><b>${esc(x.title)}</b><small>배역 ${x.roleCount}개 · ${fmt(x.ms).split('.')[0]}</small></span></button>`).join('')+'</div>';
+
   gallery.onclick=e=>{
    const b=e.target.closest('[data-scene]');if(!b)return;
    select.value=b.dataset.scene;select.dispatchEvent(new Event('change',{bubbles:true}));
@@ -1578,17 +1997,18 @@ function vocalPanel(whole){
    c.host.classList.add('vd-live','vd-blind');
    el=document.createElement('div');el.className='vd vd-room';root.prepend(el);
    el.innerHTML=`<section class="vd-actors" aria-label="참여자와 배역">
-     <div class="vd-members"><div class="vd-rail-title"><h2>참여자 <span class="vd-member-count"></span></h2><button type="button" class="vd-room-mic" hidden></button>${tag('invite',icon('plus')+' 초대하기')}</div>
+     <div class="vd-members"><div class="vd-rail-title"><h2>참여자 <span class="vd-member-count"></span></h2><button type="button" class="vd-room-mic" hidden></button>${tag('invite',icon('plus')+' 초대')}<button type="button" class="vd-social-toggle" aria-expanded="false" aria-controls="voice-chat">${icon('message')}채팅</button></div>
       <div class="vd-talent" aria-live="polite"></div></div>
-     <div class="vd-role-list" hidden></div><div class="vd-suggestions"></div>
+     <div class="vd-role-list" hidden></div>
     </section>
     <div class="vd-stage"><div class="vd-heading vd-room-head"><div class="vd-now" role="status"></div><div class="vd-phase" aria-label="진행 순서"></div><small>${s.room.visibility==='public'?'공개방':'초대 전용'}</small></div>
-    <div class="vd-display"></div><section class="vd-casting" aria-label="배역 나누기" hidden></section><div class="vd-react" aria-label="장면에 공감하기" hidden></div><div class="vd-controls"></div>${alerts}</div>`;
+    <div class="vd-display"></div><div class="vd-suggestions" hidden></div><section class="vd-casting" aria-label="배역 선택" hidden></section><div class="vd-react" aria-label="장면에 공감하기" hidden></div><div class="vd-controls"></div>${alerts}</div>`;
    const chat=one(c.host,'.voice-chat-panel');
    if(chat&&!one(chat,'.vd-chat-heading')){
     const heading=document.createElement('div');heading.className='vd-chat-heading';
     heading.innerHTML=icon('message')+'<b>채팅</b>';chat.prepend(heading);
    }
+   roomShelves(el,c);
    c.onViewport?.();
    one(el,'.vd-room-mic').onclick=()=>{
     if(c.resumeDubMic){c.resumeDubMic=null;paintConversation(el,c);return;}
@@ -1640,10 +2060,12 @@ function vocalPanel(whole){
    const p=d.material?(el.source?.id===d.material.id?el.source:await request(url(d.material.id))):null;
    if(el.signature!==key||!el.isConnected)return;
    el.source=p;
+   if(p?.width&&p?.height)el.style.setProperty('--scene-ratio',p.width+'/'+p.height);
+   else el.style.removeProperty('--scene-ratio');
    const waiting=d.phase==='waiting',review=d.phase==='review';
    const filmVolume=+(el.dataset.bg??((review||(d.record&&!waiting)) ? .3 : .65));
    const recording=d.phase==='recording'&&role&&!d.done[s.self];
-   c.host.classList.toggle('vd-focus',recording);
+   if(recording&&el.dataset.mode!=='record')el.closeChat();
    el.classList.toggle('vd-recording',recording);
    const observing=d.phase==='recording'&&!recording;
    const current=d.results?'엔딩 크레딧':review?(d.loaded?'상영 준비':'함께 감상'):waiting?(p?'배역 정하기':'작품 고르기'):
@@ -1672,6 +2094,7 @@ function vocalPanel(whole){
     `<button type="button" class="vd-member-link" data-voice="talk-profile" data-target="${esc(uid)}" title="${name(uid)} 프로필" aria-haspopup="dialog">${content}</button>`:
     `<span class="vd-member-link">${content}</span>`;
    paintCast(el,s,d,p,{name,status,photo,profile,waiting,host,actors,stats,finished});
+   el.dataset.mode=waiting?p?'cast':'lobby':recording?'record':review&&!d.results?'watch':'credits';
    paintConversation(el,c);
    const enjoy=review;
    const reactions={clap:'박수',heart:'좋아요',laugh:'재밌어요',fire:'멋져요',wow:'놀라워요'};
@@ -1697,7 +2120,8 @@ function vocalPanel(whole){
    };
    if(display.stage!==stage){
     el.scrollTop=0;root.scrollTop=0;one(el,'.vd-stage').scrollTop=0;
-    c.videoDispose?.();c.videoDispose=null;
+    el.searchDialog?.close();
+    c.videoDispose?.();c.videoDispose=null;delete display.dataset.pick;
     display.stage=stage;display.replaceChildren();display.onclick=display.oninput=null;
     if(p&&!d.results){
      const remaining=()=>(c.state.dub?.start??d.start)-(Date.now()+(c.musicClock||0));
@@ -1715,7 +2139,7 @@ function vocalPanel(whole){
      }else if(observing){
       display.textContent='녹음 제출 현황을 확인하고 있습니다.';
      }else{
-      display.innerHTML=`<div class="vd-screen">${video(p)}<div class="vd-speaking" hidden></div><div class="vd-caption"></div><b class="vd-count"></b>${review?`<div class="vd-reveal"><small>${esc(p.title)}</small><h2>상영 준비</h2><p>목소리를 맞추고 있습니다.</p></div>`:''}</div><div class="vd-watch"><progress value="0" max="${p.ms}"></progress><small>00:00</small></div><div class="vd-row"><b>${esc(p.title)}</b>${p.isScript?'':tag('fit','화면 채우기','aria-pressed="false"')}${tag('sync','재생 맞추기')}</div>`;
+      display.innerHTML=`<div class="vd-screen">${video(p)}<div class="vd-speaking" hidden></div><div class="vd-caption"></div><b class="vd-count"></b>${review?`<div class="vd-reveal"><small>${esc(p.title)}</small><h2>상영 준비</h2><p>목소리를 맞추고 있습니다.</p></div>`:''}</div><div class="vd-watch"><progress value="0" max="${p.ms}"></progress><small>00:00</small></div><div class="vd-row"><b>${esc(p.title)}</b>${p.isScript?'':tag('fit','화면 채우기','aria-pressed="false"')}${tag('sync','재생 맞추기')}</div>${waiting&&!p.isScript?'<div class="vd-audition"><b></b><p></p></div>':''}`;
       const v=one(display,'video'),caption=one(display,'.vd-caption'),count=one(display,'.vd-count');
       const fit=one(display,'[data-v=fit]');
       if(fit){
@@ -1762,6 +2186,7 @@ function vocalPanel(whole){
       display.reviewClock=review?clock:null;
       const syncButton=one(display,'[data-v=sync]');
       syncButton.hidden=waiting;
+      if(waiting&&!p.isScript)audition(display,p,clock);
       // A small pool avoids serial downloads delaying the first lines. Only
       // attach a complete set, and reuse successful decodes for a local retry.
       let loading=false,prepared=false;
@@ -1839,16 +2264,25 @@ function vocalPanel(whole){
    if(waiting||!host&&d.phase!=='recording'){
     // The video and the participant list stay mounted while cast changes arrive.
     if(!el.library||el.library.session!==d.session){
-     const [titles,scripts]=await Promise.all([request(posts+'?kind=source'),request('/api/dubbing/projects?tab=open').catch(()=>null)]);
+     const [titles,scripts]=await Promise.all([request(posts+'?kind=source&room=1'),request('/api/dubbing/projects?tab=open').catch(()=>null)]);
      if(el.signature!==key)return;
      el.library={session:d.session,items:titles.items.filter(x=>x.enabled)};
      for(const x of scripts?.projects||[])el.library.items.push({id:'script_'+x.id,title:x.title,isScript:true});
     }
     library=el.library.items;
+    // A guest can propose a search result beyond the host's first page.
+    if(host){
+     const missing=d.queue.filter(x=>!library.some(i=>i.id===x.id)&&!x.id.startsWith('script_'));
+     if(missing.length){
+      const proposals=await Promise.all(missing.map(x=>request(posts+'?'+new URLSearchParams({kind:'source',room:1,version:x.id})).catch(()=>null)));
+      if(el.signature!==key||!el.isConnected)return;
+      for(const page of proposals)if(page?.items[0]?.enabled)library.push(page.items[0]);
+     }
+    }
     const chosen=ctrl.dataset.session===d.session?input(ctrl,'source')?.value:p?.id;
     const options=library.map(x=>`<option value="${esc(x.id)}" ${chosen===x.id?'selected':''}>${x.isScript?'대본':'영상'} · ${esc(x.title)}${x.roleCount?' · 배역 '+x.roleCount+'개':''}</option>`).join('');
     const suggestions=host?d.queue.map(x=>tag('select','제안 · '+esc(library.find(i=>i.id===x.id)?.title||'작품'),'data-id="'+esc(x.id)+'"')).join(''):'';
-    const picker=`<div class="vd-picker"><select aria-label="다음 작품" name="source">${options}</select>${tag(host?'select':'queue',host?(p?'작품 바꾸기':'작품 정하기'):'다음 작품 제안',(p?'':'class="vd-main"')+(options?'':' disabled'))}</div>`;
+    const picker=`<div class="vd-picker">${p?roomSearchButton():''}<select aria-label="다음 작품" name="source">${options}</select>${tag(host?'select':'queue',host?(p?'작품 바꾸기':'배역 선택하기'):'다음 작품 제안',(p?'':'class="vd-main"')+(options?'':' disabled'))}</div>`;
     html+=p?`<details class="vd-repick" ${one(ctrl,'.vd-repick')?.open?'open':''}><summary>${mark('clips')}${host?'다른 작품':'작품 제안'}</summary>${picker}</details>`:picker;
     if(suggestions)html+='<div class="vd-row vd-proposals">'+suggestions+'</div>';
    }
@@ -1880,7 +2314,14 @@ function vocalPanel(whole){
    ctrl.innerHTML=html;ctrl.dataset.session=d.session;ctrl.dataset.roles=roleKey;
    showPublication(el,d.session,el.publication);
    const scope=input(ctrl,'scope'),source=input(ctrl,'source');
-   if(!p&&waiting)previewChoices(el,library,source,host);
+   const search=one(ctrl,'.vd-find-scene');
+   if(search)search.onclick=()=>findScene(el);
+   if(!p&&waiting){
+    if(el.pickSession===d.session&&library.some(row=>row.id===display.dataset.pick))source.value=display.dataset.pick;
+    el.pickSession=d.session;
+    previewChoices(el,library,source);
+    c.videoDispose=()=>display.closePick?.();
+   }
    if(scope){
     if(prevScope||d.scope)scope.value=prevScope||d.scope;
     const change=()=>{
@@ -1906,6 +2347,8 @@ function vocalPanel(whole){
     if(e.target.name==='roomVoice'){slider(e);c.preferences.voice=+e.target.value;c.applyListenVolumes();}
     if(e.target.name==='roomMusic'&&movie){slider(e);el.dataset.bg=e.target.value;movie.volume=+e.target.value;}};
    ctrl.onclick=roster.onclick=one(el,'.vd-casting').onclick=e=>{
+    const sample=e.target.closest('[data-sample]')||e.target.closest('.vd-part-id')?.closest('article')?.querySelector('[data-sample]');
+    if(sample){run(el,()=>display.sample?.(sample.dataset.sample));return;}
     const b=e.target.closest('[data-v]');if(!b||b.dataset.v==='invite'||b.disabled)return;
     const op=b.dataset.v;
     if(d.phase==='recording'&&['reset','withdraw'].includes(op)&&!confirm('이번 회차의 녹음을 중단하고 모두 배역 선택으로 돌아갈까요?'))return;

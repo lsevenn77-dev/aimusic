@@ -291,6 +291,48 @@ test('video | a private recording needs explicit consent for release and revocat
  assert.equal((await f.call(path+'/publish','POST',{consent:'public'})).status,404);
 });
 
+test('video | portraits are bounded, role-specific and preserved on derived works only for this version',async t=>{
+ const f=await httpFixture(t),previous=await seed(f,2);
+ const spec={...data(2),previous},[first,second]=spec.roles;
+ const left={x:0,y:10000,size:600},right={x:10000,y:0,size:10000};
+ Object.assign(first,{frame:0,crop:{...left,extra:'ignore'}});
+ Object.assign(second,{frame:8999,crop:right});
+ for(const patch of [{frame:-1},{frame:9000},{frame:1.5},...[{size:599},{size:10001},{x:-1},{x:10001},{y:2.5},{y:'2'},{x:undefined}].map(item=>({crop:{...left,...item}}))]){
+  const invalid={...spec,roles:[{...first,...patch},second]};
+  assert.equal((await f.call(video,'POST',invalid)).status,400,JSON.stringify(patch));
+ }
+ const created=await f.call(video,'POST',spec);
+ assert.equal(created.status,201,JSON.stringify(created.body));
+ const read=async id=>(await f.call(video+'/'+id,'GET',null,'other')).body.roles;
+ const id=created.body.id,roles=await read(id);
+ assert.deepEqual(roles.map(({frame,crop})=>({frame,crop})),[{frame:0,crop:left},{frame:8999,crop:right}]);
+ assert.ok((await read(previous)).every(r=>!r.crop));
+ const post=await f.call(video+'/'+id+'/works','POST',{title:'배역 모집',publish:true,consent:'reuse',takes:[await upload(f,id,0)]});
+ assert.equal(post.status,201,JSON.stringify(post.body));
+ assert.deepEqual(await read(post.body.id),roles);
+});
+
+test('video room | search across pages counts only public, enabled sources before pagination',async t=>{
+ const f=await httpFixture(t),previous=await seed(f,2);
+ for(let i=0;i<31;i++){
+  const result=await f.call(video,'POST',{...data(1),previous,title:'개울가 '+i,tags:'방학',allows:i!==30});
+  assert.equal(result.status,201);
+ }
+ const search=async query=>(await f.call(video+'?'+new URLSearchParams({kind:'source',room:1,stats:1,...query}),'GET',null,'other')).body;
+ const recent=await search({});
+ assert.equal(recent.total,31);assert.equal(recent.items.length,30);assert.equal(recent.more,true);
+ assert.ok(recent.items.every(p=>p.enabled&&p.id!==previous));
+ assert.deepEqual((await search({offset:30})).items.map(p=>p.id),[previous]);
+ assert.deepEqual((await search({q:'구름',roles:2})).items.map(p=>p.id),[previous]);
+ assert.equal((await search({q:'방학',roles:1})).total,30);
+ assert.equal((await search({q:'구름',roles:1})).total,0);
+ assert.equal((await search({q:'개울가 30'})).total,0);
+ assert.equal((await search({room:0,q:'개울가 30'})).total,1);
+ assert.equal((await search({q:recent.items[0].name})).total,31);
+ await f.call(video+'/'+previous+'/private','POST',{});
+ assert.equal((await search({q:'구름'})).total,0);
+});
+
 test('video | reject overlapping roles and malformed words, allow manual silence, bound daily processing',async t=>{
  const f=await httpFixture(t),pid=await seed(f,1),spec={...data(1),previous:pid};
  const l=spec.lines[0];

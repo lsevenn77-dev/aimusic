@@ -130,8 +130,11 @@ async function catalog(env,uid,q){
  saved?favorite:`p.visibility='public' AND p.kind=?2 AND (p.kind!='open' OR v.visibility='public')`;
  const offset=Math.min(10000,Math.max(0,parseInt(q.get('offset'))||0));
  const length="json_extract(j.info,'$.ms')",cast="json_array_length(v.script,'$.roles')";
+ // Room pages must count and paginate only public scenes that can be picked.
+ const room=kind==='source'&&q.get('room')==='1';
  const filter=` AND ${where} AND (?3='' OR p.version=?3)
-  AND instr(lower(p.title||' '||u.name||' '||p.description||' '||coalesce(json_extract(v.script,'$.tags'),'')),lower(?4))>0
+  ${room?"AND v.visibility='public' AND v.allows=1":''}
+  AND instr(lower(p.title||' '||${room?publicNameSQL('u'):'u.name'}||' '||p.description||' '||coalesce(json_extract(v.script,'$.tags'),'')),lower(?4))>0
   AND (?5='' OR json_extract(v.script,'$.genre')=?5)
   AND (?6='' OR json_extract(v.script,'$.language')=?6)
   AND (?7=0 OR ${cast}=?7)
