@@ -473,6 +473,15 @@ test('multipart draft creation keeps sources, deduplicates retries and leaves th
  assert.equal(version.id,request);
  assert.equal(table(f,'product_catalog').length,1);
  assert.equal(table(f,'product_catalog')[0].active_version,null);
+ const draft=(await f.call(root+'/'+a.body.id)).body.product;
+ const row=(await f.call(root+'?q='+a.body.id)).body.products[0];
+ assert.deepEqual(row.candidate,{id:version.id,thumbnail:'/api/admin/product-files/'+a.body.id+'/'+version.id+'/thumbnail.webp'});
+ assert.deepEqual(draft.candidate,row.candidate);
+ assert.equal(draft.asset,null);
+ assert.equal(row.dispatch_available,false);
+ assert.equal((await f.call(row.candidate.thumbnail,'GET',undefined,'other')).status,403);
+ assert.equal((await f.call(row.candidate.thumbnail.replace('admin/product-files','product-assets'),'GET',undefined,null)).status,404);
+ assert.ok(!(await f.call(root+'/grantable')).body.products.some(p=>p.id===a.body.id));
  assert.equal(objects.size,3);
  assert.deepEqual(Buffer.from(objects.get(JSON.parse(version.originals).base.key)),png);
  assert.deepEqual(Buffer.from(objects.get(JSON.parse(version.files).base.key)),webp);

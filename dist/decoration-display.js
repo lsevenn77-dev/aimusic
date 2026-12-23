@@ -11,13 +11,26 @@ function catalogImagePath(path){
 // An offscreen/hidden base keeps its static PNG but no animated image node.
 const frameEffects=(()=>{
  const effects=new Map();
+ function removeLayer(base,e){
+  if(e.replaced){base.style.opacity=e.opacity;e.replaced=false;}
+  e.layer?.remove();e.layer=null;
+ }
  function paint(base,e){
   if(!base.isConnected||!e.visible||document.hidden||document.documentElement.hasAttribute?.('data-aifect-room-inactive')||
    ['low','static'].includes(document.documentElement.dataset?.previewQuality)||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches||(e.dialog&&!e.dialog.open)){
-   e.layer?.remove();e.layer=null;return;
+   removeLayer(base,e);return;
   }
   if(!e.layer){
    const layer=document.createElement('img');layer.className='frame-fx-layer';layer.alt='';
+   // Animated packages contain the entire frame. Layered effects still need their base.
+   if(/\/base\.[a-z]+$/.test(e.src)){
+    layer.onload=()=>{
+     const still=base.getAttribute('src')||'';
+     if(e.layer!==layer||e.replaced||!still.startsWith(e.src.slice(0,e.src.lastIndexOf('/')+1)+'fallback.'))return;
+     e.opacity=base.style.opacity;e.replaced=true;base.style.opacity='0';
+    };
+    layer.onerror=()=>{if(e.layer===layer)removeLayer(base,e);};
+   }
    layer.setAttribute('aria-hidden','true');layer.decoding='async';layer.src=e.src;
    base.after(layer);e.layer=layer;
   }
@@ -25,7 +38,7 @@ const frameEffects=(()=>{
  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
   for(const entry of entries){const e=effects.get(entry.target);if(e){e.visible=entry.isIntersecting;paint(entry.target,e);}}
  }):null;
- function forget(base){const e=effects.get(base);if(!e)return;e.layer?.remove();observer?.unobserve(base);effects.delete(base);}
+ function forget(base){const e=effects.get(base);if(!e)return;removeLayer(base,e);observer?.unobserve(base);effects.delete(base);}
  function sweep(){for(const [base,e] of effects){if(!base.isConnected||(e.dialog&&!e.dialog.open))forget(base);else paint(base,e);}}
  document.addEventListener('visibilitychange',sweep);
  document.addEventListener('close',sweep,true);

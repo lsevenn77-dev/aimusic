@@ -168,8 +168,8 @@
      const price=p.distribution==='shop'?formatPrice(Math.min(...Object.values(p.options)),p.currency)+
       (Object.keys(p.options).length>1?' <small>부터</small>':''):'<span aria-label="판매 가격 없음">—</span>';
      const cells=['<button class="product-identity" type="button" data-product-action="detail" '+attrs+' aria-label="'+e(p.name)+' 상세보기">'+
-       (img(p.asset?.files.thumbnail,40)||'<span class="product-placeholder" aria-hidden="true"></span>')+
-       '<span><strong>'+e(p.name)+'</strong><small>'+e(kinds[p.type]+' · '+p.id)+'</small></span></button>',
+       (img(p.asset?.files.thumbnail||p.candidate?.thumbnail,40)||'<span class="product-placeholder" aria-hidden="true"></span>')+
+       '<span><strong>'+e(p.name)+'</strong><small>'+e(kinds[p.type]+(p.candidate?' · 검수 후보':'')+' · '+p.id)+'</small></span></button>',
       price,e(Object.keys(p.options).map(k=>periods[k]||k).join(' / ')),
       '<span class="product-state '+(p.sale&&!p.archived?'positive':'')+'">'+e(saleLabel(p))+'</span>'+
        (p.eventOnly?'<small class="product-event">이벤트 한정</small>':''),
@@ -177,7 +177,7 @@
       '<div class="product-row-actions">'+btn('수정','edit',attrs+disabled(state.canEdit?'':'상품 변경 권한이 필요합니다.'))+
        btn('발송하기','dispatch',attrs+' data-tone="dispatch"'+disabled(dispatchReason))+
        btn('발송 내역','dispatch-history',attrs)+
-       iconBtn('적용 미리보기','quick-preview',attrs+(p.asset?'':' disabled'),showIcon)+
+       iconBtn(p.candidate?'검수 후보 미리보기':'적용 미리보기','quick-preview',attrs+(p.asset||p.candidate?'':' disabled'),showIcon)+
        iconBtn(p.asset?.originalUpload?'업로드 ZIP 다운로드':'업로드 ZIP 미보유','quick-download',attrs+(p.asset?.originalUpload?'':' disabled'),downIcon)+
        (state.canEdit?btn('···','more',attrs+' aria-label="'+e(p.name)+' 관리 더보기" aria-expanded="false" aria-controls="product-overflow"'):'')+'</div>'];
      return '<tr '+attrs+'><td class="product-checkbox"><input type="checkbox" value="'+e(p.id)+'" data-select-product aria-label="'+e(p.name)+' 선택"'+
@@ -315,13 +315,13 @@
    const files=versions.length?'<ul class="product-versions">'+versions.map(v=>'<li><div><strong>'+e(v.label)+'</strong><small>'+
     e(kst.format(new Date(v.created*1000)))+' · '+(v.id===p.activeVersion?'적용 중':v.published_at?'이전 적용':'검수 후보')+
     '</small></div>'+btn('검수 및 파일','version','data-version="'+e(v.id)+'"')+'</li>').join('')+'</ul>':'<p class="management-meta">등록한 에셋 버전이 없습니다.</p>';
-   modal(p.name,'<div class="product-overview">'+img(p.asset?.files.thumbnail,72)+'<dl>'+
+   modal(p.name,'<div class="product-overview">'+img(p.asset?.files.thumbnail||p.candidate?.thumbnail,72)+'<dl>'+
     Object.entries(labels).map(([k,v])=>'<div><dt>'+e(k)+'</dt><dd>'+v+'</dd></div>').join('')+
     '</dl>'+(edit?btn('상품 수정','edit'):'')+'</div>'+
     (p.description?'<p>'+e(p.description)+'</p>':'')+
     '<section class="product-subsection"><h2>에셋 및 버전</h2><p class="product-asset-status"><strong>적용 에셋</strong> '+e(assetLabel)+
     ' <strong>실제 적용 검수</strong> '+e(reviewLabel)+' <strong>원본</strong> '+sourceLabel(current)+'</p>'+
-    actions((p.asset?btn('적용 미리보기','preview'):'')+
+    actions((p.asset?btn('적용 미리보기','preview'):p.candidate?btn('검수 후보 미리보기','preview','data-version="'+e(p.candidate.id)+'"'):'')+
      downloads(current)+(edit&&!p.archived&&!p.deletePendingAt?btn('에셋 등록/교체','upload')+(p.id==='theme_christmas'?'':btn('검증 에셋 연결','link')):'')+
      (edit&&!p.archived&&!p.deletePendingAt&&!p.grant&&review?.ready?btn('관리자 발송 허용','dispatch-enable'):'')+
      (p.legacy&&p.activeVersion&&edit&&!p.archived&&!p.deletePendingAt?btn('기존 에셋으로 복원','restore'):'') )+files+'</section>'+message);
@@ -861,7 +861,7 @@
     if(a==='more'){openMenu(row,b);return;}
     hideMenu();
     if(a==='edit'){void detail(row.id,true);return;}
-    if(a==='quick-preview'){void detail(row.id).then(()=>{if(dialog.open&&state.detail?.product.id===row.id)preview(state.detail.product);});return;}
+    if(a==='quick-preview'){void detail(row.id).then(()=>{if(dialog.open&&state.detail?.product.id===row.id)preview(state.detail.product,state.detail.product.candidate?.id);});return;}
     if(a==='quick-download'){
      void download('/api/admin/product-files/'+row.id+'/'+row.activeVersion+'/original-package.zip',null,row.id+'-'+row.activeVersion+'.zip',b);return;
     }

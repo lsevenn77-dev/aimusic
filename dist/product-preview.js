@@ -104,7 +104,14 @@
    AifectProductThemePreview(null,null,pictures([profile.id]));
   }else if(data.surface==='profile'){
    main.dataset.route='profile';
-   main.innerHTML=profilePreviewHTML({profile,followers:3,following_count:4});
+   const panel=document.createElement('dialog');
+   panel.className='profile-preview';
+   panel.setAttribute('aria-labelledby','profile-preview-title');
+   panel.innerHTML=profilePreviewHTML({profile,followers:3,following_count:4});
+   panel.addEventListener('cancel',event=>event.preventDefault());
+   document.body.append(panel);
+   panel.showModal();
+   panel.querySelector('[data-preview-close]')?.focus();
    AifectProductThemePreview(null,null,pictures([profile.id]));
   }else room();
   const route=main.dataset.route?.split('/')[0];

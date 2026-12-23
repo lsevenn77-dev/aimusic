@@ -10,7 +10,7 @@ const clientFiles=['genres-core','app','icons','membership','player-core','gifts
  'product-theme-layout','decoration-display','christmas-review','profile-preview','unified-search'];
 const surfaceFiles={
  shop:['home'],
- my:['menu-integration','mypage'],
+ my:['menu-integration','work-feed','mypage'],
  messages:['chat-stickers','messages-ui','social-chat','improvements','chat-features','page-redesign']
 };
 

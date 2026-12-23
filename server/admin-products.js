@@ -2,7 +2,7 @@ import {isAdmin,requireUser} from './auth.js';
 import {isConsoleAdmin} from './admin-session.js';
 import {one,rows,query,run,now,id,fail,json,str} from './db.js';
 import {
- catalog,productById,legacyProduct,sold,grantable,PRODUCT_TYPES,PRODUCT_ID,VERSION_ID,PERIODS,GIFT_OPTION
+ catalog,productById,legacyProduct,sold,grantable,assetUrl,PRODUCT_TYPES,PRODUCT_ID,VERSION_ID,PERIODS,GIFT_OPTION
 } from './product-catalog.js';
 import {parseProductDeadline} from './product-deadline.js';
 import {activeDecorationSQL,stockDecorationSQL} from './decorations.js';
@@ -474,17 +474,25 @@ async function recordReview(req,env,actor,product,version){
 
 async function holdingCounts(env,products){
  const gifts=products.filter(p=>p.type==='gift').map(p=>p.id),decorations=products.filter(p=>p.type!=='gift').map(p=>p.id);
- const [gift,decoration]=await Promise.all([
+ // Keep pending artwork separate from the live asset and out of the public catalog.
+ const pending=products.filter(p=>!p.asset&&!p.activeVersion).map(p=>p.id);
+ const [gift,decoration,versions]=await Promise.all([
   gifts.length?rows(env,`SELECT gift_type product_id,COUNT(DISTINCT CASE WHEN used_at=0 AND recalled_at IS NULL AND (expires_at IS NULL OR expires_at>unixepoch()) THEN user_id END) holders,
    SUM(source IN ('reward','reward_locked')) granted FROM gift_inventory WHERE gift_type IN (SELECT value FROM json_each(?)) GROUP BY gift_type`,JSON.stringify(gifts)):[],
   decorations.length?rows(env,`SELECT item_key product_id,
    COUNT(DISTINCT CASE WHEN (${stockDecorationSQL('pi')}) OR (${activeDecorationSQL('pi')}) THEN user_id END) holders,
    SUM(pi.dispatch_item IS NOT NULL) granted FROM player_inventory pi
    WHERE item_key IN (SELECT value FROM json_each(?))
-   GROUP BY item_key`,JSON.stringify(decorations)):[]
+   GROUP BY item_key`,JSON.stringify(decorations)):[],
+  pending.length?rows(env,`SELECT product_id,id,json_extract(files,'$.thumbnail.extension') extension
+   FROM product_asset_versions v WHERE product_id IN (SELECT value FROM json_each(?))
+   AND id=(SELECT id FROM product_asset_versions WHERE product_id=v.product_id AND published_at IS NULL
+    ORDER BY created DESC,id LIMIT 1)`,JSON.stringify(pending)):[]
  ]);
  const counts=new Map([...gift,...decoration].map(row=>[row.product_id,row]));
- return products.map(p=>({...shape(p),holders:counts.get(p.id)?.holders??0,granted:counts.get(p.id)?.granted??0}));
+ const candidates=new Map(versions.filter(v=>v.extension).map(v=>[v.product_id,
+  {id:v.id,thumbnail:assetUrl(v.product_id,v.id,'thumbnail',v,true)}]));
+ return products.map(p=>({...shape(p),candidate:candidates.get(p.id),holders:counts.get(p.id)?.holders??0,granted:counts.get(p.id)?.granted??0}));
 }
 
 async function listProducts(req,env,user){
