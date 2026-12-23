@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import coil.compose.AsyncImage
+import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -46,11 +48,17 @@ internal fun playerLevel(xp:Int)=((1+sqrt(1+xp.coerceAtLeast(0)/12.5))/2).toInt(
  val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
  val effect=if(lifecycle==androidx.lifecycle.Lifecycle.State.RESUMED&&productAssetMotionEnabled(context))
   CatalogAssets.url(display?.optString("effect").orEmpty())else null
- var replacing by remember(image,effect){mutableStateOf(false)}
  if(image!=null){
-  if(!replacing)AsyncImage(image,contentDescription=null,modifier=frameModifier,contentScale=ContentScale.Fit)
-  if(effect!=null)AsyncImage(effect,null,frameModifier,contentScale=ContentScale.Fit,
-   onSuccess={replacing=CatalogAssets.replacesFrame(image,effect)},onError={replacing=false})
+  if(effect!=null&&CatalogAssets.replacesFrame(image,effect)){
+   // The animated file includes the full frame. A single painter swaps its
+   // loading/error fallback without leaving a second image under the motion.
+   val still=rememberAsyncImagePainter(image,contentScale=ContentScale.Fit)
+   val motion=remember(context,effect){ImageRequest.Builder(context).data(effect).crossfade(false).build()}
+   AsyncImage(motion,null,frameModifier,placeholder=still,error=still,contentScale=ContentScale.Fit)
+  }else{
+   AsyncImage(image,null,frameModifier,contentScale=ContentScale.Fit)
+   if(effect!=null)AsyncImage(effect,null,frameModifier,contentScale=ContentScale.Fit)
+  }
  }else if(p.optString("profile_frame")=="crew-outline")Image(painterResource(R.drawable.player_frame_clan_aether),contentDescription=null,modifier=frameModifier,contentScale=ContentScale.Fit)
  if(size>=80&&(!p.isNull("player_xp")||p.has("player_level"))){
   val level=p.optInt("player_level",playerLevel(p.optInt("player_xp"))).coerceIn(1,100).toString()
