@@ -6,6 +6,16 @@ import FirebaseCore
 @testable import AIFECT
 
 
+private struct FrameTestState: View {
+    @Environment(\.scenePhase) var phase
+    @Environment(\.accessibilityReduceMotion) var reduced
+    var body: some View {
+        Color.clear.onChange(of: phase, initial: true) { _, state in
+            print("Frame layers: scene \(state), reduced \(reduced), low power \(ProcessInfo.processInfo.isLowPowerModeEnabled)")
+        }
+    }
+}
+
 final class AIFECTTests: XCTestCase {
     @MainActor func testFullFramePaintsOnePose() async throws {
         // The still has a blue patch on the left. Both frames of the animated
@@ -23,7 +33,9 @@ final class AIFECTTests: XCTestCase {
         }
         let decoded = try await ArtworkRepository.shared.animation(at: motion)
         XCTAssertNotNil(decoded)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+        let previousWindow = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         let model = AppModel()
@@ -31,12 +43,12 @@ final class AIFECTTests: XCTestCase {
             var display: [String: Any] = ["scale":1.5,"overlay":still.absoluteString]
             if let effect { display["effect"] = effect.absoluteString }
             let face = ProfilePhoto(person: ["profile_frame_display":display], size: 128, showsLevel: false)
-            return AnyView(face.frame(width: 230,height: 230).background(Color.black).environmentObject(model))
+            return AnyView(face.frame(width: 230,height: 230).background(Color.black).background(FrameTestState()).environmentObject(model))
         }
         let host = UIHostingController(rootView: screen(nil))
         window.rootViewController = host
-        window.isHidden = false
-        defer { window.isHidden = true; window.rootViewController = nil }
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previousWindow?.makeKey() }
         func colors() -> (Int, Int) {
             let view = host.view!
             view.layoutIfNeeded()
@@ -69,6 +81,7 @@ final class AIFECTTests: XCTestCase {
         for _ in 0..<10 {
             try await Task.sleep(for: .milliseconds(90))
             let pair = colors()
+            print("Frame layers: motion sample \(pair)")
             if pair.0 > 100 {
                 animated += 1
                 XCTAssertEqual(pair.1, 0, "A fallback was painted underneath a complete animation")

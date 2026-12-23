@@ -301,7 +301,9 @@ struct CatalogMotionArtwork: View {
     @State private var image: SDAnimatedImage?
     var body: some View {
         let enabled = phase == .active && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
-        Group {
+        // Keep the task on a stable container. A Group applies its task to
+        // the selected child, so replacing the placeholder can restart it.
+        ZStack {
             if enabled, let image { CatalogMotionView(image: image) }
             else if let fallback {
                 RemoteArtwork(url: fallback, catalog: true) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
