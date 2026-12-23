@@ -132,6 +132,11 @@
 .product-preview-stage iframe{display:block;height:min(640px,70dvh);border:0;background:var(--bg);margin:0 auto}
 .product-preview-stage iframe.desktop{width:100%;min-width:801px}
 .product-preview-stage iframe.mobile{width:390px;max-width:100%}
+[data-frame-registration] .product-form-grid>div{min-width:0}
+[data-frame-registration] .product-file-preview{padding:0}
+[data-frame-registration] .product-file-preview img{width:80px;aspect-ratio:1}
+[data-frame-registration] .product-file-preview figcaption{font-size:14px;margin-top:4px}
+[data-frame-registration] .product-preview-stage iframe{height:min(500px,62dvh)}
 .product-heading-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .product-icon-action{display:inline-grid;place-items:center;min-width:34px}
 .product-authoring{font-size:var(--pc-font-caption,13px);color:var(--muted);line-height:1.5}

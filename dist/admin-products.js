@@ -163,7 +163,7 @@
     products.map(p=>{
      const attrs=dataId(p);
      const dispatchReason=p.deletePendingAt?'삭제 대기 상품은 발송할 수 없습니다.':p.archived?'보관된 상품은 발송할 수 없습니다.':
-      !p.dispatch_available?'이 상품은 현재 발송할 수 없습니다.':!state.canDispatch?'발송 권한이 필요합니다.':'';
+      !p.dispatch_available?(p.candidate?'상품 상세에서 검수 후보의 등록을 완료해 주세요.':!p.asset?'사용할 에셋을 등록해 주세요.':'관리자 발송이 허용되지 않은 상품입니다.'):!state.canDispatch?'발송 권한이 필요합니다.':'';
      const held=num(p.holders)+'명 / '+num(p.granted)+'개';
      const price=p.distribution==='shop'?formatPrice(Math.min(...Object.values(p.options)),p.currency)+
       (Object.keys(p.options).length>1?' <small>부터</small>':''):'<span aria-label="판매 가격 없음">—</span>';
@@ -311,14 +311,15 @@
     '이용 옵션':Object.entries(p.options).map(([k,v])=>e(periods[k]||k)+(p.distribution==='shop'&&p.type!=='gift'?' '+formatPrice(v,p.currency):'')).join(' / '),
     '판매 상태':e(saleLabel(p)+(p.eventOnly?' · 이벤트 한정':''))};
    const assetLabel=current?.label||(p.legacy?'기존 운영 에셋':'미등록');
-   const reviewLabel=review?(review.ready?'해당 플랫폼 검수 통과':'재검수 필요'):'검수 기록 없음';
+   const reviewLabel=review?.ready?'해당 플랫폼 검수 통과':p.grantRegistration?'발송용 등록 검수 완료':review?'재검수 필요':'검수 기록 없음';
    const files=versions.length?'<ul class="product-versions">'+versions.map(v=>'<li><div><strong>'+e(v.label)+'</strong><small>'+
     e(kst.format(new Date(v.created*1000)))+' · '+(v.id===p.activeVersion?'적용 중':v.published_at?'이전 적용':'검수 후보')+
-    '</small></div>'+btn('검수 및 파일','version','data-version="'+e(v.id)+'"')+'</li>').join('')+'</ul>':'<p class="management-meta">등록한 에셋 버전이 없습니다.</p>';
+    '</small></div>'+btn(p.type==='frame'&&p.distribution==='grant'&&p.candidate?.id===v.id?'등록 검수 및 파일':'검수 및 파일','version','data-version="'+e(v.id)+'"')+'</li>').join('')+'</ul>':'<p class="management-meta">등록한 에셋 버전이 없습니다.</p>';
    modal(p.name,'<div class="product-overview">'+img(p.asset?.files.thumbnail||p.candidate?.thumbnail,72)+'<dl>'+
     Object.entries(labels).map(([k,v])=>'<div><dt>'+e(k)+'</dt><dd>'+v+'</dd></div>').join('')+
     '</dl>'+(edit?btn('상품 수정','edit'):'')+'</div>'+
     (p.description?'<p>'+e(p.description)+'</p>':'')+
+    (p.grantRegistration&&p.dispatch_available&&state.canDispatch?actions(btn('발송하기','registered-dispatch','data-tone="primary"')):'')+
     '<section class="product-subsection"><h2>에셋 및 버전</h2><p class="product-asset-status"><strong>적용 에셋</strong> '+e(assetLabel)+
     ' <strong>실제 적용 검수</strong> '+e(reviewLabel)+' <strong>원본</strong> '+sourceLabel(current)+'</p>'+
     actions((p.asset?btn('적용 미리보기','preview'):p.candidate?btn('검수 후보 미리보기','preview','data-version="'+e(p.candidate.id)+'"'):'')+
@@ -338,7 +339,7 @@
     '<label class="product-span">상품 설명<textarea name="description" rows="2" maxlength="400"></textarea></label></div>'+
     (edit?'<section class="product-subsection"><h2>현재 적용 에셋</h2><div class="product-overview">'+img(p.asset?.files.thumbnail,56)+
      '<p>'+e(current?.label||(p.legacy?'기존 운영 에셋':'미등록'))+' · '+sourceLabel(current)+' · '+
-     (state.detail?.active_review?.ready?'검수 완료':'검수 기록 확인 필요')+'</p></div>'+
+     (state.detail?.active_review?.ready?'검수 완료':p.grantRegistration?'발송용 등록 검수 완료':'검수 기록 확인 필요')+'</p></div>'+
      actions((p.asset?btn('미리보기','preview'):'')+downloads(current)+(state.detail?.versions.length?btn('버전 이력','back'):''))+'</section>':'')+
     (locked?'<p class="management-meta">'+(p.archived||p.deletePendingAt?'에셋을 교체하려면 보관 또는 삭제 대기를 해제해 주세요.':'크리스마스 테마 에셋은 전용 렌더러 빌드와 함께 검수합니다.')+'</p>':assetFields())+
     actions(submit(edit?'변경 저장':'초안 저장')+btn(edit?'상세로':'취소',edit?'back':'close')+(prepared?btn('일괄 목록','batch-back'):''))+message+'</form>');
@@ -411,7 +412,7 @@
    const saved=await send(p?url(p.id):root,files??body,owner,files?'이미지 검사 및 버전 등록을 진행하고 있습니다.':'변경을 저장하고 있습니다.');
    if(!saved)return;
    if(prepared)prepared.saved=saved;
-   toast(files?'상품과 에셋 검수 후보를 저장했습니다.':'상품 변경을 저장했습니다.');
+   toast(saved.registration?'등록 검수를 마쳤습니다. 이제 발송할 수 있습니다.':files?'상품과 에셋 검수 후보를 저장했습니다.':'상품 변경을 저장했습니다.');
    void list();
    await detail(saved.id);
    if(saved.version_id&&dialog.open&&state.detail?.product.id===saved.id)await version(saved.version_id);
@@ -598,7 +599,7 @@
   const fileList=(files,original,links=true)=>Object.entries(files).map(([role,item])=>
    '<li>'+(links?'<a href="'+e(item.url)+'" target="_blank" rel="noopener">'+e(assetRole(role))+'</a>':'<span>'+e(assetRole(role))+'</span>')+'<small>'+
    e((original?'':item.width+'×'+item.height+' · '+item.frames+'프레임'+(item.alpha?' · 투명':'')+' · ')+size(item.size))+'</small></li>').join('');
-  function paintVersion(p,{version:v,review}){
+  function paintVersion(p,{version:v,review,registration}){
    const marks={pending:'미검수',failed:'불합격',stale:'재검수 필요',passed:'통과'};
    const reports=Object.entries(platforms).map(([key,label])=>{
     const records=review.items.filter(item=>item.platform===key);
@@ -611,14 +612,54 @@
    const attr='data-version="'+e(v.id)+'"';
    const transition=state.detail.can_edit&&!p.archived&&!p.deletePendingAt&&!v.package?.reviewOnly&&p.activeVersion!==v.id?
     (review.ready&&!v.published_at?btn('에셋 적용','activate',attr):'')+(v.published_at&&(!v.package||review.ready)?btn('이 버전으로 복원','rollback',attr):''):'';
-   modal('에셋 '+v.label,'<p>'+e(modes[v.mode]+' · '+v.renderer)+'</p><p class="management-meta">버전 ID '+e(v.id)+'</p>'+
+   const register=registration&&p.candidate?.id===v.id;
+   modal(register?p.name+' · 등록 검수':'에셋 '+v.label,(register?'<div data-frame-registration></div>':'')+
+    '<p>'+e(modes[v.mode]+' · '+v.renderer)+'</p><p class="management-meta">버전 ID '+e(v.id)+'</p>'+
     '<p>'+sourceLabel(v)+(v.package?.reviewOnly?' · 검토 전용':'')+(v.registered_by?' · 등록 '+e(v.registered_by):'')+'</p>'+
     (v.package?.manifest.metadata?.note?'<p class="management-meta">'+e(v.package.manifest.metadata.note)+'</p>':'')+
     '<details><summary>SHA-256</summary><p>업로드 ZIP <code>'+e(v.upload_sha256||'기록 없음')+'</code></p><p>운영 에셋 <code>'+e(v.hash)+'</code></p></details>'+
     actions(btn('상세로','back')+btn('적용 미리보기','preview',attr)+downloads(v)+transition+(state.batch?.some(item=>item.saved?.version_id===v.id)?btn('일괄 목록','batch-back'):''))+message+
     '<section class="product-subsection"><h2>파일</h2><details><summary>운영 파일</summary><ul class="product-versions">'+fileList(v.files,false)+'</ul></details>'+
     '<details><summary>업로드 파일</summary><ul class="product-versions">'+fileList(v.originals,true)+'</ul></details></section>'+
-    '<section class="product-subsection"><h2>실제 화면 검수</h2>'+reports+'</section>');
+    '<section class="product-subsection"><h2>플랫폼별 화면 비교</h2>'+reports+'</section>');
+   if(register)showFrameRegistration(p,v,registration);
+  }
+  function showFrameRegistration(p,v,registration){
+   const panel=find('[data-frame-registration]',content);
+   panel.innerHTML='<div class="product-form-grid"><div class="product-preview-stage"></div><div>'+
+    '<h3>발송 전용 · '+e(v.label)+'</h3><p>승인할 때 원본 ZIP과 이미지 파일을 다시 검사합니다.</p>'+
+    '<div class="product-file-preview">'+['thumbnail','fallback','base'].map(role=>
+     '<figure><img width="80" height="80" alt="" src="'+e(v.files[role].url)+'"><figcaption>'+
+     e({thumbnail:'대표 이미지',fallback:'정지 화면',base:'애니메이션'}[role])+'</figcaption></figure>').join('')+'</div>'+
+    '<p class="product-message" role="status">프로필 표시를 확인하고 있습니다.</p>'+
+    '<p>이 버전만 발송할 수 있습니다. 상점에는 표시되지 않으며, 회원 발송은 별도로 진행합니다.</p>'+
+    actions(btn('등록 완료 및 발송 허용','register-frame','disabled data-tone="primary"'))+
+    '</div></div>';
+   const frame=document.createElement('iframe'),status=find('[role=status]',panel),button=find('button',panel);
+   frame.title='회원 프로필 적용 화면';frame.className='mobile';
+   frame.setAttribute('sandbox','allow-scripts allow-same-origin');
+   frame.onload=async()=>{
+    button.disabled=true;
+    try{
+     const doc=frame.contentDocument,still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+     const expected=still?v.files.fallback.url:v.files.base.url;
+     await Promise.all(all('img',panel).map(i=>i.decode()));
+     // The service mounts motion after the avatar enters the preview viewport.
+     const until=performance.now()+12000;
+     while(frame.isConnected){
+      if(!doc||doc.documentElement.dataset.previewReady==='error'||performance.now()>until)throw Error();
+      const overlay=[...doc.querySelectorAll('dialog.profile-preview img')].find(i=>i.getAttribute('src')===expected);
+      if(overlay?.naturalWidth&&overlay.getBoundingClientRect().width&&overlay.checkVisibility({opacityProperty:true,visibilityProperty:true}))break;
+      await new Promise(resolve=>setTimeout(resolve,100));
+     }
+     if(!frame.isConnected)return;
+     status.textContent='프로필 사진과 테두리의 움직임을 확인한 뒤 승인해 주세요.';
+     button.disabled=false;
+    }catch{status.textContent='표시를 확인하지 못했습니다. 이미지를 확인하고 등록 검수를 다시 열어 주세요.';}
+   };
+   frame.src='/api/admin/product-preview?'+new URLSearchParams({id:p.id,version:v.id,surface:'profile',platform:'mobile',quality:'auto',dpr:2});
+   find('.product-preview-stage',panel).append(frame);
+   button.onclick=()=>{if(!button.disabled&&!state.saving)void write(p,{action:'register_frame',...registration,profile_checked:true},panel);};
   }
   function reviewForm(p,platform,surface){
    const {version:v,review}=state.version;
@@ -882,6 +923,7 @@
    if(a==='link'){link(p);return;}
    if(a==='version'){void version(b.dataset.version);return;}
    if(a==='preview'){preview(p,b.dataset.version);return;}
+   if(a==='registered-dispatch'&&p.dispatch_available&&state.canDispatch){close();jumpToGrant({product_id:p.id});return;}
    if(a==='review'){reviewForm(p,b.dataset.platform,b.dataset.surface);return;}
    if(a==='dispatch-enable'&&confirm('이 상품의 관리자 발송을 허용하시겠습니까?'))void write(p,{action:'status',sale:p.sale,grant:true});
    if(a==='restore')void write(p,{action:'rollback',version_id:null});

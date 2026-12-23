@@ -1,6 +1,7 @@
 import {fail,one,rows} from './db.js';
 import {PRODUCT_ID,VERSION_ID} from './product-catalog.js';
 import {productForm,productMedia,sha256} from './product-assets.js';
+import {packageIsReview,registry} from '../shared/product-asset-contract.js';
 
 export const platforms=['desktop','mobile','android','ios'];
 const surfaces={
@@ -21,6 +22,35 @@ export function reviewPlan(product,mode){
 export function presentationHash(product){
  return sha256(JSON.stringify([product.type,product.name,product.description,product.currency,product.options,product.value,
   product.distribution,!!product.eventOnly,product.uiMode??null]));
+}
+
+// Only an original, first registration of a free, dispatch-only animated frame.
+// ZIP inspection already decoded every frame and verified the transparent opening.
+// Bind the operator's visual check to that exact upload, its outputs and this build.
+export function freeDispatchFrame(p){
+ return p.type==='frame'&&p.distribution==='grant'&&!p.legacy&&!p.sale&&
+  (p.value??0)===0&&Object.keys(p.options).length>0&&Object.values(p.options).every(price=>price===0);
+}
+
+export function frameRegistration(p,row,review){
+ if(!freeDispatchFrame(p)||p.activeVersion||p.archived||p.deletionState||p.deletePendingAt||p.grant||
+    !row.package_metadata||row.published_at||!row.upload_sha256||!row.registered_by||
+    review.items.some(item=>item.status==='failed'||item.status==='stale'))return null;
+ const {manifest:m,reviewOnly,animation}=JSON.parse(row.package_metadata);
+ const renderer=registry.types.frame.animated,files=JSON.parse(row.files),zip=JSON.parse(row.originals).package;
+ if(!m||reviewOnly||packageIsReview(m)||m.packageKind!=='author'||!m.originals.length||
+    m.productType!==p.type||m.productId&&m.productId!==p.id||m.assetVersion!==row.label||
+    m.renderMode!=='animated'||row.mode!==m.renderMode||row.renderer!==renderer.id||
+    m.renderer.id!==renderer.id||m.renderer.version!==renderer.version||!animation||
+    zip?.sha256!==row.upload_sha256||Object.keys(files).length!==renderer.required.length)return null;
+ for(const role of renderer.required){
+  const actual=files[role],declared=m.files.find(f=>f.path===m.assets[role]);
+  if(!actual||!declared||actual.extension!=='webp'||actual.sha256!==declared.sha256||
+     actual.size!==declared.bytes||actual.width!==declared.width||actual.height!==declared.height||
+     actual.frames!==declared.frames||(role==='base'?actual.frames<2:actual.frames!==1)||
+     role!=='thumbnail'&&(!actual.alpha||actual.width!==actual.height))return null;
+ }
+ return {version_id:row.id,upload_sha256:row.upload_sha256,build:review.builds.desktop};
 }
 
 export async function productReviewStatus(env,product,version,records){

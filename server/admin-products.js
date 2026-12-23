@@ -11,8 +11,8 @@ import {checkedProductBytes,inspectPackageUpload,parseProductAssets,productForm,
 import {PRODUCT_ARCHIVE_MAX} from './product-zip.js';
 import {bulkOriginalDownload,operatingDownload} from './product-downloads.js';
 import {registry} from '../shared/product-asset-contract.js';
-import {measureProductReview,productReviewStatus,reviewBuilds} from './product-reviews.js';
-import {giftDispatchPermissions} from './gift-dispatch-permissions.js';
+import {measureProductReview,productReviewStatus,reviewBuilds,frameRegistration,freeDispatchFrame} from './product-reviews.js';
+import {giftDispatchPermissions,requireGiftDispatchOrigin} from './gift-dispatch-permissions.js';
 import {claimPermanentDeletion,deletionDetails,queueDeletion,refreshDeletionStatement,requiredProductReason} from './product-deletion-policy.js';
 import {previewProductPurge,runProductPurgeJobs} from './product-purge.js';
 
@@ -101,6 +101,10 @@ async function operation(env,actor,action,key,input){
 }
 
 function writeDefinition(env,op,product,definition,active,review=null){
+ const registering=definition.grantRegistration&&!product.activeVersion;
+ const registrationGuard=registering?` AND ?=(SELECT id FROM product_asset_versions WHERE product_id=?
+   AND published_at IS NULL ORDER BY created DESC,id LIMIT 1)
+   AND NOT EXISTS(SELECT 1 FROM product_asset_reviews WHERE product_id=? AND version_id=? AND passed=0)`:'';
  const gate=review?` AND NOT EXISTS(SELECT 1 FROM json_each(?) needed WHERE NOT EXISTS (
   SELECT 1 FROM product_asset_reviews r WHERE r.product_id=? AND r.version_id=? AND r.platform=json_extract(needed.value,'$.platform')
   AND r.surface=json_extract(needed.value,'$.surface') AND r.build=json_extract(needed.value,'$.build') AND r.passed=1
@@ -109,14 +113,21 @@ function writeDefinition(env,op,product,definition,active,review=null){
  const expected=review?.items.map(({platform,surface,build})=>({platform,surface,build}));
  return query(env,`INSERT INTO product_catalog(product_id,definition,revision,active_version,last_request,updated)
    SELECT ?,?,?,?,?,? WHERE COALESCE((SELECT revision FROM product_catalog WHERE product_id=?),0)=?
-   AND NOT EXISTS(SELECT 1 FROM product_deletions WHERE product_id=?)${gate}
+   AND NOT EXISTS(SELECT 1 FROM product_deletions WHERE product_id=?)${gate}${registrationGuard}
    ON CONFLICT(product_id) DO UPDATE SET definition=excluded.definition,revision=excluded.revision,
    active_version=excluded.active_version,last_request=excluded.last_request,updated=excluded.updated`,
   product.id,JSON.stringify(definition),product.revision+1,active,op.key,now(),product.id,product.revision,product.id,
-  ...(review?[JSON.stringify(expected),product.id,active,review.presentation]:[]));
+  ...(review?[JSON.stringify(expected),product.id,active,review.presentation]:[]),
+  ...(registering?[active,product.id,product.id,active]:[]));
 }
 
 function commitDefinition(env,op,product,definition,active,review=null,other=[],extra={}){
+ // Never transfer dispatch approval to a copy, a replacement or a paid offer.
+ if(product.grantRegistration){
+  if(active===product.grantRegistration.version_id&&freeDispatchFrame(definition)&&definition.grant)
+   definition.grantRegistration=product.grantRegistration;
+  else {delete definition.grantRegistration;definition.grant=false;}
+ }else if(!active)delete definition.grantRegistration;
  const revision=product.revision+1,result={id:product.id,revision,active_version:active,...extra};
  return op.batch([
   writeDefinition(env,op,product,definition,active,review),
@@ -275,8 +286,12 @@ async function mutateDefinition(req,env,actor,productId){
  const form=req.headers.get('content-type')?.startsWith('multipart/form-data;')?await productForm(req):null;
  let body;try{body=form?JSON.parse(form.get('definition')):await req.json();}catch{fail(400,'상품 요청 형식을 확인해 주세요.');}
  const action=body?.action;
- if(!['create','edit','copy','status','archive','activate','rollback','link'].includes(action)||(!productId)!==(action==='create'))
+ if(!['create','edit','copy','status','archive','activate','rollback','link','register_frame'].includes(action)||(!productId)!==(action==='create'))
   fail(400,'상품 작업을 확인해 주세요.');
+ if(action==='register_frame'){
+  requireGiftDispatchOrigin(req);
+  if(!giftDispatchPermissions(env,actor).grant)fail(403,'상품 발송 권한이 필요합니다.');
+ }
  if(form&&!['create','edit','copy'].includes(action))fail(400,'상품과 함께 등록할 에셋을 확인해 주세요.');
  if(form&&form.getAll('definition').length!==1)fail(400,'상품 정보는 한 번에 하나만 등록해 주세요.');
  if(form)form.delete('definition');
@@ -330,6 +345,18 @@ async function mutateDefinition(req,env,actor,productId){
  if(!VERSION_ID.test(body.version_id||''))fail(400,'에셋 버전을 선택해 주세요.');
  const row=await versionRow(env,product.id,body.version_id);
  if(!row)fail(404,'상품 에셋 버전을 찾을 수 없습니다.');
+ if(action==='register_frame'){
+  const target=frameRegistration(product,row,await productReviewStatus(env,product,row));
+  if(!target||body.upload_sha256!==target.upload_sha256||body.build!==target.build||
+     body.profile_checked!==true)fail(409,'발송 전용 테두리와 등록 검수 결과를 다시 확인해 주세요.');
+  const registration={...target,profile_checked:true,asset_hash:row.hash};
+  await requireStoredFiles(env,row);
+  const original=JSON.parse(row.originals).package;
+  await checkedProductBytes(await env.BUCKET.get(original.key),original);
+  const publish=query(env,'UPDATE product_asset_versions SET published_at=? WHERE product_id=? AND id=? AND published_at IS NULL',now(),product.id,row.id);
+  return json(await commitDefinition(env,op,product,{...definition,sale:false,grant:true,
+   dispatchOnActivation:false,grantRegistration:registration},row.id,null,[publish],{registration}));
+ }
  if(action==='rollback'){
   if(!row.published_at)fail(409,'이미 사용한 에셋 버전만 복원할 수 있습니다.');
   const review=row.package_metadata?await readyReview(env,product,row):null;
@@ -598,7 +625,11 @@ export async function adminProductRoute(req,env,path,user,ctx){
   if(!version)fail(404,'상품 에셋 버전을 찾을 수 없습니다.');
   if(action==='operating.zip'&&req.method==='GET')return operatingDownload(env,user,version);
   if(action==='review'&&req.method==='POST')return recordReview(req,env,user,product,version);
-  if(!action&&req.method==='GET')return json({version:describeProductVersion(version),review:await productReviewStatus(env,product,version)});
+  if(!action&&req.method==='GET'){
+   const review=await productReviewStatus(env,product,version);
+   const registration=writable(env,user)&&giftDispatchPermissions(env,user).grant?frameRegistration(product,version,review):null;
+   return json({version:describeProductVersion(version),review,registration});
+  }
  }
  fail(405,'지원하지 않는 상품 관리 요청입니다.');
 }
