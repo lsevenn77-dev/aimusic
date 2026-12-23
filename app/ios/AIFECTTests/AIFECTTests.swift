@@ -20,8 +20,10 @@ final class AIFECTTests: XCTestCase {
     @MainActor func testFullFramePaintsOnePose() async throws {
         // The still has a blue patch on the left. Both frames of the animated
         // WebP are transparent there and have a moving red patch on the right.
+        // Use full RGBA frames with the WebP alpha flag, including transparent
+        // pixels around the patch, just like a transparent product animation.
         let blue = try XCTUnwrap(Data(base64Encoded: "UklGRi4AAABXRUJQVlA4TCEAAAAvP8APEA8QMf/zHwy1ABAwGeRvl0kC643o/wTgTpnh/gQA"))
-        let red = try XCTUnwrap(Data(base64Encoded: "UklGRoQAAABXRUJQVlA4WAoAAAACAAAAPwAAPwAAQU5JTQYAAAD/////AABBTk1GKAAAABYAAA0AAA4AAAsAAHgAAANWUDhMDwAAAC8OwAIABxD9j/4HIqL/AQBBTk1GKAAAABMAAA0AAA4AAAsAAHgAAABWUDhMDwAAAC8OwAIABxD9j/4HIqL/AQA="))
+        let red = try XCTUnwrap(Data(base64Encoded: "UklGRqgAAABXRUJQVlA4WAoAAAASAAAAPwAAPwAAQU5JTQYAAAAAAAAAAABBTk1GOgAAAAAAAAAAAD8AAD8AAHgAAAJWUDhMIQAAAC8/wA8QDxDzH/MfDDUBCDA+/ZtqoMB6I/o/AfhUZrgrAQBBTk1GOgAAAAAAAAAAAD8AAD8AAHgAAAJWUDhMIQAAAC8/wA8QDxDzH/MfDLUAEDCZ5G+RWQLrjej/BOBSmeG+BAA="))
         let root = "/api/product-assets/probe/" + UUID().uuidString + "/"
         let still = try Endpoint.url(root + "fallback.webp")
         let motion = try Endpoint.url(root + "base.webp")
@@ -68,11 +70,13 @@ final class AIFECTTests: XCTestCase {
                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
                 ctx.draw(sample.cgImage!, in: CGRect(origin: .zero, size: size))
             }
-            var redCount = 0, blueCount = 0
+            var redCount = 0, blueCount = 0, whiteCount = 0
             for j in stride(from: 0, to: pixels.count, by: 4) {
                 if pixels[j] > 205 && pixels[j + 1] < 55 && pixels[j + 2] < 55 { redCount += 1 }
                 if pixels[j + 2] > 205 && pixels[j] < 55 && pixels[j + 1] < 55 { blueCount += 1 }
+                if pixels[j] > 245 && pixels[j + 1] > 245 && pixels[j + 2] > 245 { whiteCount += 1 }
             }
+            XCTAssertLessThan(whiteCount, 1000, "The animation must leave its transparent center open")
             return (redCount, blueCount)
         }
         try await Task.sleep(for: .milliseconds(900))
@@ -92,8 +96,14 @@ final class AIFECTTests: XCTestCase {
         }
         XCTAssertGreaterThan(animated, 2)
         host.rootView = screen(layer)
-        try await Task.sleep(for: .milliseconds(800))
-        let layered = colors()
+        var layered = (0,0)
+        for _ in 0..<15 {
+            try await Task.sleep(for: .milliseconds(120))
+            layered = colors()
+            if layered.0 > 100 && layered.1 > 100 { break }
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        layered = colors()
         XCTAssertGreaterThan(layered.0, 100)
         XCTAssertGreaterThan(layered.1, 100)
         host.rootView = screen(motion, phase: .background)

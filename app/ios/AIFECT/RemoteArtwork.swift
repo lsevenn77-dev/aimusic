@@ -323,6 +323,8 @@ private struct CatalogMotionView: UIViewRepresentable {
     func makeUIView(context: Context) -> SDAnimatedImageView {
         let view = SDAnimatedImageView()
         view.contentMode = .scaleAspectFit
+        view.isOpaque = false
+        view.backgroundColor = .clear
         view.isUserInteractionEnabled = false
         view.maxBufferSize = 1024 * 1024
         return view
