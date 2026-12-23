@@ -7,12 +7,20 @@ function catalogImagePath(path){
  const versioned=/^\/api\/(product-assets|admin\/product-files)\/[\w-]+\/[0-9a-f-]{36}\/[a-zA-Z]+\.(webp|png|apng|gif|jpg)$/.exec(path);
  return !!versioned&&(versioned[1]==='product-assets'||document.documentElement.hasAttribute?.('data-product-preview'));
 }
-// Only equipped avatars and the open product detail register a base image here.
-// An offscreen/hidden base keeps its static PNG but no animated image node.
+// A complete animation and its fallback share one image. Only transparent
+// effects (e.g. the space bunny sparkles) need a second visible layer.
 const frameEffects=(()=>{
  const effects=new Map();
+ function show(base,src){
+  if(base.getAttribute('src')!==src)base.src=src;
+ }
  function removeLayer(base,e){
-  if(e.replaced){base.style.opacity=e.opacity;e.replaced=false;}
+  if(e.full){
+   if(e.layer){e.layer.onload=e.layer.onerror=null;e.layer=null;}
+   if(e.onError){base.removeEventListener('error',e.onError);e.onError=null;}
+   if(base.getAttribute('src')===e.src)show(base,e.still);
+   return;
+  }
   e.layer?.remove();e.layer=null;
  }
  function paint(base,e){
@@ -20,17 +28,22 @@ const frameEffects=(()=>{
    ['low','static'].includes(document.documentElement.dataset?.previewQuality)||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches||(e.dialog&&!e.dialog.open)){
    removeLayer(base,e);return;
   }
+  if(e.full){
+   if(e.layer||e.failed)return;
+   // Keep the still visible while downloading. Never insert the loader in the DOM.
+   const loader=e.layer=document.createElement('img');
+   loader.onload=()=>{
+    if(e.layer!==loader||!base.isConnected||base.getAttribute('src')!==e.still)return;
+    e.onError=()=>{if(e.layer===loader&&base.getAttribute('src')===e.src){e.failed=true;removeLayer(base,e);}};
+    base.addEventListener('error',e.onError);
+    show(base,e.src);
+   };
+   loader.onerror=()=>{if(e.layer===loader){e.failed=true;removeLayer(base,e);}};
+   loader.src=e.src;
+   return;
+  }
   if(!e.layer){
    const layer=document.createElement('img');layer.className='frame-fx-layer';layer.alt='';
-   // Animated packages contain the entire frame. Layered effects still need their base.
-   if(/\/base\.[a-z]+$/.test(e.src)){
-    layer.onload=()=>{
-     const still=base.getAttribute('src')||'';
-     if(e.layer!==layer||e.replaced||!still.startsWith(e.src.slice(0,e.src.lastIndexOf('/')+1)+'fallback.'))return;
-     e.opacity=base.style.opacity;e.replaced=true;base.style.opacity='0';
-    };
-    layer.onerror=()=>{if(e.layer===layer)removeLayer(base,e);};
-   }
    layer.setAttribute('aria-hidden','true');layer.decoding='async';layer.src=e.src;
    base.after(layer);e.layer=layer;
   }
@@ -42,11 +55,16 @@ const frameEffects=(()=>{
  function sweep(){for(const [base,e] of effects){if(!base.isConnected||(e.dialog&&!e.dialog.open))forget(base);else paint(base,e);}}
  document.addEventListener('visibilitychange',sweep);
  document.addEventListener('close',sweep,true);
- return {set(base,src){
+ return {set(base,src,artwork){
   if(!base)return;
-  if(effects.get(base)?.src===src)return;
-  forget(base);if(!observer||!catalogImagePath(src))return;
-  effects.set(base,{src,visible:false,layer:null,dialog:base.closest('dialog')});observer.observe(base);
+  const previous=effects.get(base);
+  if(previous&&previous.src===src&&(!artwork||previous.still===artwork))return;
+  forget(base);
+  if(artwork)show(base,artwork);
+  if(!observer||!catalogImagePath(src))return;
+  const still=base.getAttribute('src')||'';
+  const full=src.startsWith('/api/')&&/\/base\.[a-z]+$/.test(src);
+  effects.set(base,{src,still,full,visible:false,layer:null,dialog:base.closest('dialog')});observer.observe(base);
  },sweep};
 })();
 // Shared normalized canvas artwork for existing equipped profile frames.
@@ -110,12 +128,11 @@ function profileFrameCanvasArtwork(path){
    host.classList.add('decoration-avatar-host');
    overlay.className='decoration-avatar-overlay'+(premiumFrame?' premium-default-overlay':'');
    const artwork=canvasSource(source);
-   if(overlay.getAttribute('src')!==artwork)overlay.src=artwork;
    const room=host.closest?.('[data-voice-room]');
    const animated=!room||(room.classList.contains('live-karaoke-room')
     ? room.dataset.singerProfile===img.dataset.avatarProfile
     : Array.from(room.querySelectorAll('#voice-seats [data-avatar-profile]')).some(face=>face.dataset.avatarProfile===img.dataset.avatarProfile));
-   frameEffects.set(overlay,animated&&!premiumFrame?canvasSource(entry.effect):null);
+   frameEffects.set(overlay,animated&&!premiumFrame?canvasSource(entry.effect):null,artwork);
    alignFrame(img,host);
   }
   layoutProfileFrames();
