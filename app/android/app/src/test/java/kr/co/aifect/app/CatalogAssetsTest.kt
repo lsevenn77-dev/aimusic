@@ -6,6 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CatalogAssetsTest {
+ @Test fun fullAnimationReplacesOnlyItsOwnStill(){
+  assertTrue(CatalogAssets.replacesFrame("/qa/fallback.webp","/qa/base.webp"))
+  assertFalse(CatalogAssets.replacesFrame("/qa/base.webp","/qa/effect.webp"))
+  assertFalse(CatalogAssets.replacesFrame("/a/fallback.webp","/b/base.webp"))
+ }
+ @Test fun frameReviewChecksPlatformSurfaceAndExpiry(){
+  val data=JSONObject().put("platform","android").put("expires_at",101).put("type","frame")
+   .put("item",JSONObject().put("product",JSONObject().put("kind","PROFILE_FRAME")))
+  for(screen in listOf("shop","inventory","my","profile","messages","talk","talk-muted","karaoke","karaoke-muted")){
+   data.put("surface",screen)
+   if(screen.startsWith("karaoke"))data.put("room","/api/product-review/example/room")
+   assertTrue(FrameReview.supports(data,100))
+   assertFalse(FrameReview.supports(data,101))
+  }
+  assertFalse(FrameReview.supports(data.put("platform","ios"),100))
+ }
  @Test fun newGiftImageComesFromCatalogWithoutBuiltInIds(){
   val product=JSONObject().put("id","gift_new_2027")
    .put("name","Future Gift")

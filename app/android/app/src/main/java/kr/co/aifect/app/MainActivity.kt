@@ -61,7 +61,9 @@ class MainActivity:ComponentActivity(){
  private fun handleLink(intent:Intent){
   val uri=intent.data?:return
   if(uri.scheme=="kr.co.aifect.app"&&uri.encodedAuthority=="product-review"){
-   MobileExperienceRoute.fromProductReview(uri.toString())?.let{openMobileExperience(this,it)}
+   MobileExperienceRoute.fromProductReview(uri.toString())?.let{
+    startActivity(Intent(this,ProductReviewActivity::class.java).putExtra("route",it))
+   }
    return
   }
   if(uri.scheme=="https"&&uri.encodedAuthority=="aifect.co.kr"){

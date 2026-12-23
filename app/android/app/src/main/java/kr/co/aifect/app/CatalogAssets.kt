@@ -14,6 +14,9 @@ import kotlin.math.min
  * fragments, traversal and non-HTTP URI schemes are not image sources.
  */
 internal object CatalogAssets {
+ fun replacesFrame(still:String,animation:String):Boolean =
+  still.substringBeforeLast('/')==animation.substringBeforeLast('/') &&
+   still.substringAfterLast('/').startsWith("fallback.") && animation.substringAfterLast('/').startsWith("base.")
  fun url(value:String?):String? {
   val source=value?.trim().orEmpty()
   if(source.isBlank()||source.length>2048||source.contains('\\')||

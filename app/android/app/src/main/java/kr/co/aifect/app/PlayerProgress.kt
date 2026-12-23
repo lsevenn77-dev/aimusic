@@ -42,13 +42,16 @@ internal fun playerLevel(xp:Int)=((1+sqrt(1+xp.coerceAtLeast(0)/12.5))/2).toInt(
  val scale=display?.optDouble("scale",1.26)?.toFloat()?.coerceIn(1f,1.6f)?:1.26f
  val frameModifier=Modifier.matchParentSize().graphicsLayer(scaleX=scale,scaleY=scale)
  val image=CatalogAssets.url(framePath)
- if(image!=null)AsyncImage(image,contentDescription=null,modifier=frameModifier,contentScale=ContentScale.Fit)
- else if(p.optString("profile_frame")=="crew-outline")Image(painterResource(R.drawable.player_frame_clan_aether),contentDescription=null,modifier=frameModifier,contentScale=ContentScale.Fit)
  val context=androidx.compose.ui.platform.LocalContext.current
  val lifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
  val effect=if(lifecycle==androidx.lifecycle.Lifecycle.State.RESUMED&&productAssetMotionEnabled(context))
   CatalogAssets.url(display?.optString("effect").orEmpty())else null
- if(image!=null&&effect!=null)AsyncImage(effect,null,frameModifier,contentScale=ContentScale.Fit)
+ var replacing by remember(image,effect){mutableStateOf(false)}
+ if(image!=null){
+  if(!replacing)AsyncImage(image,contentDescription=null,modifier=frameModifier,contentScale=ContentScale.Fit)
+  if(effect!=null)AsyncImage(effect,null,frameModifier,contentScale=ContentScale.Fit,
+   onSuccess={replacing=CatalogAssets.replacesFrame(image,effect)},onError={replacing=false})
+ }else if(p.optString("profile_frame")=="crew-outline")Image(painterResource(R.drawable.player_frame_clan_aether),contentDescription=null,modifier=frameModifier,contentScale=ContentScale.Fit)
  if(size>=80&&(!p.isNull("player_xp")||p.has("player_level"))){
   val level=p.optInt("player_level",playerLevel(p.optInt("player_xp"))).coerceIn(1,100).toString()
   val height=(size*.28f).coerceIn(11f,20f)

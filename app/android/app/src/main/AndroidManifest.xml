@@ -32,6 +32,7 @@
                 <data android:scheme="${kakaoScheme}" android:host="oauth" />
             </intent-filter>
         </activity>
+        <activity android:name=".ProductReviewActivity" android:exported="false" android:theme="@style/AppTheme.NoActionBar" />
         <activity android:name=".MobileExperienceActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden|uiMode|screenLayout|smallestScreenSize" android:windowSoftInputMode="adjustResize" android:hardwareAccelerated="true" android:theme="@style/AppTheme.NoActionBar" />
         <activity android:name=".NativePerformanceActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize" android:theme="@style/AppTheme.NoActionBar" />
         <service android:name=".NativeVoiceService" android:exported="false" android:foregroundServiceType="mediaPlayback|microphone" />
