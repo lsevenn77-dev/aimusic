@@ -611,7 +611,14 @@ struct ProfilePhoto: View {
                 ZStack {
                     if let url = frame.overlay {
                         if frame.replacesStill, let effect = frame.effect {
-                            CatalogMotionArtwork(url: effect, fallback: url).id(effect)
+                            // The complete WebP replaces the still. Don't inherit a
+                            // parent transition that could briefly blend both poses.
+                            CatalogMotionArtwork(url: effect, fallback: url)
+                                .id(effect)
+                                .transaction { transaction in
+                                    transaction.animation = nil
+                                    transaction.disablesAnimations = true
+                                }
                         } else {
                             RemoteArtwork(url: url, catalog: true) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
                             if let effect = frame.effect { CatalogMotionArtwork(url: effect) }

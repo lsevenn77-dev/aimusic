@@ -1,10 +1,94 @@
 import XCTest
+import SwiftUI
+import UIKit
 import AVFoundation
 import FirebaseCore
 @testable import AIFECT
 
 
 final class AIFECTTests: XCTestCase {
+    @MainActor func testFullFramePaintsOnePose() async throws {
+        // The still has a blue patch on the left. Both frames of the animated
+        // WebP are transparent there and have a moving red patch on the right.
+        let blue = try XCTUnwrap(Data(base64Encoded: "UklGRi4AAABXRUJQVlA4TCEAAAAvP8APEA8QMf/zHwy1ABAwGeRvl0kC643o/wTgTpnh/gQA"))
+        let red = try XCTUnwrap(Data(base64Encoded: "UklGRoQAAABXRUJQVlA4WAoAAAACAAAAPwAAPwAAQU5JTQYAAAD/////AABBTk1GKAAAABYAAA0AAA4AAAsAAHgAAANWUDhMDwAAAC8OwAIABxD9j/4HIqL/AQBBTk1GKAAAABMAAA0AAA4AAAsAAHgAAABWUDhMDwAAAC8OwAIABxD9j/4HIqL/AQA="))
+        let root = "/api/product-assets/probe/" + UUID().uuidString + "/"
+        let still = try Endpoint.url(root + "fallback.webp")
+        let motion = try Endpoint.url(root + "base.webp")
+        let layer = try Endpoint.url(root + "effect.webp")
+        for (url, bytes) in [(still, blue), (motion, red), (layer, red)] {
+            let headers = ["Cache-Control":"public, max-age=60", "Content-Type":"image/webp"]
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers))
+            await PublicArtworkCache.shared.store(bytes, response: response, for: url)
+        }
+        let decoded = try await ArtworkRepository.shared.animation(at: motion)
+        XCTAssertNotNil(decoded)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        let model = AppModel()
+        func screen(_ effect: URL?) -> AnyView {
+            var display: [String: Any] = ["scale":1.5,"overlay":still.absoluteString]
+            if let effect { display["effect"] = effect.absoluteString }
+            let face = ProfilePhoto(person: ["profile_frame_display":display], size: 128, showsLevel: false)
+            return AnyView(face.frame(width: 230,height: 230).background(Color.black).environmentObject(model))
+        }
+        let host = UIHostingController(rootView: screen(nil))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        func colors() -> (Int, Int) {
+            let view = host.view!
+            view.layoutIfNeeded()
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = 1
+            let size = CGSize(width: 230, height: 230)
+            let sample = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+                let origin = CGPoint(x: 115 - view.bounds.midX, y: 115 - view.bounds.midY)
+                view.drawHierarchy(in: CGRect(origin: origin, size: view.bounds.size), afterScreenUpdates: true)
+            }
+            var pixels = [UInt8](repeating: 0, count: 230*230*4)
+            pixels.withUnsafeMutableBytes { pointer in
+                let ctx = CGContext(data: pointer.baseAddress, width: 230, height: 230, bitsPerComponent: 8, bytesPerRow: 920,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                ctx.draw(sample.cgImage!, in: CGRect(origin: .zero, size: size))
+            }
+            var redCount = 0, blueCount = 0
+            for j in stride(from: 0, to: pixels.count, by: 4) {
+                if pixels[j] > 205 && pixels[j + 1] < 55 && pixels[j + 2] < 55 { redCount += 1 }
+                if pixels[j + 2] > 205 && pixels[j] < 55 && pixels[j + 1] < 55 { blueCount += 1 }
+            }
+            return (redCount, blueCount)
+        }
+        try await Task.sleep(for: .milliseconds(900))
+        let resting = colors()
+        XCTAssertGreaterThan(resting.1, 100)
+        XCTAssertEqual(resting.0, 0)
+        host.rootView = screen(motion)
+        var animated = 0
+        for _ in 0..<10 {
+            try await Task.sleep(for: .milliseconds(90))
+            let pair = colors()
+            if pair.0 > 100 {
+                animated += 1
+                XCTAssertEqual(pair.1, 0, "A fallback was painted underneath a complete animation")
+            }
+        }
+        XCTAssertGreaterThan(animated, 2)
+        host.rootView = screen(layer)
+        try await Task.sleep(for: .milliseconds(800))
+        let layered = colors()
+        XCTAssertGreaterThan(layered.0, 100)
+        XCTAssertGreaterThan(layered.1, 100)
+        host.rootView = screen(nil)
+        try await Task.sleep(for: .milliseconds(600))
+        let stopped = colors()
+        XCTAssertEqual(stopped.0, 0)
+        XCTAssertGreaterThan(stopped.1, 100)
+        print("Frame layers: still \(resting), animation-only samples \(animated), true effect \(layered), stopped \(stopped)")
+        for url in [still, motion, layer] { await PublicArtworkCache.shared.remove(url) }
+    }
+
     @MainActor func testPrivateFrameReviewRouting() {
         var data: [String: Any] = ["platform":"ios","type":"frame","expires_at":101,
             "item":["product":["kind":"PROFILE_FRAME"]]]
