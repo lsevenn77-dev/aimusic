@@ -5,6 +5,26 @@ import FirebaseCore
 
 
 final class AIFECTTests: XCTestCase {
+    @MainActor func testPrivateFrameReviewRouting() {
+        var data: [String: Any] = ["platform":"ios","type":"frame","expires_at":101,
+            "item":["product":["kind":"PROFILE_FRAME"]]]
+        for surface in ["my","shop","inventory","profile","messages"] {
+            data["surface"] = surface
+            XCTAssertTrue(AssetReviewPage.supported(data, at: 100))
+            XCTAssertFalse(AssetReviewPage.supported(data, at: 101))
+        }
+        data["room"] = "/api/product-review/example/room"
+        for surface in ["talk","talk-muted","karaoke","karaoke-muted"] {
+            data["surface"] = surface
+            XCTAssertTrue(AssetReviewPage.supported(data, at: 100))
+        }
+        data["platform"] = "android"
+        XCTAssertFalse(AssetReviewPage.supported(data, at: 100))
+        let frame = CatalogFrame(person:["profile_frame_display":["overlay":"/assets/qa/fallback.webp","effect":"/assets/qa/base.webp"]])
+        XCTAssertTrue(frame.replacesStill)
+        let layered = CatalogFrame(person:["profile_frame_display":["overlay":"/assets/qa/base.webp","effect":"/assets/qa/effect.webp"]])
+        XCTAssertFalse(layered.replacesStill)
+    }
     func testScenePlaybackRetainsExactBoundariesAndSeekOrder() {
         XCTAssertEqual(WorkSceneTiming(seconds: 0).progress, 1)
         XCTAssertEqual(WorkSceneTiming(seconds: 5.099).step, 0)

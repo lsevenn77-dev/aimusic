@@ -48,6 +48,12 @@ struct CatalogFrame {
     let overlay: URL?
     let effect: URL?
     let scale: CGFloat
+    var replacesStill: Bool {
+        guard let overlay, let effect else { return false }
+        return overlay.deletingPathExtension().lastPathComponent == "fallback"
+            && effect.deletingPathExtension().lastPathComponent == "base"
+            && overlay.deletingLastPathComponent() == effect.deletingLastPathComponent()
+    }
 
     init(person: [String: Any]) {
         let display: [String: Any]
@@ -291,11 +297,15 @@ struct CatalogMotionArtwork: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let url: URL
+    var fallback: URL? = nil
     @State private var image: SDAnimatedImage?
     var body: some View {
         let enabled = phase == .active && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled
         Group {
-            if enabled, let image { CatalogMotionView(image: image) } else { Color.clear }
+            if enabled, let image { CatalogMotionView(image: image) }
+            else if let fallback {
+                RemoteArtwork(url: fallback, catalog: true) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+            } else { Color.clear }
         }.task(id: enabled ? url : nil) {
             image = nil
             guard enabled else { return }

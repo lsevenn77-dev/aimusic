@@ -137,6 +137,110 @@ enum TalkRoomLocation: String {
     case outside, inside, left
 }
 
+// Only server-signed, short-lived fixtures reach this view. Do not enter a real room,
+// change equipment, or load the signed-in member's inbox to preview catalog art.
+struct AssetReviewPage: View {
+    let space: SiteWorkspace
+    @State private var snapshot: [String: Any]?
+    @State private var failed = false
+    static func supported(_ data: [String: Any], at now: TimeInterval) -> Bool {
+        guard data.string("platform") == "ios", data.number("expires_at") > now else { return false }
+        if ["talk", "talk-muted", "karaoke", "karaoke-muted", "talk-dark", "talk-light",
+            "karaoke-dark", "karaoke-light", "talk-seated", "talk-unseated", "karaoke-seated",
+            "karaoke-unseated"].contains(data.string("surface")) { return !data.string("room").isEmpty }
+        return data.string("type") == "frame" && ["shop", "inventory", "profile", "my", "messages"].contains(data.string("surface"))
+            && data.object("item").object("product").string("kind") == "PROFILE_FRAME"
+    }
+    var body: some View {
+        Group {
+            if let snapshot {
+                if snapshot.string("room").isEmpty { FrameReviewContent(snapshot: snapshot) }
+                else { WebWorkspacePage(space: space) }
+            } else if failed {
+                Text("검수 링크가 만료되었거나 열 수 없습니다. 어드민에서 iOS 링크를 다시 만들어 주세요.").padding()
+            } else { ProgressView("검수 화면을 불러오는 중") }
+        }.task(id: space.id) {
+            guard space.area == "product-review" else { failed = true; return }
+            let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+            config.urlCache = nil
+            config.timeoutIntervalForRequest = 15
+            let session = URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            do {
+                let url = try Endpoint.url("/api/product-review/" + space.key + "/data")
+                let (body, response) = try await session.data(from: url)
+                let now = Date().timeIntervalSince1970
+                guard (response as? HTTPURLResponse)?.statusCode == 200, body.count <= 512 * 1024,
+                      let data = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+                      Self.supported(data, at: now) else { failed = true; return }
+                try Task.checkCancellation()
+                snapshot = data
+                let seconds = min(600, data.number("expires_at") - now)
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                snapshot = nil
+                failed = true
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+    }
+}
+
+private struct FrameReviewContent: View {
+    let snapshot: [String: Any]
+    var body: some View {
+        let face = snapshot.object("profile")
+        let item = snapshot.object("item")
+        let product = item.object("product")
+        let screen = snapshot.string("surface")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                switch screen {
+                case "shop":
+                    Text("테두리").font(.headline)
+                    HStack {
+                        VStack {
+                            DecorationArtwork(product: product).frame(height: 130)
+                            Text(product.string("name")).font(.system(size: 14, weight: .medium)).lineLimit(2).frame(minHeight: 38)
+                            Text("\(product.object("periodPrices").int("P7D")) G · 7일").font(.caption).foregroundStyle(Brand.aqua)
+                        }.frame(maxWidth: .infinity).padding(10).background(Brand.card, in: RoundedRectangle(cornerRadius: 14))
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                case "inventory":
+                    Text("인벤토리").font(.headline)
+                    HStack(spacing: 16) {
+                        DecorationArtwork(product: product).frame(width: 64, height: 64)
+                        VStack(alignment: .leading) {
+                            Text(product.string("name"))
+                            Text(snapshot.object("catalog").object("periods").string(item.string("period_code"))).font(.caption)
+                        }
+                    }.padding().frame(maxWidth: .infinity, alignment: .leading).background(Brand.card, in: RoundedRectangle(cornerRadius: 14))
+                case "messages":
+                    Text("메시지").font(.headline)
+                    ForEach(Array(snapshot.objects("chat").enumerated()), id: \.offset) { _, row in
+                        let mine = row.string("sender_id") != face.string("user_id")
+                        HStack(spacing: 14) {
+                            if mine { Spacer() } else { ProfilePhoto(person: face, size: 38) }
+                            Text(row.string("body")).padding(12).background(Brand.card, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                default:
+                    Text(screen == "my" ? "마이" : "회원 프로필").font(.headline)
+                    HStack(spacing: 24) {
+                        ProfilePhoto(person: face, size: screen == "my" ? 72 : 64).padding(12)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(face.string("name")).font(.title3.bold())
+                            Text(face.string("public_id")).font(.caption).foregroundStyle(AifectDesign.secondaryText)
+                        }
+                    }
+                    Text(face.string("bio"))
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+        }.background(Brand.background).navigationTitle("상품 적용 검수")
+    }
+}
+
 struct WebWorkspacePage: View {
     @Environment(\.dismiss) private var dismiss
     let space: SiteWorkspace

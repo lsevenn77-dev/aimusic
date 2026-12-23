@@ -357,7 +357,7 @@ struct AIFECTApp: App {
             .onOpenURL(perform: handleURL)
             .sheet(item: $assetReview) { review in
                 NavigationStack {
-                    WebWorkspacePage(space: review)
+                    AssetReviewPage(space: review).id(review.id)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { assetReview = nil } } }
                 }.environmentObject(model).preferredColorScheme(.dark)
             }

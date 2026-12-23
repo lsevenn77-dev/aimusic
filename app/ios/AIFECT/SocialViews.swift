@@ -610,9 +610,11 @@ struct ProfilePhoto: View {
                 let frame = CatalogFrame(person: person)
                 ZStack {
                     if let url = frame.overlay {
-                        RemoteArtwork(url: url, catalog: true) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
-                        if let effect = frame.effect {
-                            CatalogMotionArtwork(url: effect)
+                        if frame.replacesStill, let effect = frame.effect {
+                            CatalogMotionArtwork(url: effect, fallback: url).id(effect)
+                        } else {
+                            RemoteArtwork(url: url, catalog: true) { $0.resizable().scaledToFit() } placeholder: { Color.clear }
+                            if let effect = frame.effect { CatalogMotionArtwork(url: effect) }
                         }
                     } else if person.string("profile_frame") == "crew-outline" {
                         Image("ClanAetherFrame").resizable().scaledToFit()
