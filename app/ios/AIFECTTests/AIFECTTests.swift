@@ -54,6 +54,7 @@ final class AIFECTTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil; previousWindow?.makeKey() }
+        var referenceCenter: [UInt8]?
         func colors() -> (Int, Int) {
             let view = host.view!
             view.layoutIfNeeded()
@@ -70,13 +71,27 @@ final class AIFECTTests: XCTestCase {
                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
                 ctx.draw(sample.cgImage!, in: CGRect(origin: .zero, size: size))
             }
-            var redCount = 0, blueCount = 0, whiteCount = 0
+            var redCount = 0, blueCount = 0
             for j in stride(from: 0, to: pixels.count, by: 4) {
                 if pixels[j] > 205 && pixels[j + 1] < 55 && pixels[j + 2] < 55 { redCount += 1 }
                 if pixels[j + 2] > 205 && pixels[j] < 55 && pixels[j + 1] < 55 { blueCount += 1 }
-                if pixels[j] > 245 && pixels[j + 1] > 245 && pixels[j + 2] > 245 { whiteCount += 1 }
             }
-            XCTAssertLessThan(whiteCount, 1000, "The animation must leave its transparent center open")
+            // Compare the actual profile between the two patches. The host's
+            // safe-area margins are outside the photo and can be white.
+            var center = [UInt8]()
+            for y in 95..<135 {
+                let start = (y * 230 + 104) * 4
+                center.append(contentsOf: pixels[start..<(start + 22 * 4)])
+            }
+            if let referenceCenter {
+                var difference = 0
+                for i in center.indices {
+                    difference += abs(Int(center[i]) - Int(referenceCenter[i]))
+                }
+                XCTAssertLessThan(difference, 3 * center.count, "Animation obscures the profile")
+            } else {
+                referenceCenter = center
+            }
             return (redCount, blueCount)
         }
         try await Task.sleep(for: .milliseconds(900))
