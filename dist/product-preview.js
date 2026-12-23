@@ -23,7 +23,7 @@
   const period=Object.keys(data.decor?.periodPrices||{})[0];
   const player={server_now:safeTime,inventory:[],decorations:[],stored_decorations:data.decor?[{
    id:'qa-entitlement',item_key:data.id,product:data.decor,period_code:period,permanent:period==='PERMANENT',
-   stored:true,available:true,giftable:true
+   stored:true,available:true,giftable:!data.grantOnly
   }]:[]};
   const gifts={items:data.gift?[{id:'qa-gift',gift_type:data.id,gift_name:data.gift.name,
    image:data.gift.image,expires_at:0,available:true,giftable:true}]:[]};
@@ -92,6 +92,9 @@
    main.dataset.route='profile';
    const fixture={profile,followers:3,following_count:4,tracks:[],covers:[],dubbings:[],artists:[],gallery:[]};
    main.innerHTML=(await myPageView('profile','','profile',async ()=>fixture)).html;
+   placeProfileArtists();
+   const feedStatus=main.querySelector('[data-feed-status]');
+   if(feedStatus)feedStatus.textContent='아직 작품이 없습니다.';
    AifectProductThemePreview(null,null,pictures([profile.id]));
   }else if(data.surface==='messages'){
    main.dataset.route='dm/'+profile.id;
@@ -115,7 +118,7 @@
    AifectProductThemePreview(null,null,pictures([profile.id]));
   }else room();
   const route=main.dataset.route?.split('/')[0];
-  for(const link of document.querySelectorAll('.nav-link[data-view]'))link.classList.toggle('active',link.dataset.view===route);
+  for(const link of document.querySelectorAll('.nav-link[data-view]'))link.classList.toggle('active',link.dataset.view===(route==='inventory'?'profile':route));
   icons();
   document.documentElement.dataset.previewReady='true';
  }catch(error){

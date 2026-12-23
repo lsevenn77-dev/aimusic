@@ -4,3 +4,13 @@ html[data-product-preview] #main{margin:0 auto;min-width:0}
 html[data-product-preview] #main :is(.shop-products,.inventory-product-grid){min-width:0}
 html[data-product-preview] #main[data-room-entered]{min-height:100dvh}
 html[data-product-preview] :is(button,a,input,select,textarea,[contenteditable]){cursor:default}
+/* Android WebView versions without :is() still need the measured frame center. */
+@supports not selector(:is(img)) {
+ html[data-aifect-native-room] .avatar-frame-host>img.decoration-avatar-overlay,
+ html[data-aifect-native-room] .avatar-frame-host>img.frame-fx-layer {
+  position:absolute!important;left:var(--avatar-frame-x,50%)!important;top:var(--avatar-frame-y,50%)!important;
+  right:auto!important;bottom:auto!important;width:var(--avatar-frame-width,150%)!important;height:var(--avatar-frame-height,150%)!important;
+  max-width:none!important;max-height:none!important;object-fit:contain!important;transform:translate(-50%,-50%)!important;
+  margin:0!important;padding:0!important;border:0!important;border-radius:0!important;pointer-events:none!important
+ }
+}

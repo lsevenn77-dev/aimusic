@@ -124,6 +124,11 @@ for(const file of ['dropdown.js','dropdown.css'])await cp('dist/'+file,'dist/cli
 await cp('dist/brand.css','dist/client/brand.css');
 for(const file of ['admin.css','admin.js','admin-ai-bots.js','admin-cover-compression.js','admin-notice.css','official-notice.css','notice-editor.js','notice-audience.js','admin-notices.js','admin-products.css','admin-products.js','admin-gift-dispatch.css','admin-gift-dispatch.js'])await cp(`dist/${file}`,`dist/client/${file}`);
 for(const file of ['product-preview.js','product-preview.css','chat-ui.js'])await cp(`dist/${file}`,`dist/client/${file}`);
+// App preview documents also open in Android 11 system WebViews without logical assignment.
+for(const name of ['voice-rooms','voice-room-controls','room-release','live-karaoke']){
+ const {code}=await transform(await readFile('dist/'+name+'.js','utf8'),{target:'chrome83',charset:'utf8'});
+ await writeFile('dist/client/review-'+name+'.js',code);
+}
 await build({entryPoints:['shared/product-theme-layout.js'],outfile:'dist/client/product-theme-layout.js',bundle:true,format:'iife',globalName:'AifectProductTheme',target:'es2022'});
 await build({entryPoints:['server/product-zip.js'],outfile:'dist/client/product-zip-core.js',bundle:true,format:'iife',globalName:'AifectProductZip',target:'es2022'});
 await mkdir('dist/client/admin',{recursive:true});

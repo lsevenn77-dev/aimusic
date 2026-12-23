@@ -49,7 +49,7 @@ function fixtureData(snapshot,claims,path){
  const gallery={products:decor?[decor]:[],periods:PERIOD_LABELS};
  const wallet={balance:120000,free:{balance:10000},gifts:gift&&!gift.free?[gift]:[],silver_gifts:gift?.free?[gift]:[]};
  const period=Object.keys(decor?.periodPrices||{})[0];
- const item={id:'qa-entitlement',item_key:snapshot.id,source:'decoration_stock',stored:true,available:true,giftable:true,
+ const item={id:'qa-entitlement',item_key:snapshot.id,source:'decoration_stock',stored:true,available:true,giftable:!snapshot.grantOnly,
   status:'UNUSED',period_code:period,permanent:period==='PERMANENT',expires_at:0,product:decor};
  const owned=gift?[{id:'qa-gift',gift_type:gift.id,gift_name:gift.name,image:gift.image,artwork:gift.artwork,animation:gift.animation,effect:gift.effect,giftable:true,available:true,
   value:gift.gold??gift.silver,expires_at:0,grant_origin:null}]:[];

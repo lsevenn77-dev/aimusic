@@ -30,7 +30,8 @@ export async function loadProductPreview(env,productId,versionId,surface,assetUr
    asset:{mode:version.mode,renderer:version.renderer,files,themeArtwork:themeArtwork(version.package?.manifest,files)}};
  }
  if(!product.asset||!reviewPlan(product,product.asset.mode).some(item=>item.surface===surface))fail(404,'이 상품에서 볼 수 있는 미리보기 화면을 선택해 주세요.');
- return {id:product.id,revision,type:product.type,surface,gift:giftRuntime(product),decor:decorationRuntime(product),base:product.asset.files};
+ return {id:product.id,revision,type:product.type,surface,grantOnly:product.distribution==='grant',
+  gift:giftRuntime(product),decor:decorationRuntime(product),base:product.asset.files};
 }
 
 export async function productPreviewRoute(req,env,path,user){
@@ -55,7 +56,8 @@ export async function renderProductPreview(req,env,snapshot,nativeRoom=false,vie
  if(!shellOpen)fail(503,'서비스 공통 화면을 불러올 수 없습니다.');
  const modal=template.match(/<dialog\b[^>]*\bid="dialog"[^>]*>[\s\S]*?<\/dialog>/i)?.[0];
  if(!modal)fail(503,'서비스 팝업 리소스를 불러올 수 없습니다.');
- const files=[...clientFiles,...(surfaceFiles[surface]||[]),'product-preview'];
+ const files=[...clientFiles,...(surfaceFiles[surface]||[]),'product-preview'].map(name=>
+  nativeRoom&&['voice-rooms','voice-room-controls','room-release','live-karaoke'].includes(name)?'review-'+name:name);
  const data=JSON.stringify(snapshot).replaceAll('<','\\u003c');
  const html=`<!doctype html><html lang="ko" data-product-preview${nativeRoom?' data-aifect-native-room':''} data-preview-quality="${view.quality??'auto'}" data-preview-dpr="${view.dpr??0}"><head><meta charset="utf-8">
  <base href="/"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">

@@ -479,6 +479,8 @@ test('multipart draft creation keeps sources, deduplicates retries and leaves th
  assert.deepEqual(draft.candidate,row.candidate);
  assert.equal(draft.asset,null);
  assert.equal(row.dispatch_available,false);
+ const native=await f.call('/api/admin/product-native-review','POST',{id:a.body.id,version:version.id,surface:'inventory',platform:'android'});
+ assert.equal(native.status,503,'private app previews require a configured signing key');
  assert.equal((await f.call(row.candidate.thumbnail,'GET',undefined,'other')).status,403);
  assert.equal((await f.call(row.candidate.thumbnail.replace('admin/product-files','product-assets'),'GET',undefined,null)).status,404);
  assert.ok(!(await f.call(root+'/grantable')).body.products.some(p=>p.id===a.body.id));

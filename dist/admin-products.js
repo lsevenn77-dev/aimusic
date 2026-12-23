@@ -673,8 +673,12 @@
      }).join('')+'</div>';
      return;
     }
-    const appCanOpen=target==='ios'&&/^(talk|karaoke)/.test(screen)||target==='android'&&screen.startsWith('karaoke');
-    if(native&&!appCanOpen)info.textContent+=' 이 화면의 네이티브 검수 경로는 미연결 상태입니다.';
+    const roomView=target==='ios'&&/^(talk|karaoke)/.test(screen)||target==='android'&&screen.startsWith('karaoke');
+    const nativeFrame=native&&p.type==='frame'&&screenSets.frame.includes(screen);
+    const reviewBuild=state.detail?.builds?.[target];
+    const appCanOpen=roomView||nativeFrame&&!!reviewBuild;
+    if(nativeFrame)info.textContent+=reviewBuild?' 검수 대상 빌드 '+reviewBuild+'에서 링크를 열어 주세요.':' 검수 대상 빌드가 지정되지 않았습니다.';
+    if(native&&!appCanOpen&&!nativeFrame)info.textContent+=' 이 화면의 네이티브 검수 경로는 미연결 상태입니다.';
     if(appCanOpen){
      const controls=document.createElement('div');controls.className='product-native-actions';
      const button=document.createElement('button');button.className='small-button';button.type='button';button.textContent='실제 앱 링크 만들기';
