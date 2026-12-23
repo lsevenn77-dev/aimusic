@@ -39,13 +39,16 @@ final class AIFECTTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         let model = AppModel()
-        func screen(_ effect: URL?) -> AnyView {
+        // XCTest's secondary hosting window can be in the background. Drive
+        // both scene states explicitly while keeping the same production view.
+        func screen(_ effect: URL?, phase: ScenePhase = .active) -> AnyView {
             var display: [String: Any] = ["scale":1.5,"overlay":still.absoluteString]
             if let effect { display["effect"] = effect.absoluteString }
             let face = ProfilePhoto(person: ["profile_frame_display":display], size: 128, showsLevel: false)
-            return AnyView(face.frame(width: 230,height: 230).background(Color.black).background(FrameTestState()).environmentObject(model))
+            return AnyView(face.frame(width: 230, height: 230).background(Color.black)
+                .background(FrameTestState()).environmentObject(model).environment(\.scenePhase, phase))
         }
-        let host = UIHostingController(rootView: screen(nil))
+        let host = UIHostingController(rootView: screen(motion, phase: .background))
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil; previousWindow?.makeKey() }
@@ -93,7 +96,7 @@ final class AIFECTTests: XCTestCase {
         let layered = colors()
         XCTAssertGreaterThan(layered.0, 100)
         XCTAssertGreaterThan(layered.1, 100)
-        host.rootView = screen(nil)
+        host.rootView = screen(motion, phase: .background)
         try await Task.sleep(for: .milliseconds(600))
         let stopped = colors()
         XCTAssertEqual(stopped.0, 0)
