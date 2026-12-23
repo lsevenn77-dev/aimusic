@@ -170,3 +170,25 @@ test('member picker uses public names and excludes self, blocks, deleted and bot
  f.sql.exec("UPDATE users SET provider='deleted' WHERE id='other'");assert.deepEqual((await f.call('/api/decorations/recipients')).body.profiles,[]);
  f.sql.exec("INSERT INTO users(id,email,name,provider,account_type,created) VALUES('ai_1','ai1@example.test','테스트 봇','ai_service','ai_bot',0); INSERT INTO producers(id,user_id,name,created) VALUES('bot-profile','ai_1','테스트 봇',0); INSERT INTO follows(user_id,kind,target_id,created) VALUES('owner','producer','bot-profile',0)");assert.deepEqual((await f.call('/api/decorations/recipients')).body.profiles,[]);
 });
+
+test('managed frame versions use the same base and motion on the profile and public avatars',async t=>{
+ const f=await decorationsFixture(t);
+ for(const mode of ['static','layered','animated']){
+  const sku='qa-'+mode,version=crypto.randomUUID(),prefix='/api/product-assets/'+sku+'/'+version+'/';
+  const def={type:'frame',name:sku,distribution:'shop',sale:true,currency:'G',options:{P7D:50}};
+  f.sql.prepare("INSERT INTO product_catalog(product_id,definition,revision,active_version,last_request,updated) VALUES(?,?,1,?,?,1)").run(sku,JSON.stringify(def),version,sku);
+  const files={thumbnail:{extension:'webp'},base:{extension:'webp'}};
+  if(mode==='animated')files.fallback={extension:'png'};
+  if(mode==='layered')files.effect={extension:'webp'};
+  f.sql.prepare(`INSERT INTO product_asset_versions(product_id,id,label,mode,renderer,files,originals,hash,created,published_at)
+   VALUES(?,?,'1.0',?,'frame-overlay',?,'{}','qa',1,1)`).run(sku,version,mode,JSON.stringify(files));
+  const used=await f.buyUse(sku);assert.equal(used.status,200,JSON.stringify(used.body));
+  const equipped=await f.call('/api/me/player/equipment','PUT',{frame_inventory_id:used.body.receipt.active_inventory_id});
+  assert.equal(equipped.status,200);
+  const [avatar]=(await f.call('/api/decorations/avatars?profiles=producer','GET',null,null)).body.avatars;
+  assert.equal(avatar.item_key,sku);
+  assert.equal(avatar.artwork,prefix+(mode==='animated'?'fallback.png':'base.webp'));
+  assert.equal(avatar.effect,mode==='static'?undefined:prefix+(mode==='animated'?'base.webp':'effect.webp'));
+  assert.equal(avatar.artwork,equipped.body.profile.profile_frame_artwork);
+ }
+});

@@ -58,7 +58,7 @@ function profileFrameCanvasArtwork(path){
  // Product thumbnails keep their original artwork. Every equipped avatar uses
  // the same normalized base/effect canvas, whose center is the photo opening.
  const canvasSource=path=>profileFrameCanvasArtwork(path);
- const paidFrameSources=new Set(Object.values(AifectPlayer.PLAYER_ITEMS).filter(item=>item.paid).flatMap(item=>[item.artwork,item.display.overlay]));
+ let equipmentVersion=0;
  const expired=(entry,at)=>entry?.expires_at&&entry.expires_at<=at;
  const observed=new Set(),sizeObserver=typeof ResizeObserver==='function'?new ResizeObserver(()=>paintFrames()):null;
  function alignFrame(img,host){
@@ -84,17 +84,17 @@ function profileFrameCanvasArtwork(path){
   for(const img of document.querySelectorAll('img[data-avatar-profile]')){
    if(img.closest('.player-item-preview'))continue;
    const host=img.parentElement,entry=frames.get(img.dataset.avatarProfile),at=Date.now()/1000+(entry?.offset||0);
+   // A profile may already have first-paint artwork. Reuse that image once
+   // the public lookup resolves, including a confirmed removal or crew exit.
+   let overlay=host.querySelector(':scope > .decoration-avatar-overlay')||host.querySelector(':scope > img.player-frame-artwork');
+   if(!frames.has(img.dataset.avatarProfile)){if(overlay)alignFrame(img,host);continue;}
    const premiumFrame=entry?.premium_default_frame===1&&activeStyle(entry,at);
-   for(const artwork of host.querySelectorAll(':scope > img.player-frame-artwork')){
-    const src=artwork.getAttribute('src');
-    const stalePaid=(paidFrameSources.has(src)||String(src).startsWith('/api/product-assets/'))&&entry&&(canvasSource(entry.artwork)!==canvasSource(src)||expired(entry,at));
-    artwork.style.visibility=premiumFrame||stalePaid?'hidden':'';
-   }
-   if(host.querySelector(':scope > img.player-frame-artwork'))alignFrame(img,host);
-   let overlay=host.querySelector(':scope > .decoration-avatar-overlay');
    const source=premiumFrame?AifectPlayer.PREMIUM_APPEARANCE.frameArtwork:entry?.artwork;
-   if(!source||!premiumFrame&&expired(entry,at)||!validAsset(source)){frameEffects.set(overlay,null);overlay?.remove();continue;}
-   if(!overlay){overlay=document.createElement('img');overlay.className='decoration-avatar-overlay';overlay.alt='';overlay.setAttribute('aria-hidden','true');host.append(overlay);host.classList.add('decoration-avatar-host');}
+   if(!source||!premiumFrame&&expired(entry,at)||!validAsset(source)){
+    frameEffects.set(overlay,null);overlay?.remove();continue;
+   }
+   if(!overlay){overlay=document.createElement('img');overlay.alt='';overlay.setAttribute('aria-hidden','true');host.append(overlay);}
+   host.classList.add('decoration-avatar-host');
    overlay.className='decoration-avatar-overlay'+(premiumFrame?' premium-default-overlay':'');
    const artwork=canvasSource(source);
    if(overlay.getAttribute('src')!==artwork)overlay.src=artwork;
@@ -102,7 +102,7 @@ function profileFrameCanvasArtwork(path){
    const animated=!room||(room.classList.contains('live-karaoke-room')
     ? room.dataset.singerProfile===img.dataset.avatarProfile
     : Array.from(room.querySelectorAll('#voice-seats [data-avatar-profile]')).some(face=>face.dataset.avatarProfile===img.dataset.avatarProfile));
-   frameEffects.set(overlay,animated?canvasSource(entry.effect):null);
+   frameEffects.set(overlay,animated&&!premiumFrame?canvasSource(entry.effect):null);
    alignFrame(img,host);
   }
   layoutProfileFrames();
@@ -208,6 +208,7 @@ function profileFrameCanvasArtwork(path){
  };
  async function refresh(force=false){
   if(busy){queued=true;return;}busy=true;
+  const versionAtRead=equipmentVersion;
   try{
    const images=[...document.querySelectorAll('img[data-avatar-profile]')].filter(i=>!i.closest('.player-item-preview'));
    // Long charts and comment threads need only the names in or near the viewport.
@@ -219,6 +220,7 @@ function profileFrameCanvasArtwork(path){
    for(let i=0;i<missing.length;i+=80){
     const keys=missing.slice(i,i+80);
     const d=await api('/api/decorations/avatars?profiles='+encodeURIComponent(keys.join(',')),'GET',undefined,{fresh:true});
+    if(versionAtRead!==equipmentVersion)return; // An equip action superseded this response.
     const checkedAt=Date.now(),offset=d.server_now-checkedAt/1000;
     // Remember missing/deleted profiles until the next refresh as well.
     for(const key of keys)frames.set(key,null);
@@ -243,10 +245,12 @@ function profileFrameCanvasArtwork(path){
  window.addEventListener('aifect:room-visibility',()=>{paintThemes();frameEffects.sweep();});
  motionPreference?.addEventListener?.('change',()=>{paintThemes();frameEffects.sweep();});
  window.addEventListener('aifect:equipment',()=>{
-  frames.clear();
-  // Existing equipment action updates me before emitting this event. Refresh
-  // already-open profile/edit surfaces too, without waiting for a route render.
-  for(const img of document.querySelectorAll('img[data-avatar-profile]'))if(img.dataset.avatarProfile===me?.profile_id){
+  if(!me)return;
+  equipmentVersion++;
+  const keys=new Set([me.profile_id,'member:'+me.id]);
+  for(const key of keys)frames.delete(key);
+  // Refresh both forms of the same identity, including an already open profile.
+  for(const img of document.querySelectorAll('img[data-avatar-profile]'))if(keys.has(img.dataset.avatarProfile)&&!img.closest('.player-item-preview')){
    const host=img.parentElement;host.querySelectorAll(':scope > .player-frame-artwork,:scope > .decoration-avatar-overlay').forEach(el=>{frameEffects.set(el,null);el.remove();});
    const path=playerFrameURL(me);host.classList.toggle('player-has-frame',!!path);
    // On canvas layouts the equipment refresh owns the paid base and effect together.

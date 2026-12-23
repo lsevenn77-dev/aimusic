@@ -12,10 +12,9 @@ import {allocateLots} from '../shared/gifts.js';
 import {PERIOD_LABELS,PERMANENT_PERIOD,decorationExpiry} from '../shared/decorations.js';
 import {catalog,sold,productById,decorationRuntime,assertProductAction,productWriteGuard} from './product-catalog.js';
 import {bumpGiftArrivalVersion} from './notice-visibility.js';
-import {decorationTimeSQL,stockDeadlineSQL} from './product-rights.js';
-export const decorationSpendableSQL=`status='paid' AND NOT EXISTS(SELECT 1 FROM gold_orders o WHERE o.id=gold_purchases.id AND o.state!='paid') AND NOT EXISTS(SELECT 1 FROM play_purchases pp WHERE 'play_'||pp.token_hash=gold_purchases.id AND pp.state='refunded')`;
-export const decorationFundingSQL=a=>`NOT EXISTS(SELECT 1 FROM decoration_orders co JOIN decoration_order_lots cl ON cl.order_id=co.id JOIN gold_purchases ON gold_purchases.id=cl.purchase_id WHERE (co.inventory_id=${a}.id OR co.inventory_id IN (SELECT inventory_id FROM decoration_redemptions WHERE active_inventory_id=${a}.id)) AND NOT (${decorationSpendableSQL}))`;
-export const activeDecorationSQL=a=>`${a}.source='decoration' AND ${a}.revoked=0 AND ${decorationTimeSQL(a)} AND ${decorationFundingSQL(a)}`;
+import {activeDecorationSQL,decorationFundingSQL,decorationSpendableSQL,stockDeadlineSQL} from './product-rights.js';
+import {rewardFrames,usableFrameSQL} from './frame-rights.js';
+export {activeDecorationSQL,decorationFundingSQL,decorationSpendableSQL};
 export const stockDecorationSQL=a=>`${a}.source='decoration_stock' AND ${a}.revoked=0 AND ${stockDeadlineSQL(a)} AND ${decorationFundingSQL(a)}`;
 export const permanentHeldSQL=(user,sku)=>`EXISTS(SELECT 1 FROM player_inventory p
  WHERE p.user_id=${user} AND p.item_key=${sku} AND p.period_code='PERMANENT' AND
@@ -196,12 +195,17 @@ export async function decorationRoute(req,env,path,user){
     ${appearanceDeadlineSQL('u')} premium_style_until,${defaultFrameSQL('u.id')} premium_default_frame
    FROM resolved r JOIN users u ON u.id=r.uid AND u.provider!='deleted'
    LEFT JOIN player_equipment pe ON pe.user_id=u.id
-   LEFT JOIN player_inventory pi ON pi.id=pe.frame_inventory_id AND pi.user_id=u.id AND ${activeDecorationSQL('pi')}`,JSON.stringify(ids));
-  const products=await catalog(env,avatars.map(p=>p.item_key));
+   LEFT JOIN player_inventory pi ON pi.id=pe.frame_inventory_id AND pi.user_id=u.id AND ${usableFrameSQL('pi')}`,JSON.stringify(ids));
+  const products=await catalog(env,avatars.map(p=>p.item_key).filter(key=>!rewardFrames.has(key)));
+  const server_now=now();
   return json({avatars:avatars.map(p=>{
-   const product=p.premium_default_frame&&p.premium_style_until>now()?null:decorationRuntime(products.get(p.item_key)),assets=product?.kind==='PROFILE_FRAME'?product.assetPaths:null;
-   return {...p,item_key:assets?p.item_key:null,expires_at:assets?p.expires_at:null,artwork:assets?.overlay||null,...(assets?.effect?{effect:assets.effect}:{})};
-  }),server_now:now()});
+   const premium=p.premium_default_frame&&p.premium_style_until>server_now;
+   const reward=rewardFrames.get(p.item_key),product=decorationRuntime(products.get(p.item_key));
+   const assets=product?.kind==='PROFILE_FRAME'?product.assetPaths:null;
+   const artwork=premium?null:reward?.artwork||assets?.overlay||null;
+   return {...p,item_key:artwork?p.item_key:null,expires_at:artwork?p.expires_at:null,artwork,
+    ...(artwork&&assets?.effect?{effect:assets.effect}:{})};
+  }),server_now});
  }
  requireUser(user);
  if(path==='/api/decorations/recipients'&&req.method==='GET'){

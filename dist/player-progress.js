@@ -3,6 +3,7 @@ function playerLevel(p){return p?.player_level||AifectPlayer.playerProgress(p?.p
 function playerFrameURL(p){
  if(!p?.profile_frame)return '';
  const path=p.profile_frame_artwork||AifectPlayer.PLAYER_ITEMS[p.profile_frame]?.artwork||'';
+ if(/^\/api\/product-assets\/[\w-]+\/[0-9a-f-]{36}\/(base|fallback)\.(png|webp|jpg|gif|apng)$/.test(path))return path;
  if(!/^\/assets\/[A-Za-z0-9_./-]+\.(png|webp)(\?v=[A-Za-z0-9_-]+)?$/.test(path)||path.includes('..'))return '';
  // The first paint uses the same photo-centered canvas as async equipment.
  return AifectPlayer.frameDisplayAssets?.(path).overlay||path;

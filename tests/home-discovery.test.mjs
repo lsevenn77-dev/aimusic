@@ -45,6 +45,7 @@ test('home cards expose only profile identity and playlist metadata, preserving 
  const html=c.homeProfileCard(p,'producer');
  assert.match(html,/href="#producer\/real-id"/);assert.match(html,/긴 이름 &lt;실제&gt;/);assert.match(html,/partner-badge/);
  assert.doesNotMatch(html,/999|888|Rock|rank|팔로워/);
+ assert.match(html,/data-avatar-profile="real-id"/);
  assert.match(html,/data-user-nickname data-profile-preview="real-id"/);
  assert.doesNotMatch(html.match(/<img[^>]*>/)[0],/data-profile-preview|tabindex/);
  assert.match(c.avatarImage(p,'producer'),/data-profile-preview/);

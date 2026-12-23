@@ -1,24 +1,17 @@
 import {appearanceColumnsSQL,defaultFrameSQL,memberFrameUntilSQL,premiumFrameId,premiumFrameOverrideSQL} from './premium-appearance.js';
 import * as AifectMessages from '../shared/system-messages.js';
-import {activeDecorationSQL,decorationInventory} from './decorations.js';
+import {decorationInventory} from './decorations.js';
+import {eligibleSQL,managedFrame,sqlString,usableFrameSQL} from './frame-rights.js';
 import {one,rows,query,fail,json,now} from './db.js';
 import {PLAYER_ITEMS,PLAYER_RULES,PREMIUM_APPEARANCE,playerProgress} from '../shared/player.js';
-import {CREW_LEVELS,crewLevel} from '../shared/crews.js';
+import {crewLevel} from '../shared/crews.js';
 import {frameDisplayAssets} from '../shared/decorations.js';
 
-const sqlString=value=>"'"+String(value).replaceAll("'","''")+"'";
 const rewards=Object.entries(PLAYER_ITEMS).filter(([,item])=>item.min_level||item.min_crew_level);
-const crewMaturity=item=>CREW_LEVELS.find(l=>l.level===item.min_crew_level)?.min_days??0;
-const crewThreshold=item=>CREW_LEVELS.find(l=>l.level===item.min_crew_level)?.xp??0;
-const crewQualifiedSQL=(uid,item)=>`EXISTS(SELECT 1 FROM crew_members reward_member WHERE reward_member.user_id=${uid} AND ((SELECT highest_level FROM crews WHERE id=reward_member.crew_id)>=${item.min_crew_level||1} OR ((SELECT growth_started FROM crews WHERE id=reward_member.crew_id)+${crewMaturity(item)}*86400<=unixepoch() AND COALESCE((SELECT sum(reward_xp.amount) FROM crew_xp reward_xp WHERE reward_xp.crew_id=reward_member.crew_id),0)>=${crewThreshold(item)})))`;
-const eligibleSQL=(uid,item)=>item.min_level?`COALESCE((SELECT sum(reward_xp.amount) FROM player_xp reward_xp WHERE reward_xp.user_id=${uid}),0)>=${50*item.min_level*(item.min_level-1)}`:crewQualifiedSQL(uid,item);
-const managedFrame=(alias,select='1')=>`(SELECT ${select} FROM product_catalog pc JOIN product_asset_versions pav
- ON pav.product_id=pc.product_id AND pav.id=pc.active_version WHERE pc.product_id=${alias}.item_key AND json_extract(pc.definition,'$.type')='frame')`;
 const frameAssetSQL=role=>`CASE WHEN json_extract(pav.files,'$.${role}.extension') IS NOT NULL
  THEN '/api/product-assets/'||pc.product_id||'/'||pav.id||'/${role}.'||json_extract(pav.files,'$.${role}.extension') END`;
 const managedFrameBase=`COALESCE(${frameAssetSQL('fallback')},${frameAssetSQL('base')})`;
 const managedFrameEffect=`CASE WHEN pav.mode='animated' THEN ${frameAssetSQL('base')} ELSE ${frameAssetSQL('effect')} END`;
-const usableSQL=(alias,uid)=>`((${managedFrame(alias)} AND ${activeDecorationSQL(alias)}) OR (${Object.entries(PLAYER_ITEMS).map(([key,item])=>`(${alias}.item_key=${sqlString(key)}${item.paid?' AND '+activeDecorationSQL(alias):item.membership?' AND '+crewQualifiedSQL(uid,item):''})`).join(' OR ')}))`;
 function rewardQueries(env,uid){return rewards.map(([key,item])=>{const source=item.min_level?'level':'crew-level';return query(env,`INSERT OR IGNORE INTO player_inventory(id,user_id,item_key,source,source_ref,granted_at) SELECT ${sqlString('reward:'+key+':')}||u.id,u.id,${sqlString(key)},${sqlString(source)},${sqlString(key)},unixepoch() FROM users u WHERE ${uid?'u.id=? AND ':''}${eligibleSQL('u.id',item)} AND NOT EXISTS(SELECT 1 FROM player_inventory existing WHERE existing.user_id=u.id AND existing.source=${sqlString(source)} AND existing.source_ref=${sqlString(key)}) LIMIT 500`,...(uid?[uid]:[]));});}
 // Grant from server XP only, once, including users who qualified before release.
 export async function grantPlayerRewards(env,uid){await env.DB.batch(rewardQueries(env,uid));}
@@ -41,7 +34,7 @@ export async function playerBackfillRoute(req,env){
 
 // The equipped item must still belong to this account and satisfy its grant conditions.
 export const playerColumnsSQL=uid=>{
- const equipped=select=>`(SELECT ${select} FROM player_equipment pe JOIN player_inventory pi ON pi.id=pe.frame_inventory_id AND pi.user_id=pe.user_id WHERE pe.user_id=${uid} AND NOT ${premiumFrameOverrideSQL('pe.user_id')} AND pi.revoked=0 AND (pi.expires_at=0 OR pi.expires_at>unixepoch()) AND ${usableSQL('pi','pe.user_id')})`;
+ const equipped=select=>`(SELECT ${select} FROM player_equipment pe JOIN player_inventory pi ON pi.id=pe.frame_inventory_id AND pi.user_id=pe.user_id WHERE pe.user_id=${uid} AND NOT ${premiumFrameOverrideSQL('pe.user_id')} AND ${usableFrameSQL('pi')})`;
  const display=`CASE pi.item_key ${Object.entries(PLAYER_ITEMS).map(([key,item])=>`WHEN ${sqlString(key)} THEN ${sqlString(JSON.stringify(item.display))}`).join(' ')} END`;
  const artwork=`CASE pi.item_key ${Object.entries(PLAYER_ITEMS).map(([key,item])=>`WHEN ${sqlString(key)} THEN ${sqlString(item.artwork)}`).join(' ')} END`;
  return `${appearanceColumnsSQL(uid)},COALESCE((SELECT sum(px.amount) FROM player_xp px WHERE px.user_id=${uid}),0) player_xp,${equipped('pi.item_key')} profile_frame,${equipped(`COALESCE(${managedFrame('pi',managedFrameBase)},${artwork})`)} profile_frame_artwork,${equipped(`COALESCE(${managedFrame('pi',`json_object('overlay',${managedFrameBase},'effect',${managedFrameEffect},'scale',1.5)`)},${display})`)} profile_frame_display`;
@@ -101,7 +94,7 @@ export async function playerRoute(req,env,path,user){
   }
   // The web inventory includes the displayed frame on removal so a stale card cannot clear a restored purchase.
   const available=expected?`EXISTS(SELECT 1 FROM users u WHERE u.id=? AND ${memberFrameUntilSQL('u')}>unixepoch() AND ${defaultFrameSQL('u.id')})`:
-   `? IS NULL OR EXISTS(SELECT 1 FROM player_inventory pi WHERE pi.id=? AND pi.user_id=? AND pi.revoked=0 AND (pi.expires_at=0 OR pi.expires_at>unixepoch()) AND ${usableSQL('pi','pi.user_id')})`;
+   `? IS NULL OR EXISTS(SELECT 1 FROM player_inventory pi WHERE pi.id=? AND pi.user_id=? AND ${usableFrameSQL('pi')})`;
   const [chosen]=await env.DB.batch([
    query(env,`INSERT INTO player_equipment(user_id,frame_inventory_id) SELECT ?,? WHERE ${available}
     ON CONFLICT(user_id) DO UPDATE SET frame_inventory_id=excluded.frame_inventory_id RETURNING user_id`,user.id,target,...(expected?[user.id]:[target,target,user.id])),

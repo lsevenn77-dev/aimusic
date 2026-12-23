@@ -536,8 +536,10 @@ async function storedDecorationDialog(itemId,mode){
  const form=$('#stored-decoration-form');
  form.onsubmit=busyForm(form,async()=>{
   if(account!==me?.id)throw Error('로그인 계정이 변경되었습니다.');
-  await api('/api/decorations/inventory/'+encodeURIComponent(itemId)+'/use','POST',{request_id:key,equip:true});
+  const result=await api('/api/decorations/inventory/'+encodeURIComponent(itemId)+'/use','POST',{request_id:key,equip:true});
   if(serial!==giftDialogSerial||account!==me?.id||!form.isConnected)return;
+  const equipped=result.inventory.find(i=>i.equipped&&i.product.kind==='PROFILE_FRAME');
+  if(equipped)Object.assign(me,{profile_frame:equipped.item_key,profile_frame_artwork:equipped.product.assetPaths.overlay});
   $('#dialog').close();toast('테두리를 착용했습니다.');
   window.dispatchEvent(new Event('aifect:equipment'));
   if($('#unified-inventory'))window.dispatchEvent(new Event('aifect:inventory-changed'));
