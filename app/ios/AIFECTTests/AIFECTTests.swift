@@ -17,6 +17,29 @@ private struct FrameTestState: View {
 }
 
 final class AIFECTTests: XCTestCase {
+    @MainActor func testMyProfileReservesFullFrameFootprint() {
+        let model = AppModel()
+        let framed: [String: Any] = [
+            "profile_frame_display": ["scale": 1.6, "overlay": "/api/product-assets/probe/fallback.webp",
+                                      "effect": "/api/product-assets/probe/base.webp"]
+        ]
+        func measure(_ person: [String: Any], kind: String = "producer", reserve: Bool = true) -> CGSize {
+            let photo = ProfilePhoto(person: person, kind: kind, size: 72, showsLevel: false, reservesFrameSpace: reserve)
+            let host = UIHostingController(rootView: photo.environmentObject(model))
+            return host.sizeThatFits(in: CGSize(width: 300, height: 300))
+        }
+        let withFrame = measure(framed)
+        XCTAssertEqual(withFrame.width, 115.2, accuracy: 0.5)
+        XCTAssertEqual(withFrame.height, 115.2, accuracy: 0.5)
+        let standard = measure([:])
+        XCTAssertEqual(standard.width, 72, accuracy: 0.5)
+        XCTAssertEqual(standard.height, 72, accuracy: 0.5)
+        XCTAssertEqual(measure(framed, reserve: false).width, 72, accuracy: 0.5)
+        XCTAssertEqual(measure(framed, kind: "artist").width, 72, accuracy: 0.5)
+        XCTAssertEqual(measure(["profile_frame": "crew-outline"]).width, 72 * 1.26, accuracy: 0.5)
+        XCTAssertEqual(measure(["profile_frame_display": ["scale": 1.6]]).width, 72, accuracy: 0.5)
+    }
+
     @MainActor func testFullFramePaintsOnePose() async throws {
         // The still has a blue patch on the left. Both frames of the animated
         // WebP are transparent there and have a moving red patch on the right.

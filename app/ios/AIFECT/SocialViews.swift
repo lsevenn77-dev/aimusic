@@ -594,6 +594,15 @@ struct ProfilePhoto: View {
     var kind = "producer"
     var size: CGFloat = 64
     var showsLevel = true
+    // Compact rows retain their original dimensions unless they opt in.
+    // A large profile header must reserve space for the actual frame artwork.
+    var reservesFrameSpace = false
+    private var frameExtent: CGFloat {
+        guard reservesFrameSpace, kind == "producer" else { return size }
+        let frame = CatalogFrame(person: person)
+        guard frame.overlay != nil || person.string("profile_frame") == "crew-outline" else { return size }
+        return size * frame.scale
+    }
     private var url: URL? {
         let id = person.string("id", fallback: person.string("profile_id"))
         guard !id.isEmpty, !person.string("image_version").isEmpty else { return nil }
@@ -639,7 +648,9 @@ struct ProfilePhoto: View {
                     .background(AifectDesign.raised, in: Capsule()).overlay(Capsule().stroke(Brand.card, lineWidth: 1))
                     .accessibilityLabel("레벨 \(level)").accessibilityIdentifier("avatar-level")
             }
-        }.accessibilityLabel("프로필 사진")
+        }
+        .frame(width: frameExtent, height: frameExtent)
+        .accessibilityLabel("프로필 사진")
 
     }
 }
@@ -772,7 +783,7 @@ struct MyMusicView: View {
         let codes = [music.string("public_id"), profile.string("public_id"), model.user?.string("public_id") ?? ""]
         let publicID = codes.first { $0.count == 7 && $0.range(of: "^[A-Z]{3}[0-9]{4}$", options: .regularExpression) != nil }
         return (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
-            NavigationLink { ProfileImagePage(title: profile.displayName(), url: profile.string("image_version").isEmpty ? nil : try? Endpoint.url("/media/producer/" + Endpoint.pathID(pid) + "?v=" + Endpoint.query(profile.string("image_version")))).streamingPage() } label: { ProfilePhoto(person: profile, size: 72).padding(5) }
+            NavigationLink { ProfileImagePage(title: profile.displayName(), url: profile.string("image_version").isEmpty ? nil : try? Endpoint.url("/media/producer/" + Endpoint.pathID(pid) + "?v=" + Endpoint.query(profile.string("image_version")))).streamingPage() } label: { ProfilePhoto(person: profile, size: 72, reservesFrameSpace: true).padding(5) }
                 .buttonStyle(.plain).disabled(pid.isEmpty).accessibilityLabel("프로필 사진 크게 보기")
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
